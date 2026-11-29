@@ -591,9 +591,12 @@ The first release (no `dish-ios` tag exists yet; `VERSION` is 1.1.0 and
    the unsigned IPA only.
 2. Tag the website, wait for the controller database to be served, then tag
    this repository as above.
-3. Watch the run: the `Archive Dish.app`, `Harden artifacts` and `Publish to
-   GitHub Releases` jobs have never run, and the signed archive, the export
-   and the upload only run with the secrets.
+3. Watch the run: the `Archive Dish.app`, `Harden artifacts`, `SLSA L3
+   provenance` and `Publish to GitHub Releases` jobs have never run here, and
+   the signed archive, the export and the upload only run with the secrets.
+   `ReleaseWorkflowTests` holds what a pull request can check of them: the
+   permissions each job grants the workflow it calls, and the signed archive
+   naming its profile for the app target alone.
 
 After the workflow finishes, download `dish-ios.ipa`, check it against
 `SHA256SUMS`, and install the build from TestFlight (or, for an unsigned

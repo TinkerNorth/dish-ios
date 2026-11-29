@@ -59,6 +59,10 @@ targets:
         GENERATE_INFOPLIST_FILE: NO
         CODE_SIGN_ENTITLEMENTS: App/Dish.entitlements
         CODE_SIGN_STYLE: Automatic
+        # Empty unless release.yml's signed archive names the App Store
+        # profile. A profile set on xcodebuild's command line reaches every
+        # target, and the package's resource bundles refuse one.
+        PROVISIONING_PROFILE_SPECIFIER: "$(DISH_PROVISIONING_PROFILE)"
         # The iPhone (1) and the iPad (2). The iPad turns all four ways,
         # as iPadOS asks of an app that shares the screen (App/Info.plist).
         TARGETED_DEVICE_FAMILY: "1,2"
