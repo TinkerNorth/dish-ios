@@ -197,6 +197,9 @@ jobs:
           echo "team=${team}" >> "$GITHUB_OUTPUT"
           echo "keychain=${KEYCHAIN}" >> "$GITHUB_OUTPUT"
 
+      # The profile goes through DISH_PROVISIONING_PROFILE, which only the app
+      # target reads (project.yml): PROVISIONING_PROFILE_SPECIFIER here would
+      # reach the package's resource bundles too, and they refuse a profile.
       - name: Archive signed
         if: env.SIGNED == 'true'
         run: |
@@ -205,7 +208,7 @@ jobs:
             CODE_SIGN_STYLE=Manual \
             CODE_SIGN_IDENTITY="Apple Distribution" \
             DEVELOPMENT_TEAM="${{ steps.sign.outputs.team }}" \
-            PROVISIONING_PROFILE_SPECIFIER="${{ steps.sign.outputs.profile_name }}" \
+            DISH_PROVISIONING_PROFILE="${{ steps.sign.outputs.profile_name }}" \
             OTHER_CODE_SIGN_FLAGS="--keychain ${{ steps.sign.outputs.keychain }}"
 
       # `destination: upload` sends the build to App Store Connect from the

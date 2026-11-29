@@ -73,4 +73,29 @@ final class ReleaseWorkflowTests: XCTestCase {
         XCTAssertEqual(try granted(to: "publish"), ["contents": "write"])
     }
 
+    // MARK: the signed archive
+
+    /// A build setting on xcodebuild's command line applies to every target,
+    /// the package's resource bundles too, and those refuse a provisioning
+    /// profile: "Dish_Dish does not support provisioning profiles, but
+    /// provisioning profile ... has been manually specified", for
+    /// Dish_DishCore the same. The signed archive therefore names the profile
+    /// in a setting only the app target reads.
+    func testTheSignedArchiveNamesItsProfileForTheAppTargetAlone() throws {
+        let release = try RepoFiles.read(Self.path)
+        XCTAssertFalse(
+            release.contains("PROVISIONING_PROFILE_SPECIFIER="),
+            "release.yml must not set PROVISIONING_PROFILE_SPECIFIER for every target"
+        )
+        XCTAssertTrue(release.contains(#"DISH_PROVISIONING_PROFILE="${{ steps.sign.outputs.profile_name }}""#))
+        let project = try RepoFiles.read("project.yml")
+        let app = try XCTUnwrap(project.range(of: "  DishApp:\n    type: application"), "project.yml has the app target")
+        let tests = try XCTUnwrap(project.range(of: "  DishUITests:"), "project.yml has the UI test target")
+        let appTarget = project[app.upperBound ..< tests.lowerBound]
+        XCTAssertTrue(
+            appTarget.contains(#"PROVISIONING_PROFILE_SPECIFIER: "$(DISH_PROVISIONING_PROFILE)""#),
+            "the app target, and only it, reads the profile release.yml names"
+        )
+        XCTAssertEqual(project.components(separatedBy: "PROVISIONING_PROFILE_SPECIFIER").count, 2, "one target names a profile")
+    }
 }
