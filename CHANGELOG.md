@@ -28,7 +28,7 @@ lockstep across the repos share a version number.
 
 Nothing yet.
 
-## [1.1.0] - 2026-11-23
+## [1.1.0] - 2026-11-30
 
 ### Added
 
