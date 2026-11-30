@@ -67,7 +67,7 @@ signing tools are in the summary table above.
 | [actions/download-artifact](https://github.com/actions/download-artifact) | v8.0.2 | `MIT` | `release.yml` |
 | [actions/setup-python](https://github.com/actions/setup-python) | v7.1.0 | `MIT` | the allowlist gate |
 | [actions/dependency-review-action](https://github.com/actions/dependency-review-action) | v5.0.1 | `MIT` | `security.yml` |
-| [github/codeql-action](https://github.com/github/codeql-action) | v4.39.4 | `MIT` | `codeql.yml`, and the Grype SARIF upload |
+| [github/codeql-action](https://github.com/github/codeql-action) | v4.39.5 | `MIT` | `codeql.yml`, and the Grype SARIF upload |
 | [slsa-github-generator](https://github.com/slsa-framework/slsa-github-generator) | v2.1.0 | `Apache-2.0` | the SLSA L3 provenance |
 | [softprops/action-gh-release](https://github.com/softprops/action-gh-release) | v3.0.4 | `MIT` | publishing the GitHub Release |
 
