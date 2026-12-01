@@ -8,11 +8,11 @@ Dish is made of two parts. The Dish apps run on the device that holds your contr
 
 ## Download
 
-Dish for iOS is built but not released yet.
+Dish for iOS is not on the App Store or on TestFlight yet. Its first release is version 1.1.0, and [CHANGELOG.md](CHANGELOG.md) says what it holds.
 
-There is no App Store listing, no TestFlight build and no file to download. The code on main is version 1.1.0, and [CHANGELOG.md](CHANGELOG.md) says what it holds. When I release it, it will appear on this repository's [releases page](https://github.com/TinkerNorth/dish-ios/releases); on GitHub, Watch, then Custom, then Releases tells you when that happens. Until then you can build it yourself and run it on your own iPhone or iPad, or in the simulator: the steps are under For developers.
+The [releases page](https://github.com/TinkerNorth/dish-ios/releases/latest) has [dish-ios.ipa](https://github.com/TinkerNorth/dish-ios/releases/latest/download/dish-ios.ipa), and that file is unsigned: an iPhone or iPad installs it only after you sign it with your own Apple certificate, which a sideloading tool can do for you. You can also build Dish yourself and run it on your own iPhone or iPad, or in the simulator: the steps are under For developers. On GitHub, Watch, then Custom, then Releases tells you when the next release comes out.
 
-Satellite and the other Dish apps are released:
+Satellite and the other Dish apps are released too:
 
 ### Satellite and the Dish apps
 
@@ -20,7 +20,7 @@ Satellite and the other Dish apps are released:
 |---|---|
 | Satellite (Windows, Linux) | [GitHub releases](https://github.com/TinkerNorth/satellite/releases/latest) |
 | Dish for Android | [Google Play](https://play.google.com/store/apps/details?id=com.tinkernorth.dish), or the APK from [GitHub releases](https://github.com/TinkerNorth/dish-android/releases/latest) |
-| Dish for iOS | Not yet released |
+| Dish for iOS | Not on the App Store yet; an unsigned IPA, which you sign yourself, is on [GitHub releases](https://github.com/TinkerNorth/dish-ios/releases/latest) |
 | Dish for macOS | [GitHub releases](https://github.com/TinkerNorth/dish-mac/releases/latest) |
 | Dish for Windows | [GitHub releases](https://github.com/TinkerNorth/dish-windows/releases/latest) |
 | Dish for Linux | [GitHub releases](https://github.com/TinkerNorth/dish-linux/releases/latest) |
@@ -28,7 +28,7 @@ Satellite and the other Dish apps are released:
 ## Getting started
 
 1. Install Satellite on the PC you play on and start it. Its dashboard shows a 4-digit PIN under Device Pairing, with a new one every five minutes.
-2. Build Dish onto your iPhone or iPad (see For developers), pair your controller with it in Settings, Bluetooth, or plug it in, and open Dish. The phone and the PC have to be on the same Wi-Fi. The first launch shows a short welcome; Continue starts Set up Dish, and Skip on any step lands on Controllers.
+2. Put Dish on your iPhone or iPad (sign the IPA from Download, or build it: see For developers), pair your controller with it in Settings, Bluetooth, or plug it in, and open Dish. The phone and the PC have to be on the same Wi-Fi. The first launch shows a short welcome; Continue starts Set up Dish, and Skip on any step lands on Controllers.
 3. Pair them. Before Dish looks for the PC, it explains that iOS will ask for Local Network access; allow it. The PC shows up on Connections. Tap Pair beside it and type the PIN from the dashboard. Dish shows a code of its own at the same time under Accept on your PC; you can accept that request under Pairing Requests on the dashboard instead, if the two codes match. Dish remembers the PC, so you only pair once.
 4. Play. Controllers lists your controller and the on-screen gamepad. Bind to sends one to the PC, and Emulate as on the controller's page picks the type the game sees: Xbox Wireless, DualShock 4, DualSense, DualSense Edge or Switch Pro. Open gamepad turns the phone itself into the controller.
 
@@ -71,9 +71,9 @@ Every release has a `SHA256SUMS` file signed with cosign by the release workflow
 sha256sum --ignore-missing -c SHA256SUMS
 ```
 
-Dish for iOS has no release yet, so there is nothing to check today; once there is, `shasum -a 256 --ignore-missing -c SHA256SUMS` does the same on a Mac. [SECURITY.md](SECURITY.md) has the signature and build provenance checks, and how to report a vulnerability.
+On a Mac, `shasum -a 256 --ignore-missing -c SHA256SUMS` does the same. [SECURITY.md](SECURITY.md) has the signature and build provenance checks, and how to report a vulnerability.
 
-Nothing is signed yet, because nothing is released. The release workflow signs the app and uploads it to App Store Connect, for TestFlight and the App Store, once the App Store signing is set up for this repository, and I haven't done that yet. Without it a release carries only an unsigned IPA, named `dish-X.Y.Z-unsigned.ipa`, which an iPhone installs only after you re-sign it with your own certificate. A copy you build yourself is signed by your own Xcode.
+The app itself is not signed yet. The release workflow signs it and uploads it to App Store Connect, for TestFlight and the App Store, once the App Store signing is set up for this repository, and I haven't done that yet. Until then a release carries an unsigned IPA, `dish-X.Y.Z-unsigned.ipa` and the same file under the name `dish-ios.ipa`, which an iPhone installs only after you re-sign it with your own certificate. A copy you build yourself is signed by your own Xcode.
 
 Dish for iOS works on your own network and has no account, no analytics, no crash reporting and no ads. Three things can leave your network: a check for a newer controller database at dish.tinkernorth.com, which has its switch in Settings (Check for controller updates automatically); the prices of the three optional tips, which StoreKit asks the App Store for when you open Support Dish; and a support report, which only you send, from your own mail app. Controller input goes only to the PC you paired with. [PRIVACY.md](PRIVACY.md) says exactly what is stored and sent.
 

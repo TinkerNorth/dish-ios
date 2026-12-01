@@ -26,7 +26,13 @@ lockstep across the repos share a version number.
 
 ## [Unreleased]
 
-Nothing yet.
+### Changed
+
+- **The README says how to get 1.1.0.** The release is an unsigned IPA on
+  GitHub. Download now says that an iPhone installs it only after you sign
+  it, that Dish is not on the App Store or TestFlight yet, and that building
+  it yourself still works; Trust and privacy says how to check the download.
+  The README said there was no file to download.
 
 ## [1.1.0] - 2026-12-01
 
