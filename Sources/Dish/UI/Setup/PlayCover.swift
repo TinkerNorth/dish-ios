@@ -7,24 +7,29 @@ import SwiftUI
 
 /// The play cover: gamepad (5 skins + PadArrange), touchpad, or Protocol v5
 /// mouse, with link-loss guard overlay after the 5 s disconnect grace expires.
+/// Measures its own inner safe-area `CGSize` so dynamic control scaling matches
+/// the real play bounds rather than safe-area-shrunk shell metrics (D-80).
 struct PlayCover: View {
     let screen: PlayScreen
 
     @Environment(AppModel.self) private var model
     @Environment(NavigationStore.self) private var navigation
     @Environment(\.windowFacts) private var window
+    @State private var playSize = CGSize.zero
 
     var body: some View {
         let state = playCoverState(
             play: model.playFacts,
-            session: model.sessionFacts.session,
+            sessions: model.sessionFacts.sessions,
             lowPower: model.sessionFacts.lowPower,
             screen: screen,
-            window: window
+            window: window,
+            playSize: playSize
         )
         PlayCoverBody(
             state: state,
-            actions: actions(skin: state.arrange.skin, orientation: state.arrange.orientation)
+            actions: actions(skin: state.arrange.skin, orientation: state.arrange.orientation),
+            onMeasure: { playSize = $0 }
         )
         .dimLayer()
         .statusBarHidden()
@@ -65,15 +70,32 @@ struct PlayCover: View {
 struct PlayCoverBody: View {
     let state: PlayCoverState
     let actions: PlayActions
+    var onMeasure: @MainActor (CGSize) -> Void = { _ in }
+
+    @State private var arranging = false
 
     var body: some View {
         ZStack {
+            DishTheme.background.ignoresSafeArea()
             screen
-                .padding(.horizontal, DishSpace.page)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(DishTheme.background.ignoresSafeArea())
+                .onGeometryChange(for: CGSize.self, of: \.size) { onMeasure($0) }
+            if arranging {
+                PadArrangeView(
+                    state: state.arrange,
+                    selectSkin: actions.selectSkin,
+                    updateCluster: actions.updateCluster,
+                    reset: actions.resetArrangement,
+                    done: { arranging = false }
+                )
+            }
             if let guardState = state.linkLostGuard {
                 PlayLinkLostOverlay(state: guardState, reconnect: actions.reconnect, leave: actions.stop)
+            }
+        }
+        .onChange(of: state.screen) { _, newScreen in
+            if newScreen != .gamepad {
+                arranging = false
             }
         }
     }
@@ -81,11 +103,15 @@ struct PlayCoverBody: View {
     @ViewBuilder private var screen: some View {
         switch state.screen {
         case .gamepad:
-            GamepadCover(state: state, actions: actions)
+            GamepadCover(state: state, actions: actions, openArrange: { arranging = true })
                 .frame(maxHeight: state.pad.band)
                 .frame(maxHeight: .infinity, alignment: .bottom)
-        case .touchpad: TouchpadCover(state: state, actions: actions)
-        case .mouse: MouseCover(state: state, actions: actions)
+        case .touchpad:
+            TouchpadCover(state: state, actions: actions)
+                .padding(.horizontal, DishSpace.page)
+        case .mouse:
+            MouseCover(state: state, actions: actions)
+                .padding(.horizontal, DishSpace.page)
         }
     }
 }

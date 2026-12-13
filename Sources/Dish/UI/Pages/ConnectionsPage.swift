@@ -30,10 +30,12 @@ struct ConnectionsPage: View {
     @Environment(\.windowFacts) private var window
 
     var body: some View {
-        let layout = tabLayout(.connections, width: window.width)
+        let layout = tabLayout(.connections, window: window)
         ConnectionsPageBody(
             state: connectionsPageState(facts: model.connectionsFacts, settingsURL: settingsURL),
             layout: layout,
+            pageInset: tabPageInset(layout: layout, window: window),
+            titleDisplayMode: rootTitleDisplayMode(compactHeight: window.isCompactHeight),
             selection: listSelection(navigation.listSelection(of: .connections), layout: layout),
             actions: ConnectionsActions(open: open, act: act, add: addByAddress, refresh: refresh, rescan: model.startScan)
         )
@@ -75,6 +77,8 @@ struct ConnectionsPage: View {
 struct ConnectionsPageBody: View {
     let state: ConnectionsPageState
     var layout = TabLayout.stack
+    var pageInset: CGFloat = DishSpace.page
+    var titleDisplayMode: NavigationBarItem.TitleDisplayMode = .large
     var selection: Binding<Page?>?
     let actions: ConnectionsActions
 
@@ -83,7 +87,7 @@ struct ConnectionsPageBody: View {
             .refreshable { await actions.refresh() }
             .background(DishTheme.background)
             .navigationTitle(state.title)
-            .navigationBarTitleDisplayMode(.large)
+            .navigationBarTitleDisplayMode(titleDisplayMode)
             .toolbar {
                 if layout == .split {
                     ToolbarItem(placement: .topBarTrailing) {
@@ -105,7 +109,7 @@ struct ConnectionsPageBody: View {
                 VStack(spacing: DishSpace.s8) {
                     if let banner = state.networkBanner {
                         ErrorBanner(tone: banner.tone, title: banner.title, detail: banner.detail)
-                            .padding(.horizontal, DishSpace.page)
+                            .padding(.horizontal, pageInset)
                     }
                     ContentUnavailableView(title, systemImage: satelliteSymbol, description: Text(body))
                 }
@@ -114,6 +118,7 @@ struct ConnectionsPageBody: View {
             ConnectionsCardList(
                 state: list,
                 networkBanner: state.networkBanner,
+                pageInset: pageInset,
                 shown: selection?.wrappedValue,
                 actions: actions
             )
@@ -135,6 +140,7 @@ private struct PullableEmptyState<Content: View>: View {
 private struct ConnectionsCardList: View {
     let state: ConnectionsListState
     let networkBanner: NetworkBannerState?
+    let pageInset: CGFloat
     let shown: Page?
     let actions: ConnectionsActions
 
@@ -170,7 +176,9 @@ private struct ConnectionsCardList: View {
                     .font(DishFont.detail)
                     .foregroundStyle(DishTheme.muted)
             }
-            .padding(DishSpace.page)
+            .padding(pageInset)
+            .frame(maxWidth: DishSize.contentMaxReading)
+            .frame(maxWidth: .infinity)
         }
     }
 
@@ -193,6 +201,45 @@ private struct ConnectionsCardList: View {
             )
         }
         .buttonStyle(.card)
+    }
+}
+
+/// FOUND ON <network>, with the spinner while discovery looks.
+struct FoundHeader: View {
+    let state: FoundSectionState
+
+    var body: some View {
+        HStack(spacing: DishSpace.s3) {
+            SectionEyebrow(title: state.title, color: DishTheme.muted)
+            Spacer()
+            if let searching = state.searching {
+                ProgressView()
+                Text(searching).font(DishFont.detail).foregroundStyle(DishTheme.muted)
+            }
+        }
+    }
+}
+
+/// D3: Local Network is off. Open Settings goes to Dish's page in the
+/// Settings app, and the caption says where the switch is.
+struct NetworkDeniedView: View {
+    let state: NetworkDeniedState
+
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        ContentUnavailableView {
+            Label(state.title, systemImage: "wifi.slash")
+        } description: {
+            Text(state.body)
+        } actions: {
+            if let url = state.settingsURL {
+                Button(state.openSettings) { openURL(url) }
+                    .buttonStyle(.borderedProminent)
+                    .buttonBorderShape(.capsule)
+            }
+            Text(state.caption).font(DishFont.monoDetail).foregroundStyle(DishTheme.muted)
+        }
     }
 }
 

@@ -152,21 +152,39 @@ private struct MoonlightPinCard: View {
                 }
             }
             .accessibilityElement(children: .combine)
-            HStack(spacing: DishSpace.s4) {
-                ProgressView()
-                Text(state.waiting).font(DishFont.detail).foregroundStyle(DishTheme.muted)
-                Spacer()
-                Button(state.cancel, action: cancel)
-                    .buttonStyle(.bordered)
-                    .buttonBorderShape(.capsule)
-                    .font(DishFont.detail)
-                Button(state.newCode, action: newCode)
-                    .buttonStyle(.bordered)
-                    .buttonBorderShape(.capsule)
-                    .font(DishFont.detail)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: DishSpace.s4) {
+                    waitingStatus
+                    Spacer(minLength: DishSpace.s2)
+                    pinButtons
+                }
+                VStack(alignment: .leading, spacing: DishSpace.s4) {
+                    waitingStatus
+                    pinButtons
+                }
             }
         }
         .padding(.vertical, DishSpace.s2)
+    }
+
+    private var waitingStatus: some View {
+        HStack(spacing: DishSpace.s4) {
+            ProgressView()
+            Text(state.waiting).font(DishFont.detail).foregroundStyle(DishTheme.muted)
+        }
+    }
+
+    private var pinButtons: some View {
+        HStack(spacing: DishSpace.s4) {
+            Button(state.cancel, action: cancel)
+                .buttonStyle(.bordered)
+                .buttonBorderShape(.capsule)
+                .font(DishFont.detail)
+            Button(state.newCode, action: newCode)
+                .buttonStyle(.bordered)
+                .buttonBorderShape(.capsule)
+                .font(DishFont.detail)
+        }
     }
 }
 

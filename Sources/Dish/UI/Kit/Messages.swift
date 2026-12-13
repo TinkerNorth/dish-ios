@@ -190,15 +190,16 @@ struct NotificationToastHost: View {
             }
             .padding(.horizontal, DishSpace.s8)
             .padding(.vertical, DishSpace.s5)
+            .frame(maxWidth: DishSize.sheetMaxWidth)
             .background(RoundedRectangle(cornerRadius: DishSize.bannerCorner, style: .continuous).fill(DishTheme.surface))
             .overlay(
                 RoundedRectangle(cornerRadius: DishSize.bannerCorner, style: .continuous)
                     .strokeBorder(DishTheme.outlineStrong, lineWidth: DishSize.contrastStroke)
             )
             .padding(.horizontal, DishSpace.page)
-            .padding(.bottom, DishSpace.s8)
+            .padding(.top, DishSpace.s4)
             .onTapGesture(perform: onDismiss)
-            .transition(.move(edge: .bottom).combined(with: .opacity))
+            .transition(.move(edge: .top).combined(with: .opacity))
         }
     }
 }

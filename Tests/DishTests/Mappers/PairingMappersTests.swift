@@ -191,4 +191,22 @@ final class PairingMappersTests: XCTestCase {
         let open = OpenPairing(server: PairFixture.den, attempt: PairFixture.attempt())
         XCTAssertEqual(pairSheetState(pairing: open, serverId: "mid:other", deviceName: "", typed: ""), .ended)
     }
+
+    func testLandscapePhoneActivatesSideBySidePairingAndDefersNumberPadAutoFocus() {
+        let seLandscape = WindowFacts(width: .compact, height: .compact, shape: .landscape, widthPoints: 667, heightPoints: 375)
+        let proMaxLandscape = WindowFacts(width: .regular, height: .compact, shape: .landscape, widthPoints: 932, heightPoints: 430)
+        let splitTiny = WindowFacts(width: .compact, height: .compact, shape: .portrait, widthPoints: 320, heightPoints: 400)
+        let iPadLandscape = WindowFacts(width: .regular, height: .regular, shape: .landscape, widthPoints: 1194, heightPoints: 834)
+
+        XCTAssertTrue(pairUsesSideBySide(seLandscape))
+        XCTAssertTrue(pairUsesSideBySide(proMaxLandscape))
+        XCTAssertFalse(pairUsesSideBySide(splitTiny), "CompactWidth stays single column")
+        XCTAssertFalse(pairUsesSideBySide(WindowFacts.phone))
+        XCTAssertFalse(pairUsesSideBySide(iPadLandscape))
+
+        XCTAssertFalse(pairAutoFocusesPin(seLandscape))
+        XCTAssertFalse(pairAutoFocusesPin(proMaxLandscape))
+        XCTAssertTrue(pairAutoFocusesPin(WindowFacts.phone))
+        XCTAssertTrue(pairAutoFocusesPin(iPadLandscape))
+    }
 }

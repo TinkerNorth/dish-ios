@@ -243,7 +243,7 @@ private struct SettingsLinkRow: View {
             if let value {
                 Text(value).font(DishFont.body).foregroundStyle(DishTheme.muted)
             }
-            Image(systemName: "chevron.right").font(DishFont.detail).foregroundStyle(DishTheme.muted)
+            Image(systemName: DishSymbol.disclosure).font(DishFont.detail).foregroundStyle(DishTheme.muted)
         }
         .contentShape(Rectangle())
     }

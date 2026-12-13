@@ -26,6 +26,7 @@ final class AddressMappersTests: XCTestCase {
         XCTAssertEqual(state.udpPortTitle, "UDP port")
         XCTAssertEqual(state.connect, "Connect")
         XCTAssertEqual(state.cancel, "Cancel")
+        XCTAssertEqual(state.done, "Done")
         XCTAssertNil(state.error)
         XCTAssertFalse(state.connecting)
     }

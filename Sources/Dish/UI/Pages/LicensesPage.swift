@@ -32,8 +32,9 @@ struct LicensesPageBody: View {
                 Text(state.versionLine).font(DishFont.monoDetail).foregroundStyle(DishTheme.muted)
             }
             .textSelection(.enabled)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: DishSize.contentMaxReading, alignment: .leading)
             .padding(DishSpace.page)
+            .frame(maxWidth: .infinity)
         }
         .background(DishTheme.background)
         .navigationTitle(state.title)

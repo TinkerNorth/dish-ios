@@ -25,6 +25,30 @@ final class HomeMappersTests: XCTestCase {
             window: WindowFacts(width: .regular, height: .regular, shape: .landscape, widthPoints: 1194, heightPoints: 834)
         )
         XCTAssertTrue(ipad.twoColumns)
+        XCTAssertEqual(ipad.pageInset, DishSpace.pageMedium)
+        XCTAssertEqual(ipad.titleDisplayMode, .large)
+    }
+
+    func testContentSpaceGridLawDropsToOneColumnWhenSidebarCrushesCanvas() {
+        XCTAssertEqual(twoColumnMinContentWidth, 668)
+        XCTAssertEqual(gridColumnCount(availableCanvasWidth: 667, maxColumns: 2), 1)
+        XCTAssertEqual(gridColumnCount(availableCanvasWidth: 668, maxColumns: 2), 2)
+        XCTAssertEqual(gridColumnCount(availableCanvasWidth: 1440, maxColumns: 2), 2, "explicit 2-column cap prevents dead 3rd track")
+
+        // iPad mini 744 pt with sidebar closed (744 - 48 = 696 >= 668 -> 2 cols) vs sidebar open (484 - 48 = 436 < 668 -> 1 col).
+        XCTAssertTrue(homeUsesTwoColumns(containerWidth: 744, pageInset: DishSpace.pageMedium))
+        XCTAssertFalse(homeUsesTwoColumns(containerWidth: 484, pageInset: DishSpace.pageMedium))
+        XCTAssertFalse(homeResolvedTwoColumns(measuredWidth: 574, fallback: true, pageInset: DishSpace.pageMedium))
+        XCTAssertTrue(homeResolvedTwoColumns(measuredWidth: 0, fallback: true, pageInset: DishSpace.pageMedium))
+
+        let phoneLandscape = WindowFacts(width: .compact, height: .compact, shape: .landscape, widthPoints: 667, heightPoints: 375)
+        let state = homePageState(
+            controllers: ControllersFacts(controllers: [], apply: nil, port: .usbC),
+            connections: ConnectionsFacts(paired: [], found: [], scanning: false, localNetwork: .allowed, now: .distantPast),
+            window: phoneLandscape
+        )
+        XCTAssertFalse(state.twoColumns, "667 - 48 = 619 < 668 stays 1 column")
+        XCTAssertEqual(state.titleDisplayMode, .inline)
     }
 
     func testHomeSurfacesOfflineAndCellularBanners() {

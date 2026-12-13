@@ -6,8 +6,9 @@ import DishEngine
 import SwiftUI
 
 /// C4, the mouse (Protocol v5 slot-less MSG_POINTER 0x0016 + UIPI persistent
-/// ErrorBanner on MSG_POINTER_REFUSED 0x0017): Left, Scroll and Right down
-/// the left, move pad filling the rest.
+/// ErrorBanner on MSG_POINTER_REFUSED 0x0017): proportional side-by-side column
+/// in landscape, or stacked buttons beneath `MovePad` on portrait and narrow
+/// Split View (`width < height || width < 480`, D-80).
 struct MouseCover: View {
     let state: PlayCoverState
     let actions: PlayActions
@@ -18,7 +19,7 @@ struct MouseCover: View {
 
     var body: some View {
         VStack(spacing: DishSpace.s6) {
-            PlayTopBar(state: state, actions: actions) {
+            PlayTopBar(state: state, actions: actions, buttonSize: state.pad.metrics.roundButton) {
                 PlayEyebrow(symbol: words.symbol, title: words.eyebrow)
             } trailing: {
                 EmptyView()
@@ -26,19 +27,52 @@ struct MouseCover: View {
             if let refusedTitle = words.pointerRefusedTitle {
                 ErrorBanner(tone: .warning, title: refusedTitle, detail: words.pointerRefusedDetail)
             }
-            HStack(spacing: DishSpace.s12) {
-                VStack(spacing: DishSpace.s8) {
-                    HoldPanel(title: words.left) { actions.touch(.leftButton(held: $0)) }
-                    ScrollStrip(title: words.scroll, upSymbol: PlaySymbol.scrollUp, downSymbol: PlaySymbol.scrollDown) {
-                        actions.touch(.scroll(points: Float($0)))
-                    }
-                    HoldPanel(title: words.right) { actions.touch(.rightButton(held: $0)) }
-                }
-                .frame(width: DishSize.mouseColumn)
-                MovePad(hint: words.hint) { actions.touch(fingerMove(0, $0)) }
-            }
+            controlsArea
         }
         .padding(.vertical, DishSpace.s6)
+    }
+
+    @ViewBuilder private var controlsArea: some View {
+        switch state.mouseLayout {
+        case let .sideBySide(columnWidth):
+            HStack(spacing: DishSpace.s8) {
+                VStack(spacing: DishSpace.s6) {
+                    leftButton
+                    scrollStrip
+                    rightButton
+                }
+                .frame(width: columnWidth)
+                movePad
+            }
+        case let .stacked(buttonHeight):
+            VStack(spacing: DishSpace.s6) {
+                movePad
+                HStack(spacing: DishSpace.s4) {
+                    leftButton
+                    scrollStrip
+                    rightButton
+                }
+                .frame(height: buttonHeight)
+            }
+        }
+    }
+
+    private var leftButton: some View {
+        HoldPanel(title: words.left) { actions.touch(.leftButton(held: $0)) }
+    }
+
+    private var scrollStrip: some View {
+        ScrollStrip(title: words.scroll, upSymbol: PlaySymbol.scrollUp, downSymbol: PlaySymbol.scrollDown) {
+            actions.touch(.scroll(points: Float($0)))
+        }
+    }
+
+    private var rightButton: some View {
+        HoldPanel(title: words.right) { actions.touch(.rightButton(held: $0)) }
+    }
+
+    private var movePad: some View {
+        MovePad(hint: words.hint) { actions.touch(fingerMove(0, $0)) }
     }
 }
 

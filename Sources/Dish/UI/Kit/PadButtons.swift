@@ -53,8 +53,8 @@ struct FaceButton: View {
 
     @ViewBuilder private var glyph: some View {
         switch state.glyph {
-        case let .letter(letter): Text(letter).font(DishFont.padFace)
-        case let .symbol(name): Image(systemName: name).font(DishFont.padFace)
+        case let .letter(letter): Text(letter).font(DishFont.padFace).lineLimit(1).minimumScaleFactor(0.65)
+        case let .symbol(name): Image(systemName: name).font(DishFont.padFace).imageScale(.small)
         }
     }
 
@@ -73,6 +73,7 @@ enum RoundPadFace: Equatable {
 /// A small round control: L3, R3 and the centre's View, Guide and Menu.
 struct RoundPadButton: View {
     let face: RoundPadFace
+    var size: CGFloat = DishSize.padRound
     let onChange: (Bool) -> Void
 
     @State private var held = false
@@ -83,14 +84,14 @@ struct RoundPadButton: View {
             Circle().stroke(held ? DishTheme.primary : DishTheme.outline, lineWidth: DishSize.padStroke)
             content.foregroundStyle(held ? DishTheme.primary : DishTheme.muted)
         }
-        .frame(width: DishSize.padRound, height: DishSize.padRound)
+        .frame(width: size, height: size)
         .onHold(Circle(), hold)
     }
 
     @ViewBuilder private var content: some View {
         switch face {
-        case let .label(text): Text(text).font(DishFont.padSmall)
-        case let .symbol(name): Image(systemName: name).font(DishFont.headline)
+        case let .label(text): Text(text).font(DishFont.padSmall).lineLimit(1).minimumScaleFactor(0.7)
+        case let .symbol(name): Image(systemName: name).font(DishFont.headline).imageScale(.small)
         }
     }
 
@@ -103,6 +104,8 @@ struct RoundPadButton: View {
 /// A shoulder button along the top edge: a capsule with its name.
 struct ShoulderButton: View {
     let title: String
+    var width: CGFloat = DishSize.padShoulderWidth
+    var height: CGFloat = DishSize.padShoulderHeight
     let onChange: (Bool) -> Void
 
     @State private var held = false
@@ -110,8 +113,10 @@ struct ShoulderButton: View {
     var body: some View {
         Text(title)
             .font(DishFont.padLabel)
+            .lineLimit(1)
+            .minimumScaleFactor(0.7)
             .foregroundStyle(held ? DishTheme.primary : DishTheme.onSurface)
-            .frame(width: DishSize.padShoulderWidth, height: DishSize.padShoulderHeight)
+            .frame(width: width, height: height)
             .background(Capsule().fill(held ? DishTheme.primaryFill : DishTheme.surfaceDim))
             .overlay(Capsule().stroke(held ? DishTheme.primary : DishTheme.outline, lineWidth: DishSize.padStroke))
             .onHold(Capsule(), hold)

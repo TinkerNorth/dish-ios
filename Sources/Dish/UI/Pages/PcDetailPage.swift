@@ -66,7 +66,7 @@ struct PcDetailPageBody: View {
         }
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
-        .background(DishTheme.background)
+        .readingColumn()
         .navigationTitle(state.title)
         .navigationBarTitleDisplayMode(.inline)
     }
@@ -112,10 +112,7 @@ private struct PcSections: View {
         .listRowBackground(DishTheme.surface)
         if let carries = state.carries {
             Section {
-                HStack(alignment: .top, spacing: DishSpace.s8) {
-                    CarryColumnView(column: carries.sends)
-                    CarryColumnView(column: carries.getsBack)
-                }
+                CarryColumnsView(sends: carries.sends, getsBack: carries.getsBack)
             } header: {
                 SectionEyebrow(title: carries.title, color: DishTheme.muted)
             }

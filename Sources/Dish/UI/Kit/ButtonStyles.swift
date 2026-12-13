@@ -24,13 +24,6 @@ struct PressStyle<Surface: Shape>: ButtonStyle {
     }
 }
 
-extension ButtonStyle where Self == PressStyle<RoundedRectangle> {
-    /// A tile that stands on its own: the action strip's.
-    static var tile: PressStyle<RoundedRectangle> {
-        PressStyle(surface: RoundedRectangle(cornerRadius: DishSize.actionTileCorner))
-    }
-}
-
 extension ButtonStyle where Self == PressStyle<Capsule> {
     /// A capsule that stands on its own: Add a controller.
     static var capsule: PressStyle<Capsule> {
@@ -121,6 +114,7 @@ struct DishCardActionStyle: ButtonStyle {
             .font(DishFont.headline)
             .foregroundStyle(ink)
             .padding(.horizontal, DishSpace.s8)
+            .padding(.vertical, DishSpace.s4)
             .frame(maxWidth: .infinity, minHeight: DishSize.cardActionHeight)
             .background(Capsule().fill(fill))
             .overlay(Capsule().fill(DishTheme.pressWash).opacity(layerOpacity(shown: configuration.isPressed)))

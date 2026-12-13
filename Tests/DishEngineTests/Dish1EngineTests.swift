@@ -154,11 +154,32 @@ final class Dish1EngineTests: XCTestCase {
 
         let arrange = PadArrangeStore(defaults: suite)
         let custom = PadClusterLayout(offsetX: 25.0, offsetY: -10.0, scale: 1.2, visible: false)
+        let uprightCustom = PadClusterLayout(offsetX: -12.0, offsetY: 18.0, scale: 0.9, visible: true)
         arrange.update(skin: .dualSense, orientation: .landscape, cluster: .dpad) { $0 = custom }
+        arrange.update(skin: .dualSense, orientation: .upright, cluster: .dpad) { $0 = uprightCustom }
         XCTAssertEqual(arrange.arrangement(skin: .dualSense, orientation: .landscape).layout(for: .dpad), custom)
-        XCTAssertEqual(arrange.arrangement(skin: .dualSense, orientation: .upright).layout(for: .dpad), .default)
+        XCTAssertEqual(arrange.arrangement(skin: .dualSense, orientation: .upright).layout(for: .dpad), uprightCustom)
+
+        let reloaded = PadArrangeStore(defaults: suite)
+        XCTAssertEqual(reloaded.arrangement(skin: .dualSense, orientation: .landscape).layout(for: .dpad), custom)
+        XCTAssertEqual(reloaded.arrangement(skin: .dualSense, orientation: .upright).layout(for: .dpad), uprightCustom)
+
         arrange.reset(skin: .dualSense, orientation: .landscape)
         XCTAssertEqual(arrange.arrangement(skin: .dualSense, orientation: .landscape).layout(for: .dpad), .default)
+        XCTAssertEqual(arrange.arrangement(skin: .dualSense, orientation: .upright).layout(for: .dpad), uprightCustom)
+    }
+
+    @MainActor
+    func testPadArrangeStoreMigratesLegacyFlatSkinKeysToLandscapeWithoutAffectingUpright() throws {
+        let suite = UserDefaults(suiteName: "dish.test.legacy.\(UUID().uuidString)")
+        let legacyOffset = PadClusterLayout(offsetX: 16.0, offsetY: 8.0, scale: 1.1, visible: true)
+        let legacyMap = [PadSkin.xbox.rawValue: PadSkinArrangement(clusters: [.leftStick: legacyOffset])]
+        let encoded = try JSONEncoder().encode(legacyMap)
+        suite?.set(encoded, forKey: "pad_arrange_layouts_v1")
+
+        let store = PadArrangeStore(defaults: suite)
+        XCTAssertEqual(store.arrangement(skin: .xbox, orientation: .landscape).layout(for: .leftStick), legacyOffset)
+        XCTAssertEqual(store.arrangement(skin: .xbox, orientation: .upright).layout(for: .leftStick), .default)
     }
 
     @MainActor

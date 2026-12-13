@@ -253,8 +253,9 @@ enum DishSize {
     static let mouseCorner: CGFloat = 28
     /// The ring under the finger on the mouse pad.
     static let pointerRing: CGFloat = 40
-    /// The dim's session card's corner.
+    /// The dim's session card's corner and max width (`440 pt`).
     static let dimCardCorner: CGFloat = 20
+    static let dimCardMaxWidth: CGFloat = 440
     /// A PIN cell, and its corner.
     static let pinCell: CGFloat = 56
     static let pinCellCorner: CGFloat = 12
@@ -273,14 +274,21 @@ enum DishSize {
     /// Adaptive slot meter bar height and corner (`6 pt` height, `2 pt` corner).
     static let slotMeterHeight: CGFloat = 6
     static let slotMeterCorner: CGFloat = DishTokens.DishRadius.bar
-    /// Minimum column width for the iPad 2-column Home grid.
+    /// Minimum column width for centered modal overlay cards (`360 pt`).
     static let iPadHomeColumn: CGFloat = 360
+    /// D-80 Law 1: content-space fluid card column floor (`328 pt`).
+    static let cardMinWidth: CGFloat = DishTokens.DishLayout.cardMinWidth
+    /// D-80 Law 5: single-column reading and form cap (`680 pt`).
+    static let contentMaxReading: CGFloat = DishTokens.DishLayout.contentMaxReading
+    /// D-80 Law 5: multi-column grid cap (`1440 pt`).
+    static let contentMaxGrid: CGFloat = DishTokens.DishLayout.contentMaxGrid
+    /// D-80 Law 4: modal sheet and toast width cap (`560 pt`).
+    static let sheetMaxWidth: CGFloat = DishTokens.DishLayout.sheetMaxWidth
+    /// D-80 Law 2: bounded height cap for expanded multi-PC session lists.
+    static let sessionMultiMaxHeightCompact: CGFloat = 110
+    static let sessionMultiMaxHeight: CGFloat = 240
     /// Corner radius for banners, callouts and toasts.
     static let bannerCorner: CGFloat = DishTokens.DishRadius.tile
-    /// The corner of a tile on a row's action strip, and the glyph's height,
-    /// which holds the words of every tile on one line.
-    static let actionTileCorner: CGFloat = 12
-    static let actionTileSymbol: CGFloat = DishTokens.DishSize.glyphLg
     /// The gamepad on an iPad on its side: a stick's base and thumb, a face
     /// button, a d-pad arm and a trigger rail.
     static let padStickRegular: CGFloat = 200
@@ -308,8 +316,9 @@ enum DishSpace {
     static let s6: CGFloat = DishTokens.DishSpace.s6
     static let s8: CGFloat = DishTokens.DishSpace.s8
     static let s12: CGFloat = DishTokens.DishSpace.s12
-    /// A page's inset from the screen's edges.
+    /// A page's inset from the screen's edges (`16 pt` compact, `24 pt` medium+).
     static let page: CGFloat = DishTokens.DishSpace.pageInset
+    static let pageMedium: CGFloat = DishTokens.DishSpace.pageInsetMedium
     /// A card's inner padding.
     static let cardInset: CGFloat = DishTokens.DishSpace.cardInset
     /// Spacing between stacked cards.
@@ -339,5 +348,15 @@ struct StatusDot: View {
         Circle()
             .fill(color)
             .frame(width: DishSize.statusDot, height: DishSize.statusDot)
+    }
+}
+
+extension View {
+    /// D-80 Law 5: caps single-column reading and form screens at
+    /// `DishSize.contentMaxReading` (`680 pt`), centered on wider viewports.
+    func readingColumn() -> some View {
+        frame(maxWidth: DishSize.contentMaxReading)
+            .frame(maxWidth: .infinity)
+            .background(DishTheme.background)
     }
 }

@@ -363,6 +363,10 @@ extension L10n {
         catalog.text("Left stick")
     }
 
+    var clusterLeftClickStick: String {
+        catalog.text("L3 stick")
+    }
+
     var clusterDpad: String {
         catalog.text("D-pad")
     }
@@ -373,6 +377,10 @@ extension L10n {
 
     var clusterRightStick: String {
         catalog.text("Right stick")
+    }
+
+    var clusterRightClickStick: String {
+        catalog.text("R3 stick")
     }
 
     var clusterShoulders: String {

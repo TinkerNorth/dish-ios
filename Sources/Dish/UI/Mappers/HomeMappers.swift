@@ -4,11 +4,14 @@
 import DishEngine
 import SwiftUI
 
-/// Dish 1.0 Home tab state (D-62, D-63): 2-column fluid grid on regular iPad
-/// widths, single column on compact phones, with live NWPathMonitor banner.
+/// Dish 1.0 Home tab state (D-62, D-63, D-80): explicit 2-column fluid grid
+/// gated by the Content-Space Grid Law (`availableWidth >= 2 * 328 + 12 = 668 pt`),
+/// compact inline navigation title below 480 pt height, and live NWPathMonitor banner.
 struct HomePageState: Equatable {
     let title: String
     let twoColumns: Bool
+    let pageInset: CGFloat
+    let titleDisplayMode: NavigationBarItem.TitleDisplayMode
     let networkBanner: NetworkBannerState?
     let denied: NetworkDeniedState?
     let controllersTitle: String
@@ -20,6 +23,30 @@ struct HomePageState: Equatable {
     let emptyPCs: EmptyPcCardState?
     let addControllerTitle: String
     let addPCTitle: String
+}
+
+/// Minimum clear content canvas width for 2 fluid cards side by side (D-80 Law 1):
+/// `2 * cardMinWidth (328) + cardGap (12) = 668 pt`.
+let twoColumnMinContentWidth: CGFloat = DishSize.cardMinWidth * 2 + DishSpace.cardGap
+
+/// D-80 Law 1: Content-Space Grid Law.
+func gridColumnCount(availableCanvasWidth: CGFloat, maxColumns: Int = 2) -> Int {
+    guard maxColumns > 1 else { return 1 }
+    let stride = DishSize.cardMinWidth + DishSpace.cardGap
+    let raw = Int(floor((availableCanvasWidth + DishSpace.cardGap) / stride))
+    return max(1, min(maxColumns, raw))
+}
+
+func homeUsesTwoColumns(containerWidth: CGFloat, pageInset: CGFloat) -> Bool {
+    let available = min(containerWidth, DishSize.contentMaxGrid) - pageInset * 2
+    return gridColumnCount(availableCanvasWidth: available, maxColumns: 2) >= 2
+}
+
+/// Resolves Home's live column mode from the measured ScrollView width so opening
+/// the iPad sidebar drops cleanly to 1 column instead of crushing cards.
+func homeResolvedTwoColumns(measuredWidth: CGFloat, fallback: Bool, pageInset: CGFloat) -> Bool {
+    guard measuredWidth > 0 else { return fallback }
+    return homeUsesTwoColumns(containerWidth: measuredWidth, pageInset: pageInset)
 }
 
 func homePageState(
@@ -48,9 +75,12 @@ func homePageState(
     } else {
         nil
     }
+    let pageInset = window.pageInset
     return HomePageState(
         title: tabTitle(.home, words: words),
-        twoColumns: window.width == .regular,
+        twoColumns: homeUsesTwoColumns(containerWidth: window.widthPoints, pageInset: pageInset),
+        pageInset: pageInset,
+        titleDisplayMode: rootTitleDisplayMode(compactHeight: window.isCompactHeight),
         networkBanner: networkBannerState(connections.networkPath, words: words),
         denied: denied,
         controllersTitle: words.controllers,

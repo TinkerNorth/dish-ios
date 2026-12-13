@@ -104,99 +104,6 @@ struct TouchpadCoverState: Equatable {
     let hint: String
 }
 
-/// The gamepad's measures: scaled safely so iPad mini 744 pt never overflows.
-struct PadMetrics: Equatable {
-    let stick: CGFloat
-    let stickThumb: CGFloat
-    let clickStick: CGFloat
-    let clickStickThumb: CGFloat
-    let face: CGFloat
-    let dpadKey: CGFloat
-    let rail: CGFloat
-    let trackpad: CGSize
-
-    /// The touchpad's two click zones: half a stick tall.
-    var clickZone: CGFloat {
-        stick / 2
-    }
-
-    /// The phone's, from the boards.
-    static let compact = PadMetrics(
-        stick: DishSize.padStick,
-        stickThumb: DishSize.padStickThumb,
-        clickStick: DishSize.padClickStick,
-        clickStickThumb: DishSize.padClickStickThumb,
-        face: DishSize.padFace,
-        dpadKey: DishSize.padDpadKey,
-        rail: DishSize.padRail,
-        trackpad: CGSize(width: DishSize.padTrackpadWidth, height: DishSize.padTrackpadHeight)
-    )
-
-    /// An iPad's on its side (>= 900 pt wide), which has the room both ways.
-    static let regular = PadMetrics(
-        stick: DishSize.padStickRegular,
-        stickThumb: DishSize.padStickThumbRegular,
-        clickStick: DishSize.padClickStickRegular,
-        clickStickThumb: DishSize.padClickStickThumbRegular,
-        face: DishSize.padFaceRegular,
-        dpadKey: DishSize.padDpadKeyRegular,
-        rail: DishSize.padRailRegular,
-        trackpad: CGSize(width: DishSize.padTrackpadWidthRegular, height: DishSize.padTrackpadHeightRegular)
-    )
-
-    /// Uniformly scales metrics down for narrow windows like iPad mini 744 pt.
-    func scaled(by factor: CGFloat) -> PadMetrics {
-        PadMetrics(
-            stick: (stick * factor).rounded(),
-            stickThumb: (stickThumb * factor).rounded(),
-            clickStick: (clickStick * factor).rounded(),
-            clickStickThumb: (clickStickThumb * factor).rounded(),
-            face: (face * factor).rounded(),
-            dpadKey: (dpadKey * factor).rounded(),
-            rail: (rail * factor).rounded(),
-            trackpad: CGSize(width: (trackpad.width * factor).rounded(), height: (trackpad.height * factor).rounded())
-        )
-    }
-}
-
-/// How the gamepad stands in its window: its measures, and the band along
-/// the bottom it keeps its landscape arrangement in when the window is upright.
-struct PadLayout: Equatable {
-    let metrics: PadMetrics
-    /// The band's height; nil fills the window.
-    let band: CGFloat?
-}
-
-/// Minimum landscape width before switching to full regular iPad control sizes
-/// (prevents iPad mini 744 pt and narrow split-view overflow).
-private let regularPadMinWidthPoints: CGFloat = 900
-private let compactSafeWidthPoints: CGFloat = 820
-
-/// On its side the gamepad fills the window, using `.regular` where both size
-/// classes are regular AND width >= 900 pt. Narrower portrait/split windows
-/// (such as iPad mini at 744 pt) scale `.compact` cleanly to prevent overflow.
-func padLayout(_ window: WindowFacts) -> PadLayout {
-    switch window.shape {
-    case .landscape:
-        return PadLayout(metrics: landscapeMetrics(window), band: nil)
-    case .portrait:
-        let scale = window.widthPoints < compactSafeWidthPoints
-            ? max(0.76, min(1.0, window.widthPoints / compactSafeWidthPoints))
-            : 1.0
-        let metrics = scale < 0.99 ? PadMetrics.compact.scaled(by: scale) : PadMetrics.compact
-        return PadLayout(metrics: metrics, band: DishSize.padUprightHeight)
-    }
-}
-
-private func landscapeMetrics(_ window: WindowFacts) -> PadMetrics {
-    switch (window.width, window.height) {
-    case (.regular, .regular) where window.widthPoints >= regularPadMinWidthPoints:
-        .regular
-    case (.regular, .regular), (.compact, _), (_, .compact):
-        .compact
-    }
-}
-
 /// Everything a play cover draws, whichever screen is up.
 struct PlayCoverState: Equatable {
     let screen: PlayScreen
@@ -208,8 +115,9 @@ struct PlayCoverState: Equatable {
     let trackpad: Bool
     let gamepad: GamepadCoverState
     let mouse: MouseCoverState
+    let mouseLayout: MouseSurfaceLayout
     let touchpad: TouchpadCoverState
-    /// How the gamepad stands in the window the scene read.
+    /// How the gamepad stands in the measured play bounds.
     let pad: PadLayout
     /// Per-(skin, orientation) PadArrange state.
     let arrange: PadArrangeState
@@ -230,8 +138,34 @@ enum PlaySymbol {
 }
 
 /// The whole, for a test or a preview that holds one.
-func playCoverState(facts: ShellFacts, screen: PlayScreen, window: WindowFacts, words: L10n = .app) -> PlayCoverState {
-    playCoverState(play: facts.play, session: facts.session, screen: screen, window: window, words: words)
+func playCoverState(
+    facts: ShellFacts,
+    screen: PlayScreen,
+    window: WindowFacts,
+    playSize: CGSize? = nil,
+    words: L10n = .app
+) -> PlayCoverState {
+    playCoverState(play: facts.play, sessions: facts.sessions, screen: screen, window: window, playSize: playSize, words: words)
+}
+
+func playCoverState(
+    play: PlayFacts?,
+    sessions: [SessionFact],
+    lowPower: LowPowerFact = .idle,
+    screen: PlayScreen,
+    window: WindowFacts,
+    playSize: CGSize? = nil,
+    words: L10n = .app
+) -> PlayCoverState {
+    playCoverState(
+        play: play,
+        session: playTargetSession(play: play, sessions: sessions),
+        lowPower: lowPower,
+        screen: screen,
+        window: window,
+        playSize: playSize,
+        words: words
+    )
 }
 
 func playCoverState(
@@ -240,17 +174,23 @@ func playCoverState(
     lowPower: LowPowerFact = .idle,
     screen: PlayScreen,
     window: WindowFacts,
+    playSize: CGSize? = nil,
     words: L10n = .app
 ) -> PlayCoverState {
     let emulateAs = play?.emulateAs ?? InputKind.onScreen.defaultEmulation
     let skin = play?.skin ?? PadSkin(emulatedPad: emulateAs)
+    let hasTrackpad = skin.hasTouchpad || emulateAs.hasTouchpad
+    let gamepad = gamepadCoverState(skin: skin, words: words)
+    let features = PadSkinFeatures(hasTrackpad: hasTrackpad, hasLightbar: gamepad.hasLightbar, hasMicMute: gamepad.hasMicMute)
+    let size = effectivePlaySize(playSize, fallback: window)
+    let pad = padLayout(window, playSize: size, features: features)
     let pointerRefused = play?.pointerRefused == true
     return PlayCoverState(
         screen: screen,
         pill: playPill(session, destination: play?.destination, lowPower: lowPower, words: words),
         back: words.back,
-        trackpad: skin.hasTouchpad || emulateAs.hasTouchpad,
-        gamepad: gamepadCoverState(skin: skin, words: words),
+        trackpad: hasTrackpad,
+        gamepad: gamepad,
         mouse: MouseCoverState(
             symbol: PlaySymbol.mouse,
             eyebrow: words.mouse,
@@ -261,20 +201,25 @@ func playCoverState(
             pointerRefusedTitle: pointerRefused ? words.uipiPointerRefusedTitle : nil,
             pointerRefusedDetail: pointerRefused ? words.uipiPointerRefusedDetail : nil
         ),
+        mouseLayout: mouseSurfaceLayout(for: size),
         touchpad: TouchpadCoverState(
             symbol: PlaySymbol.touchpad,
             eyebrow: words.carriesTouchpad,
             click: words.click,
             hint: words.touchpadHint
         ),
-        pad: padLayout(window),
-        arrange: padArrangeState(play: play, skin: skin, window: window, words: words),
+        pad: pad,
+        arrange: padArrangeState(play: play, skin: skin, orientation: pad.mode.arrangeOrientation, words: words),
         linkLostGuard: playLinkLostState(play: play, words: words)
     )
 }
 
-private func padArrangeState(play: PlayFacts?, skin: PadSkin, window: WindowFacts, words: L10n) -> PadArrangeState {
-    let orientation: PadArrangeOrientation = window.shape == .landscape ? .landscape : .upright
+private func padArrangeState(
+    play: PlayFacts?,
+    skin: PadSkin,
+    orientation: PadArrangeOrientation,
+    words: L10n
+) -> PadArrangeState {
     let arrangement = orientation == .landscape
         ? (play?.landscapeArrangement ?? PadSkinArrangement())
         : (play?.uprightArrangement ?? PadSkinArrangement())
@@ -317,11 +262,11 @@ func padSkinTitle(_ skin: PadSkin, words: L10n = .app) -> String {
 private func clusterTitles(words: L10n) -> [PadCluster: String] {
     [
         .leftStick: words.clusterLeftStick,
-        .leftClickStick: words.clusterLeftStick,
+        .leftClickStick: words.clusterLeftClickStick,
         .dpad: words.clusterDpad,
         .faceButtons: words.clusterFaceButtons,
         .rightStick: words.clusterRightStick,
-        .rightClickStick: words.clusterRightStick,
+        .rightClickStick: words.clusterRightClickStick,
         .shoulders: words.clusterShoulders,
         .triggers: words.clusterTriggers,
         .centerButtons: words.clusterCenter,

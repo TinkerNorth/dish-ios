@@ -34,7 +34,11 @@ struct PadStickControl: View {
 
     @ViewBuilder private var thumbLabel: some View {
         if let label {
-            Text(label).font(DishFont.padSmall).foregroundStyle(touch == nil ? DishTheme.muted : DishTheme.primary)
+            Text(label)
+                .font(DishFont.padSmall)
+                .lineLimit(1)
+                .minimumScaleFactor(0.65)
+                .foregroundStyle(touch == nil ? DishTheme.muted : DishTheme.primary)
         }
     }
 
@@ -62,50 +66,81 @@ struct PadStickControl: View {
     }
 }
 
-/// A trigger rail along a side: its name at the top, filled from the
-/// bottom as far as the finger has pulled it. It reports how far down the
-/// rail the finger is, 0 at the top and 1 at the bottom, and nil on release.
+/// A trigger rail along a side (landscape) or horizontal pill (upright):
+/// reports pull fraction in `0...1`, and nil on release.
 struct TriggerRail: View {
     let title: String
-    /// The rail's breadth; it runs the height it is given.
+    /// The rail's breadth (width).
     let breadth: CGFloat
+    var horizontal = false
+    var height: CGFloat?
     let onPull: (Double?) -> Void
 
     @State private var touch: CGPoint?
 
     var body: some View {
         GeometryReader { geometry in
-            ZStack(alignment: .bottom) {
+            ZStack(alignment: horizontal ? .leading : .bottom) {
                 Capsule().fill(DishTheme.surface)
-                Rectangle()
-                    .fill(DishTheme.primaryFill)
-                    .frame(height: geometry.size.height * fill(height: geometry.size.height))
-                Capsule().stroke(touch == nil ? DishTheme.outline : DishTheme.primary, lineWidth: DishSize.padStroke)
-                VStack {
-                    Text(title).font(DishFont.padLabel).foregroundStyle(DishTheme.onSurface).padding(.top, DishSpace.s8)
-                    Spacer()
+                if horizontal {
+                    Rectangle()
+                        .fill(DishTheme.primaryFill)
+                        .frame(width: geometry.size.width * fillFraction(in: geometry.size))
+                } else {
+                    Rectangle()
+                        .fill(DishTheme.primaryFill)
+                        .frame(height: geometry.size.height * fillFraction(in: geometry.size))
                 }
+                Capsule().stroke(touch == nil ? DishTheme.outline : DishTheme.primary, lineWidth: DishSize.padStroke)
+                railTitle
             }
             .clipShape(Capsule())
-            .onFingers(Capsule()) { pull(leadFinger($0.fingers)?.location, height: $0.size.height) }
+            .onFingers(Capsule()) { pull(leadFinger($0.fingers)?.location, in: $0.size) }
         }
-        .frame(width: breadth)
+        .frame(width: breadth, height: height)
     }
 
-    private func railY(_ location: CGPoint?, height: CGFloat) -> Double? {
-        location.map { Double($0.y / max(height, 1)) }
+    @ViewBuilder private var railTitle: some View {
+        if horizontal {
+            Text(title)
+                .font(DishFont.padLabel)
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+                .foregroundStyle(DishTheme.onSurface)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            VStack {
+                Text(title)
+                    .font(DishFont.padLabel)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                    .foregroundStyle(DishTheme.onSurface)
+                    .padding(.top, DishSpace.s6)
+                Spacer()
+            }
+            .frame(maxWidth: .infinity)
+        }
     }
 
-    /// The lead finger's place down the rail, once per change.
-    private func pull(_ location: CGPoint?, height: CGFloat) {
+    private func pullValue(_ location: CGPoint?, in size: CGSize) -> Double? {
+        guard let location else { return nil }
+        if horizontal {
+            let fraction = Double(location.x / max(size.width, 1))
+            return min(max(1 - fraction, 0), 1)
+        }
+        return Double(location.y / max(size.height, 1))
+    }
+
+    /// The lead finger's place along the rail, once per change.
+    private func pull(_ location: CGPoint?, in size: CGSize) {
         guard location != touch else { return }
         touch = location
-        onPull(railY(location, height: height))
+        onPull(pullValue(location, in: size))
     }
 
-    /// How much of the rail reads pulled: up to the finger, clamped.
-    private func fill(height: CGFloat) -> CGFloat {
-        guard let pulled = railY(touch, height: height) else { return 0 }
+    /// How much of the rail reads pulled, clamped to `0...1`.
+    private func fillFraction(in size: CGSize) -> CGFloat {
+        guard let pulled = pullValue(touch, in: size) else { return 0 }
         return CGFloat(min(max(1 - pulled, 0), 1))
     }
 }

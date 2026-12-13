@@ -30,6 +30,7 @@ struct SettingsPage: View {
     @Environment(NavigationStore.self) private var navigation
     @Environment(\.appVersion) private var appVersion
     @Environment(\.openURL) private var openURL
+    @Environment(\.windowFacts) private var window
 
     var body: some View {
         SettingsPageBody(
@@ -40,6 +41,7 @@ struct SettingsPage: View {
                 controllerDb: model.controllerDbFacts.status,
                 appVersion: appVersion
             ),
+            titleDisplayMode: rootTitleDisplayMode(compactHeight: window.isCompactHeight),
             actions: SettingsActions(
                 editDeviceName: editDeviceName,
                 openGuide: openGuide,
@@ -93,6 +95,7 @@ struct SettingsPage: View {
 /// 8 Diagnostics and support, 9 About and Support Dish (Support Dish LAST).
 struct SettingsPageBody: View {
     let state: SettingsPageState
+    var titleDisplayMode: NavigationBarItem.TitleDisplayMode = .large
     let actions: SettingsActions
 
     var body: some View {
@@ -113,9 +116,9 @@ struct SettingsPageBody: View {
         }
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
-        .background(DishTheme.background)
+        .readingColumn()
         .navigationTitle(state.title)
-        .navigationBarTitleDisplayMode(.large)
+        .navigationBarTitleDisplayMode(titleDisplayMode)
     }
 }
 

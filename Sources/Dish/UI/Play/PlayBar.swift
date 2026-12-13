@@ -42,6 +42,7 @@ struct PlayActions {
 /// It closes the screen and keeps the on-screen controller's binding.
 struct PlayBackButton: View {
     let title: String
+    var size: CGFloat = DishSize.padRound
     let action: @MainActor () -> Void
 
     var body: some View {
@@ -49,7 +50,7 @@ struct PlayBackButton: View {
             Image(systemName: DishSymbol.back)
                 .font(DishFont.headline)
                 .foregroundStyle(DishTheme.onSurface)
-                .frame(width: DishSize.padRound, height: DishSize.padRound)
+                .frame(width: size, height: size)
                 .background(Circle().fill(DishTheme.surface))
                 .overlay(Circle().stroke(DishTheme.outline, lineWidth: DishSize.padStroke))
         }
@@ -64,9 +65,11 @@ struct PlayEyebrow: View {
     let title: String
 
     var body: some View {
-        HStack(spacing: DishSpace.s4) {
+        HStack(spacing: DishSpace.s3) {
             Image(systemName: symbol).font(DishFont.headline).foregroundStyle(DishTheme.primary)
             SectionEyebrow(title: title, color: DishTheme.primary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
         }
         .accessibilityElement(children: .combine)
     }

@@ -20,9 +20,9 @@ struct DimCardState: Equatable {
     let pads: [DimPadRow]
 }
 
-/// C5, the burn-in-safe OLED low-power dim (D-73): true `#000000` canvas,
-/// warm `#8F8A80` foreground, Halton(2, 3) drift every 2000 ms, and 10 s wake
-/// hint fade-out.
+/// C5, the burn-in-safe OLED low-power dim (D-73, D-80): true `#000000` canvas,
+/// warm `#8F8A80` foreground, Halton(2, 3) drift every 2000 ms, 10 s wake hint
+/// fade-out, multi-PC session summary, and compact landscape arrangement.
 struct DimCoverState: Equatable {
     let eyebrow: String
     let clock: String
@@ -33,18 +33,20 @@ struct DimCoverState: Equatable {
     let driftX: CGFloat
     let driftY: CGFloat
     let wakeHintOpacity: Double
+    let compactHeight: Bool
 }
 
 /// Safe screen-space drift travel in points (Halton(2, 3) normalized ±1 -> ±16 pt).
 private let dimDriftAmplitudePt: CGFloat = 16
 
 /// The whole, for a test or a preview that holds one.
-func dimCoverState(facts: ShellFacts, words: L10n = .app) -> DimCoverState {
+func dimCoverState(facts: ShellFacts, compactHeight: Bool = false, words: L10n = .app) -> DimCoverState {
     dimCoverState(
-        session: facts.session,
+        sessions: facts.sessions,
         controllers: facts.controllers,
         now: facts.now,
         drift: facts.dimDrift,
+        compactHeight: compactHeight,
         words: words
     )
 }
@@ -54,17 +56,37 @@ func dimCoverState(
     controllers: [ControllerFact],
     now: Date,
     drift: DimDriftFact = .initial,
+    compactHeight: Bool = false,
+    words: L10n = .app
+) -> DimCoverState {
+    dimCoverState(
+        sessions: session.map { [$0] } ?? [],
+        controllers: controllers,
+        now: now,
+        drift: drift,
+        compactHeight: compactHeight,
+        words: words
+    )
+}
+
+func dimCoverState(
+    sessions: [SessionFact],
+    controllers: [ControllerFact],
+    now: Date,
+    drift: DimDriftFact = .initial,
+    compactHeight: Bool = false,
     words: L10n = .app
 ) -> DimCoverState {
     DimCoverState(
         eyebrow: words.lowPower,
         clock: dimClock(now),
-        card: dimCard(session, controllers: controllers, words: words),
+        card: dimCard(sessions, controllers: controllers, words: words),
         wake: words.tapToWake,
         footnote: words.dimFootnote,
         driftX: CGFloat(drift.offsetX) * dimDriftAmplitudePt,
         driftY: CGFloat(drift.offsetY) * dimDriftAmplitudePt,
-        wakeHintOpacity: drift.wakeHintOpacity
+        wakeHintOpacity: drift.wakeHintOpacity,
+        compactHeight: compactHeight
     )
 }
 
@@ -73,10 +95,10 @@ func dimClock(_ now: Date) -> String {
     now.formatted(date: .omitted, time: .shortened)
 }
 
-/// The card carries the accessory's own line in OLED-safe warm monochrome `dimText`
-/// (zero cyan/blue chrome, D-73).
-private func dimCard(_ session: SessionFact?, controllers: [ControllerFact], words: L10n) -> DimCardState? {
-    guard let bar = sessionBarState(session, words: words) else { return nil }
+/// The card carries the accessory's own line (single or multi-PC) in OLED-safe
+/// warm monochrome `dimText` (zero cyan/blue chrome, D-73).
+private func dimCard(_ sessions: [SessionFact], controllers: [ControllerFact], words: L10n) -> DimCardState? {
+    guard let bar = sessionBarState(sessions: sessions, words: words) else { return nil }
     let pads = controllers.compactMap { dimPadRow($0, words: words) }
     switch bar {
     case let .streaming(pcName, line, _, _, _, _):
@@ -86,7 +108,8 @@ private func dimCard(_ session: SessionFact?, controllers: [ControllerFact], wor
     case let .reconnecting(pcName, line):
         return DimCardState(pcName: pcName, line: line, dot: DishTheme.dimText, lineColor: DishTheme.dimText, pads: pads)
     case let .multi(multi):
-        return DimCardState(pcName: multi.title, line: multi.line, dot: DishTheme.dimText, lineColor: DishTheme.dimText, pads: pads)
+        let color = multi.hasProblems ? DishTheme.error : DishTheme.dimText
+        return DimCardState(pcName: multi.title, line: multi.line, dot: color, lineColor: color, pads: pads)
     }
 }
 

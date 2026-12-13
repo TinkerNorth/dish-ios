@@ -4,8 +4,10 @@
 import DishEngine
 import SwiftUI
 
-/// Add a PC by address: single unified `host[:port]` field (IPv4, DNS/mDNS,
-/// bracketed IPv6) with bare-IPv6 guidance and collapsed Advanced UDP port.
+/// Add a PC by address (D-68, D-80): single unified `host[:port]` field (IPv4,
+/// DNS/mDNS, bracketed IPv6), collapsed Advanced UDP port, toolbar Connect
+/// always reachable above the keyboard, interactive keyboard dismiss, and
+/// explicit `.numberPad` Done button.
 struct AddByAddressSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(NavigationStore.self) private var navigation
@@ -41,6 +43,11 @@ struct AddByAddressSheet: View {
 }
 
 struct AddByAddressSheetBody: View {
+    private enum Field {
+        case host
+        case udpPort
+    }
+
     let state: AddByAddressSheetState
     @Binding var draft: String
     @Binding var udpPortDraft: String
@@ -48,6 +55,7 @@ struct AddByAddressSheetBody: View {
     let cancel: @MainActor () -> Void
 
     @State private var advancedExpanded = false
+    @FocusState private var focusedField: Field?
 
     var body: some View {
         NavigationStack {
@@ -60,6 +68,7 @@ struct AddByAddressSheetBody: View {
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .submitLabel(.go)
+                        .focused($focusedField, equals: .host)
                         .onSubmit(connect)
                     DisclosureGroup(state.advancedTitle, isExpanded: $advancedExpanded) {
                         LabeledContent(state.udpPortTitle) {
@@ -67,6 +76,7 @@ struct AddByAddressSheetBody: View {
                                 .font(DishFont.mono)
                                 .multilineTextAlignment(.trailing)
                                 .keyboardType(.numberPad)
+                                .focused($focusedField, equals: .udpPort)
                         }
                     }
                     .foregroundStyle(DishTheme.onSurface)
@@ -76,22 +86,12 @@ struct AddByAddressSheetBody: View {
                     AddressNotes(footnote: state.footnote, error: state.error)
                 }
                 .listRowBackground(DishTheme.surface)
-                Section {
-                    RowButton(action: connect) {
-                        HStack(spacing: DishSpace.s4) {
-                            if state.connecting {
-                                ProgressView().controlSize(.small)
-                            }
-                            Text(state.connect).font(DishFont.headline).foregroundStyle(DishTheme.primary)
-                        }
-                        .frame(maxWidth: .infinity)
-                    }
-                    .disabled(!state.connectEnabled)
-                }
-                .listRowBackground(DishTheme.surface)
             }
             .listStyle(.insetGrouped)
             .scrollContentBackground(.hidden)
+            .scrollDismissesKeyboard(.interactively)
+            .frame(maxWidth: DishSize.sheetMaxWidth)
+            .frame(maxWidth: .infinity)
             .background(DishTheme.background)
             .navigationTitle(state.title)
             .navigationBarTitleDisplayMode(.inline)
@@ -99,8 +99,27 @@ struct AddByAddressSheetBody: View {
                 ToolbarItem(placement: .topBarLeading) {
                     Button(state.cancel, action: cancel)
                 }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(action: connect) {
+                        if state.connecting {
+                            ProgressView().controlSize(.small)
+                        } else {
+                            Text(state.connect)
+                        }
+                    }
+                    .disabled(!state.connectEnabled)
+                    .accessibilityLabel(Text(state.connect))
+                }
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button(state.done, action: dismissKeyboard)
+                }
             }
         }
+    }
+
+    private func dismissKeyboard() {
+        focusedField = nil
     }
 }
 

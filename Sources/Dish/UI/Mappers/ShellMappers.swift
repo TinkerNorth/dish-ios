@@ -347,7 +347,7 @@ private func sessionEntry(_ session: SessionFact, words: L10n) -> SessionBarEntr
     }
 }
 
-// MARK: - A tab's list beside its page, on a regular width
+// MARK: - A tab's list beside its page, on a regular 2D viewport (D-80)
 
 /// How a tab is drawn: one stack, or its list beside the page it opens.
 enum TabLayout: Equatable {
@@ -355,13 +355,34 @@ enum TabLayout: Equatable {
     case split
 }
 
-/// On a regular width (an iPad), Controllers and Connections draw the list
-/// beside the detail page; Home uses a 2-column fluid grid inside a stack;
-/// Settings and every tab on a compact width keep their stack.
-func tabLayout(_ tab: Tab, width: SizeClass) -> TabLayout {
-    switch (tab, width) {
-    case (.controllers, .regular), (.connections, .regular): .split
-    case (.home, _), (.settings, _), (_, .compact): .stack
+/// D-80 Law 2: two-pane `NavigationSplitView` master-detail requires BOTH a
+/// regular width AND non-compact height (`height == .regular` and
+/// `>= windowHeightCompact`), keeping landscape phones (including Pro Max
+/// `932 × 430`) and short split views in single-pane push stacks.
+func tabLayout(_ tab: Tab, window: WindowFacts) -> TabLayout {
+    guard window.width == .regular, !window.isCompactHeight else { return .stack }
+    return tabLayout(tab, width: window.width, height: window.height)
+}
+
+func tabLayout(_ tab: Tab, width: SizeClass, height: SizeClass = .regular) -> TabLayout {
+    switch (tab, width, height) {
+    case (.controllers, .regular, .regular), (.connections, .regular, .regular): .split
+    case (.home, _, _), (.settings, _, _), (_, .compact, _), (_, _, .compact): .stack
+    }
+}
+
+/// D-80 Law 2: root tabs switch to inline titles in `CompactHeight` (`< 480 pt`)
+/// so top + bottom chrome stays within the 28% budget.
+func rootTitleDisplayMode(compactHeight: Bool) -> NavigationBarItem.TitleDisplayMode {
+    compactHeight ? .inline : .large
+}
+
+/// Split sidebars stay `16 pt` so 360 pt iPad columns preserve the 328 pt card
+/// floor; full-width stacks on medium+ widths adopt `DishSpace.pageMedium` (`24 pt`).
+func tabPageInset(layout: TabLayout, window: WindowFacts) -> CGFloat {
+    switch layout {
+    case .split: DishSpace.page
+    case .stack: window.pageInset
     }
 }
 

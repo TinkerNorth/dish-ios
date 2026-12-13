@@ -58,6 +58,18 @@ struct PairCardState: Equatable {
     let cancel: String
 }
 
+/// D-80 Law 4: side-by-side 2-column (`Path A | Path B`) in phone landscape
+/// (`CompactHeight && WidthClass >= MediumWidth`).
+func pairUsesSideBySide(_ window: WindowFacts) -> Bool {
+    window.isCompactHeight && window.widthClass >= .medium
+}
+
+/// Auto-focuses the PIN `.numberPad` in portrait / tablet heights, while leaving
+/// both paths unobstructed on initial open in `CompactHeight` landscape.
+func pairAutoFocusesPin(_ window: WindowFacts) -> Bool {
+    !window.isCompactHeight
+}
+
 /// The pair sheet for one PC: its card, or nothing once the attempt ended
 /// and the sheet is lowering.
 enum PairSheetState: Equatable {

@@ -75,4 +75,14 @@ final class DimMappersTests: XCTestCase {
             DimPadRow(id: "xbox", name: "Xbox Wireless", battery: "41%")
         ])
     }
+
+    func testMultiPcSessionsActivateMultiBranchAndCompactHeightFlag() {
+        let pcA = SessionFact(id: "a", pcName: "Living Room PC", pads: 2, latencyMs: 4, phase: .streaming)
+        let pcB = SessionFact(id: "b", pcName: "Office PC", pads: 1, latencyMs: 7, phase: .streaming)
+        let state = dimCoverState(sessions: [pcA, pcB], controllers: [], now: FactsFixture.now, compactHeight: true)
+        XCTAssertTrue(state.compactHeight)
+        XCTAssertEqual(state.card?.pcName, "2 PCs")
+        XCTAssertEqual(state.card?.line, "Streaming · 3 pads · 7 ms")
+        XCTAssertEqual(state.card?.dot, DishTheme.dimText)
+    }
 }

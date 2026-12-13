@@ -22,7 +22,7 @@ package final class PadArrangeStore {
         if let data = defaults?.data(forKey: Self.layoutsKey),
            let decoded = try? JSONDecoder().decode([String: PadSkinArrangement].self, from: data)
         {
-            layouts = decoded
+            layouts = Self.migrateLegacyKeys(decoded)
         } else {
             layouts = [:]
         }
@@ -67,5 +67,21 @@ package final class PadArrangeStore {
 
     private static func slotKey(skin: PadSkin, orientation: PadArrangeOrientation) -> String {
         "\(skin.rawValue):\(orientation.rawValue)"
+    }
+
+    /// Migrates pre-orientation flat skin keys (e.g. `"xbox"`) into explicit
+    /// `":landscape"` slots without overwriting newer orientation-keyed entries.
+    private static func migrateLegacyKeys(_ decoded: [String: PadSkinArrangement]) -> [String: PadSkinArrangement] {
+        var result: [String: PadSkinArrangement] = [:]
+        for (key, value) in decoded where key.contains(":") {
+            result[key] = value
+        }
+        for (key, value) in decoded where !key.contains(":") {
+            let landscapeKey = "\(key):\(PadArrangeOrientation.landscape.rawValue)"
+            if result[landscapeKey] == nil {
+                result[landscapeKey] = value
+            }
+        }
+        return result
     }
 }

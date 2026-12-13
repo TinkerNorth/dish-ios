@@ -13,14 +13,27 @@ struct SessionBar: View {
     var reconnectSession: ((String) -> Void)?
     var openMouse: ((String) -> Void)?
     var dimHint: HintState?
+    var isCompactHeight = false
 
     @Environment(\.tabViewBottomAccessoryPlacement) private var placement
     @State private var multiExpanded = false
 
+    private var showsInline: Bool {
+        placement == .inline || isCompactHeight
+    }
+
     var body: some View {
-        switch placement {
-        case .some(.inline): SessionBarInline(state: state)
-        default: expanded
+        Group {
+            if showsInline {
+                SessionBarInline(state: state)
+            } else {
+                expanded
+            }
+        }
+        .onChange(of: showsInline) { _, inline in
+            if inline {
+                multiExpanded = false
+            }
         }
     }
 
@@ -97,12 +110,15 @@ struct SessionBar: View {
                 .hint(dimHint)
             }
             if multiExpanded {
-                VStack(alignment: .leading, spacing: DishSpace.s3) {
-                    ForEach(multi.entries) { entry in
-                        multiEntryRow(entry)
+                ScrollView {
+                    VStack(alignment: .leading, spacing: DishSpace.s3) {
+                        ForEach(multi.entries) { entry in
+                            multiEntryRow(entry)
+                        }
                     }
+                    .padding(.top, DishSpace.s2)
                 }
-                .padding(.top, DishSpace.s2)
+                .frame(maxHeight: isCompactHeight ? DishSize.sessionMultiMaxHeightCompact : DishSize.sessionMultiMaxHeight)
             }
         }
         .padding(.horizontal, DishSpace.s4)

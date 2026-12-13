@@ -5,15 +5,14 @@ import DishCore
 import DishEngine
 import SwiftUI
 
-/// C2, the on-screen gamepad (D-73): all 5 canonical skins (Xbox, Xbox 360,
-/// PlayStation w/ lightbar, DualSense w/ lightbar + mic-mute, Switch),
-/// per-(skin, orientation) PadArrange offsets/scales/visibility, and Fingers
-/// multi-touch input.
+/// C2, the on-screen gamepad (D-73, D-80): all 5 canonical skins, dynamic
+/// zero-overflow scaling across landscape and upright viewports, independent
+/// L3/R3 click-stick arrangement, mirrored shoulder/trigger offsets, and
+/// `Fingers.swift` multi-touch input.
 struct GamepadCover: View {
     let state: PlayCoverState
     let actions: PlayActions
-
-    @State private var arranging = false
+    var openArrange: @MainActor () -> Void = {}
 
     private var labels: GamepadCoverState {
         state.gamepad
@@ -28,53 +27,144 @@ struct GamepadCover: View {
     }
 
     var body: some View {
-        ZStack {
-            HStack(alignment: .top, spacing: DishSpace.s12) {
-                TriggerRail(title: labels.leftTrigger, breadth: metrics.rail) { actions.pad(railPull(.left, $0)) }
-                    .padding(.top, DishSize.padShoulderHeight + DishSpace.s8)
-                    .modifier(ClusterTransform(layout: arrangement.layout(for: .triggers)))
-                VStack(spacing: DishSpace.s6) {
-                    PlayTopBar(state: state, actions: actions) {
-                        ShoulderButton(title: labels.leftShoulder) { hold(.leftShoulder, $0) }
-                            .modifier(ClusterTransform(layout: arrangement.layout(for: .shoulders)))
-                    } trailing: {
-                        HStack(spacing: DishSpace.s4) {
-                            arrangeButton
-                            ShoulderButton(title: labels.rightShoulder) { hold(.rightShoulder, $0) }
-                                .modifier(ClusterTransform(layout: arrangement.layout(for: .shoulders)))
-                        }
+        switch state.pad.mode {
+        case .landscape:
+            landscapeBody
+        case .upright:
+            uprightBody
+        }
+    }
+
+    // MARK: - Landscape layout
+
+    private var landscapeBody: some View {
+        HStack(alignment: .top, spacing: metrics.outerGap) {
+            TriggerRail(title: labels.leftTrigger, breadth: metrics.rail) { actions.pad(railPull(.left, $0)) }
+                .padding(.top, metrics.shoulderHeight + metrics.rowGap)
+                .modifier(ClusterTransform(layout: arrangement.layout(for: .triggers)))
+            VStack(spacing: metrics.rowGap) {
+                PlayTopBar(state: state, actions: actions, buttonSize: metrics.roundButton, spacing: metrics.clusterGap) {
+                    ShoulderButton(title: labels.leftShoulder, width: metrics.shoulderWidth, height: metrics.shoulderHeight) {
+                        hold(.leftShoulder, $0)
                     }
-                    HStack(alignment: .top, spacing: 0) {
-                        leftHand
-                        Spacer(minLength: DishSpace.s4)
-                        centre
-                        Spacer(minLength: DishSpace.s4)
-                        rightHand
+                    .modifier(ClusterTransform(layout: arrangement.layout(for: .shoulders)))
+                } trailing: {
+                    HStack(spacing: metrics.clusterGap) {
+                        arrangeButton
+                        ShoulderButton(title: labels.rightShoulder, width: metrics.shoulderWidth, height: metrics.shoulderHeight) {
+                            hold(.rightShoulder, $0)
+                        }
+                        .modifier(ClusterTransform(layout: arrangement.layout(for: .shoulders), mirrorX: true))
                     }
                 }
-                TriggerRail(title: labels.rightTrigger, breadth: metrics.rail) { actions.pad(railPull(.right, $0)) }
-                    .padding(.top, DishSize.padShoulderHeight + DishSpace.s8)
-                    .modifier(ClusterTransform(layout: arrangement.layout(for: .triggers)))
+                HStack(alignment: .top, spacing: 0) {
+                    leftHand
+                    Spacer(minLength: metrics.columnGap)
+                    centre
+                    Spacer(minLength: metrics.columnGap)
+                    rightHand
+                }
             }
-            .padding(.vertical, DishSpace.s6)
-            if arranging {
-                PadArrangeView(
-                    state: state.arrange,
-                    selectSkin: actions.selectSkin,
-                    updateCluster: actions.updateCluster,
-                    reset: actions.resetArrangement,
-                    done: { arranging = false }
-                )
+            TriggerRail(title: labels.rightTrigger, breadth: metrics.rail) { actions.pad(railPull(.right, $0)) }
+                .padding(.top, metrics.shoulderHeight + metrics.rowGap)
+                .modifier(ClusterTransform(layout: arrangement.layout(for: .triggers), mirrorX: true))
+        }
+        .padding(.horizontal, metrics.horizontalPadding)
+        .padding(.vertical, metrics.verticalPadding)
+    }
+
+    // MARK: - Upright / narrow portrait layout (D-80)
+
+    private var uprightBody: some View {
+        VStack(spacing: metrics.rowGap) {
+            PlayTopBar(state: state, actions: actions, buttonSize: metrics.roundButton, spacing: metrics.clusterGap) {
+                EmptyView()
+            } trailing: {
+                arrangeButton
+            }
+            uprightShoulderRow
+            uprightTrackpadRow
+            Spacer(minLength: 0)
+            uprightActionRow
+            uprightStickRow
+            centerButtonsRow
+        }
+        .padding(.horizontal, metrics.horizontalPadding)
+        .padding(.vertical, metrics.verticalPadding)
+    }
+
+    private var uprightShoulderRow: some View {
+        HStack(spacing: metrics.clusterGap) {
+            TriggerRail(title: labels.leftTrigger, breadth: metrics.rail, horizontal: true, height: metrics.shoulderHeight) {
+                actions.pad(railPull(.left, $0))
+            }
+            .modifier(ClusterTransform(layout: arrangement.layout(for: .triggers)))
+            ShoulderButton(title: labels.leftShoulder, width: metrics.shoulderWidth, height: metrics.shoulderHeight) {
+                hold(.leftShoulder, $0)
+            }
+            .modifier(ClusterTransform(layout: arrangement.layout(for: .shoulders)))
+            Spacer(minLength: metrics.columnGap)
+            ShoulderButton(title: labels.rightShoulder, width: metrics.shoulderWidth, height: metrics.shoulderHeight) {
+                hold(.rightShoulder, $0)
+            }
+            .modifier(ClusterTransform(layout: arrangement.layout(for: .shoulders), mirrorX: true))
+            TriggerRail(title: labels.rightTrigger, breadth: metrics.rail, horizontal: true, height: metrics.shoulderHeight) {
+                actions.pad(railPull(.right, $0))
+            }
+            .modifier(ClusterTransform(layout: arrangement.layout(for: .triggers), mirrorX: true))
+        }
+    }
+
+    @ViewBuilder private var uprightTrackpadRow: some View {
+        let touchpadLayout = arrangement.layout(for: .trackpad)
+        if state.trackpad {
+            HStack(spacing: metrics.clusterGap) {
+                VStack(spacing: DishSpace.s1) {
+                    if labels.hasLightbar {
+                        lightbarView
+                    }
+                    if touchpadLayout.visible {
+                        Trackpad(size: metrics.trackpad, onFinger: { actions.touch(fingerMove($0, $1)) }, onTap: { actions.tap() })
+                            .modifier(ClusterTransform(layout: touchpadLayout))
+                    }
+                }
+                if labels.hasMicMute {
+                    micMuteView
+                }
             }
         }
     }
 
+    private var uprightActionRow: some View {
+        let dpadLayout = arrangement.layout(for: .dpad)
+        let faceLayout = arrangement.layout(for: .faceButtons)
+        return HStack(alignment: .center, spacing: 0) {
+            if dpadLayout.visible {
+                DirectionPad(key: metrics.dpadKey) { actions.pad(dpadMove($0)) }
+                    .modifier(ClusterTransform(layout: dpadLayout))
+            }
+            Spacer(minLength: metrics.columnGap)
+            FaceDiamond(state: labels, size: metrics.face, verticalOverlap: metrics.faceOverlap, hold: hold)
+                .modifier(ClusterTransform(layout: faceLayout))
+        }
+    }
+
+    private var uprightStickRow: some View {
+        HStack(alignment: .center, spacing: 0) {
+            leftStickPair
+            Spacer(minLength: metrics.columnGap)
+            rightStickPair
+        }
+    }
+
+    // MARK: - Shared clusters
+
     private var arrangeButton: some View {
-        Button { arranging = true } label: {
+        Button(action: openArrange) {
             Image(systemName: DishSymbol.arrange)
                 .font(DishFont.detail)
                 .foregroundStyle(DishTheme.onSurface)
-                .frame(width: DishSize.padRound, height: DishSize.padRound)
+                .frame(width: metrics.roundButton, height: metrics.roundButton)
                 .background(Circle().fill(DishTheme.surface))
                 .overlay(Circle().stroke(DishTheme.outline, lineWidth: DishSize.padStroke))
         }
@@ -82,21 +172,44 @@ struct GamepadCover: View {
         .accessibilityLabel(Text(state.arrange.title))
     }
 
-    private var leftHand: some View {
+    private var leftStickPair: some View {
         let stickLayout = arrangement.layout(for: .leftStick)
-        let dpadLayout = arrangement.layout(for: .dpad)
-        return VStack(alignment: .leading, spacing: 0) {
-            HStack(alignment: .center, spacing: DishSpace.s6) {
-                PadStickControl(base: metrics.stick, thumb: metrics.stickThumb, label: nil) { actions.pad(stickMove(.left, $0)) }
+        let clickLayout = arrangement.layout(for: .leftClickStick)
+        return HStack(alignment: .center, spacing: metrics.clusterGap) {
+            PadStickControl(base: metrics.stick, thumb: metrics.stickThumb, label: nil) { actions.pad(stickMove(.left, $0)) }
+                .modifier(ClusterTransform(layout: stickLayout))
+            if clickLayout.visible {
                 PadStickControl(base: metrics.clickStick, thumb: metrics.clickStickThumb, label: labels.leftThumb) {
                     clickStick(.left, $0)
                 }
+                .modifier(ClusterTransform(layout: clickLayout))
             }
-            .modifier(ClusterTransform(layout: stickLayout))
-            Spacer(minLength: 0)
+        }
+    }
+
+    private var rightStickPair: some View {
+        let stickLayout = arrangement.layout(for: .rightStick)
+        let clickLayout = arrangement.layout(for: .rightClickStick)
+        return HStack(alignment: .center, spacing: metrics.clusterGap) {
+            if clickLayout.visible {
+                PadStickControl(base: metrics.clickStick, thumb: metrics.clickStickThumb, label: labels.rightThumb) {
+                    clickStick(.right, $0)
+                }
+                .modifier(ClusterTransform(layout: clickLayout))
+            }
+            PadStickControl(base: metrics.stick, thumb: metrics.stickThumb, label: nil) { actions.pad(stickMove(.right, $0)) }
+                .modifier(ClusterTransform(layout: stickLayout))
+        }
+    }
+
+    private var leftHand: some View {
+        let dpadLayout = arrangement.layout(for: .dpad)
+        return VStack(alignment: .leading, spacing: 0) {
+            leftStickPair
+            Spacer(minLength: metrics.rowGap)
             if dpadLayout.visible {
                 DirectionPad(key: metrics.dpadKey) { actions.pad(dpadMove($0)) }
-                    .padding(.leading, metrics.stick / 2)
+                    .padding(.leading, metrics.dpadIndent)
                     .modifier(ClusterTransform(layout: dpadLayout))
             }
         }
@@ -104,13 +217,9 @@ struct GamepadCover: View {
 
     private var centre: some View {
         let touchpadLayout = arrangement.layout(for: .trackpad)
-        let centerLayout = arrangement.layout(for: .centerButtons)
-        return VStack(spacing: DishSpace.s4) {
+        return VStack(spacing: metrics.rowGap) {
             if labels.hasLightbar {
-                Capsule()
-                    .fill(DishTheme.primary)
-                    .frame(width: DishSize.lightbarWidth, height: DishSize.lightbarHeight)
-                    .accessibilityHidden(true)
+                lightbarView
             }
             if state.trackpad {
                 if touchpadLayout.visible {
@@ -119,42 +228,50 @@ struct GamepadCover: View {
                 }
             }
             if labels.hasMicMute {
-                Image(systemName: DishSymbol.micMute)
-                    .font(DishFont.caption)
-                    .foregroundStyle(DishTheme.muted)
-                    .frame(width: DishSize.micMuteSize, height: DishSize.micMuteSize)
-                    .background(Circle().fill(DishTheme.surfaceDim))
-                    .accessibilityLabel(Text(labels.micMuteLabel))
+                micMuteView
             }
-            Spacer()
-            if centerLayout.visible {
-                HStack(spacing: DishSpace.s6) {
-                    RoundPadButton(face: .symbol(PlaySymbol.view)) { hold(.back, $0) }
-                    RoundPadButton(face: .symbol(PlaySymbol.guide)) { hold(.guide, $0) }
-                    RoundPadButton(face: .symbol(PlaySymbol.menu)) { hold(.start, $0) }
-                }
-                .modifier(ClusterTransform(layout: centerLayout))
-            }
-            Spacer()
+            Spacer(minLength: 0)
+            centerButtonsRow
+            Spacer(minLength: 0)
         }
     }
 
     private var rightHand: some View {
         let faceLayout = arrangement.layout(for: .faceButtons)
-        let stickLayout = arrangement.layout(for: .rightStick)
         return VStack(alignment: .trailing, spacing: 0) {
-            FaceDiamond(state: labels, size: metrics.face, hold: hold)
+            FaceDiamond(state: labels, size: metrics.face, verticalOverlap: metrics.faceOverlap, hold: hold)
                 .modifier(ClusterTransform(layout: faceLayout))
-            Spacer(minLength: 0)
-            HStack(alignment: .center, spacing: DishSpace.s6) {
-                PadStickControl(base: metrics.clickStick, thumb: metrics.clickStickThumb, label: labels.rightThumb) {
-                    clickStick(.right, $0)
-                }
-                PadStickControl(base: metrics.stick, thumb: metrics.stickThumb, label: nil) { actions.pad(stickMove(.right, $0)) }
-            }
-            .padding(.trailing, metrics.face)
-            .modifier(ClusterTransform(layout: stickLayout))
+            Spacer(minLength: metrics.rowGap)
+            rightStickPair
         }
+    }
+
+    @ViewBuilder private var centerButtonsRow: some View {
+        let centerLayout = arrangement.layout(for: .centerButtons)
+        if centerLayout.visible {
+            HStack(spacing: metrics.clusterGap) {
+                RoundPadButton(face: .symbol(PlaySymbol.view), size: metrics.roundButton) { hold(.back, $0) }
+                RoundPadButton(face: .symbol(PlaySymbol.guide), size: metrics.roundButton) { hold(.guide, $0) }
+                RoundPadButton(face: .symbol(PlaySymbol.menu), size: metrics.roundButton) { hold(.start, $0) }
+            }
+            .modifier(ClusterTransform(layout: centerLayout))
+        }
+    }
+
+    private var lightbarView: some View {
+        Capsule()
+            .fill(DishTheme.primary)
+            .frame(width: metrics.lightbarWidth, height: metrics.lightbarHeight)
+            .accessibilityHidden(true)
+    }
+
+    private var micMuteView: some View {
+        Image(systemName: DishSymbol.micMute)
+            .font(DishFont.caption)
+            .foregroundStyle(DishTheme.muted)
+            .frame(width: metrics.micMuteSize, height: metrics.micMuteSize)
+            .background(Circle().fill(DishTheme.surfaceDim))
+            .accessibilityLabel(Text(labels.micMuteLabel))
     }
 
     private func hold(_ button: WireButton, _ held: Bool) {
@@ -170,11 +287,12 @@ struct GamepadCover: View {
 
 private struct ClusterTransform: ViewModifier {
     let layout: PadClusterLayout
+    var mirrorX = false
 
     func body(content: Content) -> some View {
         content
             .scaleEffect(CGFloat(layout.scale))
-            .offset(x: CGFloat(layout.offsetX), y: CGFloat(layout.offsetY))
+            .offset(clusterOffset(layout, mirrorX: mirrorX))
     }
 }
 
@@ -182,10 +300,11 @@ private struct ClusterTransform: ViewModifier {
 private struct FaceDiamond: View {
     let state: GamepadCoverState
     let size: CGFloat
+    let verticalOverlap: CGFloat
     let hold: @MainActor (WireButton, Bool) -> Void
 
     var body: some View {
-        Grid(horizontalSpacing: 0, verticalSpacing: -DishSpace.s4) {
+        Grid(horizontalSpacing: 0, verticalSpacing: -verticalOverlap) {
             GridRow {
                 corner
                 face(state.top)
@@ -214,23 +333,26 @@ private struct FaceDiamond: View {
 }
 
 /// Along the top of every play screen: what sits at its edges, the way out
-/// and the PC the screen sends to.
+/// and the truncatable PC pill (without `.fixedSize()`, so narrow 320 pt Split
+/// View and 375 pt portrait never clip Back or Arrange).
 struct PlayTopBar<Leading: View, Trailing: View>: View {
     let state: PlayCoverState
     let actions: PlayActions
+    var buttonSize: CGFloat = DishSize.padRound
+    var spacing: CGFloat = DishSpace.s4
     @ViewBuilder let leading: () -> Leading
     @ViewBuilder let trailing: () -> Trailing
 
     var body: some View {
-        HStack(spacing: DishSpace.s6) {
+        HStack(spacing: spacing) {
             leading()
-            Spacer(minLength: DishSpace.s4)
-            PlayBackButton(title: state.back, action: actions.stop)
+            Spacer(minLength: DishSpace.s2)
+            PlayBackButton(title: state.back, size: buttonSize, action: actions.stop)
             if let pill = state.pill {
-                PlayPill(state: pill, symbol: satelliteSymbol)
-                    .fixedSize()
+                PlayPill(state: pill, symbol: satelliteSymbol, height: buttonSize)
+                    .layoutPriority(-1)
             }
-            Spacer(minLength: DishSpace.s4)
+            Spacer(minLength: DishSpace.s2)
             trailing()
         }
     }

@@ -263,6 +263,36 @@ final class ShellSplitMappersTests: XCTestCase {
 
     func testOnARegularWidthControllersAndConnectionsSplitAndHomeAndSettingsKeepTheirStacks() {
         XCTAssertEqual(Tab.allCases.map { tabLayout($0, width: .regular) }, [.stack, .split, .split, .stack])
+        let iPadPortrait = WindowFacts(width: .regular, height: .regular, shape: .portrait, widthPoints: 834, heightPoints: 1194)
+        let iPadLandscape = WindowFacts(width: .regular, height: .regular, shape: .landscape, widthPoints: 1194, heightPoints: 834)
+        XCTAssertEqual(Tab.allCases.map { tabLayout($0, window: iPadPortrait) }, [.stack, .split, .split, .stack])
+        XCTAssertEqual(Tab.allCases.map { tabLayout($0, window: iPadLandscape) }, [.stack, .split, .split, .stack])
+    }
+
+    func testCompactHeightAndProMaxLandscapeKeepEveryTabInSinglePaneStack() {
+        let proMaxLandscape = WindowFacts(width: .regular, height: .compact, shape: .landscape, widthPoints: 932, heightPoints: 430)
+        XCTAssertEqual(
+            Tab.allCases.map { tabLayout($0, window: proMaxLandscape) },
+            [.stack, .stack, .stack, .stack],
+            "Pro Max landscape (regular width, compact height) must not enter NavigationSplitView"
+        )
+        let shortSplit = WindowFacts(width: .regular, height: .regular, shape: .landscape, widthPoints: 900, heightPoints: 450)
+        XCTAssertEqual(
+            Tab.allCases.map { tabLayout($0, window: shortSplit) },
+            [.stack, .stack, .stack, .stack],
+            "heights below 480 pt must not enter NavigationSplitView"
+        )
+        XCTAssertEqual(Tab.allCases.map { tabLayout($0, width: .regular, height: .compact) }, [.stack, .stack, .stack, .stack])
+    }
+
+    func testRootTitleDisplayModeAndTabPageInsetAdaptTo2DWindow() {
+        XCTAssertEqual(rootTitleDisplayMode(compactHeight: true), .inline)
+        XCTAssertEqual(rootTitleDisplayMode(compactHeight: false), .large)
+
+        let iPad = WindowFacts(width: .regular, height: .regular, shape: .landscape, widthPoints: 1194, heightPoints: 834)
+        XCTAssertEqual(tabPageInset(layout: .split, window: iPad), DishSpace.page)
+        XCTAssertEqual(tabPageInset(layout: .stack, window: iPad), DishSpace.pageMedium)
+        XCTAssertEqual(tabPageInset(layout: .stack, window: .phone), DishSpace.page)
     }
 
     func testOnACompactWidthEveryTabKeepsItsStack() {

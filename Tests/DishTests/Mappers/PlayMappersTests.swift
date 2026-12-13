@@ -200,9 +200,12 @@ final class PlayMappersTests: XCTestCase {
 
     func testIPadMini744PtPortraitScalesCompactMetricsToPreventOverflow() {
         let miniPortrait = WindowFacts(width: .regular, height: .regular, shape: .portrait, widthPoints: 744, heightPoints: 1133)
-        let layout = padLayout(miniPortrait)
+        let layout = padLayout(miniPortrait, features: .dualSense)
+        XCTAssertEqual(layout.mode, .upright)
         XCTAssertLessThan(layout.metrics.stick, PadMetrics.compact.stick)
         XCTAssertEqual(layout.band, DishSize.padUprightHeight)
+        XCTAssertLessThanOrEqual(layout.requiredSize.width, miniPortrait.widthPoints)
+        XCTAssertLessThanOrEqual(layout.requiredSize.height, DishSize.padUprightHeight)
     }
 
     func testTheTouchpadWordsItsClickZonesAndItsHint() {
@@ -227,7 +230,10 @@ final class PlayMappersTests: XCTestCase {
     // MARK: - The room the window gives
 
     func testAPhoneOnItsSideKeepsThePhonesGamepad() {
-        XCTAssertEqual(cover(window: WindowFixture.phoneOnItsSide).pad, PadLayout(metrics: .compact, band: nil))
+        let layout = cover(window: WindowFixture.phoneOnItsSide).pad
+        XCTAssertEqual(layout.mode, .landscape)
+        XCTAssertEqual(layout.metrics, .compact)
+        XCTAssertNil(layout.band)
         let phone = PadMetrics(
             stick: DishSize.padStick,
             stickThumb: DishSize.padStickThumb,
@@ -242,44 +248,101 @@ final class PlayMappersTests: XCTestCase {
     }
 
     func testAnIPadOnItsSideGrowsTheSticksFacesRailsAndDpad() {
-        XCTAssertEqual(cover(window: WindowFixture.iPadOnItsSide).pad, PadLayout(metrics: .regular, band: nil))
-        let iPad = PadMetrics(
-            stick: DishSize.padStickRegular,
-            stickThumb: DishSize.padStickThumbRegular,
-            clickStick: DishSize.padClickStickRegular,
-            clickStickThumb: DishSize.padClickStickThumbRegular,
-            face: DishSize.padFaceRegular,
-            dpadKey: DishSize.padDpadKeyRegular,
-            rail: DishSize.padRailRegular,
-            trackpad: CGSize(width: DishSize.padTrackpadWidthRegular, height: DishSize.padTrackpadHeightRegular)
-        )
-        XCTAssertEqual(PadMetrics.regular, iPad)
-        XCTAssertGreaterThan(iPad.stick, DishSize.padStick)
-        XCTAssertGreaterThan(iPad.face, DishSize.padFace)
-        XCTAssertGreaterThan(iPad.dpadKey, DishSize.padDpadKey)
-        XCTAssertGreaterThan(iPad.rail, DishSize.padRail)
+        let layout = cover(window: WindowFixture.iPadOnItsSide).pad
+        XCTAssertEqual(layout.mode, .landscape)
+        XCTAssertEqual(layout.metrics, .regular)
+        XCTAssertNil(layout.band)
+        XCTAssertGreaterThan(PadMetrics.regular.stick, DishSize.padStick)
+        XCTAssertGreaterThan(PadMetrics.regular.face, DishSize.padFace)
+        XCTAssertGreaterThan(PadMetrics.regular.dpadKey, DishSize.padDpadKey)
+        XCTAssertGreaterThan(PadMetrics.regular.rail, DishSize.padRail)
     }
 
     func testAProMaxOnItsSideIsRegularAcrossButShortAndKeepsThePhonesGamepad() {
-        XCTAssertEqual(cover(window: WindowFixture.proMaxOnItsSide).pad, PadLayout(metrics: .compact, band: nil))
+        let layout = cover(window: WindowFixture.proMaxOnItsSide).pad
+        XCTAssertEqual(layout.mode, .landscape)
+        XCTAssertEqual(layout.metrics, .compact)
+        XCTAssertNil(layout.band)
     }
 
-    /// iPadOS will not turn an upright iPad's window, so the gamepad keeps
-    /// its landscape arrangement in a band along the bottom, where the hands
-    /// hold it.
+    /// Tall upright tablets place the upright gamepad in a bottom band along
+    /// where the hands hold the device.
     func testAnUprightIPadStandsTheGamepadAlongTheBottom() {
-        XCTAssertEqual(cover(window: WindowFixture.iPadUpright).pad, PadLayout(metrics: .compact, band: DishSize.padUprightHeight))
+        let layout = cover(window: WindowFixture.iPadUpright).pad
+        XCTAssertEqual(layout.mode, .upright)
+        XCTAssertEqual(layout.band, DishSize.padUprightHeight)
+        XCTAssertLessThanOrEqual(layout.requiredSize.width, WindowFixture.iPadUpright.widthPoints)
+        XCTAssertLessThanOrEqual(layout.requiredSize.height, DishSize.padUprightHeight)
     }
 
     func testIPadMini744ptScalesDownCompactMetricsToAvoidOverflow() {
         let iPadMiniPortrait = WindowFacts(width: .regular, height: .regular, shape: .portrait, widthPoints: 744, heightPoints: 1133)
-        let layout = cover(window: iPadMiniPortrait).pad
+        let dualSense = FactsFixture.play(emulateAs: .dualSense)
+        let layout = cover(dualSense, window: iPadMiniPortrait).pad
+        XCTAssertEqual(layout.mode, .upright)
         XCTAssertEqual(layout.band, DishSize.padUprightHeight)
         XCTAssertLessThan(layout.metrics.stick, PadMetrics.compact.stick)
         XCTAssertGreaterThan(layout.metrics.stick, 0)
 
         let narrowSplit = WindowFacts(width: .regular, height: .regular, shape: .landscape, widthPoints: 744, heightPoints: 700)
-        XCTAssertEqual(cover(window: narrowSplit).pad, PadLayout(metrics: .compact, band: nil))
+        let splitLayout = cover(dualSense, window: narrowSplit).pad
+        XCTAssertEqual(splitLayout.mode, .landscape)
+        XCTAssertNil(splitLayout.band)
+        XCTAssertLessThanOrEqual(splitLayout.requiredSize.width, 744)
+        XCTAssertLessThanOrEqual(splitLayout.requiredSize.height, 700)
+    }
+
+    func testMouseSurfaceLayoutStacksInPortraitAndNarrowSplitAndScalesProportionallyInLandscape() {
+        if case .stacked = mouseSurfaceLayout(for: CGSize(width: 320, height: 568)) {
+            // expected
+        } else {
+            XCTFail("320 pt split view must stack MouseCover")
+        }
+        if case .stacked = mouseSurfaceLayout(for: CGSize(width: 393, height: 852)) {
+            // expected
+        } else {
+            XCTFail("portrait phone must stack MouseCover")
+        }
+        if case .stacked = mouseSurfaceLayout(for: CGSize(width: 470, height: 390)) {
+            // expected
+        } else {
+            XCTFail("width < 480 must stack MouseCover")
+        }
+        XCTAssertEqual(mouseSurfaceLayout(for: CGSize(width: 667, height: 375)), .sideBySide(columnWidth: 180))
+        XCTAssertEqual(mouseSurfaceLayout(for: CGSize(width: 500, height: 375)), .sideBySide(columnWidth: 170))
+    }
+
+    func testPlayCoverSelectsTargetSessionAndDistinctClickStickLabelsAndMirroredOffsets() {
+        let pcA = SessionFact(id: "pc-a", pcName: "Office PC", pads: 1, latencyMs: 8, phase: .streaming)
+        let pcB = SessionFact(id: "pc-b", pcName: "Living Room PC", pads: 1, latencyMs: 3, phase: .streaming)
+        let play = PlayFacts(
+            screen: .gamepad,
+            emulateAs: .dualSense,
+            rumble: true,
+            motion: false,
+            motionAvailability: .padHasNone,
+            targetConnectionId: "pc-b"
+        )
+        let state = playCoverState(play: play, sessions: [pcA, pcB], screen: .gamepad, window: WindowFixture.phoneOnItsSide)
+        XCTAssertEqual(state.pill?.pcName, "Living Room PC")
+        XCTAssertEqual(state.pill?.detail, "3 ms")
+        XCTAssertEqual(state.arrange.title(for: .leftClickStick), "L3 stick")
+        XCTAssertEqual(state.arrange.title(for: .rightClickStick), "R3 stick")
+        XCTAssertNotEqual(state.arrange.title(for: .leftStick), state.arrange.title(for: .leftClickStick))
+
+        let shifted = PadClusterLayout(offsetX: 24, offsetY: -10, scale: 1.0, visible: true)
+        XCTAssertEqual(clusterOffset(shifted, mirrorX: false), CGSize(width: 24, height: -10))
+        XCTAssertEqual(clusterOffset(shifted, mirrorX: true), CGSize(width: -24, height: -10))
+
+        // Linear baseline + delta drag without quadratic runaway across repeated frames.
+        let frame1 = arrangedDragOffset(baselineX: 10, baselineY: -5, deltaX: 20, deltaY: 15)
+        let frame2 = arrangedDragOffset(baselineX: 10, baselineY: -5, deltaX: 20, deltaY: 15)
+        XCTAssertEqual(frame1.x, 30)
+        XCTAssertEqual(frame1.y, 10)
+        XCTAssertEqual(frame2.x, 30, "holding at the same delta must not compound")
+        let clamped = arrangedDragOffset(baselineX: 100, baselineY: -100, deltaX: 80, deltaY: -80)
+        XCTAssertEqual(clamped.x, PadClusterLayout.maxOffset)
+        XCTAssertEqual(clamped.y, -PadClusterLayout.maxOffset)
     }
 
     func testTheTouchpadsClickZonesAreHalfAStick() {

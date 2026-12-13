@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // Copyright (C) 2026 Dish contributors.
 
+import DishTokens
 import SwiftUI
 import XCTest
 @testable import Dish
 
-/// What the scene reads of the window, the facts the pages lay out from:
-/// SwiftUI's size class each way, and whether the window is on its side.
+/// What the scene reads of the window (D-80 2D `WidthClass × HeightClass`):
+/// SwiftUI's size class each way, orientation shape, dimensions, safe insets,
+/// and 2D breakpoint classification.
 final class WindowReaderTests: XCTestCase {
 
     func testARegularSizeClassIsRegularAndAnyOtherCompact() {
@@ -30,5 +32,40 @@ final class WindowReaderTests: XCTestCase {
 
     func testBeforeTheSceneReadsTheWindowItIsAnUprightPhones() {
         XCTAssertEqual(WindowFacts.phone, WindowFacts(width: .compact, height: .regular, shape: .portrait))
+    }
+
+    func testWidthClassAndHeightClassFollowD80Breakpoints() {
+        XCTAssertEqual(windowWidthClass(DishLayout.windowMedium - 1), .compact)
+        XCTAssertEqual(windowWidthClass(DishLayout.windowMedium), .medium)
+        XCTAssertEqual(windowWidthClass(DishLayout.windowExpanded - 1), .medium)
+        XCTAssertEqual(windowWidthClass(DishLayout.windowExpanded), .expanded)
+        XCTAssertEqual(windowWidthClass(DishLayout.windowLarge - 1), .expanded)
+        XCTAssertEqual(windowWidthClass(DishLayout.windowLarge), .large)
+        XCTAssertEqual(windowWidthClass(DishLayout.windowXlarge - 1), .large)
+        XCTAssertEqual(windowWidthClass(DishLayout.windowXlarge), .xlarge)
+
+        XCTAssertEqual(windowHeightClass(DishLayout.windowHeightCompact - 1), .compact)
+        XCTAssertEqual(windowHeightClass(DishLayout.windowHeightCompact), .medium)
+        XCTAssertEqual(windowHeightClass(DishLayout.windowHeightMedium - 1), .medium)
+        XCTAssertEqual(windowHeightClass(DishLayout.windowHeightMedium), .expanded)
+        XCTAssertEqual(windowHeightClass(700, verticalSizeClass: .compact), .compact, "compact verticalSizeClass always wins")
+    }
+
+    func testSafeInsetsContributeToTotalWindowMetricsAndPageInset() {
+        let iPhoneLandscape = WindowFacts(
+            width: .compact,
+            height: .compact,
+            shape: .landscape,
+            widthPoints: 734,
+            heightPoints: 372,
+            safeAreaInsets: EdgeInsets(top: 0, leading: 59, bottom: 21, trailing: 59)
+        )
+        XCTAssertEqual(iPhoneLandscape.totalWidthPoints, 852)
+        XCTAssertEqual(iPhoneLandscape.totalHeightPoints, 393)
+        XCTAssertEqual(iPhoneLandscape.widthClass, .expanded)
+        XCTAssertEqual(iPhoneLandscape.heightClass, .compact)
+        XCTAssertTrue(iPhoneLandscape.isCompactHeight)
+        XCTAssertEqual(iPhoneLandscape.pageInset, DishSpace.pageMedium)
+        XCTAssertEqual(WindowFacts.phone.pageInset, DishSpace.page)
     }
 }

@@ -5,9 +5,11 @@ import DishCore
 import DishEngine
 import SwiftUI
 
-/// PadArrange overlay (D-73): reposition clusters via `Fingers.swift`
-/// (`.onFingers`, zero SwiftUI `DragGesture`), resize scale, show/hide optional
-/// clusters, switch between all 5 skins, and reset per (skin, orientation).
+/// PadArrange overlay (D-73, D-80): reposition clusters via `Fingers.swift`
+/// (`.onFingers` placed BEFORE `.position` so hit targets match visual chip
+/// positions, tracking touch-began baseline offsets with zero quadratic
+/// runaway), resize scale, show/hide optional clusters, switch skins, and
+/// reset per `(skin, orientation)`.
 struct PadArrangeView: View {
     let state: PadArrangeState
     let selectSkin: @MainActor (PadSkin) -> Void
@@ -16,11 +18,12 @@ struct PadArrangeView: View {
     let done: @MainActor () -> Void
 
     @State private var selectedCluster: PadCluster = .leftStick
+    @State private var dragSession: PadDragSession?
 
     var body: some View {
         ZStack {
             DishTheme.scrim.ignoresSafeArea()
-            VStack(spacing: DishSpace.s6) {
+            VStack(spacing: DishSpace.s5) {
                 topBar
                 dragCanvas
                 inspectorBar
@@ -30,27 +33,54 @@ struct PadArrangeView: View {
     }
 
     private var topBar: some View {
-        HStack(spacing: DishSpace.s4) {
-            SectionEyebrow(title: state.title, color: DishTheme.primary)
-            Spacer()
-            Menu {
-                ForEach(state.skinOptions) { option in
-                    Button(option.title) { selectSkin(option.skin) }
-                }
-            } label: {
-                Label(state.skinTitle, systemImage: DishSymbol.skin)
-                    .font(DishFont.detail)
-                    .foregroundStyle(DishTheme.onSurface)
-                    .padding(.horizontal, DishSpace.s6)
-                    .frame(height: DishSize.padRound)
-                    .background(Capsule().fill(DishTheme.surface))
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: DishSpace.s4) {
+                SectionEyebrow(title: state.title, color: DishTheme.primary)
+                Spacer(minLength: DishSpace.s2)
+                topBarControls
             }
+            VStack(alignment: .leading, spacing: DishSpace.s3) {
+                HStack(spacing: DishSpace.s4) {
+                    SectionEyebrow(title: state.title, color: DishTheme.primary)
+                    Spacer(minLength: DishSpace.s2)
+                    Button(state.doneTitle, action: done)
+                        .buttonStyle(.borderedProminent)
+                        .buttonBorderShape(.capsule)
+                }
+                HStack(spacing: DishSpace.s4) {
+                    skinMenu
+                    Button(state.resetTitle, action: reset)
+                        .buttonStyle(.bordered)
+                        .buttonBorderShape(.capsule)
+                }
+            }
+        }
+    }
+
+    private var topBarControls: some View {
+        HStack(spacing: DishSpace.s4) {
+            skinMenu
             Button(state.resetTitle, action: reset)
                 .buttonStyle(.bordered)
                 .buttonBorderShape(.capsule)
             Button(state.doneTitle, action: done)
                 .buttonStyle(.borderedProminent)
                 .buttonBorderShape(.capsule)
+        }
+    }
+
+    private var skinMenu: some View {
+        Menu {
+            ForEach(state.skinOptions) { option in
+                Button(option.title) { selectSkin(option.skin) }
+            }
+        } label: {
+            Label(state.skinTitle, systemImage: DishSymbol.skin)
+                .font(DishFont.detail)
+                .foregroundStyle(DishTheme.onSurface)
+                .padding(.horizontal, DishSpace.s6)
+                .frame(height: DishSize.padRound)
+                .background(Capsule().fill(DishTheme.surface))
         }
     }
 
@@ -73,90 +103,133 @@ struct PadArrangeView: View {
 
     private func clusterHandle(_ cluster: PadCluster, in canvas: CGSize) -> some View {
         let layout = state.arrangement.layout(for: cluster)
-        let origin = defaultPosition(for: cluster, in: canvas)
-        let posX = origin.x + CGFloat(layout.offsetX)
-        let posY = origin.y + CGFloat(layout.offsetY)
+        let origin = arrangeDefaultPosition(for: cluster, in: canvas, orientation: state.orientation)
+        let placement = arrangeChipPlacement(
+            cluster: cluster,
+            layout: layout,
+            origin: origin,
+            canvas: canvas,
+            drag: dragSession
+        )
         return PadArrangeChip(
             title: state.title(for: cluster),
             selected: selectedCluster == cluster,
             visible: layout.visible,
             scale: CGFloat(layout.scale)
         )
-        .position(x: min(max(posX, 44), max(44, canvas.width - 44)), y: min(max(posY, 28), max(28, canvas.height - 28)))
+        .offset(placement.liveOffset)
         .onFingers(Capsule()) { change in
             handleFingers(cluster: cluster, change: change)
         }
+        .position(placement.anchor)
     }
 
     private var inspectorBar: some View {
         let layout = state.arrangement.layout(for: selectedCluster)
-        return HStack(spacing: DishSpace.s6) {
-            Text(state.title(for: selectedCluster))
-                .font(DishFont.headline)
-                .foregroundStyle(DishTheme.onSurface)
-            HStack(spacing: DishSpace.s4) {
-                Text(state.sizeLabel)
-                    .font(DishFont.detail)
-                    .foregroundStyle(DishTheme.muted)
-                Slider(
-                    value: Binding(
-                        get: { layout.scale },
-                        set: { newScale in
-                            let updated = PadClusterLayout(
-                                offsetX: layout.offsetX,
-                                offsetY: layout.offsetY,
-                                scale: newScale,
-                                visible: layout.visible
-                            )
-                            updateCluster(selectedCluster, updated)
-                        }
-                    ),
-                    in: PadClusterLayout.minScale ... PadClusterLayout.maxScale
-                )
-                .frame(maxWidth: DishSize.mouseColumn)
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: DishSpace.s6) {
+                inspectorTitle
+                sizeSlider(layout: layout)
+                visibilityToggle(layout: layout)
             }
-            if selectedCluster.isOptional {
-                Button(layout.visible ? state.hideTitle : state.showTitle) {
-                    var updated = layout
-                    updated.visible.toggle()
-                    updateCluster(selectedCluster, updated)
+            VStack(alignment: .leading, spacing: DishSpace.s4) {
+                HStack(spacing: DishSpace.s4) {
+                    inspectorTitle
+                    Spacer(minLength: DishSpace.s2)
+                    visibilityToggle(layout: layout)
                 }
-                .buttonStyle(.bordered)
-                .buttonBorderShape(.capsule)
+                sizeSlider(layout: layout)
             }
         }
         .padding(DishSpace.s6)
         .background(RoundedRectangle(cornerRadius: DishSize.bannerCorner, style: .continuous).fill(DishTheme.surface))
     }
 
+    private var inspectorTitle: some View {
+        Text(state.title(for: selectedCluster))
+            .font(DishFont.headline)
+            .foregroundStyle(DishTheme.onSurface)
+            .lineLimit(1)
+    }
+
+    private func sizeSlider(layout: PadClusterLayout) -> some View {
+        HStack(spacing: DishSpace.s4) {
+            Text(state.sizeLabel)
+                .font(DishFont.detail)
+                .foregroundStyle(DishTheme.muted)
+            Slider(
+                value: Binding(
+                    get: { layout.scale },
+                    set: { applyScale($0, to: layout) }
+                ),
+                in: PadClusterLayout.minScale ... PadClusterLayout.maxScale
+            )
+            .frame(maxWidth: DishSize.mouseColumn)
+        }
+    }
+
+    @ViewBuilder
+    private func visibilityToggle(layout: PadClusterLayout) -> some View {
+        if selectedCluster.isOptional {
+            Button(layout.visible ? state.hideTitle : state.showTitle) {
+                toggleVisibility(of: layout)
+            }
+            .buttonStyle(.bordered)
+            .buttonBorderShape(.capsule)
+        }
+    }
+
+    private func applyScale(_ newScale: Double, to layout: PadClusterLayout) {
+        let updated = PadClusterLayout(
+            offsetX: layout.offsetX,
+            offsetY: layout.offsetY,
+            scale: newScale,
+            visible: layout.visible
+        )
+        updateCluster(selectedCluster, updated)
+    }
+
+    private func toggleVisibility(of layout: PadClusterLayout) {
+        var updated = layout
+        updated.visible.toggle()
+        updateCluster(selectedCluster, updated)
+    }
+
     private func handleFingers(cluster: PadCluster, change: FingerChange) {
-        guard let finger = leadFinger(change.fingers) else { return }
+        guard let finger = leadFinger(change.fingers) else {
+            if dragSession?.cluster == cluster {
+                dragSession = nil
+            }
+            return
+        }
         selectedCluster = cluster
         let current = state.arrangement.layout(for: cluster)
-        let deltaX = Double(finger.location.x - finger.origin.x)
-        let deltaY = Double(finger.location.y - finger.origin.y)
-        let updated = PadClusterLayout(
-            offsetX: current.offsetX + deltaX * 0.25,
-            offsetY: current.offsetY + deltaY * 0.25,
-            scale: current.scale,
-            visible: current.visible
+        let session = activeSession(for: cluster, fingerId: finger.id, current: current)
+        dragSession = session
+        let next = arrangedDragOffset(
+            baselineX: session.baselineOffsetX,
+            baselineY: session.baselineOffsetY,
+            deltaX: Double(finger.location.x - finger.origin.x),
+            deltaY: Double(finger.location.y - finger.origin.y)
         )
+        let updated = PadClusterLayout(offsetX: next.x, offsetY: next.y, scale: current.scale, visible: current.visible)
         updateCluster(cluster, updated)
     }
 
-    private func defaultPosition(for cluster: PadCluster, in size: CGSize) -> CGPoint {
-        switch cluster {
-        case .triggers: CGPoint(x: size.width * 0.5, y: size.height * 0.14)
-        case .shoulders: CGPoint(x: size.width * 0.5, y: size.height * 0.28)
-        case .leftStick: CGPoint(x: size.width * 0.18, y: size.height * 0.48)
-        case .leftClickStick: CGPoint(x: size.width * 0.30, y: size.height * 0.48)
-        case .dpad: CGPoint(x: size.width * 0.24, y: size.height * 0.78)
-        case .trackpad: CGPoint(x: size.width * 0.5, y: size.height * 0.45)
-        case .centerButtons: CGPoint(x: size.width * 0.5, y: size.height * 0.72)
-        case .faceButtons: CGPoint(x: size.width * 0.82, y: size.height * 0.48)
-        case .rightClickStick: CGPoint(x: size.width * 0.68, y: size.height * 0.78)
-        case .rightStick: CGPoint(x: size.width * 0.80, y: size.height * 0.78)
+    private func activeSession(for cluster: PadCluster, fingerId: Int, current: PadClusterLayout) -> PadDragSession {
+        if let existing = dragSession {
+            if existing.cluster == cluster {
+                if existing.fingerId == fingerId {
+                    return existing
+                }
+            }
         }
+        return PadDragSession(
+            cluster: cluster,
+            fingerId: fingerId,
+            baselineOffsetX: current.offsetX,
+            baselineOffsetY: current.offsetY
+        )
     }
 }
 
@@ -169,6 +242,7 @@ private struct PadArrangeChip: View {
     var body: some View {
         Text(title)
             .font(DishFont.detail)
+            .lineLimit(1)
             .foregroundStyle(DishTheme.onSurface)
             .padding(.horizontal, DishSpace.s5)
             .padding(.vertical, DishSpace.s3)

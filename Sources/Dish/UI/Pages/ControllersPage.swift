@@ -13,7 +13,7 @@ struct ControllersPage: View {
     @Environment(\.windowFacts) private var window
 
     var body: some View {
-        let layout = tabLayout(.controllers, width: window.width)
+        let layout = tabLayout(.controllers, window: window)
         ControllersPageBody(
             state: controllersPageState(
                 controllers: model.controllersFacts.controllers,
@@ -23,6 +23,8 @@ struct ControllersPage: View {
                 port: model.controllersFacts.port
             ),
             layout: layout,
+            pageInset: tabPageInset(layout: layout, window: window),
+            titleDisplayMode: rootTitleDisplayMode(compactHeight: window.isCompactHeight),
             selection: listSelection(navigation.listSelection(of: .controllers), layout: layout),
             add: addController,
             open: open,
@@ -52,6 +54,8 @@ struct ControllersPage: View {
 struct ControllersPageBody: View {
     let state: ControllersPageState
     var layout = TabLayout.stack
+    var pageInset: CGFloat = DishSpace.page
+    var titleDisplayMode: NavigationBarItem.TitleDisplayMode = .large
     var selection: Binding<Page?>?
 
     private var shown: Page? {
@@ -90,11 +94,38 @@ struct ControllersPageBody: View {
                 AddControllerButton(title: state.addTitle, hint: state.addHint, tipKitHint: state.hints.add, action: add)
                     .padding(.top, DishSpace.s4)
             }
-            .padding(DishSpace.page)
+            .padding(pageInset)
+            .frame(maxWidth: DishSize.contentMaxReading)
+            .frame(maxWidth: .infinity)
         }
         .background(DishTheme.background)
         .navigationTitle(state.title)
-        .navigationBarTitleDisplayMode(.large)
+        .navigationBarTitleDisplayMode(titleDisplayMode)
+    }
+}
+
+/// Add a controller: a full-width capsule on the dim surface, the accent
+/// label with a plus, the hint under it, and TipKit's hint beside it.
+struct AddControllerButton: View {
+    let title: String
+    let hint: String
+    let tipKitHint: HintState
+    let action: () -> Void
+
+    var body: some View {
+        VStack(spacing: DishSpace.s5) {
+            Button(action: action) {
+                Label(title, systemImage: "plus")
+                    .font(DishFont.headline)
+                    .foregroundStyle(DishTheme.primary)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, DishSpace.s8)
+                    .background(Capsule().fill(DishTheme.surfaceDim))
+            }
+            .buttonStyle(.capsule)
+            .hint(tipKitHint)
+            Text(hint).font(DishFont.detail).foregroundStyle(DishTheme.muted)
+        }
     }
 }
 

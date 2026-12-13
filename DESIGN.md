@@ -168,6 +168,7 @@ Points. Every size a kit component sets is one of these names.
 | `DishSize.mouseCorner` | 28 | The mouse pad's, its buttons' and the touchpad's corners |
 | `DishSize.pointerRing` | 40 | The ring under the finger on the mouse pad |
 | `DishSize.dimCardCorner` | 20 | The dim's session card's corner |
+| `DishSize.dimCardMaxWidth` | 440 | Maximum width of the dim's session card in portrait and landscape |
 | `DishSize.pinCell` | 56 | A PIN cell on the pair sheet |
 | `DishSize.pinCellCorner` | 12 | A PIN cell's corner |
 | `DishSize.clientPinTracking` | 4 | The tracking of this iPhone's code on the pair sheet |
@@ -178,10 +179,14 @@ Points. Every size a kit component sets is one of these names.
 | `DishSize.cardBatteryColumn` | 68 | Trailing battery column width on a controller card |
 | `DishSize.slotMeterHeight` | 6 | Adaptive slot meter bar height |
 | `DishSize.slotMeterCorner` | 2 | Adaptive slot meter corner radius (`DishRadius.bar`) |
-| `DishSize.iPadHomeColumn` | 360 | Minimum column width for the iPad 2-column Home grid |
+| `DishSize.iPadHomeColumn` | 360 | Minimum column width for centered modal overlay cards |
+| `DishSize.cardMinWidth` | 328 | Content-space fluid grid column floor (`DishLayout.cardMinWidth`, D-80) |
+| `DishSize.contentMaxReading` | 680 | Single-column reading and form column cap (`DishLayout.contentMaxReading`, D-80) |
+| `DishSize.contentMaxGrid` | 1440 | Multi-column grid canvas cap (`DishLayout.contentMaxGrid`, D-80) |
+| `DishSize.sheetMaxWidth` | 560 | Modal sheet and floating toast width cap (`DishLayout.sheetMaxWidth`, D-80) |
+| `DishSize.sessionMultiMaxHeightCompact` | 110 | Max scroll height for expanded multi-PC session list in `CompactHeight` |
+| `DishSize.sessionMultiMaxHeight` | 240 | Max scroll height for expanded multi-PC session list in standard height |
 | `DishSize.bannerCorner` | 10 | Corner radius for banners, callouts and toasts (`DishRadius.tile`) |
-| `DishSize.actionTileCorner` | 12 | The corner of a tile on a row's action strip |
-| `DishSize.actionTileSymbol` | 28 | The glyph's height on an action tile, which holds every tile's words on one line |
 | `DishSize.padStickRegular` | 200 | A stick's base on an iPad on its side |
 | `DishSize.padStickThumbRegular` | 92 | A stick's thumb on an iPad on its side |
 | `DishSize.padClickStickRegular` | 140 | The click stick on an iPad on its side |
@@ -191,22 +196,19 @@ Points. Every size a kit component sets is one of these names.
 | `DishSize.padRailRegular` | 64 | A trigger rail's width on an iPad on its side |
 | `DishSize.padTrackpadWidthRegular` | 300 | The gamepad's touchpad on an iPad on its side |
 | `DishSize.padTrackpadHeightRegular` | 150 | Its height there |
-| `DishSize.padUprightHeight` | 440 | The band along the bottom the gamepad stands in when an iPad is held upright |
+| `DishSize.padUprightHeight` | 440 | The band along the bottom the gamepad stands in on tall upright tablets (`>= 600 × >= 900`) |
 | `DishSize.setupColumn` | 600 | The readable column the setup cover stands in on a regular width (an iPad) |
 
-The gamepad's measures come in two sets, the phone's (`padStick`,
-`padStickThumb`, `padClickStick`, `padClickStickThumb`, `padFace`,
-`padDpadKey`, `padRail`, `padTrackpadWidth`, `padTrackpadHeight`) and an
-iPad's on its side (the same names with `Regular`). `padLayout` in `PlayMappers.swift`
-picks one from the window the scene reads (`WindowFacts`): the iPad's where
-both size classes are regular and the window is on its side; the phone's
-everywhere else, an iPhone Pro Max on its side included, which is regular
-across but compact down. iPadOS will not turn an upright iPad for the play
-cover, so there the gamepad keeps its landscape arrangement at the phone's
-measures in a band `padUprightHeight` tall along the bottom. The kit's
-controls (`PadStickControl`, `FaceButton`, `DirectionPad`, `TriggerRail`)
-take their measures as values and set none of their own; the touchpad's
-click zones are half a stick tall.
+The gamepad's measures scale dynamically from `PadLayoutMath` (in `DishCore`)
+against the measured inner play bounds (`PlayCover`'s `onGeometryChange`),
+starting from the phone's (`PadMetrics.compact`) or iPad landscape's
+(`PadMetrics.regular`) base preset and activating the dedicated stacked
+**upright** layout whenever `width < height || width < 560` (D-80). On tall
+upright tablets (`width >= 600 && height >= 900`), the gamepad stands in a
+bottom band `padUprightHeight` tall where hands hold the tablet. Every kit
+play control (`PadStickControl`, `FaceButton`, `DirectionPad`, `TriggerRail`,
+`RoundPadButton`, `ShoulderButton`, `PlayPill`) takes its scaled measures as
+values.
 
 ## Spacing (`DishSpace`)
 
@@ -220,7 +222,8 @@ click zones are half a stick tall.
 | `DishSpace.s6` | 12 |
 | `DishSpace.s8` | 16 |
 | `DishSpace.s12` | 24 |
-| `DishSpace.page` | 16, a page's inset from the screen's edges |
+| `DishSpace.page` | 16, a page's inset from the screen's edges on compact widths |
+| `DishSpace.pageMedium` | 24, a page's inset on medium+ / iPad widths (`DishSpace.pageInsetMedium`, D-80) |
 | `DishSpace.cardInset` | 16, a card's inner padding |
 | `DishSpace.cardGap` | 12, vertical spacing between cards |
 
@@ -262,9 +265,9 @@ over content that carries its own colour, are used nowhere under
 
 | Control | Style |
 |---|---|
-| An action tile on a controller's row | `.tile` |
+| Fluid controller and PC cards | `.card`, `DishCardActionStyle` (`.prominent`, `.tonal`, `.circle`), `DishFixButtonStyle` |
 | Add a controller | `.capsule` |
-| The session accessory's Dim | `.round` |
+| The session accessory's Dim and Open mouse | `.round` |
 | A row that opens a page or a link: a controller's (its strip under it), a PC's (Pair or Connect beside it), Moonlight hosts, the Lightning note, Settings' links and its Website, Source code and Privacy policy, Help's links, setup's ways in, PCs, Add my PC by address and Get Satellite, Dead zones | `RowButton` |
 | A text row that acts: Find a PC, Unbind, Re-pair, Connect, Disconnect, Reconnect, Cancel and Forget This PC on a PC's page, Walk me through setup, Restore purchases and a tip, Reset to defaults, Add a Moonlight host, Connect on the address sheet | `RowButton`, its words in `DishTheme.primary`, or `DishTheme.error` for one that destroys |
 | Connect, Pair, Reconnect, Try again, New code, Cancel on a card; a Moonlight host's actions | `.bordered` |
@@ -329,17 +332,14 @@ Local Network primer and the adapter sheet), `SessionBar` (the
 session accessory), `PinCells` (a PIN's digits in a row of cells, the
 caret's cell outlined in the focus colour), `RowActions` (a row's long-press
 menu and swipes; a destructive swipe wears `DishTheme.error`, any other
-`DishTheme.primary`), `StatusMarkView` (a `StatusMark` beside a line: the
-dot of a state, or the smallest spinner of something under way), `ActionStrip`
-(the tiles under a controller's row, each an action's glyph over its word,
-as Android's card carries its buttons; an entry with choices opens them as
-a menu), `ForgetDialog` (Forget This PC's
-question) and
-`HintTip` (a hint as TipKit's own popover, which iOS draws), and
-`ButtonStyles` (`PressStyle` as `.tile`, `.capsule` and `.round`, and
-`RowButton`, a list row that opens a page, with a companion beside or under
-it, and `selectedRow(_:)`, the tint of the row a split's detail shows; the
-states above).
+`DishTheme.primary`), `StatusMarkView` (a `StatusMark` beside a line: the dot of a state, or the
+smallest spinner of something under way), `ControllerCardView` and `PcCardView`
+(the fluid Dish 1.0 cards with `SlotMeterView`), `Messages` (`BlockerCard`,
+`ErrorBanner`, `Callout`, `NotificationToastHost`, `ApplyOverlay`),
+`ForgetDialog` (Forget This PC's question), `HintTip` (a hint as TipKit's own
+popover, which iOS draws), and `ButtonStyles` (`PressStyle` as `.card`,
+`.capsule` and `.round`, `DishCardActionStyle`, `DishFixButtonStyle`,
+`RowButton`, and `selectedRow(_:)`).
 
 Words are not design values but follow the same rule: a view reads them from
 `L10n` ([Sources/Dish/L10n](Sources/Dish/L10n)), never from a literal, and the

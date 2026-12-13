@@ -3,28 +3,47 @@
 
 import UIKit
 
-/// The app delegate UIKit asks which ways the window may turn. It answers
-/// with the mask the scene last set from the navigation and the device: on
-/// an iPhone portrait, or landscape while a play cover is up; on an iPad
-/// every way. The `@main` app declares it with `@UIApplicationDelegateAdaptor`,
-/// the only way SwiftUI hands UIKit a delegate, and passes it to `DishScene`,
-/// which alone turns the window.
+/// The app delegate UIKit asks which ways the window may turn. `DishScene`
+/// reads the device idiom once and gives this delegate its mask immediately
+/// (`.allButUpsideDown` on iPhone, `.all` on iPad); before the scene attaches,
+/// the window's trait idiom answers when available, defaulting to
+/// `.allButUpsideDown` so iPhone never locks to portrait.
 @MainActor
 public final class OrientationLock: NSObject, UIApplicationDelegate {
-    private(set) var mask = UIInterfaceOrientationMask.portrait
+    private var followedMask: UIInterfaceOrientationMask?
+
+    var mask: UIInterfaceOrientationMask {
+        followedMask ?? .allButUpsideDown
+    }
 
     override public init() {
         super.init()
     }
 
-    public func application(_: UIApplication, supportedInterfaceOrientationsFor _: UIWindow?) -> UIInterfaceOrientationMask {
-        mask
+    convenience init(idiom: DeviceIdiom) {
+        self.init()
+        follow(screenOrientation(for: nil, idiom: idiom))
+    }
+
+    public func application(_: UIApplication, supportedInterfaceOrientationsFor window: UIWindow?) -> UIInterfaceOrientationMask {
+        if let followedMask {
+            return followedMask
+        }
+        if let window {
+            return initialInterfaceMask(for: deviceIdiom(window.traitCollection.userInterfaceIdiom))
+        }
+        return .allButUpsideDown
     }
 
     /// Answers with `orientation`'s mask from now on.
     func follow(_ orientation: ScreenOrientation) {
-        mask = interfaceMask(orientation)
+        followedMask = interfaceMask(orientation)
     }
+}
+
+/// The initial orientation mask for a device before `DishScene` runs.
+func initialInterfaceMask(for idiom: DeviceIdiom) -> UIInterfaceOrientationMask {
+    interfaceMask(screenOrientation(for: nil, idiom: idiom))
 }
 
 /// The window's mask for an orientation.
@@ -32,6 +51,7 @@ func interfaceMask(_ orientation: ScreenOrientation) -> UIInterfaceOrientationMa
     switch orientation {
     case .portrait: .portrait
     case .landscape: .landscape
+    case .allButUpsideDown: .allButUpsideDown
     case .any: .all
     }
 }

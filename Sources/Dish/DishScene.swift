@@ -22,8 +22,8 @@ public struct DishScene: Scene {
     /// THIRD_PARTY.md from the package's resource bundle, for the licenses page.
     private let notice = thirdPartyNotice(in: L10n.app.catalog.bundle)
     private let orientation: OrientationLock
-    /// The device, read once: an iPhone turns for play alone, an iPad with
-    /// the device.
+    /// The device, read once: an iPhone turns all ways except upside down, an
+    /// iPad all four ways.
     private let idiom: DeviceIdiom
     @Environment(\.scenePhase) private var scenePhase
 
@@ -34,6 +34,7 @@ public struct DishScene: Scene {
         self.orientation = orientation
         let idiom = deviceIdiom(UIDevice.current.userInterfaceIdiom)
         self.idiom = idiom
+        orientation.follow(screenOrientation(for: nil, idiom: idiom))
         _root = State(initialValue: OnFirstUse { SceneRoot(orientation: orientation, idiom: idiom) })
     }
 
@@ -119,15 +120,19 @@ public struct DishScene: Scene {
         UIApplication.shared.isIdleTimerDisabled = disabled
     }
 
-    /// The delegate answers with the new mask from now on, and every window
-    /// turns to it: UIKit only rereads the mask when asked to.
+    /// The delegate answers with the new mask from now on. Root controllers
+    /// refresh supported orientations BEFORE any geometry request so UIKit
+    /// accepts the new mask, and iPad skips `requestGeometryUpdate` because
+    /// iPadOS rotates multitasking windows with the device.
     private func turn(to screenOrientation: ScreenOrientation) {
         orientation.follow(screenOrientation)
         let mask = interfaceMask(screenOrientation)
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
         for scene in scenes {
-            scene.requestGeometryUpdate(UIWindowScene.GeometryPreferences.iOS(interfaceOrientations: mask))
             scene.windows.compactMap(\.rootViewController).forEach(refreshOrientations)
+            if idiom != .pad {
+                scene.requestGeometryUpdate(UIWindowScene.GeometryPreferences.iOS(interfaceOrientations: mask))
+            }
         }
     }
 }

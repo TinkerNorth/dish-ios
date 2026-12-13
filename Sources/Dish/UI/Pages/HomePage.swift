@@ -107,7 +107,10 @@ struct HomePageBody: View {
     let state: HomePageState
     let actions: HomeActions
 
+    @State private var measuredWidth: CGFloat = 0
+
     var body: some View {
+        let twoColumns = homeResolvedTwoColumns(measuredWidth: measuredWidth, fallback: state.twoColumns, pageInset: state.pageInset)
         ScrollView {
             VStack(alignment: .leading, spacing: DishSpace.s12) {
                 if let banner = state.networkBanner {
@@ -123,19 +126,22 @@ struct HomePageBody: View {
                         action: settingsAction(for: denied.settingsURL)
                     )
                 }
-                if state.twoColumns {
+                if twoColumns {
                     twoColumnGrid
                 } else {
                     controllersColumn
                     pcsColumn
                 }
             }
-            .padding(DishSpace.page)
+            .padding(state.pageInset)
+            .frame(maxWidth: DishSize.contentMaxGrid)
+            .frame(maxWidth: .infinity)
         }
+        .onGeometryChange(for: CGFloat.self, of: \.size.width) { measuredWidth = $0 }
         .refreshable { await actions.refresh() }
         .background(DishTheme.background)
         .navigationTitle(state.title)
-        .navigationBarTitleDisplayMode(.large)
+        .navigationBarTitleDisplayMode(state.titleDisplayMode)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button(state.addControllerTitle, systemImage: "gamecontroller", action: actions.addController)
@@ -153,7 +159,10 @@ struct HomePageBody: View {
 
     private var twoColumnGrid: some View {
         LazyVGrid(
-            columns: [GridItem(.adaptive(minimum: DishSize.iPadHomeColumn), spacing: DishSpace.cardGap, alignment: .top)],
+            columns: [
+                GridItem(.flexible(), spacing: DishSpace.cardGap, alignment: .top),
+                GridItem(.flexible(), spacing: DishSpace.cardGap, alignment: .top)
+            ],
             alignment: .leading,
             spacing: DishSpace.s12
         ) {

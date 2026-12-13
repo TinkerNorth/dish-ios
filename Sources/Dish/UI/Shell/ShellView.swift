@@ -31,7 +31,7 @@ struct ShellView: View {
             openMouse: openMouse
         ))
         .tabBarMinimizeBehavior(.onScrollDown)
-        .overlay(alignment: .bottom) {
+        .overlay(alignment: .top) {
             NotificationToastHost(toast: navigation.activeToast, onUndo: undoToast, onDismiss: navigation.dismissToast)
         }
         .sheet(item: navigation.tabsSheet) { ShellSheet(sheet: $0) }
@@ -79,7 +79,7 @@ private struct TabStack: View {
     @Environment(\.windowFacts) private var window
 
     var body: some View {
-        switch tabLayout(tab, width: window.width) {
+        switch tabLayout(tab, window: window) {
         case .stack:
             NavigationStack(path: navigation.path(of: tab)) {
                 root.navigationDestination(for: Page.self) { PageView(page: $0) }
@@ -178,6 +178,8 @@ private struct SessionAccessory: ViewModifier {
     let reconnectSession: (String) -> Void
     let openMouse: (String) -> Void
 
+    @Environment(\.windowFacts) private var window
+
     func body(content: Content) -> some View {
         if let state {
             content.tabViewBottomAccessory {
@@ -187,7 +189,8 @@ private struct SessionAccessory: ViewModifier {
                     reconnect: reconnectAll,
                     reconnectSession: reconnectSession,
                     openMouse: openMouse,
-                    dimHint: hintState(.dim)
+                    dimHint: hintState(.dim),
+                    isCompactHeight: window.isCompactHeight
                 )
             }
         } else {

@@ -61,6 +61,8 @@ struct LightningAdapterSheetBody: View {
             }
             .listStyle(.insetGrouped)
             .scrollContentBackground(.hidden)
+            .frame(maxWidth: DishSize.sheetMaxWidth)
+            .frame(maxWidth: .infinity)
             .background(DishTheme.background)
             .navigationTitle(state.title)
             .navigationBarTitleDisplayMode(.inline)
@@ -73,30 +75,42 @@ struct LightningAdapterSheetBody: View {
     }
 }
 
-/// The phone, the adapter between, and the controller.
+/// The phone, the adapter between, and the controller; stacks cleanly on narrow
+/// viewports or accessibility text sizes.
 private struct AdapterIllustration: View {
     let thisIPhone: AdapterTile
     let adapter: String
     let controller: AdapterTile
 
     var body: some View {
-        HStack(alignment: .top, spacing: DishSpace.s8) {
-            IllustrationTile(symbol: thisIPhone.symbol, label: thisIPhone.label)
-            VStack(spacing: DishSpace.s4) {
-                DishImage.adapter
-                    .resizable()
-                    .scaledToFit()
-                    .frame(height: DishSize.adapterArt)
-                    .frame(height: DishSize.primerTile)
-                    .foregroundStyle(DishTheme.primary)
-                SectionEyebrow(title: adapter, color: DishTheme.muted)
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .top, spacing: DishSpace.s8) {
+                IllustrationTile(symbol: thisIPhone.symbol, label: thisIPhone.label)
+                adapterGlyph
+                IllustrationTile(symbol: controller.symbol, label: controller.label)
             }
-            IllustrationTile(symbol: controller.symbol, label: controller.label)
+            VStack(spacing: DishSpace.s6) {
+                IllustrationTile(symbol: thisIPhone.symbol, label: thisIPhone.label)
+                adapterGlyph
+                IllustrationTile(symbol: controller.symbol, label: controller.label)
+            }
         }
         .frame(maxWidth: .infinity)
         .listRowSeparator(.hidden)
         .listRowBackground(Color.clear)
         .accessibilityHidden(true)
+    }
+
+    private var adapterGlyph: some View {
+        VStack(spacing: DishSpace.s4) {
+            DishImage.adapter
+                .resizable()
+                .scaledToFit()
+                .frame(height: DishSize.adapterArt)
+                .frame(height: DishSize.primerTile)
+                .foregroundStyle(DishTheme.primary)
+            SectionEyebrow(title: adapter, color: DishTheme.muted)
+        }
     }
 }
 

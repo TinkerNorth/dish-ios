@@ -43,6 +43,7 @@ struct ReportPageBody: View {
     let send: @MainActor (ReportDraft, ReportMail) -> Void
 
     @State private var draft: ReportDraftState
+    @FocusState private var notesFocused: Bool
 
     init(
         start: ReportStart,
@@ -80,6 +81,7 @@ struct ReportPageBody: View {
                     .font(DishFont.body)
                     .foregroundStyle(DishTheme.onSurface)
                     .lineLimit(4 ... 12)
+                    .focused($notesFocused)
             } header: {
                 SectionEyebrow(title: state.prompt, color: DishTheme.muted)
             }
@@ -107,9 +109,20 @@ struct ReportPageBody: View {
         }
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
-        .background(DishTheme.background)
+        .scrollDismissesKeyboard(.interactively)
+        .readingColumn()
         .navigationTitle(state.title)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItemGroup(placement: .keyboard) {
+                Spacer()
+                Button(state.done, action: dismissKeyboard)
+            }
+        }
+    }
+
+    private func dismissKeyboard() {
+        notesFocused = false
     }
 
     private func previewFile() {

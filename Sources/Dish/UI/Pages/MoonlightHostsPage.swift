@@ -72,7 +72,8 @@ struct MoonlightHostsPageBody: View {
         }
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
-        .background(DishTheme.background)
+        .scrollDismissesKeyboard(.interactively)
+        .readingColumn()
         .navigationTitle(state.title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

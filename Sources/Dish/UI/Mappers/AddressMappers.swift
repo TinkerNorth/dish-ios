@@ -22,6 +22,7 @@ struct AddByAddressSheetState: Equatable {
     /// The address Dish could not read, or the attempt's failure.
     let error: String?
     let cancel: String
+    let done: String
 }
 
 /// `rejected` says the model refused the text as an address; `added` is
@@ -55,7 +56,8 @@ func addByAddressSheetState(
         connectEnabled: !typed.isEmpty && !waiting,
         connecting: waiting,
         error: failure,
-        cancel: words.cancel
+        cancel: words.cancel,
+        done: words.done
     )
 }
 

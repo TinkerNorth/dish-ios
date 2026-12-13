@@ -36,10 +36,7 @@ struct ReviewStep: View {
             }
             .listRowBackground(DishTheme.surface)
             Section {
-                HStack(alignment: .top, spacing: DishSpace.s8) {
-                    CarryColumnView(column: state.sends)
-                    CarryColumnView(column: state.getsBack)
-                }
+                CarryColumnsView(sends: state.sends, getsBack: state.getsBack)
             } header: {
                 SectionEyebrow(title: state.carriesTitle, color: DishTheme.muted)
             }
@@ -109,16 +106,38 @@ private struct ReviewEndRow: View {
     }
 }
 
+/// Two carry columns (`Sends to PC` and `Gets back`) side by side when both fit,
+/// stacking vertically via `ViewThatFits` on narrow Split View or large Dynamic Type.
+struct CarryColumnsView: View {
+    let sends: CarryColumn
+    let getsBack: CarryColumn
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .top, spacing: DishSpace.s8) {
+                CarryColumnView(column: sends, compactSingleLine: true)
+                CarryColumnView(column: getsBack, compactSingleLine: true)
+            }
+            VStack(alignment: .leading, spacing: DishSpace.s6) {
+                CarryColumnView(column: sends)
+                CarryColumnView(column: getsBack)
+            }
+        }
+    }
+}
+
 /// Sends to PC or Gets back: the title over its checked and dashed rows.
 /// The PC's page draws the same two columns from the satellite's capabilities.
 struct CarryColumnView: View {
     let column: CarryColumn
+    var compactSingleLine = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: DishSpace.s4) {
             Text(column.title)
                 .font(DishFont.columnTitle)
                 .foregroundStyle(DishTheme.muted)
+                .fixedSize(horizontal: compactSingleLine, vertical: false)
             ForEach(column.rows) { row in
                 HStack(spacing: DishSpace.s4) {
                     Image(systemName: row.symbol)
@@ -128,6 +147,7 @@ struct CarryColumnView: View {
                     Text(row.title)
                         .font(DishFont.body)
                         .foregroundStyle(row.label)
+                        .fixedSize(horizontal: compactSingleLine, vertical: false)
                 }
             }
         }

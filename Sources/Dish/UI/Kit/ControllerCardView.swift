@@ -64,11 +64,11 @@ struct ControllerCardView: View {
                 HStack(alignment: .center, spacing: DishSpace.s4) {
                     nameAndDetail
                     Spacer(minLength: DishSpace.s2)
-                    batteryBadge
+                    batteryBadge(trailing: true)
                 }
                 VStack(alignment: .leading, spacing: DishSpace.s2) {
                     nameAndDetail
-                    batteryBadge
+                    batteryBadge(trailing: false)
                 }
             }
             if showsDisclosure {
@@ -92,26 +92,58 @@ struct ControllerCardView: View {
         }
     }
 
-    @ViewBuilder private var batteryBadge: some View {
+    @ViewBuilder
+    private func batteryBadge(trailing: Bool) -> some View {
         if let battery = state.battery {
-            Text(battery)
-                .font(DishFont.monoDetail)
-                .monospacedDigit()
-                .foregroundStyle(state.batteryColor)
-                .frame(minWidth: DishSize.cardBatteryColumn, alignment: .trailing)
+            if trailing {
+                Text(battery)
+                    .font(DishFont.monoDetail)
+                    .monospacedDigit()
+                    .foregroundStyle(state.batteryColor)
+                    .frame(minWidth: DishSize.cardBatteryColumn, alignment: .trailing)
+            } else {
+                Text(battery)
+                    .font(DishFont.monoDetail)
+                    .monospacedDigit()
+                    .foregroundStyle(state.batteryColor)
+            }
         }
     }
 
-    private var statusRow: some View {
-        HStack(spacing: DishSpace.s4) {
+    @ViewBuilder private var statusRow: some View {
+        if let fix = state.fix {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: DishSpace.s4) {
+                    statusLabel(singleLine: true)
+                    Spacer(minLength: DishSpace.s2)
+                    Button(fix.title) { act(fix.action) }
+                        .buttonStyle(DishFixButtonStyle(tint: fix.tint))
+                        .fixedSize()
+                }
+                VStack(alignment: .leading, spacing: DishSpace.s2) {
+                    statusLabel(singleLine: false)
+                    Button(fix.title) { act(fix.action) }
+                        .buttonStyle(DishFixButtonStyle(tint: fix.tint))
+                }
+            }
+        } else {
+            statusLabel(singleLine: false)
+        }
+    }
+
+    private func statusLabel(singleLine: Bool) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: DishSpace.s4) {
             StatusMarkView(mark: state.mark)
-            Text(state.statusText)
-                .font(DishFont.body)
-                .foregroundStyle(state.statusColor)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            if let fix = state.fix {
-                Button(fix.title) { act(fix.action) }
-                    .buttonStyle(DishFixButtonStyle(tint: fix.tint))
+            if singleLine {
+                Text(state.statusText)
+                    .font(DishFont.body)
+                    .foregroundStyle(state.statusColor)
+                    .fixedSize(horizontal: true, vertical: false)
+            } else {
+                Text(state.statusText)
+                    .font(DishFont.body)
+                    .foregroundStyle(state.statusColor)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
     }

@@ -149,6 +149,7 @@ struct BindingEditorPageBody: View {
             }
             .listStyle(.insetGrouped)
             .scrollContentBackground(.hidden)
+            .readingColumn()
         }
     }
 
