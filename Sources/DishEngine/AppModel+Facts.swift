@@ -26,12 +26,14 @@ package extension AppModel {
             scanning: network.wifi.isScanning,
             localNetwork: localNetwork.status,
             now: clock.state,
-            addedByAddress: addedByAddressFact
+            addedByAddress: addedByAddressFact,
+            networkPath: reachability.status
         )
     }
 
     var sessionFacts: SessionFacts {
-        SessionFacts(session: sessionFact, lowPower: lowPower.state)
+        let all = liveSessions
+        return SessionFacts(session: sessionFact, sessions: all, lowPower: lowPower.state, dimDrift: dimDrift.state)
     }
 
     var preferencesFacts: PreferencesFacts {
@@ -40,7 +42,8 @@ package extension AppModel {
             deviceName: device.state,
             keepScreenOn: streaming.keepScreenOn,
             dimAfter: streaming.dimAfter,
-            appearance: appearance.state
+            appearance: appearance.state,
+            crashReportingEnabled: streaming.crashReportingEnabled
         )
     }
 

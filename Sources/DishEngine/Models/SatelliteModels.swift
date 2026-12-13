@@ -69,25 +69,22 @@ package struct DiscoveredServer: Codable, Hashable, Identifiable {
         machineId = try container.decodeIfPresent(String.self, forKey: .machineId) ?? ""
     }
 
-    /// An address the user typed: an IPv4 literal, optionally `:udpPort`.
-    /// Nil for anything else; a hostname is not resolved here.
-    package static func manual(from input: String) -> DiscoveredServer? {
-        let trimmed = input.trimmingCharacters(in: .whitespacesAndNewlines)
-        let parts = trimmed.split(separator: ":", omittingEmptySubsequences: false)
-        guard let host = parts.first.map(String.init), isIPv4Literal(host) else { return nil }
-        switch parts.count {
-        case 1:
-            return DiscoveredServer(ip: host, source: .manual)
-        case 2:
-            guard let port = Int(parts[1]), validPorts.contains(port) else { return nil }
-            return DiscoveredServer(ip: host, udpPort: port, source: .manual)
-        default:
-            return nil
-        }
+    /// An address the user typed: unified single-field `host[:port]` supporting
+    /// IPv4 literals, DNS/mDNS hostnames, and bracketed IPv6 literals, plus an
+    /// optional custom UDP port (D-68).
+    package static func manual(from input: String, udpPortText: String = "") -> DiscoveredServer? {
+        guard case let .valid(parsed) = parseHostAddress(input, udpPortText: udpPortText) else { return nil }
+        let httpPort = parsed.httpPort ?? defaultSatelliteClientPort
+        let udpPort = parsed.udpPort ?? defaultSatelliteUdpPort
+        return DiscoveredServer(
+            ip: parsed.host,
+            udpPort: udpPort,
+            pairPort: httpPort,
+            httpPort: httpPort,
+            source: .manual
+        )
     }
 }
-
-private let validPorts = 1 ... 65535
 
 /// The satellite's data-plane port when discovery names none.
 package let defaultSatelliteUdpPort = 9876
@@ -167,6 +164,10 @@ package struct ConnectionSummary: Identifiable, Hashable {
     package let kind: ConnectionKind
     /// The bound pads in the order of the indices they hold.
     package let boundSlotIds: [String]
+    /// Dynamic capacity reported by the receiver (up to 16 on Satellite, 4 on Moonlight).
+    package let maxControllers: Int
+    /// Privacy-isolated count of slots held by other clients (`elsewhere`).
+    package let otherSlots: Int
 
     package init(
         id: String,
@@ -177,7 +178,9 @@ package struct ConnectionSummary: Identifiable, Hashable {
         latencyMs: Double? = nil,
         compat: ProtocolCompat = .unknown,
         kind: ConnectionKind = .satellite,
-        boundSlotIds: [String] = []
+        boundSlotIds: [String] = [],
+        maxControllers: Int? = nil,
+        otherSlots: Int = 0
     ) {
         self.id = id
         self.name = name
@@ -188,10 +191,13 @@ package struct ConnectionSummary: Identifiable, Hashable {
         self.compat = compat
         self.kind = kind
         self.boundSlotIds = boundSlotIds
+        let defaultMax = kind == .moonlight ? SatelliteSlots.maxPerMoonlight : SatelliteSlots.maxPerSatellite
+        self.maxControllers = maxControllers ?? defaultMax
+        self.otherSlots = max(0, otherSlots)
     }
 
     package var hasRoomForAnotherSlot: Bool {
-        boundSlotIds.count < SatelliteSlots.maxPerSatellite
+        boundSlotIds.count < maxControllers
     }
 
     /// What the row is known by: its name, or its address when it has none.

@@ -73,18 +73,19 @@ extension WifiConnectionManager {
         await readCapabilitiesIfUnread(id: id, server: server)
         refreshControllerTypes(conn, id: id)
         let descriptors = conn.desiredDescriptors
+        let offered = conn.offeredProtocolVersion
         let resp = await putSession(
             server: server,
             pairingKey: pairingKey,
             controllers: descriptors,
-            protocolVersion: conn.offeredProtocolVersion,
+            protocolVersion: offered,
             mouseControl: conn.wantsMouseControl
         )
         switch Self.classifyOpen(resp) {
         case .unauthorized:
             handleTerminalAuth(id, loud: intent == .userInitiated)
         case let .versionMismatch(supported, supportedMin):
-            if lowerOfferOrFail(conn, intent: intent, supported: supported, supportedMin: supportedMin) {
+            if lowerOfferOrFail(conn, intent: intent, offered: offered, supported: supported, supportedMin: supportedMin) {
                 await openSession(conn: conn, server: server, intent: intent)
             }
         case .refused:
@@ -127,12 +128,17 @@ extension WifiConnectionManager {
         case failed(ConnectionFailure)
     }
 
-    /// Reads a 409's range. A satellite that repeats a range it already
-    /// rejected us at cannot lower the offer further and reads as unreadable.
-    func settleOffer(_ conn: WifiConnection, supported: Int, supportedMin: Int) -> OfferStep {
+    /// Reads a 409's range against the offer this request actually sent.
+    /// Comparing against `offered` (rather than the shared `conn.offeredProtocolVersion`)
+    /// keeps concurrent Path A + Path B pairing against a v4 Satellite from falsely
+    /// failing when the sibling request lowers the offer first, while still failing
+    /// if a server repeats a range it already rejected.
+    func settleOffer(_ conn: WifiConnection, offered: Int, supported: Int, supportedMin: Int) -> OfferStep {
         let outcome = settleRejected(supported: supported, supportedMin: supportedMin)
-        if outcome.verdict == .retryLower, outcome.settledVersion < conn.offeredProtocolVersion {
-            conn.setOfferedProtocolVersion(outcome.settledVersion)
+        if outcome.verdict == .retryLower, outcome.settledVersion < offered {
+            if outcome.settledVersion < conn.offeredProtocolVersion {
+                conn.setOfferedProtocolVersion(outcome.settledVersion)
+            }
             return .retryLower
         }
         conn.setProtocolCompat(compatForOutcome(outcome))
@@ -142,8 +148,8 @@ extension WifiConnectionManager {
 
     /// True when the attempt may go on with the lower offer; false when it
     /// is over and the failure is reported.
-    func lowerOfferOrFail(_ conn: WifiConnection, intent: ConnectIntent, supported: Int, supportedMin: Int) -> Bool {
-        switch settleOffer(conn, supported: supported, supportedMin: supportedMin) {
+    func lowerOfferOrFail(_ conn: WifiConnection, intent: ConnectIntent, offered: Int, supported: Int, supportedMin: Int) -> Bool {
+        switch settleOffer(conn, offered: offered, supported: supported, supportedMin: supportedMin) {
         case .retryLower:
             return true
         case let .failed(failure):
@@ -184,7 +190,16 @@ extension WifiConnectionManager {
     ) {
         conn.markDisconnected()
         let identityChanged = pinMismatches.consume(server.ip)
-        emitFailure(id, intent, refusedOpenFailure(identityChanged: identityChanged, reachable: response.reachable, detail: response.error))
+        emitFailure(
+            id,
+            intent,
+            refusedOpenFailure(
+                identityChanged: identityChanged,
+                httpStatus: response.httpStatus,
+                reachable: response.reachable,
+                detail: response.error
+            )
+        )
         if intent != .userInitiated, !identityChanged {
             scheduleRetry(id)
         }
@@ -235,6 +250,7 @@ extension WifiConnectionManager {
             return
         }
         conn.adoptProtocol(negotiated)
+        conn.setMaxControllers(response.maxControllers)
         store.remember(server)
         store.markSeen(id, at: now())
         refreshRemembered()
@@ -242,6 +258,7 @@ extension WifiConnectionManager {
         clearRetry(id)
         recordSlotOutcomes(response, sent: opened.sent, conn: conn)
         conn.mouseControlGranted = response.mouseControl.granted
+        conn.mouseControlDenyReason = response.mouseControl.granted ? nil : response.mouseControl.reason
         await fetchCatalog(id: id, server: server)
         await fetchCapabilities(id: id, server: server)
         conn.markConnected(client: client, connectionId: grant.connectionId, epoch: response.epoch, hooks: makeHooks(id: id))
@@ -343,11 +360,23 @@ extension WifiConnectionManager {
         await cacheCapabilities(http.getCapabilities(ip: server.ip, port: server.httpPort), for: id)
     }
 
-    /// The probe's word on mouse control reaches the slots.
+    /// The probe's word on capacity and mouse control reaches the slots.
     func cacheCapabilities(_ probe: ServerCapabilitiesDTO, for id: String) {
         guard probe.reachable else { return }
         capabilities[id] = probe
-        get(id)?.setHostMouseControl(probe.host.mouseControl.supported && probe.host.mouseControl.available)
+        guard let conn = get(id) else { return }
+        conn.setMaxControllers(probe.maxControllers)
+        let mouse = probe.host.mouseControl
+        conn.setHostMouseControl(mouse.supported && mouse.available)
+        if !mouse.supported {
+            conn.mouseControlDenyReason = ProtocolConstants.hostDenyNotSupported
+        } else if !mouse.available {
+            conn.mouseControlDenyReason = ProtocolConstants.hostDenyDisabledByHost
+        } else if conn.mouseControlDenyReason == ProtocolConstants.hostDenyNotSupported
+            || conn.mouseControlDenyReason == ProtocolConstants.hostDenyDisabledByHost
+        {
+            conn.mouseControlDenyReason = nil
+        }
     }
 
     // MARK: - Proactive re-key
@@ -390,7 +419,6 @@ extension WifiConnectionManager {
               case let .granted(grant) = Self.classifyOpen(resp),
               let material = Self.sessionMaterial(tokenHex: grant.tokenHex, saltHex: grant.saltHex, pairingKey: pairingKey),
               let udpPort = UInt16(exactly: server.udpPort) else { return }
-        conn.mouseControlGranted = resp.mouseControl.granted
         let negotiated = settleAccepted(echoedVersion: resp.protocolVersion)
         client.setConnectionParams(
             host: server.ip,
@@ -399,16 +427,22 @@ extension WifiConnectionManager {
             sessionKey: material.key,
             protocolVersion: negotiated.settledVersion
         )
+        conn.mouseControlGranted = resp.mouseControl.granted
+        conn.mouseControlDenyReason = resp.mouseControl.granted ? nil : resp.mouseControl.reason
+        conn.setMaxControllers(resp.maxControllers)
         conn.adoptProtocol(negotiated)
         conn.setLastAppliedEpoch(resp.epoch)
     }
 }
 
-/// What a PUT that did not grant means: an identity that changed, a PC
-/// that gave no HTTPS answer at all, or one that answered and refused.
-func refusedOpenFailure(identityChanged: Bool, reachable: Bool, detail: String?) -> ConnectionFailure {
+/// What a PUT that did not grant means: an identity that changed, HTTP 503
+/// busy, a PC that gave no HTTPS answer at all, or one that answered and refused.
+func refusedOpenFailure(identityChanged: Bool, httpStatus: Int = 0, reachable: Bool, detail: String?) -> ConnectionFailure {
     if identityChanged {
         return .identityChanged
+    }
+    if httpStatus == 503 {
+        return .serverBusy
     }
     guard reachable else { return .unreachable(detail: detail ?? "") }
     return .sessionRefused(detail: detail)

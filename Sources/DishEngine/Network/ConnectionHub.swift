@@ -66,6 +66,7 @@ package final class ConnectionHub {
         return ids.compactMap { id -> ConnectionSummary? in
             let conn = pool[id]
             guard let server = conn?.server ?? remembered[id]?.toDiscovered() else { return nil }
+            let capacity = conn?.maxControllers ?? wifi.capabilities[id]?.maxControllers ?? SatelliteSlots.maxPerSatellite
             return ConnectionSummary(
                 id: id,
                 name: server.name,
@@ -74,7 +75,9 @@ package final class ConnectionHub {
                 live: linkState(conn?.state, stale: staleIds.contains(id), heard: discoveredIds.contains(id)),
                 latencyMs: conn?.latencyOneWayMs,
                 compat: conn?.protocolCompat ?? .unknown,
-                boundSlotIds: satelliteSlotIds(id, conn: conn)
+                boundSlotIds: satelliteSlotIds(id, conn: conn),
+                maxControllers: capacity,
+                otherSlots: conn?.otherSlots ?? 0
             )
         }
     }
@@ -104,7 +107,8 @@ package final class ConnectionHub {
     /// Every slot bound to a satellite, in the order of the indices it holds there.
     private func satelliteSlotIds(_ id: String, conn: WifiConnection?) -> [String] {
         let bound = bindings.filter { $0.value == id }.keys.sorted()
-        let index = { (slotId: String) in conn?.controllerIndex(of: slotId) ?? SatelliteSlots.maxPerSatellite }
+        let fallback = conn?.maxControllers ?? SatelliteSlots.maxPerSatellite
+        let index = { (slotId: String) in conn?.controllerIndex(of: slotId) ?? fallback }
         return bound.sorted { index($0) < index($1) }
     }
 }
@@ -201,10 +205,12 @@ package extension ConnectionHub {
         moonlight?.forgetBinding(slotId: slotId)
     }
 
-    /// A satellite carries four pads; a slot it already carries rebinds in place.
+    /// A satellite carries up to its dynamic `maxControllers` (up to 16); a slot
+    /// it already carries rebinds in place.
     private func satelliteHasRoom(_ connectionId: String, for slotId: String) -> Bool {
-        let others = bindings.filter { $0.value == connectionId && $0.key != slotId }.count
-        return others < SatelliteSlots.maxPerSatellite
+        let limit = wifi.pooledConnection(id: connectionId)?.maxControllers ?? SatelliteSlots.maxPerSatellite
+        let others = bindings.count(where: { $0.value == connectionId && $0.key != slotId })
+        return others < limit
     }
 
     /// The slot's connection lets go of it: a satellite detaches that pad

@@ -87,19 +87,22 @@ final class PcDetailMappersTests: XCTestCase {
 
     func testCarryingListsEachBoundControllerOnItsSlot() throws {
         let detail = try XCTUnwrap(PcFixture.detail(PcFixture.pc()))
-        XCTAssertEqual(detail.carrying, CarryingState(
-            title: "Carrying · 2 of 4",
-            rows: [
-                CarriedControllerState(id: "pad", name: "DualSense", slot: "Slot 1"),
-                CarriedControllerState(id: onScreenSlotId, name: "On-screen gamepad", slot: "Slot 2")
-            ],
-            empty: nil
-        ))
+        XCTAssertEqual(detail.carrying.title, "Carrying · 2 of 16")
+        XCTAssertEqual(detail.carrying.rows, [
+            CarriedControllerState(id: "pad", name: "DualSense", slot: "Slot 1"),
+            CarriedControllerState(id: onScreenSlotId, name: "On-screen gamepad", slot: "Slot 2")
+        ])
+        XCTAssertNil(detail.carrying.empty)
+        XCTAssertEqual(detail.carrying.slotMeter?.maxSlots, 16)
+        XCTAssertEqual(detail.carrying.slotMeter?.usedByYou, 2)
+        XCTAssertEqual(detail.carrying.slotMeter?.usedElsewhere, 0)
     }
 
     func testCarryingNothingSaysSoAndAControllerDishNoLongerListsIsAPlainController() throws {
         let empty = try XCTUnwrap(PcFixture.detail(PcFixture.pc(bound: [])))
-        XCTAssertEqual(empty.carrying, CarryingState(title: "Carrying · 0 of 4", rows: [], empty: "Nothing bound yet"))
+        XCTAssertEqual(empty.carrying.title, "Carrying · 0 of 16")
+        XCTAssertEqual(empty.carrying.rows, [])
+        XCTAssertEqual(empty.carrying.empty, "Nothing bound yet")
         let gone = try XCTUnwrap(PcFixture.detail(PcFixture.pc(bound: ["ghost"]), controllers: []))
         XCTAssertEqual(gone.carrying.rows, [CarriedControllerState(id: "ghost", name: "Controller", slot: "Slot 1")])
     }

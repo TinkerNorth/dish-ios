@@ -34,33 +34,38 @@ default"; `Tests/PARITY.md` lists the difference).
 | Token | Dark | Light | Role |
 |---|---|---|---|
 | `DishTheme.background` | `0x060818` | `0xF2F4F8` | A page's ground (`--tn-ink`) |
-| `DishTheme.surface` | `0x0C1027` | `0xFFFFFF` | List rows and grouped sections (`--tn-night`) |
-| `DishTheme.surfaceDim` | `0x131A3A` | `0xE7ECF6` | The glyph tile behind a row's symbol (`--tn-deep`) |
-| `DishTheme.primary` | `0x4FE3FF` | `0x0E7C97` | The accent (`--tn-signal`) |
-| `DishTheme.primaryDark` | `0x2C93AD` | `0x0A5E73` | Pressed and disabled accent (`--tn-signal-dim`) |
-| `DishTheme.pressWash` | ink @ 12 % | ink @ 12 % | The wash over a control's own surface while the finger is down: `onSurface` at Material's pressed state layer |
+| `DishTheme.surface` | `0x0C1027` | `0xFFFFFF` | Cards, list rows and grouped sections (`--tn-night`) |
+| `DishTheme.surfaceDim` | `0x131A3A` | `0xE7ECF6` | The glyph tile behind a row's symbol and PIN wells (`--tn-deep`) |
+| `DishTheme.primary` | `0x4FE3FF` | `0x0D748E` | The accent (`--tn-signal`) |
+| `DishTheme.primaryDark` | `0x2C93AD` | `0x0A5E73` | Pressed and strong accent (`--tn-signal-dim`) |
+| `DishTheme.pressWash` | ink @ 12 % | ink @ 12 % | The wash over a control's own surface while the finger is down |
 | `DishTheme.onPrimary` | `0x060818` | `0xFFFFFF` | Text and glyphs on the accent |
 | `DishTheme.onSurface` | `0xE6ECFF` | `0x0C1430` | Body text (`--body-color`) |
-| `DishTheme.muted` | `0x93A0C8` | `0x5A6680` | Secondary text and resting dots (`--muted`) |
-| `DishTheme.outline` | accent @ 18 % | accent @ 18 % | Dividers and outlined chips |
-| `DishTheme.success` | `0x22C55E` | `0x1B873F` | Online, on, a carried capability |
+| `DishTheme.muted` | `0x93A0C8` (HC `0xA4AFD3`) | `0x5A6680` (HC `0x3B4560`) | Secondary text and resting dots (`--muted`, Increase Contrast D-60) |
+| `DishTheme.mutedStrong` | `0x7E8CB4` | `0x4B566E` | High-emphasis muted fills such as the `elsewhere` segment of a slot meter |
+| `DishTheme.disabled` | `0x6C7799` | `0x8A93A6` | Disabled text, glyphs and Increase Contrast borders |
+| `DishTheme.disabledFill` | ink @ 12 % | ink @ 12 % | Disabled surface fill |
+| `DishTheme.outline` | accent @ 18 % | accent @ 20 % | Dividers and outlined chips |
+| `DishTheme.outlineStrong` | `0x6C7799` | `0x7E889D` | >= 3:1 control borders (PIN wells, Increase Contrast buttons) |
+| `DishTheme.success` | `0x22C55E` | `0x197B39` | Online, on, a carried capability |
 | `DishTheme.error` | `0xFF6B5C` | `0xC0392B` | Errors, a lost link, a low battery, the stopped session's glyph |
-| `DishTheme.warning` | `0xF59E0B` | `0xB7791F` | Unsteady, needs pairing, a PC still to be paired |
-| `DishTheme.cardStroke` | accent @ 12 % | accent @ 12 % | Card borders |
+| `DishTheme.warning` | `0xF59E0B` | `0x916019` | Unsteady, needs pairing, a PC still to be paired |
+| `DishTheme.cardStroke` | accent @ 12 % (HC `0x6C7799`) | accent @ 12 % (HC `0x7E889D`) | Card hairline borders (`outlineSubtle`, Increase Contrast D-60) |
 
 `outline` and `cardStroke` belong to the shared palette and are declared even
-where this client draws no divider or card; `ThemeTokenTests` keeps the
-shared names whole and does not require them to be drawn.
+where a surface draws no divider; `ThemeTokenTests` keeps the shared names whole.
 
 Fills derived from the palette, named so no view multiplies an alpha itself
 ("accent" and "error" mean that appearance's own value):
 
 | Token | Dark | Light | Role |
 |---|---|---|---|
-| `DishTheme.errorDim` | error @ 16 % | error @ 16 % | The tile behind a warning glyph: the session accessory's stopped PC |
+| `DishTheme.errorDim` | error @ 16 % | error @ 16 % | The tile behind a warning glyph and persistent error banners |
 | `DishTheme.successFill` | success @ 16 % | success @ 16 % | A BEST or FASTEST chip's ground under its `success` word |
-| `DishTheme.primaryFill` | accent @ 14 % | accent @ 14 % | A FAST chip's ground under its `primary` word, and the row a split's detail shows |
-| `DishTheme.warningFill` | warning @ 16 % | warning @ 16 % | The tile behind the Lightning note's bolt, and an ADAPTER chip's ground under its `warning` word |
+| `DishTheme.primaryFill` | accent @ 14 % | accent @ 14 % | Tonal action fills, FAST chips and selected rows |
+| `DishTheme.onPrimaryFill` | `0x4FE3FF` | `0x0A5E73` | Ink on `primaryFill` holding 4.5:1 across dark and light |
+| `DishTheme.warningFill` | warning @ 16 % | warning @ 16 % | Warning banners, callouts, Lightning note tile and ADAPTER chips |
+| `DishTheme.scrim` | `0x060818` @ 80 % | `0x060818` @ 56 % | Modal scrim behind `ApplyOverlay` and play link-loss guard |
 
 The brand glyphs use the brand book's colour, not the accent:
 
@@ -68,12 +73,12 @@ The brand glyphs use the brand book's colour, not the accent:
 |---|---|---|---|
 | `DishTheme.brandGlyph` | `0x8FCFE3` | `0x2F7E96` | A row glyph's symbol on its tile |
 
-The low-power dim, which must not light the panel:
+The low-power dim, which must not light the panel (D-73):
 
 | Token | Dark | Light | Role |
 |---|---|---|---|
 | `DishTheme.dimBackground` | `0x000000` | `0x000000` | True black in either appearance, so an OLED panel is off |
-| `DishTheme.dimText` | `0x8A8E9E` | `0x8A8E9E` | The dim's words, a grey low enough not to light the panel |
+| `DishTheme.dimText` | `0x8F8A80` | `0x8F8A80` | Warm OLED foreground (`B <= R && B <= G`, 6.12:1 on black, zero cyan chrome) |
 | `DishTheme.dimCard` | `0x0A0E1C` | `0x0A0E1C` | The dim's session card, a shade off black |
 | `DishTheme.padGreen` | `0x7DB82A` | `0x7DB82A` | Xbox's A and PlayStation's triangle on the on-screen gamepad (the play screens are always dark) |
 | `DishTheme.padRed` | `0xE8492F` | `0xE8492F` | Xbox's B and PlayStation's circle |
@@ -83,12 +88,11 @@ The low-power dim, which must not light the panel:
 | `DishTheme.padThumb` | `0x283160` | `0x283160` | A stick's thumb over its base |
 | `DishTheme.padGlow` | accent @ 28 % | accent @ 28 % | The glow around a held control and the ring under a finger on the mouse pad |
 
-The tips heart, the design's `#FF6FB5`, darkened in the light palette so it
-holds its contrast on white (dish-mac's value):
+The tips heart, `#FF6FB5` in dark and `#B83B77` in light (D-2):
 
 | Token | Dark | Light | Role |
 |---|---|---|---|
-| `DishTheme.pulse` | `0xFF6FB5` | `0xC2417F` | The heart on the Controllers toolbar, Settings › About › Support Dish and the Support Dish page |
+| `DishTheme.pulse` | `0xFF6FB5` | `0xB83B77` | Settings › About and Support Dish and the Support Dish page |
 
 ## Type scale (`DishFont`)
 
@@ -102,11 +106,14 @@ last column are the styles' defaults at the standard setting.
 | `DishFont.largeTitle` | `.largeTitle`, bold | 34 | A cover's headline and a tab's own large title |
 | `DishFont.title` | `.title2`, bold | 22 | A notice's top heading on the licenses page, and Support Dish's name under its heart |
 | `DishFont.body` | `.body` | 17 | A row's name |
-| `DishFont.headline` | `.headline` | 17 semibold | A row's name with weight, a feature's name on the welcome |
+| `DishFont.headline` | `.headline` | 17 semibold | A card or row's name with weight, a feature's name on the welcome |
+| `DishFont.subheadline` | `.subheadline` | 15 | A card fact value and secondary control label |
 | `DishFont.detail` | `.footnote` | 13 | A row's second line |
-| `DishFont.caption` | `.caption` | 12 | A hint under a list |
-| `DishFont.mono` | `.body`, monospaced | 17 | A PC's name in a row |
+| `DishFont.fix` | `.footnote`, semibold | 13 | An inline fix action button on a card |
+| `DishFont.caption` | `.caption` | 12 | A hint under a list or a card fact label |
+| `DishFont.mono` | `.body`, monospaced | 17 | A PC's name in a row or card |
 | `DishFont.monoDetail` | `.footnote`, monospaced | 13 | A PC's address, a latency, a rate, the session line |
+| `DishFont.numeric` | `.title2`, monospaced, semibold, tabular | 22 | Numeric counters and tabular readouts |
 | `DishFont.feature` | `.title2` | 22 | The glyph in a Local Network primer tile, and a welcome feature's symbol |
 | `DishFont.columnTitle` | `.footnote`, semibold | 13 | A column's title over its rows: Sends to PC, Gets back |
 | `DishFont.eyebrow` | `.caption`, monospaced, semibold | 12 | A section's eyebrow, drawn upper-cased and tracked |
@@ -154,6 +161,9 @@ Points. Every size a kit component sets is one of these names.
 | `DishSize.padStroke` | 1.5 | A control's outline, and a PIN cell's |
 | `DishSize.padHeldStroke` | 2.5 | A held control's outline, a face button's ring, and the PIN cell the caret sits in |
 | `DishSize.padGlow` | 12 | The glow around a held control |
+| `DishSize.lightbarWidth` | 80 | PlayStation and DualSense lightbar strip width |
+| `DishSize.lightbarHeight` | 4 | PlayStation and DualSense lightbar strip height |
+| `DishSize.micMuteSize` | 28 | DualSense mic-mute indicator diameter |
 | `DishSize.mouseColumn` | 180 | The mouse's Left, Scroll and Right column |
 | `DishSize.mouseCorner` | 28 | The mouse pad's, its buttons' and the touchpad's corners |
 | `DishSize.pointerRing` | 40 | The ring under the finger on the mouse pad |
@@ -161,7 +171,15 @@ Points. Every size a kit component sets is one of these names.
 | `DishSize.pinCell` | 56 | A PIN cell on the pair sheet |
 | `DishSize.pinCellCorner` | 12 | A PIN cell's corner |
 | `DishSize.clientPinTracking` | 4 | The tracking of this iPhone's code on the pair sheet |
-| `DishSize.cardCorner` | 16 | The corner of a card inside a sheet: the pair sheet's request |
+| `DishSize.cardCorner` | 26 | The corner of a card (`DishRadius.card`, iOS 26 concentric radius) |
+| `DishSize.cardHairline` | 0.5 | A card's hairline border |
+| `DishSize.contrastStroke` | 1 | 1 pt border for Increase Contrast controls, banners and callouts |
+| `DishSize.cardActionHeight` | 44 | Minimum height of a card's action button (`DishSize.target`) |
+| `DishSize.cardBatteryColumn` | 68 | Trailing battery column width on a controller card |
+| `DishSize.slotMeterHeight` | 6 | Adaptive slot meter bar height |
+| `DishSize.slotMeterCorner` | 2 | Adaptive slot meter corner radius (`DishRadius.bar`) |
+| `DishSize.iPadHomeColumn` | 360 | Minimum column width for the iPad 2-column Home grid |
+| `DishSize.bannerCorner` | 10 | Corner radius for banners, callouts and toasts (`DishRadius.tile`) |
 | `DishSize.actionTileCorner` | 12 | The corner of a tile on a row's action strip |
 | `DishSize.actionTileSymbol` | 28 | The glyph's height on an action tile, which holds every tile's words on one line |
 | `DishSize.padStickRegular` | 200 | A stick's base on an iPad on its side |
@@ -203,6 +221,8 @@ click zones are half a stick tall.
 | `DishSpace.s8` | 16 |
 | `DishSpace.s12` | 24 |
 | `DishSpace.page` | 16, a page's inset from the screen's edges |
+| `DishSpace.cardInset` | 16, a card's inner padding |
+| `DishSpace.cardGap` | 12, vertical spacing between cards |
 
 ## Interaction states (`DishMotion`, `DishOpacity`)
 
@@ -269,6 +289,15 @@ mapper, and the tab bar's from `tabSymbol` in `ShellMappers.swift`.
 | `DishSymbol.add` | `plus` | Add a PC by address, on the Connections toolbar and Pick your PC |
 | `DishSymbol.rescan` | `arrow.clockwise` | Scan beside the Connections list on an iPad |
 | `DishSymbol.close` | `xmark` | The X that closes the pair sheet |
+| `DishSymbol.warning` | `exclamationmark.triangle.fill` | A warning glyph on banners and callouts |
+| `DishSymbol.error` | `exclamationmark.circle.fill` | A critical error glyph on banners and blockers |
+| `DishSymbol.info` | `info.circle` | An informational glyph on inline callouts |
+| `DishSymbol.edit` | `pencil` | Rename a controller or device |
+| `DishSymbol.arrange` | `slider.horizontal.3` | Arrange the on-screen gamepad's controls |
+| `DishSymbol.mouse` | `computermouse.fill` | Open mouse control |
+| `DishSymbol.micMute` | `mic.slash` | DualSense mic-mute indicator on the on-screen pad |
+| `DishSymbol.check` | `checkmark.circle.fill` | A confirmation toast's checkmark |
+| `DishSymbol.skin` | `gamecontroller.fill` | The skin picker on the on-screen pad |
 
 SF Symbols has no satellite. The antenna, `antenna.radiowaves.left.and.right`
 (`satelliteSymbol` in `ShellMappers.swift`), stands in for it on the

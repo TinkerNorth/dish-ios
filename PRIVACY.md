@@ -69,6 +69,7 @@ Preferences are stored with `UserDefaults` in the app's preferences domain
 | `device_name` | The name you typed for "Name on your PC", trimmed; empty when you have not set one | The name a PC lists this iPhone by when you pair; iOS tells apps only "iPhone", so you name it |
 | `keep_screen_on` | A switch, on by default | Holding the screen on while a session streams with a controller bound, so iOS does not lock it mid-game |
 | `dim_after_seconds` | 10, 20, 30, 60, 120 or 0 for never; 20 by default | When the low-power dim rises while streaming |
+| `crash_reporting_enabled` | Settings › Diagnostics and support › Crash reports: a switch, off by default (opt-in) | Remembers whether you opted in to crash reporting; defaults off |
 | `onboarding_welcome_completed` | Whether the welcome was finished or skipped | Showing the setup cover on its own only once |
 | `local_network_primed` | Whether the setup walk has explained the Local Network question (dish-mac's key) | Keeping the Connections tab from looking for PCs as it opens, which is what makes iOS ask, until that explanation was seen; your own scan counts as the question asked |
 | `feature_motion_enabled`, `feature_rumble_enabled`, `feature_touchpad_enabled`, `feature_lightbar_mode` | Settings › Forwarded features: three switches, on by default, and `followGame` or `off` (the desktops' keys) | Whether Dish sends motion and the touchpad to the PC and acts on rumble and the light bar, above each controller's own switches |
@@ -318,10 +319,12 @@ what you send only to look into the problem you wrote to us about.
 
 ## 3. Crash reports
 
-None. This version carries no crash-reporting SDK, writes no crash log and
-uploads nothing. iOS may collect crash reports itself, under the "Share with
-App Developers" choice in Settings › Privacy & Security › Analytics &
-Improvements; that is Apple's mechanism and policy, not the app's.
+Crash reporting defaults **off** (opt-in via Settings › Diagnostics and support ›
+Crash reports). This build carries no third-party crash-reporting SDK, writes no
+crash log and uploads nothing automatically. iOS may collect crash reports
+itself, under the "Share with App Developers" choice in Settings › Privacy &
+Security › Analytics & Improvements; that is Apple's mechanism and policy, not
+the app's.
 
 ---
 

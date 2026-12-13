@@ -4,21 +4,25 @@
 import DishEngine
 import SwiftUI
 
-/// Add a PC by address, from the Connections toolbar and the setup cover:
-/// one field for the host or host:port, the default port named under it,
-/// and Connect, which reaches for the PC and then pairs. The draft and
-/// whether it was refused are the sheet's own; whether the PC is being
-/// reached for and why the attempt failed are the model's facts.
+/// Add a PC by address: single unified `host[:port]` field (IPv4, DNS/mDNS,
+/// bracketed IPv6) with bare-IPv6 guidance and collapsed Advanced UDP port.
 struct AddByAddressSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(NavigationStore.self) private var navigation
     @State private var draft = ""
+    @State private var udpPortDraft = ""
     @State private var rejected = false
 
     var body: some View {
         AddByAddressSheetBody(
-            state: addByAddressSheetState(draft: draft, rejected: rejected, added: model.connectionsFacts.addedByAddress),
+            state: addByAddressSheetState(
+                draft: draft,
+                udpPortDraft: udpPortDraft,
+                rejected: rejected,
+                added: model.connectionsFacts.addedByAddress
+            ),
             draft: $draft,
+            udpPortDraft: $udpPortDraft,
             connect: connect,
             cancel: cancel
         )
@@ -27,7 +31,7 @@ struct AddByAddressSheet: View {
     }
 
     private func connect() {
-        let accepted = model.addByAddress(draft)
+        let accepted = model.addByAddress(draft, udpPort: udpPortDraft)
         rejected = !accepted
     }
 
@@ -36,12 +40,14 @@ struct AddByAddressSheet: View {
     }
 }
 
-/// The sheet over its state, so a preview can draw every state.
 struct AddByAddressSheetBody: View {
     let state: AddByAddressSheetState
     @Binding var draft: String
+    @Binding var udpPortDraft: String
     let connect: @MainActor () -> Void
     let cancel: @MainActor () -> Void
+
+    @State private var advancedExpanded = false
 
     var body: some View {
         NavigationStack {
@@ -50,11 +56,20 @@ struct AddByAddressSheetBody: View {
                     TextField(state.placeholder, text: $draft)
                         .font(DishFont.mono)
                         .foregroundStyle(DishTheme.onSurface)
-                        .keyboardType(.numbersAndPunctuation)
+                        .keyboardType(.URL)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .submitLabel(.go)
                         .onSubmit(connect)
+                    DisclosureGroup(state.advancedTitle, isExpanded: $advancedExpanded) {
+                        LabeledContent(state.udpPortTitle) {
+                            TextField(state.udpPortPlaceholder, text: $udpPortDraft)
+                                .font(DishFont.mono)
+                                .multilineTextAlignment(.trailing)
+                                .keyboardType(.numberPad)
+                        }
+                    }
+                    .foregroundStyle(DishTheme.onSurface)
                 } header: {
                     Text(state.prompt).font(DishFont.detail).textCase(nil)
                 } footer: {
@@ -89,7 +104,6 @@ struct AddByAddressSheetBody: View {
     }
 }
 
-/// The default port, and what went wrong under it.
 private struct AddressNotes: View {
     let footnote: String
     let error: String?
@@ -106,19 +120,11 @@ private struct AddressNotes: View {
 
 #Preview("Empty") {
     @Previewable @State var draft = ""
+    @Previewable @State var udpPort = ""
     AddByAddressSheetBody(
-        state: addByAddressSheetState(draft: draft, rejected: false, added: nil),
+        state: addByAddressSheetState(draft: draft, udpPortDraft: udpPort, rejected: false, added: nil),
         draft: $draft,
-        connect: {},
-        cancel: {}
-    )
-}
-
-#Preview("Refused") {
-    @Previewable @State var draft = "den.local"
-    AddByAddressSheetBody(
-        state: addByAddressSheetState(draft: draft, rejected: true, added: nil),
-        draft: $draft,
+        udpPortDraft: $udpPort,
         connect: {},
         cancel: {}
     )

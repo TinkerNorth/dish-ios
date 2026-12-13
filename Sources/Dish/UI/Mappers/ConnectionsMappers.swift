@@ -16,6 +16,24 @@ enum ConnectionRowAction: Hashable {
     case cancel(id: String)
     case disconnect(id: String)
     case forget(id: String)
+    case openMouse(id: String)
+    case updateDish
+}
+
+/// Persistent network status banner driven by NWPathMonitor.
+struct NetworkBannerState: Equatable {
+    let tone: MessageTone
+    let title: String
+    let detail: String
+}
+
+/// Maps `NetworkPathStatus` to an inline warning banner when offline or cellular-only.
+func networkBannerState(_ status: NetworkPathStatus, words: L10n = .app) -> NetworkBannerState? {
+    switch status {
+    case .wifi: nil
+    case .cellular: NetworkBannerState(tone: .warning, title: words.onCellularWarning, detail: words.onCellularDetail)
+    case .offline: NetworkBannerState(tone: .error, title: words.noNetworkConnection, detail: words.noNetworkConnectionDetail)
+    }
 }
 
 /// A row's one button, when its state calls for one.
@@ -45,10 +63,11 @@ struct ConnectionRowState: Equatable, Identifiable {
     let forget: ForgetPcState?
 }
 
-/// PAIRED and its rows.
+/// PAIRED and its rows/cards.
 struct PairedSectionState: Equatable {
     let title: String
     let rows: [ConnectionRowState]
+    let cards: [PcCardState]
 }
 
 /// FOUND ON <network>, with the spinner's word while discovery looks.
@@ -57,6 +76,7 @@ struct FoundSectionState: Equatable {
     /// Nil while discovery is not looking.
     let searching: String?
     let rows: [ConnectionRowState]
+    let cards: [PcCardState]
 }
 
 /// The sections, the Moonlight hosts row and the footnote.
@@ -87,13 +107,14 @@ enum ConnectionsContent: Equatable {
     case list(ConnectionsListState)
 }
 
-/// The Connections tab: its title, the toolbar's Add a PC by address, and
-/// the content.
+/// The Connections tab: its title, the toolbar's Add a PC by address, optional
+/// NWPathMonitor network banner, and the content.
 struct ConnectionsPageState: Equatable {
     let title: String
     let add: String
     /// Scan, which the split layout's toolbar offers.
     let scan: String
+    let networkBanner: NetworkBannerState?
     let content: ConnectionsContent
 }
 
@@ -104,6 +125,7 @@ func connectionsPageState(facts: ConnectionsFacts, settingsURL: URL?, words: L10
         title: tabTitle(.connections, words: words),
         add: words.addAPCByAddress,
         scan: words.scan,
+        networkBanner: networkBannerState(facts.networkPath, words: words),
         content: connectionsContent(facts, settingsURL: settingsURL, words: words)
     )
 }
@@ -144,7 +166,11 @@ private func connectionsList(_ facts: ConnectionsFacts, now: Date, words: L10n) 
 
 private func pairedSection(_ paired: [ConnectionFact], now: Date, words: L10n) -> PairedSectionState? {
     guard !paired.isEmpty else { return nil }
-    return PairedSectionState(title: words.paired, rows: paired.map { connectionRow($0, now: now, paired: true, words: words) })
+    return PairedSectionState(
+        title: words.paired,
+        rows: paired.map { connectionRow($0, now: now, paired: true, words: words) },
+        cards: paired.map { pcCardState($0, now: now, paired: true, words: words) }
+    )
 }
 
 /// The network's name is not readable yet, so the title says "your Wi-Fi".
@@ -154,7 +180,8 @@ private func foundSection(_ facts: ConnectionsFacts, now: Date, words: L10n) -> 
     return FoundSectionState(
         title: words.foundOnYourWiFi,
         searching: facts.scanning ? words.searching : nil,
-        rows: facts.found.map { connectionRow($0, now: now, words: words) }
+        rows: facts.found.map { connectionRow($0, now: now, words: words) },
+        cards: facts.found.map { pcCardState($0, now: now, paired: false, words: words) }
     )
 }
 

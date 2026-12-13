@@ -26,10 +26,12 @@ package extension AppModel {
         wifi.autoReconnectAll()
     }
 
-    /// Every remembered satellite, in name order.
+    /// Every remembered satellite and paired Moonlight host, in name order.
     internal var pairedFacts: [ConnectionFact] {
-        let remembered = Set(network.wifi.remembered().map(\.id))
-        return network.hub.connections.filter { remembered.contains($0.id) }.map(pairedFact)
+        let rememberedWifi = Set(network.wifi.remembered().map(\.id))
+        let rememberedMoonlight = Set(network.moonlight.rememberedHosts.filter(\.paired).map(\.id))
+        let allowed = rememberedWifi.union(rememberedMoonlight)
+        return network.hub.connections.filter { allowed.contains($0.id) }.map(pairedFact)
     }
 
     /// What the last scan heard that is not paired, then the PCs typed by
@@ -73,6 +75,13 @@ package extension AppModel {
 
     private func pairedFact(_ row: ConnectionSummary) -> ConnectionFact {
         let probe = network.wifi.capabilities[row.id]
+        let conn = network.wifi.get(row.id)
+        let mouseGranted = conn?.mouseControlGranted ?? false || (conn?.hostMouseControl ?? false)
+        let moonlightPhase = row.kind == .moonlight ? network.moonlight.connections[row.id]?.phase : nil
+        let takenOver = switch moonlightPhase {
+        case .failed(.dropped): true
+        default: false
+        }
         return ConnectionFact(
             id: row.id,
             name: row.name,
@@ -83,7 +92,21 @@ package extension AppModel {
             boundControllerIds: row.boundSlotIds,
             satelliteVersion: probe.flatMap(satelliteVersion),
             protocolVersion: sessionProtocolVersion(row),
-            features: probe.map { SatelliteFeaturesFact(motion: $0.motionAvailable, rumble: $0.host.rumble.available) }
+            features: probe.map {
+                SatelliteFeaturesFact(
+                    motion: $0.motionAvailable,
+                    rumble: $0.host.rumble.available,
+                    hapticAudio: $0.controllerAudio.hapticAudio
+                )
+            },
+            maxControllers: row.maxControllers,
+            otherSlots: row.otherSlots,
+            mouseControlGranted: mouseGranted,
+            mouseControlDenyReason: conn?.mouseControlDenyReason,
+            protocolCompat: row.compat,
+            retryingInSeconds: network.wifi.retryRemainingSeconds(for: row.id),
+            backendName: probe?.backendRows.first(where: { $0.available == true })?.id,
+            takenOver: takenOver
         )
     }
 
@@ -238,13 +261,11 @@ package extension AppModel {
         refreshRouting()
     }
 
-    /// A PC typed by its IPv4 address, optionally `:port`: the connect probes
-    /// it and opens its pairing card, and setup's Bind and Review know it as
-    /// the PC added by address. The attempt starts with no stale failure to
-    /// word. False when the text is not an address.
+    /// A PC typed by unified `host[:port]` (IPv4, DNS/mDNS, or bracketed IPv6)
+    /// plus an optional custom UDP port (D-68). False when the text is invalid.
     @discardableResult
-    func addByAddress(_ text: String) -> Bool {
-        guard let server = DiscoveredServer.manual(from: text) else { return false }
+    func addByAddress(_ text: String, udpPort: String = "") -> Bool {
+        guard let server = DiscoveredServer.manual(from: text, udpPortText: udpPort) else { return false }
         clearNotice(server.id)
         addedByAddress = server
         startReaching(server.id)
@@ -290,7 +311,8 @@ private func isTheRowsOwnWord(_ failure: ConnectionFailure) -> Bool {
     case .controllerNotApplied, .noServersFound, .localNetworkDenied: false
     case .identityChanged, .protocolMismatch, .dishUpdateRequired, .satelliteUpdateRequired, .approvalDeclined,
          .approvalTimedOut, .repairNeeded, .unreachable, .noSharedKey, .sessionRefused, .badSessionMaterial,
-         .sessionLinkFailed, .pairingRejected, .dataPathBlocked, .sessionReplaced: true
+         .sessionLinkFailed, .pairingRejected, .dataPathBlocked, .sessionReplaced, .serverBusy,
+         .satelliteStopped, .disconnectedOnPC: true
     }
 }
 
@@ -298,7 +320,8 @@ private func isTheRowsOwnWord(_ failure: ConnectionFailure) -> Bool {
 func needsThePerson(_ failure: ConnectionFailure) -> Bool {
     switch failure {
     case .dataPathBlocked, .sessionReplaced, .identityChanged, .protocolMismatch, .dishUpdateRequired,
-         .satelliteUpdateRequired, .repairNeeded, .sessionRefused, .badSessionMaterial, .sessionLinkFailed: true
+         .satelliteUpdateRequired, .repairNeeded, .sessionRefused, .badSessionMaterial, .sessionLinkFailed,
+         .serverBusy, .satelliteStopped, .disconnectedOnPC: true
     case .unreachable, .noSharedKey, .approvalDeclined, .approvalTimedOut, .pairingRejected, .controllerNotApplied,
          .noServersFound, .localNetworkDenied: false
     }

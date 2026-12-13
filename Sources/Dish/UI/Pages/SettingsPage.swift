@@ -21,9 +21,10 @@ struct SettingsActions {
     let setSteamControllers: @MainActor (Bool) -> Void
     let setControllerDbChecks: @MainActor (Bool) -> Void
     let checkControllerDbNow: @MainActor () -> Void
+    let setCrashReports: @MainActor (Bool) -> Void
 }
 
-/// The Settings tab (D5).
+/// The canonical 9-section Settings tab (D-72).
 struct SettingsPage: View {
     @Environment(AppModel.self) private var model
     @Environment(NavigationStore.self) private var navigation
@@ -54,7 +55,8 @@ struct SettingsPage: View {
                 setLightBar: model.setLightbarMode,
                 setSteamControllers: model.setSteamControllersOverBluetooth,
                 setControllerDbChecks: model.setControllerDbChecks,
-                checkControllerDbNow: model.checkControllerDbNow
+                checkControllerDbNow: model.checkControllerDbNow,
+                setCrashReports: model.setCrashReportingEnabled
             )
         )
     }
@@ -85,7 +87,10 @@ struct SettingsPage: View {
     }
 }
 
-/// The page over its state, so a preview can draw it.
+/// Canonical 9-section order (D-72):
+/// 1 This device, 2 Appearance, 3 Forwarded features, 4 Power and screen,
+/// 5 Platform and input, 6 Updates and controller database, 7 Setup and help,
+/// 8 Diagnostics and support, 9 About and Support Dish (Support Dish LAST).
 struct SettingsPageBody: View {
     let state: SettingsPageState
     let actions: SettingsActions
@@ -93,12 +98,17 @@ struct SettingsPageBody: View {
     var body: some View {
         List {
             DeviceSection(state: state.device, edit: actions.editDeviceName)
-            StreamingSection(state: state.streaming, actions: actions)
+            AppearanceSection(state: state.appearance, select: actions.setAppearance)
             ForwardedFeaturesSection(state: state.features, actions: actions)
+            StreamingSection(state: state.streaming, actions: actions)
             SteamControllersSection(state: state.steamControllers, set: actions.setSteamControllers)
             ControllerDbSection(state: state.controllerDb, set: actions.setControllerDbChecks, checkNow: actions.checkControllerDbNow)
             SetupHelpSection(state: state.help, actions: actions)
-            AppearanceSection(state: state.appearance, select: actions.setAppearance)
+            DiagnosticsSupportSection(
+                state: state.diagnosticsSupport,
+                openDiagnostics: actions.openDiagnostics,
+                setCrashReports: actions.setCrashReports
+            )
             AboutSection(state: state.about, actions: actions)
         }
         .listStyle(.insetGrouped)
@@ -113,7 +123,7 @@ struct SettingsPageBody: View {
     let preferences = PreferencesFacts(deviceName: "", keepScreenOn: true, dimAfter: .twentySeconds, appearance: .system)
     NavigationStack {
         SettingsPageBody(
-            state: settingsPageState(preferences: preferences, appVersion: "0.1.0"),
+            state: settingsPageState(preferences: preferences, appVersion: "1.1.0"),
             actions: SettingsActions(
                 editDeviceName: {},
                 openGuide: {},
@@ -129,7 +139,8 @@ struct SettingsPageBody: View {
                 setLightBar: { _ in },
                 setSteamControllers: { _ in },
                 setControllerDbChecks: { _ in },
-                checkControllerDbNow: {}
+                checkControllerDbNow: {},
+                setCrashReports: { _ in }
             )
         )
     }

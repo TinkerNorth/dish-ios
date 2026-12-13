@@ -135,7 +135,7 @@ final class ControllerDbMappersTests: XCTestCase {
 
     func testSettingsOffersTheSwitchInThePolicysWordsAndCheckNow() {
         XCTAssertEqual(controllerDbSection(Self.bundled), ControllerDbSectionState(
-            title: "Controller database",
+            title: "Updates and controller database",
             toggleTitle: "Check for controller updates automatically",
             isOn: true,
             line: "Version 1, built in · Not checked yet",

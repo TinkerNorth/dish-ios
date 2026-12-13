@@ -19,6 +19,7 @@ final class ImportBoundariesTests: XCTestCase {
         // block primitive the Moonlight pairing prescribes and CryptoKit lacks.
         Layer(directory: "Sources/DishCore", allowed: ["Foundation", "CryptoKit", "CommonCrypto"]),
         Layer(directory: "Sources/DishKernel", allowed: ["Foundation", "Observation"]),
+        Layer(directory: "Sources/DishTokens", allowed: ["SwiftUI", "UIKit", "AppKit"]),
         Layer(
             directory: "Sources/DishEngine",
             allowed: [
@@ -42,7 +43,8 @@ final class ImportBoundariesTests: XCTestCase {
         Layer(
             directory: "Sources/Dish",
             allowed: [
-                "Foundation", "Observation", "SwiftUI", "UIKit", "AppIntents", "TipKit", "MessageUI", "DishCore", "DishEngine", "DishKernel"
+                "Foundation", "Observation", "SwiftUI", "UIKit", "AppIntents", "TipKit", "MessageUI",
+                "DishCore", "DishEngine", "DishKernel", "DishTokens"
             ]
         ),
         Layer(directory: "App/Sources", allowed: ["SwiftUI", "AppIntents", "Dish"])

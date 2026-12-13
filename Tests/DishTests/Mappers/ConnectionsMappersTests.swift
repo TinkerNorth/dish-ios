@@ -97,7 +97,7 @@ final class ConnectionsMappersTests: XCTestCase {
     func testWhileScanningTheFoundSectionShowsEvenWithNothingFoundYet() throws {
         let list = try ConnectionsFixture.list(FactsFixture.shell(scanning: true))
         XCTAssertNil(list.paired)
-        XCTAssertEqual(list.found, FoundSectionState(title: "Found on your Wi‑Fi", searching: "Searching", rows: []))
+        XCTAssertEqual(list.found, FoundSectionState(title: "Found on your Wi‑Fi", searching: "Searching", rows: [], cards: []))
         XCTAssertEqual(list.moonlightTitle, "Moonlight hosts")
         XCTAssertEqual(list.moonlightHint, "Sunshine, Apollo or Wolf. Input only.")
         XCTAssertEqual(
@@ -138,7 +138,10 @@ final class ConnectionsMappersTests: XCTestCase {
             actions: RowActionsState(menu: [.item(pair)], leading: [pair], trailing: []),
             forget: nil
         )
-        XCTAssertEqual(list.found, FoundSectionState(title: "Found on your Wi‑Fi", searching: nil, rows: [row]))
+        XCTAssertEqual(list.found?.title, "Found on your Wi‑Fi")
+        XCTAssertNil(list.found?.searching)
+        XCTAssertEqual(list.found?.rows, [row])
+        XCTAssertEqual(list.found?.cards.map(\.id), ["Den PC"])
     }
 
     /// A PC typed by its address has no name until it is paired: its row is

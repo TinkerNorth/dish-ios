@@ -205,6 +205,7 @@ extension SatelliteClient {
         case ProtocolConstants.msgTriggerEffects: route(triggerEffects: inner.payload, through: handlers.feedback)
         case ProtocolConstants.msgPlayerLeds: route(playerLeds: inner.payload, through: handlers.feedback)
         case ProtocolConstants.msgSessionClose: close(inner.payload, relay: handlers.sessionClose)
+        case ProtocolConstants.msgPointerRefused: handlePointerRefused(inner.payload, relay: handlers.pointerRefused)
         default: break
         }
     }
@@ -253,6 +254,14 @@ extension SatelliteClient {
         sessionCloseReason.set(Int(byte))
         connectionAlive.set(false)
         relay?(CloseReason(rawValue: byte) ?? .shutdown)
+    }
+
+    /// Protocol 5 MSG_POINTER_REFUSED (0x0017): latches UIPI refusal state
+    /// lock-free and notifies the connection to show or dismiss the banner.
+    private func handlePointerRefused(_ payload: Data, relay: (@Sendable (Bool) -> Void)?) {
+        guard let command = PointerRefusedCommand.parse(payload) else { return }
+        pointerRefused.set(command.isRefused)
+        relay?(command.isRefused)
     }
 }
 

@@ -173,12 +173,37 @@ struct ControllerTelemetryState: Equatable {
     let rows: [TelemetryRowState]
 }
 
+/// Controller rename dialog state (hidden for on-screen pad).
+struct ControllerRenameState: Equatable {
+    let title: String
+    let currentName: String
+    let placeholder: String
+    let saveTitle: String
+    let resetTitle: String
+    let cancelTitle: String
+}
+
+/// D-71 streaming vs idle Unbind control state.
+struct UnbindControlState: Equatable {
+    let title: String
+    let isStreaming: Bool
+    let confirmTitle: String
+    let confirmMessage: String
+    let confirmButton: String
+    let cancelButton: String
+    let toastMessage: String
+    let undoTitle: String
+    let previousConnectionId: String?
+}
+
 /// The page for a pad that is attached: what it is set to, over where it
 /// sends; its actions are its row's.
 struct ControllerPadState: Equatable {
     let id: String
     let status: ControllerStatusState
+    let rename: ControllerRenameState?
     let binding: ControllerBindingState
+    let configureBindingTitle: String
     /// The bind in flight or just ended for this pad; nil otherwise.
     let apply: ApplyRowState?
     /// "Updating…" while the PC applies the pad's settings; nil otherwise.
@@ -186,6 +211,8 @@ struct ControllerPadState: Equatable {
     let emulate: ControllerEmulateState
     /// Nil for a pad with no switch to offer: the section is left out.
     let functions: ControllerFunctionsState?
+    let capabilitiesTitle: String
+    let capabilities: [CapabilityMatrixRow]
     let footnote: String
     /// The row that pushes the Dead zones page; nil for the on-screen gamepad.
     let deadZones: String?
@@ -195,6 +222,8 @@ struct ControllerPadState: Equatable {
     let record: ControllerRecordState?
     /// Unbind, the red row at the foot; nil while nothing is bound.
     let unbind: RowActionItem<ControllerAction>?
+    /// D-71 streaming confirmation / idle undo toast metadata; nil while unbound.
+    let unbindControl: UnbindControlState?
 }
 
 enum ControllerContent: Equatable {
@@ -220,6 +249,7 @@ func controllerPageState(
     apply: ApplyFact? = nil,
     pads: [PadDiagnostics] = [],
     port: DevicePort = .usbC,
+    forwarding: ForwardingFlags = ForwardingFlags(),
     strings: ControllerStrings = ControllerStrings(tables: [:]),
     id: String,
     words: L10n = .app
@@ -234,7 +264,16 @@ func controllerPageState(
     return ControllerPageState(
         title: controllerName(controller, words: words),
         subtitle: controllerSubtitle(controller, port: port, words: words),
-        content: .pad(controllerPadState(controller, paired: paired, apply: apply, pads: pads, port: port, strings: strings, words: words))
+        content: .pad(controllerPadState(
+            controller,
+            paired: paired,
+            apply: apply,
+            pads: pads,
+            port: port,
+            forwarding: forwarding,
+            strings: strings,
+            words: words
+        ))
     )
 }
 
@@ -249,13 +288,21 @@ private func controllerPadState(
     apply: ApplyFact?,
     pads: [PadDiagnostics],
     port: DevicePort,
+    forwarding: ForwardingFlags,
     strings: ControllerStrings,
     words: L10n
 ) -> ControllerPadState {
     let rows = controller.features.map { functionRow($0, of: controller, words: words) }
     let offers = controllerOffers(controllerRowActions(controller, paired: paired, words: words))
     let trackpads = trackpadsRow(controller.trackpads, words: words)
-    let hasFunctions = !rows.isEmpty || trackpads != nil
+    let destinationPc = paired.first { $0.id == controller.destination?.id }
+    let capabilities = capabilityMatrixRows(
+        controller: controller,
+        emulateAs: controller.emulateAs,
+        destination: destinationPc,
+        forwarding: forwarding,
+        words: words
+    )
     return ControllerPadState(
         id: controller.id,
         status: ControllerStatusState(
@@ -264,13 +311,9 @@ private func controllerPadState(
             line: statusLine(controller, port: port, words: words),
             mark: destinationMark(controller.destination?.health)
         ),
-        binding: ControllerBindingState(
-            title: words.binding,
-            destinationTitle: words.destination,
-            destination: bindingDestination(controller, words: words),
-            picker: bindingPicker(controller, paired: paired, words: words),
-            hint: bindingHint(controller, paired: paired, words: words)
-        ),
+        rename: controllerRenameState(controller, words: words),
+        binding: controllerBindingState(controller, paired: paired, words: words),
+        configureBindingTitle: words.configureBinding,
         apply: applyRowState(apply, slotId: controller.id, words: words),
         updating: updatingLine(controller, words: words),
         emulate: ControllerEmulateState(
@@ -279,12 +322,27 @@ private func controllerPadState(
             options: EmulatedPad.allCases.map { EmulateOption(pad: $0, name: emulatedPadName($0, words: words)) },
             host: hostEmulateState(controller, words: words)
         ),
-        functions: hasFunctions ? ControllerFunctionsState(title: words.functions, rows: rows, trackpads: trackpads) : nil,
+        functions: (!rows.isEmpty || trackpads != nil)
+            ? ControllerFunctionsState(title: words.functions, rows: rows, trackpads: trackpads)
+            : nil,
+        capabilitiesTitle: words.capabilitiesSection,
+        capabilities: capabilities,
         footnote: words.noPadAudio,
         deadZones: hasDeadZones(controller.link) ? words.deadZones : nil,
         telemetry: telemetryState(controller, readings: pads, words: words),
         record: controllerRecordState(controller, strings: strings, words: words),
-        unbind: offers.unbind
+        unbind: offers.unbind,
+        unbindControl: controllerUnbindControl(controller, words: words)
+    )
+}
+
+private func controllerBindingState(_ controller: ControllerFact, paired: [ConnectionFact], words: L10n) -> ControllerBindingState {
+    ControllerBindingState(
+        title: words.binding,
+        destinationTitle: words.destination,
+        destination: bindingDestination(controller, words: words),
+        picker: bindingPicker(controller, paired: paired, words: words),
+        hint: bindingHint(controller, paired: paired, words: words)
     )
 }
 
@@ -371,50 +429,6 @@ private func telemetryState(_ controller: ControllerFact, readings: [PadDiagnost
     return ControllerTelemetryState(title: words.telemetry, rows: rows)
 }
 
-/// The apply for this pad: its spinner while it runs, its word once it
-/// ended, and Try again when it failed. Nil for another pad's, or none.
-func applyRowState(_ apply: ApplyFact?, slotId: String, words: L10n = .app) -> ApplyRowState? {
-    guard let apply, apply.slotId == slotId else { return nil }
-    switch apply.progress {
-    case .idle:
-        return nil
-    case .running:
-        return ApplyRowState(
-            text: words.applyingBinding,
-            color: DishTheme.muted,
-            spinner: true,
-            retry: nil,
-            connectionId: apply.connectionId
-        )
-    case .done:
-        return ApplyRowState(
-            text: words.bindingApplied,
-            color: DishTheme.success,
-            spinner: false,
-            retry: nil,
-            connectionId: apply.connectionId
-        )
-    case let .failed(failure):
-        return ApplyRowState(
-            text: applyFailureText(failure, words: words),
-            color: DishTheme.error,
-            spinner: false,
-            retry: words.tryAgain,
-            connectionId: apply.connectionId
-        )
-    }
-}
-
-/// Why a bind did not land.
-func applyFailureText(_ failure: ApplyFailure, words: L10n = .app) -> String {
-    switch failure {
-    case .hostUnreachable: words.pcDidNotAnswer
-    case .rejected: words.pcRefusedTheController
-    case .padGone: words.controllerLeftBeforeApplied
-    case .cancelled: words.bindingCancelled
-    }
-}
-
 /// "USB-C · DualSense · 84%": the link, the family, and the level when the
 /// pad reports one.
 private func statusLine(_ controller: ControllerFact, port: DevicePort, words: L10n) -> String {
@@ -443,54 +457,10 @@ private func trackpadsRow(_ fact: TrackpadsFact?, words: L10n) -> TrackpadsRowSt
     )
 }
 
-/// The words for each pick; iOS never offers the mouse, which keeps its word.
-func trackpadPickText(_ pick: TouchpadPick, words: L10n = .app) -> String {
-    switch pick {
-    case .stick: words.rightStick
-    case .pad: words.carriesTouchpad
-    case .mouse: words.mouse
-    case .off: words.off
-    }
-}
-
 /// Only the Motion row has a line under it.
 private func motionStatus(_ fact: ControllerFeatureFact, of controller: ControllerFact, words: L10n) -> MotionRowStatus? {
     switch fact.feature {
     case .motion: motionRowStatus(motionIndicator(controller, switchOn: fact.enabled), words: words)
     case .rumble, .triggerEffects, .lightbar, .playerLeds, .touchpad: nil
-    }
-}
-
-func functionTitle(_ feature: SlotSwitch, words: L10n = .app) -> String {
-    switch feature {
-    case .motion: words.setupMotion
-    case .rumble: words.carriesRumble
-    case .triggerEffects: words.adaptiveTriggers
-    case .lightbar: words.lightBar
-    case .playerLeds: words.playerLeds
-    case .touchpad: words.carriesTouchpad
-    }
-}
-
-func functionSymbol(_ feature: SlotSwitch) -> String {
-    switch feature {
-    case .motion: "gyroscope"
-    case .rumble: "iphone.radiowaves.left.and.right"
-    case .triggerEffects: "l2.button.roundedtop.horizontal"
-    case .lightbar: "lightbulb"
-    case .playerLeds: "person.crop.circle"
-    case .touchpad: "hand.point.up.left"
-    }
-}
-
-/// The word for the pad's family; a family the catalog has no pad for is a
-/// plain controller.
-func padFamilyName(_ family: PadFamily, words: L10n = .app) -> String {
-    switch family {
-    case .dualSense: words.dualSense
-    case .dualShock4: words.dualShock4
-    case .xbox: words.xboxWireless
-    case .nintendo: words.nintendo
-    case .other: words.controller
     }
 }

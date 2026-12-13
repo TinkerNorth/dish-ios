@@ -10,6 +10,17 @@ import Foundation
 /// while live, and the next session PUT carries the whole set.
 extension WifiConnection {
 
+    var maxControllers: Int {
+        slotTable.maxControllers
+    }
+
+    func setMaxControllers(_ count: Int) {
+        let clamped = min(max(count, 1), ProtocolConstants.maxControllersPerConnection)
+        if slotTable.maxControllers != clamped {
+            editSlots { $0.maxControllers = clamped }
+        }
+    }
+
     var boundSlotIds: [String] {
         slotTable.boundSlotIds
     }
@@ -125,9 +136,18 @@ extension WifiConnection {
         slotTable.hostMouseControl
     }
 
-    /// Whether any slot asks the host for the mouse.
+    /// Whether any slot or Protocol 5 session pointer asks the host for the mouse.
     var wantsMouseControl: Bool {
-        slotTable.wantsMouseControl
+        sessionPointerActive || slotTable.wantsMouseControl
+    }
+
+    /// Toggle Protocol 5 session-scoped pointer demand (works with 0 bound pads).
+    func setSessionPointerActive(_ active: Bool) {
+        guard sessionPointerActive != active else { return }
+        sessionPointerActive = active
+        if hasLiveSession {
+            onTopologyChanged?()
+        }
     }
 
     func typeOffersDs4(for slotId: String) -> Bool {

@@ -5,36 +5,36 @@ import DishCore
 import DishEngine
 import SwiftUI
 
-/// What the controller page does: its settings, each an intent, and Unbind
-/// through the one dispatch its row shares.
+/// What the controller page does: immediate hardware settings, rename,
+/// Configure binding (pushes BindingEditorPage), and D-71 Unbind.
 struct ControllerActions {
     let act: @MainActor (ControllerAction) -> Void
     let setFeature: @MainActor (SlotSwitch, Bool) -> Void
     let setEmulateAs: @MainActor (EmulatedPad) -> Void
-    /// A pad on a Moonlight host: the protocol's type, nil for Auto.
     let setHostEmulateAs: @MainActor (Int?) -> Void
-    /// The Dead zones row: that page, pushed.
     let openDeadZones: @MainActor () -> Void
-    /// A Steam Controller's trackpads.
+    let openBindingEditor: @MainActor () -> Void
     let setTrackpads: @MainActor (TouchpadPick) -> Void
+    let rename: @MainActor (String) -> Void
+    let unbindIdle: @MainActor (UnbindControlState) -> Void
 
-    /// Controls that do nothing, for a preview.
     @MainActor static let preview = ControllerActions(
         act: { _ in },
         setFeature: { _, _ in },
         setEmulateAs: { _ in },
         setHostEmulateAs: { _ in },
         openDeadZones: {},
-        setTrackpads: { _ in }
+        openBindingEditor: {},
+        setTrackpads: { _ in },
+        rename: { _ in },
+        unbindIdle: { _ in }
     )
 }
 
-/// Controllers › a controller (C1): what the pad is set to, over where it
-/// sends. The status card, BINDING with the PC it sends to and the apply
-/// inline, Emulate as, FUNCTIONS with the switches the pad has, the Dead
-/// zones row, TELEMETRY once it has reported, and Unbind at the foot; each
-/// change lands as it is made, so there is no Done. What the pad offers to
-/// do is its row's.
+/// Controllers › a controller (C1, D-70, D-71): live header with Rename,
+/// Binding summary + Configure binding (M-2 editor), immediate hardware switches,
+/// F1–F3 capability matrix, Dead zones, Telemetry, Controller DB record, and
+/// D-71 streaming confirmation / idle Undo toast Unbind.
 struct ControllerPage: View {
     let id: String
 
@@ -55,6 +55,7 @@ struct ControllerPage: View {
                 apply: model.controllersFacts.apply,
                 pads: model.diagnosticsFacts.snapshot.pads,
                 port: model.controllersFacts.port,
+                forwarding: model.forwardingFacts,
                 strings: model.controllerDbFacts.strings,
                 id: id
             ),
@@ -64,7 +65,10 @@ struct ControllerPage: View {
                 setEmulateAs: setEmulateAs,
                 setHostEmulateAs: setHostEmulateAs,
                 openDeadZones: openDeadZones,
-                setTrackpads: setTrackpads
+                openBindingEditor: openBindingEditor,
+                setTrackpads: setTrackpads,
+                rename: rename,
+                unbindIdle: unbindIdle
             )
         )
     }
@@ -85,12 +89,29 @@ struct ControllerPage: View {
         navigation.send(.push(.deadZones(id: id)))
     }
 
+    private func openBindingEditor() {
+        navigation.send(.push(.bindingEditor(id: id)))
+    }
+
     private func setTrackpads(_ pick: TouchpadPick) {
         model.setTrackpadPick(slotId: id, pick)
     }
+
+    private func rename(_ name: String) {
+        model.setControllerName(name, for: id)
+    }
+
+    private func unbindIdle(_ control: UnbindControlState) {
+        model.unbind(slotId: id)
+        navigation.showToast(ToastMessage(
+            message: control.toastMessage,
+            actionTitle: control.undoTitle,
+            undoSlotId: id,
+            undoConnectionId: control.previousConnectionId
+        ))
+    }
 }
 
-/// The page over its state, so a preview can draw every state.
 struct ControllerPageBody: View {
     let state: ControllerPageState
     let actions: ControllerActions
@@ -114,14 +135,33 @@ struct ControllerPageBody: View {
     }
 }
 
-/// The sections of an attached pad's page, in the board's order.
 private struct ControllerPadSections: View {
     let state: ControllerPadState
     let actions: ControllerActions
 
+    @State private var renaming = false
+    @State private var renameDraft = ""
+
     var body: some View {
         Section {
             ControllerStatusCard(state: state.status)
+            if let rename = state.rename {
+                RowButton { beginRename(rename.currentName) } label: {
+                    Label(rename.title, systemImage: DishSymbol.edit)
+                        .font(DishFont.body)
+                        .foregroundStyle(DishTheme.primary)
+                }
+                .alert(rename.title, isPresented: $renaming) {
+                    TextField(rename.placeholder, text: $renameDraft)
+                    Button(rename.saveTitle) { actions.rename(renameDraft) }
+                    Button(rename.resetTitle, role: .destructive) { actions.rename("") }
+                    Button(rename.cancelTitle, role: .cancel) {}
+                }
+            }
+        }
+        .listRowBackground(DishTheme.surface)
+        Section {
+            ControllerConfigureBindingRow(title: state.configureBindingTitle, open: actions.openBindingEditor)
         }
         .listRowBackground(DishTheme.surface)
         ControllerBindingSection(state: state.binding, apply: state.apply, updating: state.updating, bind: bind, findPC: findPC)
@@ -138,6 +178,7 @@ private struct ControllerPadSections: View {
                 Text(state.footnote).font(DishFont.detail).foregroundStyle(DishTheme.muted)
             }
         }
+        ControllerCapabilitiesSection(title: state.capabilitiesTitle, rows: state.capabilities)
         if let deadZones = state.deadZones {
             ControllerDeadZonesSection(title: deadZones, open: actions.openDeadZones)
         }
@@ -147,12 +188,20 @@ private struct ControllerPadSections: View {
         if let record = state.record {
             ControllerRecordSection(state: record)
         }
-        if let unbind = state.unbind {
-            ControllerUnbindSection(item: unbind, perform: actions.act)
+        if let unbindControl = state.unbindControl {
+            ControllerUnbindSection(
+                control: unbindControl,
+                unbindStreamingConfirmed: { actions.act(.unbind(slotId: state.id)) },
+                unbindIdleWithUndo: { actions.unbindIdle(unbindControl) }
+            )
         }
     }
 
-    /// A PC picked, or Try again on the same one.
+    private func beginRename(_ currentName: String) {
+        renameDraft = currentName
+        renaming = true
+    }
+
     private func bind(_ connectionId: String) {
         actions.act(.bind(slotId: state.id, connectionId: connectionId))
     }
@@ -177,61 +226,5 @@ private struct ControllerPadSections: View {
     let apply = ApplyFact(slotId: "pad", connectionId: "lr", progress: .done)
     NavigationStack {
         ControllerPageBody(state: controllerPageState(controllers: [pad], apply: apply, id: "pad"), actions: .preview)
-    }
-}
-
-#Preview("Xbox, unbound") {
-    let pad = ControllerFact(
-        id: "pad",
-        name: "Xbox Wireless Controller",
-        link: .bluetooth,
-        batteryPercent: nil,
-        destination: nil,
-        family: .xbox,
-        emulateAs: .xboxWireless,
-        features: [ControllerFeatureFact(feature: .rumble, enabled: true)]
-    )
-    let living = ConnectionFact(id: "lr", name: "Living Room PC", address: "192.168.1.24", kind: .satellite, state: .offline(lastSeen: nil))
-    NavigationStack {
-        ControllerPageBody(state: controllerPageState(controllers: [pad], paired: [living], id: "pad"), actions: .preview)
-    }
-}
-
-#Preview("On-screen gamepad") {
-    let onScreen = ControllerFact(id: "on-screen", name: "", link: .onScreen, batteryPercent: nil, destination: nil)
-    NavigationStack {
-        ControllerPageBody(state: controllerPageState(controllers: [onScreen], id: "on-screen"), actions: .preview)
-    }
-}
-
-#Preview("Steam Controller (2026), Bluetooth") {
-    let pad = ControllerFact(
-        id: "ble:pad",
-        name: "Valve Steam Controller (2026, Bluetooth)",
-        link: .bluetooth,
-        batteryPercent: nil,
-        destination: nil,
-        features: [ControllerFeatureFact(feature: .motion, enabled: true), ControllerFeatureFact(feature: .rumble, enabled: true)],
-        trackpads: TrackpadsFact(choices: [.pad, .off], pick: .off),
-        source: .bluetooth(vendorId: 0x28DE, productId: 0x1303),
-        record: ControllerRecordFact(
-            id: "valve-steam-controller-2026-bluetooth",
-            verification: .verified,
-            issues: [ControllerIssue(id: "preview-issue", transport: .bluetooth)]
-        )
-    )
-    let strings = ControllerStrings(tables: ["en": [
-        "controller.valve-steam-controller-2026-bluetooth.name": "Valve Steam Controller (2026, Bluetooth)",
-        "issue.preview-issue.title": "Input arrives late",
-        "issue.preview-issue.body": "Being investigated."
-    ]])
-    NavigationStack {
-        ControllerPageBody(state: controllerPageState(controllers: [pad], strings: strings, id: "ble:pad"), actions: .preview)
-    }
-}
-
-#Preview("Gone") {
-    NavigationStack {
-        ControllerPageBody(state: controllerPageState(controllers: [], id: "pad"), actions: .preview)
     }
 }

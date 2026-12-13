@@ -90,6 +90,11 @@ package final class SatelliteClient: Sendable {
     private let heartbeatAckWord = AtomicWord()
     /// The close-notify reason byte, −1 while none; reset by a new generation.
     let sessionCloseReason = AtomicInt(-1)
+    /// Protocol 5 Windows UIPI pointer refusal state (`0x0017`); reset per generation.
+    let pointerRefused = AtomicBool(false)
+    /// Protocol 5 session-scoped mouse-control grant (`PUT /api/connections`);
+    /// gates `MSG_POINTER (0x0016)` lock-free on the send path.
+    let mouseControlGranted = AtomicBool(false)
     /// The heartbeat arms the ping clock and the main actor reads the
     /// window, under the lock; the receive loop only leaves an ack's time.
     private let latency = TrackedLock(LatencyWindow(), "satellite.latency")
@@ -115,6 +120,11 @@ package final class SatelliteClient: Sendable {
     /// unknown future reason byte reads as `.shutdown`.
     func setSessionCloseHandler(_ handler: (@Sendable (CloseReason) -> Void)?) {
         updateHandlers { $0.sessionClose = handler }
+    }
+
+    /// Called on the receive loop when MSG_POINTER_REFUSED (0x0017) flips UIPI state.
+    func setPointerRefusedHandler(_ handler: (@Sendable (Bool) -> Void)?) {
+        updateHandlers { $0.pointerRefused = handler }
     }
 
     var hasFeedbackRoutes: Bool {
@@ -171,6 +181,8 @@ package final class SatelliteClient: Sendable {
         connectionAlive.set(true)
         heartbeatAckWord.store(0)
         sessionCloseReason.set(-1)
+        pointerRefused.set(false)
+        mouseControlGranted.set(false)
         let pending = pendingAckMs
         latency.withLock { window in
             pending.store(0)

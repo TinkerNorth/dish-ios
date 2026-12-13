@@ -177,9 +177,32 @@ final class PlayMappersTests: XCTestCase {
                 left: "Left",
                 scroll: "Scroll",
                 right: "Right",
-                hint: "Drag to move the pointer"
+                hint: "Drag to move the pointer",
+                pointerRefusedTitle: nil,
+                pointerRefusedDetail: nil
             )
         )
+    }
+
+    func testTheMouseShowsUipiBannerWhenPointerRefused() {
+        let refused = PlayFacts(
+            screen: .mouse,
+            emulateAs: .xboxWireless,
+            rumble: true,
+            motion: false,
+            motionAvailability: .padHasNone,
+            pointerRefused: true
+        )
+        let mouse = cover(refused, screen: .mouse).mouse
+        XCTAssertEqual(mouse.pointerRefusedTitle, "Pointer paused by Windows")
+        XCTAssertNotNil(mouse.pointerRefusedDetail)
+    }
+
+    func testIPadMini744PtPortraitScalesCompactMetricsToPreventOverflow() {
+        let miniPortrait = WindowFacts(width: .regular, height: .regular, shape: .portrait, widthPoints: 744, heightPoints: 1133)
+        let layout = padLayout(miniPortrait)
+        XCTAssertLessThan(layout.metrics.stick, PadMetrics.compact.stick)
+        XCTAssertEqual(layout.band, DishSize.padUprightHeight)
     }
 
     func testTheTouchpadWordsItsClickZonesAndItsHint() {
@@ -246,6 +269,17 @@ final class PlayMappersTests: XCTestCase {
     /// hold it.
     func testAnUprightIPadStandsTheGamepadAlongTheBottom() {
         XCTAssertEqual(cover(window: WindowFixture.iPadUpright).pad, PadLayout(metrics: .compact, band: DishSize.padUprightHeight))
+    }
+
+    func testIPadMini744ptScalesDownCompactMetricsToAvoidOverflow() {
+        let iPadMiniPortrait = WindowFacts(width: .regular, height: .regular, shape: .portrait, widthPoints: 744, heightPoints: 1133)
+        let layout = cover(window: iPadMiniPortrait).pad
+        XCTAssertEqual(layout.band, DishSize.padUprightHeight)
+        XCTAssertLessThan(layout.metrics.stick, PadMetrics.compact.stick)
+        XCTAssertGreaterThan(layout.metrics.stick, 0)
+
+        let narrowSplit = WindowFacts(width: .regular, height: .regular, shape: .landscape, widthPoints: 744, heightPoints: 700)
+        XCTAssertEqual(cover(window: narrowSplit).pad, PadLayout(metrics: .compact, band: nil))
     }
 
     func testTheTouchpadsClickZonesAreHalfAStick() {

@@ -19,9 +19,11 @@ final class AddressMappersTests: XCTestCase {
     func testTheSheetAsksForAnAddressAndNamesTheDefaultPort() {
         let state = sheet()
         XCTAssertEqual(state.title, "Add a PC by address")
-        XCTAssertEqual(state.prompt, "Enter the PC’s IPv4 address. Add a port after a colon when Satellite uses another.")
+        XCTAssertEqual(state.prompt, "Enter the PC’s IP address or hostname.")
         XCTAssertEqual(state.placeholder, "192.168.1.50")
         XCTAssertEqual(state.footnote, "Dish uses port 9876 unless you add another.")
+        XCTAssertEqual(state.advancedTitle, "Advanced")
+        XCTAssertEqual(state.udpPortTitle, "UDP port")
         XCTAssertEqual(state.connect, "Connect")
         XCTAssertEqual(state.cancel, "Cancel")
         XCTAssertNil(state.error)
@@ -34,11 +36,13 @@ final class AddressMappersTests: XCTestCase {
         XCTAssertTrue(sheet(draft: " 192.168.1.5 ").connectEnabled)
     }
 
-    func testARejectedAddressIsWorded() {
-        let state = sheet(draft: "den.local", rejected: true)
+    func testARejectedAddressIsWordedIncludingBareIPv6Guidance() {
+        let state = sheet(draft: "999.999.999.999", rejected: true)
         XCTAssertEqual(state.error, "Enter an IPv4 address like 192.168.1.50 (optionally :port)")
         XCTAssertFalse(state.connecting)
         XCTAssertTrue(state.connectEnabled, "a corrected address can be sent again")
+        let bareIPv6 = sheet(draft: "fd00::1", rejected: true)
+        XCTAssertEqual(bareIPv6.error, "Wrap IPv6 addresses in brackets, like [fd00::1]:9443.")
     }
 
     func testWhileConnectingTheSheetSpinsAndTheButtonWaits() {
@@ -87,7 +91,10 @@ final class AddressMappersTests: XCTestCase {
                 .dataPathBlocked,
                 "No data gets through to 192.168.1.50. The network may block traffic between devices, or the PC’s firewall does."
             ),
-            (.sessionReplaced, "Another device took over 192.168.1.50. Connect to take it back.")
+            (.sessionReplaced, "Another device took over 192.168.1.50. Connect to take it back."),
+            (.serverBusy, "PC is busy"),
+            (.satelliteStopped, "Satellite stopped"),
+            (.disconnectedOnPC, "Disconnected on PC")
         ]
         for (failure, text) in expected {
             XCTAssertEqual(connectionFailureText(failure, name: name), text)

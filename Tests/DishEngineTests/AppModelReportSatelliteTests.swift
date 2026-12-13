@@ -70,7 +70,7 @@ final class AppModelReportSatelliteTests: XCTestCase {
         let snapshot = try XCTUnwrap(host["snapshot"] as? [String: Any])
         XCTAssertEqual(snapshot["format"] as? String, "satellite-capabilities")
         XCTAssertEqual(snapshot["serverVersion"] as? String, "2.2.0")
-        XCTAssertEqual(snapshot["protocol"] as? [Int], [1, 4])
+        XCTAssertEqual(snapshot["protocol"] as? [Int], [1, 5])
         XCTAssertEqual(fixture.satellite.diagnosticsGets, 0, "an older satellite is not asked")
     }
 

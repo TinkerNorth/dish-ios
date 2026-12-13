@@ -67,9 +67,10 @@ public struct DishScene: Scene {
                 .environment(\.thirdPartyNotice, notice)
                 .modifier(WindowReader())
                 .preferredColorScheme(colorScheme(for: model.preferencesFacts.appearance))
-                .onChange(of: idleTimerDisabled(session: model.sessionFacts.session, preferences: model.preferencesFacts), initial: true) {
-                    holdScreenOn($1)
-                }
+                .onChange(
+                    of: idleTimerDisabled(sessions: model.sessionFacts.sessions, preferences: model.preferencesFacts),
+                    initial: true
+                ) { holdScreenOn($1) }
                 .onChange(of: screenOrientation(for: navigation.state.cover, idiom: idiom), initial: true) { turn(to: $1) }
                 .onChange(of: navigation.state.dimmed) { _, dimmed in dim(dimmed) }
                 .onChange(of: scenePhase) { scenePhaseChanged($1) }
@@ -159,6 +160,7 @@ private struct SceneRoot {
             deviceBattery: SystemDeviceBattery(),
             deviceKind: deviceKind(idiom),
             devicePort: devicePort(modelIdentifier: hardware),
+            reachability: LiveNetworkReachability(),
             controllerDbGateway: liveControllerDbGateway(),
             controllerDbCache: ControllerDbCache(directory: ControllerDbCache.defaultDirectory()),
             identity: identity,

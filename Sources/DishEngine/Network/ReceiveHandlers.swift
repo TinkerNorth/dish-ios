@@ -12,6 +12,7 @@ import Foundation
 struct ReceiveHandlers {
     var feedback: FeedbackRoutes?
     var sessionClose: (@Sendable (CloseReason) -> Void)?
+    var pointerRefused: (@Sendable (Bool) -> Void)?
 }
 
 /// One set as the mailbox carries it to the receive loop.

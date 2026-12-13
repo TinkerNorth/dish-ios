@@ -23,9 +23,12 @@ struct CarriedControllerState: Equatable, Identifiable {
     let slot: String
 }
 
-/// CARRYING · 3 OF 4: the controllers bound to the PC, or that none is.
+/// CARRYING: adaptive slot meter, bound controllers owned by this device,
+/// privacy-isolated elsewhere count, or empty hint.
 struct CarryingState: Equatable {
     let title: String
+    let slotMeter: SlotMeterState?
+    let elsewhereNote: String?
     let rows: [CarriedControllerState]
     /// Nil while something is bound.
     let empty: String?
@@ -38,6 +41,22 @@ struct PcCarriesState: Equatable {
     let getsBack: CarryColumn
 }
 
+/// Security / TOFU trust state on a Satellite PC's detail page.
+struct PcSecurityState: Equatable {
+    let title: String
+    let tone: MessageTone
+    let headline: String
+    let detail: String
+}
+
+/// Open mouse control row on a Satellite PC's detail page (P5, P17, P25, P27).
+struct PcMouseActionState: Equatable {
+    let title: String
+    let detail: String?
+    let disabled: Bool
+    let accessibilityHint: String
+}
+
 /// The page's actions besides Forget.
 enum PcAction: Equatable {
     case repair
@@ -47,6 +66,7 @@ enum PcAction: Equatable {
     /// A PC being reached for: the reach stops.
     case cancel
     case disconnect
+    case openMouse
 }
 
 struct PcActionState: Equatable, Identifiable {
@@ -67,13 +87,16 @@ struct ForgetPcState: Equatable {
     let cancel: String
 }
 
-/// A paired PC's page (D2).
+/// A paired PC's page (D2, D-69, D-70, D-75) unified for Satellite and Moonlight.
 struct PcDetailState: Equatable {
     let id: String
     let status: PcStatusState
+    let mouseAction: PcMouseActionState?
     let carrying: CarryingState
-    /// Nil until the satellite was probed.
+    /// Nil until the satellite was probed (or for Moonlight hosts).
     let carries: PcCarriesState?
+    /// TOFU security state for Satellite PCs.
+    let security: PcSecurityState?
     let actions: [PcActionState]
     let forget: ForgetPcState
 }
@@ -120,10 +143,41 @@ private func pcDetailState(_ pc: ConnectionFact, controllers: [ControllerFact], 
             mark: connectionMark(pc),
             detail: statusDetail(pc, words: words)
         ),
+        mouseAction: pcMouseAction(pc, words: words),
         carrying: carrying(pc, controllers: controllers, words: words),
-        carries: pc.features.map { carries($0, words: words) },
-        actions: pcActions(pc.state, words: words),
+        carries: pc.features.map { carries($0, protocolVersion: pc.protocolVersion, words: words) },
+        security: pcSecurity(pc, words: words),
+        actions: pcActions(pc, words: words),
         forget: forgetState(bound: pc.boundControllerIds.count, words: words)
+    )
+}
+
+private func pcMouseAction(_ pc: ConnectionFact, words: L10n) -> PcMouseActionState? {
+    guard pc.kind == .satellite else { return nil }
+    let reason = pcOpenMouseDisabledReason(pc, words: words)
+    return PcMouseActionState(
+        title: words.openMouse,
+        detail: reason ?? words.pointerReady,
+        disabled: reason != nil,
+        accessibilityHint: reason.map { words.disabledReasonHint(connectionTitle(pc), $0) } ?? ""
+    )
+}
+
+private func pcSecurity(_ pc: ConnectionFact, words: L10n) -> PcSecurityState? {
+    guard pc.kind == .satellite else { return nil }
+    if pc.notice == .identityChanged {
+        return PcSecurityState(
+            title: words.securityTrustSection,
+            tone: .error,
+            headline: words.identityChanged,
+            detail: words.tofuMismatchDetail
+        )
+    }
+    return PcSecurityState(
+        title: words.securityTrustSection,
+        tone: .info,
+        headline: words.tofuPinnedTitle,
+        detail: words.tofuPinnedDetail
     )
 }
 
@@ -141,21 +195,38 @@ private func statusLine(_ pc: ConnectionFact, now: Date, words: L10n) -> String 
     }
 }
 
-/// "Satellite 2.1.11 · Protocol 3 · 192.168.1.24", with what is known.
+/// "Satellite 2.5.0 · Protocol 5 · 192.168.1.24" or "Moonlight hosts · 192.168.1.24".
 private func statusDetail(_ pc: ConnectionFact, words: L10n) -> String {
+    if pc.kind == .moonlight {
+        return [words.moonlightHosts, pc.address].joined(separator: lineSeparator)
+    }
     let version = [pc.satelliteVersion.map(words.satelliteVersion)].compactMap(\.self)
     let protocolVersion = [pc.protocolVersion.map(words.protocolVersion)].compactMap(\.self)
-    return (version + protocolVersion + [pc.address]).joined(separator: lineSeparator)
+    let backend = [pc.backendName].compactMap(\.self)
+    return (version + protocolVersion + backend + [pc.address]).joined(separator: lineSeparator)
 }
 
-/// Each bound controller by the name its row carries, on its index; a
-/// controller Dish no longer lists is a plain controller.
+/// Each bound controller by the name its row carries, on its index; dynamically
+/// capped by `pc.maxControllers` (up to 16 on Satellite, 4 on Moonlight) and
+/// showing privacy-isolated `otherSlots` ("Y used elsewhere").
 private func carrying(_ pc: ConnectionFact, controllers: [ControllerFact], words: L10n) -> CarryingState {
     let rows = pc.boundControllerIds.enumerated().map { index, slotId in
         CarriedControllerState(id: slotId, name: carriedName(slotId, controllers: controllers, words: words), slot: words.slot(index + 1))
     }
-    let title = [words.carrying, words.countOf(rows.count, SatelliteSlots.maxPerSatellite)].joined(separator: lineSeparator)
-    return CarryingState(title: title, rows: rows, empty: rows.isEmpty ? words.nothingBoundYet : nil)
+    let limit = max(pc.maxControllers, 1)
+    let elsewhere = max(0, pc.otherSlots)
+    let totalUsed = rows.count + elsewhere
+    let headerCount = elsewhere > 0
+        ? words.slotsBreakdown(totalUsed, limit, rows.count, elsewhere)
+        : words.countOf(rows.count, limit)
+    let title = [words.carrying, headerCount].joined(separator: lineSeparator)
+    return CarryingState(
+        title: title,
+        slotMeter: pcSlotMeter(pc, words: words),
+        elsewhereNote: elsewhere > 0 ? words.usedElsewhere(elsewhere) : nil,
+        rows: rows,
+        empty: rows.isEmpty && elsewhere == 0 ? words.nothingBoundYet : nil
+    )
 }
 
 private func carriedName(_ slotId: String, controllers: [ControllerFact], words: L10n) -> String {
@@ -164,16 +235,18 @@ private func carriedName(_ slotId: String, controllers: [ControllerFact], words:
 }
 
 /// Buttons, sticks, the touchpad and the battery always go; motion while
-/// the satellite's motion backend is up. Rumble, the trigger effects and
-/// the light bar come back while its feedback path is; the speaker never
-/// does on iOS.
-private func carries(_ features: SatelliteFeaturesFact, words: L10n) -> PcCarriesState {
-    PcCarriesState(
+/// the satellite's motion backend is up; back buttons on protocol 4+.
+/// Rumble, trigger effects and light bar come back while feedback is up;
+/// iOS never routes controller microphone or speaker.
+private func carries(_ features: SatelliteFeaturesFact, protocolVersion: Int?, words: L10n) -> PcCarriesState {
+    let speaksV4 = protocolVersion.map { $0 >= 4 } ?? true
+    return PcCarriesState(
         title: words.whatCarries,
         sends: CarryColumn(title: words.sendsToPC, rows: [
             carryRow(words.buttonsSticks, carried: true),
             carryRow(words.setupMotion, carried: features.motion),
             carryRow(words.carriesTouchpad, carried: true),
+            carryRow(words.extendedButtons, carried: speaksV4),
             carryRow(words.carriesBattery, carried: true)
         ]),
         getsBack: CarryColumn(title: words.getsBack, rows: [
@@ -185,18 +258,15 @@ private func carries(_ features: SatelliteFeaturesFact, words: L10n) -> PcCarrie
     )
 }
 
-/// Re-pair always; Disconnect while the session is up, Reconnect while it
-/// stopped responding, Cancel while the PC is being reached for, Connect
-/// while it rests, and nothing more while its key was revoked, since a
-/// connect would only fail.
-private func pcActions(_ state: ConnectionState, words: L10n) -> [PcActionState] {
-    let repair = PcActionState(action: .repair, title: words.repair)
-    switch state {
-    case .online: return [repair, PcActionState(action: .disconnect, title: words.disconnect)]
-    case .unsteady: return [repair, PcActionState(action: .reconnect, title: words.reconnect)]
-    case .connecting: return [repair, PcActionState(action: .cancel, title: words.cancel)]
-    case .offline: return [repair, PcActionState(action: .connect, title: words.connect)]
-    case .needsPairing: return [repair]
+/// Re-pair for Satellite; Disconnect/Reconnect/Cancel/Connect according to state.
+private func pcActions(_ pc: ConnectionFact, words: L10n) -> [PcActionState] {
+    let repair = pc.kind == .satellite ? [PcActionState(action: .repair, title: words.repair)] : []
+    switch pc.state {
+    case .online: return repair + [PcActionState(action: .disconnect, title: words.disconnect)]
+    case .unsteady: return repair + [PcActionState(action: .reconnect, title: words.reconnect)]
+    case .connecting: return repair + [PcActionState(action: .cancel, title: words.cancel)]
+    case .offline: return repair + [PcActionState(action: .connect, title: words.connect)]
+    case .needsPairing: return repair
     }
 }
 

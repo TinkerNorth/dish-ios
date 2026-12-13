@@ -4,11 +4,9 @@
 import DishEngine
 import SwiftUI
 
-/// The Controllers tab (A2): the pads iOS sees, then Add a controller on its
-/// own under the list, and on a Lightning iPhone with nothing listed the
-/// note that a wired pad needs the adapter, which opens its sheet. A row
-/// opens the controller's page: pushed on a phone, beside the list on an
-/// iPad.
+/// The Controllers tab (D-62, D-63): fluid `ControllerCardView` cards, Add a
+/// controller below, and the Lightning adapter note when applicable. Support
+/// Dish is NEVER on this toolbar (it sits LAST in Settings › About and Support Dish).
 struct ControllersPage: View {
     @Environment(AppModel.self) private var model
     @Environment(NavigationStore.self) private var navigation
@@ -21,6 +19,7 @@ struct ControllersPage: View {
                 controllers: model.controllersFacts.controllers,
                 apply: model.controllersFacts.apply,
                 paired: model.connectionsFacts.paired,
+                pads: model.diagnosticsFacts.snapshot.pads,
                 port: model.controllersFacts.port
             ),
             layout: layout,
@@ -32,18 +31,14 @@ struct ControllersPage: View {
         )
     }
 
-    /// The Lightning note's way to its sheet.
     private func whatYouNeed() {
         navigation.send(.openSheet(.lightningAdapter))
     }
 
-    /// A row's page, or the heart's: alone on the tab.
     private func open(_ page: Page) {
         navigation.send(.show(page, in: .controllers))
     }
 
-    /// A row's menu and swipes: the controller's actions, through the
-    /// dispatch its page shares.
     private func act(_ action: ControllerAction) {
         ControllerActionRouter(model: model, navigation: navigation).perform(action)
     }
@@ -53,59 +48,53 @@ struct ControllersPage: View {
     }
 }
 
-/// The page over its state, so a preview can draw every content state. On
-/// an iPad the list selects the controller shown beside it.
+/// The page over its state, so a preview can draw every content state.
 struct ControllersPageBody: View {
     let state: ControllersPageState
     var layout = TabLayout.stack
-    /// The page beside the list; nil while the list is a stack's.
     var selection: Binding<Page?>?
 
-    /// The page the split's detail shows, which marks its row.
     private var shown: Page? {
         selection?.wrappedValue
     }
 
-    let add: () -> Void
+    let add: @MainActor () -> Void
     let open: @MainActor (Page) -> Void
     let act: @MainActor (ControllerAction) -> Void
-    /// The Lightning note's way to its sheet.
     var more: @MainActor () -> Void = {}
 
     var body: some View {
-        List(selection: selection) {
-            Section {
-                ForEach(state.rows) { row in
-                    ControllerRow(state: row, layout: layout, selection: shown, open: open, act: act)
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: DishSpace.cardGap) {
+                if let empty = state.emptyCard {
+                    EmptyControllerCardView(state: empty, add: add)
+                } else {
+                    ForEach(state.cards) { card in
+                        ControllerCardView(
+                            state: card,
+                            selected: isCardSelected(card.page, shown: shown),
+                            open: open,
+                            act: act
+                        )
+                    }
                 }
-            }
-            .listRowBackground(DishTheme.surface)
-            if let adapter = state.adapter {
-                Section {
+                if let adapter = state.adapter {
                     AdapterNoteRow(state: adapter, more: more)
+                        .padding(DishSpace.cardInset)
+                        .background(RoundedRectangle(cornerRadius: DishSize.cardCorner, style: .continuous).fill(DishTheme.surface))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: DishSize.cardCorner, style: .continuous)
+                                .strokeBorder(DishTheme.cardStroke, lineWidth: DishSize.cardHairline)
+                        )
                 }
-                .listRowBackground(DishTheme.surface)
-            }
-            Section {
                 AddControllerButton(title: state.addTitle, hint: state.addHint, tipKitHint: state.hints.add, action: add)
+                    .padding(.top, DishSpace.s4)
             }
-            .listRowBackground(EmptyView())
-            .listRowInsets(EdgeInsets())
+            .padding(DishSpace.page)
         }
-        .listStyle(.insetGrouped)
-        .scrollContentBackground(.hidden)
         .background(DishTheme.background)
         .navigationTitle(state.title)
         .navigationBarTitleDisplayMode(.large)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button { open(state.support.page) } label: {
-                    Image(systemName: state.support.symbol).foregroundStyle(DishTheme.pulse)
-                }
-                .accessibilityLabel(state.support.title)
-                .hint(state.hints.support)
-            }
-        }
     }
 }
 
@@ -121,32 +110,8 @@ struct ControllersPageBody: View {
     }
 }
 
-#Preview("Host lost") {
-    let lost = DestinationFact(name: "Living Room PC", health: .lost)
-    let controllers = [
-        ControllerFact(id: "1", name: "DualSense", link: .usbC, batteryPercent: 84, destination: lost),
-        ControllerFact(id: "2", name: "Xbox Wireless Controller", link: .bluetooth, batteryPercent: 12, destination: lost),
-        ControllerFact(
-            id: "3",
-            name: "On-screen gamepad",
-            link: .onScreen,
-            batteryPercent: nil,
-            destination: DestinationFact(name: "Office PC", health: .connecting)
-        )
-    ]
-    NavigationStack {
-        ControllersPageBody(state: controllersPageState(controllers: controllers), add: {}, open: { _ in }, act: { _ in })
-    }
-}
-
 #Preview("Empty") {
     NavigationStack {
         ControllersPageBody(state: controllersPageState(controllers: []), add: {}, open: { _ in }, act: { _ in })
-    }
-}
-
-#Preview("Empty, Lightning iPhone") {
-    NavigationStack {
-        ControllersPageBody(state: controllersPageState(controllers: [], port: .lightning), add: {}, open: { _ in }, act: { _ in })
     }
 }

@@ -1,0 +1,294 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+// Copyright (C) 2026 Dish contributors.
+
+import DishCore
+import DishEngine
+import SwiftUI
+
+/// Inline fix link beside a PC card's status line.
+struct PcCardFix: Equatable {
+    let title: String
+    let tint: Color
+    let action: ConnectionRowAction
+}
+
+/// Button in a PC card's action bar (including D-42 disabled Open mouse with reason hint).
+struct PcCardActionButton: Equatable, Identifiable {
+    let id: String
+    let title: String
+    let symbol: String
+    let emphasis: CardActionEmphasis
+    let action: ConnectionRowAction
+    let disabled: Bool
+    let accessibilityHint: String?
+}
+
+/// Dish 1.0 fluid PC card state (D-62, D-63, D-66, D-75; covers P0–P29 minus P9/P22).
+struct PcCardState: Equatable, Identifiable {
+    let id: String
+    let symbol: String
+    let name: String
+    let detail: String
+    let mark: StatusMark
+    let statusText: String
+    let statusColor: Color
+    let fix: PcCardFix?
+    let slotMeter: SlotMeterState?
+    let pointerLabel: String?
+    let pointerValue: String?
+    let pointerColor: Color
+    let actionsBar: [PcCardActionButton]
+    let page: Page?
+    let menu: RowActionsState<ConnectionRowAction>
+    let forget: ForgetPcState?
+}
+
+/// Empty PC card (P0).
+struct EmptyPcCardState: Equatable {
+    let symbol: String
+    let title: String
+    let body: String
+    let addTitle: String
+}
+
+func emptyPcCardState(words: L10n = .app) -> EmptyPcCardState {
+    EmptyPcCardState(
+        symbol: satelliteSymbol,
+        title: words.noPCsYet,
+        body: words.noPCsYetBody,
+        addTitle: words.addAPCByAddress
+    )
+}
+
+func pcCardState(
+    _ connection: ConnectionFact,
+    now: Date,
+    paired: Bool,
+    words: L10n = .app
+) -> PcCardState {
+    let status = pcCardStatus(connection, now: now, paired: paired, words: words)
+    let pointer = pcPointerSummary(connection, words: words)
+    return PcCardState(
+        id: connection.id,
+        symbol: connectionSymbol(connection.kind),
+        name: connectionTitle(connection),
+        detail: pcCardDetail(connection, words: words),
+        mark: status.mark,
+        statusText: status.text,
+        statusColor: status.color,
+        fix: status.fix,
+        slotMeter: pcSlotMeter(connection, words: words),
+        pointerLabel: pointer == nil ? nil : words.pointer,
+        pointerValue: pointer?.text,
+        pointerColor: pointer?.color ?? DishTheme.muted,
+        actionsBar: pcCardActions(connection, paired: paired, words: words),
+        page: paired ? .pcDetail(id: connection.id) : nil,
+        menu: connectionRowActions(connection, paired: paired, words: words),
+        forget: paired ? forgetState(bound: connection.boundControllerIds.count, words: words) : nil
+    )
+}
+
+/// Adaptive slot occupancy meter state shared by `PcCardView` and `PcDetailPage` (D-75).
+func pcSlotMeter(_ connection: ConnectionFact, words: L10n = .app) -> SlotMeterState? {
+    let yours = connection.boundControllerIds.count
+    let elsewhere = max(0, connection.otherSlots)
+    let totalUsed = yours + elsewhere
+    let showsMeter: Bool = switch connection.state {
+    case .online, .unsteady: true
+    case .connecting, .offline, .needsPairing: totalUsed > 0
+    }
+    guard showsMeter else { return nil }
+    let maxSlots = max(connection.maxControllers, 1)
+    let summary = elsewhere > 0
+        ? words.slotsBreakdown(totalUsed, maxSlots, yours, elsewhere)
+        : words.countOf(totalUsed, maxSlots)
+    let spoken = elsewhere > 0
+        ? words.slotsAccessibility(totalUsed, maxSlots, yours, elsewhere)
+        : words.slotsAccessibilityYoursOnly(totalUsed, maxSlots)
+    return SlotMeterState(
+        usedByYou: yours,
+        usedElsewhere: elsewhere,
+        maxSlots: maxSlots,
+        summary: summary,
+        accessibilityLabel: spoken
+    )
+}
+
+private struct PcStatusSummary {
+    let mark: StatusMark
+    let text: String
+    let color: Color
+    let fix: PcCardFix?
+}
+
+private func pcCardStatus(
+    _ connection: ConnectionFact,
+    now: Date,
+    paired: Bool,
+    words: L10n
+) -> PcStatusSummary {
+    if let notice = connection.notice {
+        let text = connectionFailureText(notice, name: connectionTitle(connection), words: words)
+        return PcStatusSummary(
+            mark: .dot(DishTheme.error),
+            text: text,
+            color: DishTheme.error,
+            fix: pcNoticeFix(notice, connectionId: connection.id, words: words)
+        )
+    }
+    switch connection.state {
+    case let .online(latencyMs, _):
+        let line = [words.online, words.latency(latencyMs)].joined(separator: lineSeparator)
+        return PcStatusSummary(mark: .dot(DishTheme.success), text: line, color: DishTheme.success, fix: nil)
+    case .unsteady:
+        let fix = paired ? PcCardFix(title: words.reconnect, tint: DishTheme.error, action: .reconnect(id: connection.id)) : nil
+        return PcStatusSummary(mark: .dot(DishTheme.error), text: words.stoppedResponding, color: DishTheme.error, fix: fix)
+    case .connecting:
+        return PcStatusSummary(mark: .busy, text: words.connecting, color: DishTheme.muted, fix: nil)
+    case let .offline(lastSeen?):
+        return PcStatusSummary(
+            mark: .dot(DishTheme.muted),
+            text: words.offlineSeen(relativeDay(lastSeen, now: now, words: words)),
+            color: DishTheme.muted,
+            fix: nil
+        )
+    case .offline(nil):
+        return PcStatusSummary(mark: .dot(DishTheme.muted), text: words.offline, color: DishTheme.muted, fix: nil)
+    case .needsPairing:
+        return PcStatusSummary(
+            mark: .dot(DishTheme.warning),
+            text: words.setupNeedsPairing,
+            color: DishTheme.warning,
+            fix: PcCardFix(title: words.pair, tint: DishTheme.warning, action: .pair(serverId: connection.id))
+        )
+    }
+}
+
+private func pcNoticeFix(_ failure: ConnectionFailure, connectionId: String, words: L10n) -> PcCardFix? {
+    switch failure {
+    case .identityChanged:
+        PcCardFix(title: words.forget, tint: DishTheme.error, action: .forget(id: connectionId))
+    case .repairNeeded, .noSharedKey:
+        PcCardFix(title: words.repair, tint: DishTheme.warning, action: .pair(serverId: connectionId))
+    case .dishUpdateRequired:
+        PcCardFix(title: words.updateDish, tint: DishTheme.primary, action: .updateDish)
+    case .unreachable, .dataPathBlocked, .sessionRefused, .badSessionMaterial, .sessionLinkFailed,
+         .sessionReplaced, .serverBusy, .satelliteStopped, .disconnectedOnPC:
+        PcCardFix(title: words.reconnect, tint: DishTheme.error, action: .reconnect(id: connectionId))
+    case .protocolMismatch, .satelliteUpdateRequired, .approvalDeclined, .approvalTimedOut,
+         .controllerNotApplied, .noServersFound, .localNetworkDenied, .pairingRejected:
+        nil
+    }
+}
+
+private func pcCardDetail(_ connection: ConnectionFact, words: L10n) -> String {
+    let kindLabel = connection.kind == .moonlight ? words.moonlightHosts : (connection.satelliteVersion.map(words.satelliteVersion) ?? "")
+    return [kindLabel, connection.address].filter { !$0.isEmpty }.joined(separator: lineSeparator)
+}
+
+private struct PointerSummary {
+    let text: String
+    let color: Color
+}
+
+/// Evaluates pointer/mouse control status for Satellite PCs (P5, P17, P25, P27).
+private func pcPointerSummary(_ connection: ConnectionFact, words: L10n) -> PointerSummary? {
+    guard connection.kind == .satellite else { return nil }
+    guard case .online = connection.state else { return nil }
+    if let reason = pcOpenMouseDisabledReason(connection, words: words) {
+        return PointerSummary(text: reason, color: DishTheme.muted)
+    }
+    return PointerSummary(text: words.pointerReady, color: DishTheme.success)
+}
+
+/// Reason `Open mouse` is disabled on a Satellite PC, or nil when enabled (P5, P17, P25, P27).
+func pcOpenMouseDisabledReason(_ connection: ConnectionFact, words: L10n = .app) -> String? {
+    guard connection.kind == .satellite else { return words.mouseControlNotSupported }
+    guard case .online = connection.state else { return words.offline }
+    if connection.mouseControlDenyReason == ProtocolConstants.hostDenyDisabledByHost {
+        return words.mouseControlIsOff
+    }
+    if connection.mouseControlDenyReason == ProtocolConstants.hostDenyNotSupported {
+        return words.mouseControlNotSupported
+    }
+    if !connection.canOpenMouse {
+        let speaksV5 = connection.protocolVersion.map(ProtocolConstants.settledSpeaksV5) ?? false
+        if !speaksV5, connection.boundControllerIds.isEmpty {
+            return words.needsSatellite25
+        }
+        return words.mouseControlIsOff
+    }
+    return nil
+}
+
+private enum PcCardActionId: String {
+    case update
+    case pair
+    case reconnect
+    case cancel
+    case connect
+    case mouse
+    case disconnect
+}
+
+private func pcCardActions(_ connection: ConnectionFact, paired: Bool, words: L10n) -> [PcCardActionButton] {
+    if connection.notice == .dishUpdateRequired {
+        return [makePcAction(.update, words.updateDish, DishSymbol.external, .prominent, .updateDish)]
+    }
+    if !paired || connection.state == .needsPairing {
+        let emphasis: CardActionEmphasis = connection.notice == .identityChanged ? .tonal : .prominent
+        return [makePcAction(.pair, paired ? words.repair : words.pair, RowActionSymbol.pair, emphasis, .pair(serverId: connection.id))]
+    }
+    switch connection.state {
+    case .online: return onlinePcActions(connection, words: words)
+    case .unsteady: return [makePcAction(.reconnect, words.reconnect, DishSymbol.rescan, .prominent, .reconnect(id: connection.id))]
+    case .connecting: return [makePcAction(.cancel, words.cancel, DishSymbol.close, .tonal, .cancel(id: connection.id))]
+    case .offline: return [makePcAction(.connect, words.connect, RowActionSymbol.connect, .prominent, .connect(id: connection.id))]
+    case .needsPairing: return []
+    }
+}
+
+private func makePcAction(
+    _ id: PcCardActionId,
+    _ title: String,
+    _ symbol: String,
+    _ emphasis: CardActionEmphasis,
+    _ action: ConnectionRowAction
+) -> PcCardActionButton {
+    PcCardActionButton(
+        id: id.rawValue,
+        title: title,
+        symbol: symbol,
+        emphasis: emphasis,
+        action: action,
+        disabled: false,
+        accessibilityHint: nil
+    )
+}
+
+private func onlinePcActions(_ connection: ConnectionFact, words: L10n) -> [PcCardActionButton] {
+    var buttons: [PcCardActionButton] = []
+    if connection.kind == .satellite {
+        let disabledReason = pcOpenMouseDisabledReason(connection, words: words)
+        let hint = disabledReason.map { words.disabledReasonHint(connectionTitle(connection), $0) }
+        buttons.append(PcCardActionButton(
+            id: PcCardActionId.mouse.rawValue,
+            title: words.openMouse,
+            symbol: DishSymbol.mouse,
+            emphasis: .tonal,
+            action: .openMouse(id: connection.id),
+            disabled: disabledReason != nil,
+            accessibilityHint: hint
+        ))
+    }
+    buttons.append(PcCardActionButton(
+        id: PcCardActionId.disconnect.rawValue,
+        title: words.disconnect,
+        symbol: RowActionSymbol.disconnect,
+        emphasis: .tonal,
+        action: .disconnect(id: connection.id),
+        disabled: false,
+        accessibilityHint: nil
+    ))
+    return buttons
+}

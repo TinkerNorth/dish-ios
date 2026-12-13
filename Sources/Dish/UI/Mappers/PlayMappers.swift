@@ -27,8 +27,46 @@ struct FaceButtonState: Equatable {
     let tint: Color
 }
 
-/// C2's labels for the pad it emulates: the shoulders, the rails, the four
-/// faces by position, and the thumbs.
+/// One skin choice in the on-screen gamepad skin menu (5 canonical skins, D-73).
+struct PadSkinOption: Equatable, Identifiable {
+    let skin: PadSkin
+    let title: String
+
+    var id: PadSkin {
+        skin
+    }
+}
+
+/// Play-screen link-loss guard overlay after the 5 s disconnect grace expires.
+struct PlayLinkLostState: Equatable {
+    let title: String
+    let body: String
+    let reconnectTitle: String
+    let leaveTitle: String
+}
+
+/// PadArrange editor labels and current per-(skin, orientation) layout.
+struct PadArrangeState: Equatable {
+    let title: String
+    let skinTitle: String
+    let doneTitle: String
+    let resetTitle: String
+    let sizeLabel: String
+    let showTitle: String
+    let hideTitle: String
+    let skin: PadSkin
+    let skinOptions: [PadSkinOption]
+    let orientation: PadArrangeOrientation
+    let arrangement: PadSkinArrangement
+    let clusterTitles: [PadCluster: String]
+
+    func title(for cluster: PadCluster) -> String {
+        clusterTitles[cluster] ?? cluster.rawValue
+    }
+}
+
+/// C2's labels and skin chrome for the 5 canonical skins (Xbox, Xbox 360,
+/// PlayStation, DualSense with lightbar + mic-mute, Switch).
 struct GamepadCoverState: Equatable {
     let leftShoulder: String
     let rightShoulder: String
@@ -40,10 +78,13 @@ struct GamepadCoverState: Equatable {
     let bottom: FaceButtonState
     let leftThumb: String
     let rightThumb: String
+    let hasLightbar: Bool
+    let hasMicMute: Bool
+    let micMuteLabel: String
 }
 
-/// C4: its glyph and eyebrow, Left, the Scroll strip, Right, and the move
-/// pad's hint.
+/// C4: its glyph and eyebrow, Left, the Scroll strip, Right, move pad hint,
+/// and persistent UIPI pointer-refused ErrorBanner (MSG_POINTER_REFUSED = 0x0017).
 struct MouseCoverState: Equatable {
     let symbol: String
     let eyebrow: String
@@ -51,10 +92,11 @@ struct MouseCoverState: Equatable {
     let scroll: String
     let right: String
     let hint: String
+    let pointerRefusedTitle: String?
+    let pointerRefusedDetail: String?
 }
 
-/// The touchpad: its glyph and eyebrow, a plain surface and its two click
-/// zones.
+/// The touchpad: its glyph and eyebrow, a plain surface and its two click zones.
 struct TouchpadCoverState: Equatable {
     let symbol: String
     let eyebrow: String
@@ -62,9 +104,7 @@ struct TouchpadCoverState: Equatable {
     let hint: String
 }
 
-/// The gamepad's measures: a stick's base and thumb, the click stick's
-/// beside it (L3, R3), a face button, a d-pad arm, a trigger rail and the
-/// touchpad.
+/// The gamepad's measures: scaled safely so iPad mini 744 pt never overflows.
 struct PadMetrics: Equatable {
     let stick: CGFloat
     let stickThumb: CGFloat
@@ -92,7 +132,7 @@ struct PadMetrics: Equatable {
         trackpad: CGSize(width: DishSize.padTrackpadWidth, height: DishSize.padTrackpadHeight)
     )
 
-    /// An iPad's on its side, which has the room both ways.
+    /// An iPad's on its side (>= 900 pt wide), which has the room both ways.
     static let regular = PadMetrics(
         stick: DishSize.padStickRegular,
         stickThumb: DishSize.padStickThumbRegular,
@@ -103,32 +143,57 @@ struct PadMetrics: Equatable {
         rail: DishSize.padRailRegular,
         trackpad: CGSize(width: DishSize.padTrackpadWidthRegular, height: DishSize.padTrackpadHeightRegular)
     )
+
+    /// Uniformly scales metrics down for narrow windows like iPad mini 744 pt.
+    func scaled(by factor: CGFloat) -> PadMetrics {
+        PadMetrics(
+            stick: (stick * factor).rounded(),
+            stickThumb: (stickThumb * factor).rounded(),
+            clickStick: (clickStick * factor).rounded(),
+            clickStickThumb: (clickStickThumb * factor).rounded(),
+            face: (face * factor).rounded(),
+            dpadKey: (dpadKey * factor).rounded(),
+            rail: (rail * factor).rounded(),
+            trackpad: CGSize(width: (trackpad.width * factor).rounded(), height: (trackpad.height * factor).rounded())
+        )
+    }
 }
 
 /// How the gamepad stands in its window: its measures, and the band along
-/// the bottom it keeps its landscape arrangement in when the window is
-/// upright.
+/// the bottom it keeps its landscape arrangement in when the window is upright.
 struct PadLayout: Equatable {
     let metrics: PadMetrics
     /// The band's height; nil fills the window.
     let band: CGFloat?
 }
 
-/// On its side the gamepad fills the window, larger where both size classes
-/// are regular (an iPad; a Pro Max on its side is compact down). Upright,
-/// which iPadOS leaves an iPad's play cover, it keeps its landscape
-/// arrangement in a band along the bottom, at the phone's measures.
+/// Minimum landscape width before switching to full regular iPad control sizes
+/// (prevents iPad mini 744 pt and narrow split-view overflow).
+private let regularPadMinWidthPoints: CGFloat = 900
+private let compactSafeWidthPoints: CGFloat = 820
+
+/// On its side the gamepad fills the window, using `.regular` where both size
+/// classes are regular AND width >= 900 pt. Narrower portrait/split windows
+/// (such as iPad mini at 744 pt) scale `.compact` cleanly to prevent overflow.
 func padLayout(_ window: WindowFacts) -> PadLayout {
     switch window.shape {
-    case .landscape: PadLayout(metrics: landscapeMetrics(window), band: nil)
-    case .portrait: PadLayout(metrics: .compact, band: DishSize.padUprightHeight)
+    case .landscape:
+        return PadLayout(metrics: landscapeMetrics(window), band: nil)
+    case .portrait:
+        let scale = window.widthPoints < compactSafeWidthPoints
+            ? max(0.76, min(1.0, window.widthPoints / compactSafeWidthPoints))
+            : 1.0
+        let metrics = scale < 0.99 ? PadMetrics.compact.scaled(by: scale) : PadMetrics.compact
+        return PadLayout(metrics: metrics, band: DishSize.padUprightHeight)
     }
 }
 
 private func landscapeMetrics(_ window: WindowFacts) -> PadMetrics {
     switch (window.width, window.height) {
-    case (.regular, .regular): .regular
-    case (.compact, _), (_, .compact): .compact
+    case (.regular, .regular) where window.widthPoints >= regularPadMinWidthPoints:
+        .regular
+    case (.regular, .regular), (.compact, _), (_, .compact):
+        .compact
     }
 }
 
@@ -146,6 +211,10 @@ struct PlayCoverState: Equatable {
     let touchpad: TouchpadCoverState
     /// How the gamepad stands in the window the scene read.
     let pad: PadLayout
+    /// Per-(skin, orientation) PadArrange state.
+    let arrange: PadArrangeState
+    /// Link-loss guard overlay after 5 s disconnect grace.
+    let linkLostGuard: PlayLinkLostState?
 }
 
 /// The SF Symbols the play screens, their rows and the gamepad's centre draw.
@@ -174,19 +243,23 @@ func playCoverState(
     words: L10n = .app
 ) -> PlayCoverState {
     let emulateAs = play?.emulateAs ?? InputKind.onScreen.defaultEmulation
+    let skin = play?.skin ?? PadSkin(emulatedPad: emulateAs)
+    let pointerRefused = play?.pointerRefused == true
     return PlayCoverState(
         screen: screen,
         pill: playPill(session, destination: play?.destination, lowPower: lowPower, words: words),
         back: words.back,
-        trackpad: emulateAs.hasTouchpad,
-        gamepad: gamepadCoverState(emulateAs),
+        trackpad: skin.hasTouchpad || emulateAs.hasTouchpad,
+        gamepad: gamepadCoverState(skin: skin, words: words),
         mouse: MouseCoverState(
             symbol: PlaySymbol.mouse,
             eyebrow: words.mouse,
             left: words.mouseLeft,
             scroll: words.scroll,
             right: words.mouseRight,
-            hint: words.mouseHint
+            hint: words.mouseHint,
+            pointerRefusedTitle: pointerRefused ? words.uipiPointerRefusedTitle : nil,
+            pointerRefusedDetail: pointerRefused ? words.uipiPointerRefusedDetail : nil
         ),
         touchpad: TouchpadCoverState(
             symbol: PlaySymbol.touchpad,
@@ -194,14 +267,70 @@ func playCoverState(
             click: words.click,
             hint: words.touchpadHint
         ),
-        pad: padLayout(window)
+        pad: padLayout(window),
+        arrange: padArrangeState(play: play, skin: skin, window: window, words: words),
+        linkLostGuard: playLinkLostState(play: play, words: words)
     )
+}
+
+private func padArrangeState(play: PlayFacts?, skin: PadSkin, window: WindowFacts, words: L10n) -> PadArrangeState {
+    let orientation: PadArrangeOrientation = window.shape == .landscape ? .landscape : .upright
+    let arrangement = orientation == .landscape
+        ? (play?.landscapeArrangement ?? PadSkinArrangement())
+        : (play?.uprightArrangement ?? PadSkinArrangement())
+    return PadArrangeState(
+        title: words.arrangeControls,
+        skinTitle: words.padSkinTitle,
+        doneTitle: words.done,
+        resetTitle: words.resetLayout,
+        sizeLabel: words.sizeLabel,
+        showTitle: words.showControl,
+        hideTitle: words.hideControl,
+        skin: skin,
+        skinOptions: PadSkin.allCases.map { PadSkinOption(skin: $0, title: padSkinTitle($0, words: words)) },
+        orientation: orientation,
+        arrangement: arrangement,
+        clusterTitles: clusterTitles(words: words)
+    )
+}
+
+private func playLinkLostState(play: PlayFacts?, words: L10n) -> PlayLinkLostState? {
+    guard play?.linkLost == true else { return nil }
+    return PlayLinkLostState(
+        title: words.connectionLost,
+        body: words.offlinePlayGuardBody,
+        reconnectTitle: words.reconnect,
+        leaveTitle: words.leave
+    )
+}
+
+func padSkinTitle(_ skin: PadSkin, words: L10n = .app) -> String {
+    switch skin {
+    case .xbox: words.skinXbox
+    case .xbox360: words.skinXbox360
+    case .playStation: words.skinPlayStation
+    case .dualSense: words.skinDualSense
+    case .switchPro: words.skinSwitch
+    }
+}
+
+private func clusterTitles(words: L10n) -> [PadCluster: String] {
+    [
+        .leftStick: words.clusterLeftStick,
+        .leftClickStick: words.clusterLeftStick,
+        .dpad: words.clusterDpad,
+        .faceButtons: words.clusterFaceButtons,
+        .rightStick: words.clusterRightStick,
+        .rightClickStick: words.clusterRightStick,
+        .shoulders: words.clusterShoulders,
+        .triggers: words.clusterTriggers,
+        .centerButtons: words.clusterCenter,
+        .trackpad: words.clusterTouchpad
+    ]
 }
 
 /// "Living Room PC" and its latency, or the low-power countdown's last
 /// seconds; a PC that stopped answering or is being reached for says so.
-/// `destination` is the served slot's PC, which speaks while no session is
-/// up.
 func playPill(
     _ session: SessionFact?,
     destination: DestinationFact? = nil,
@@ -233,8 +362,6 @@ func playPill(
     }
 }
 
-/// The served slot's PC with no session up: answering, being reached for,
-/// or lost, so the screen never goes quiet without a word.
 private func destinationPill(_ destination: DestinationFact?, words: L10n) -> PlayPillState? {
     guard let destination else { return nil }
     switch destination.health {
@@ -266,103 +393,4 @@ func playScreenSymbol(_ screen: PlayScreen) -> String {
     case .touchpad: PlaySymbol.touchpad
     case .mouse: PlaySymbol.mouse
     }
-}
-
-// MARK: - The gamepad's labels
-
-/// The faces by position, as each family names and colours them: the
-/// button at the bottom is XUSB's A whatever it is called.
-func gamepadCoverState(_ pad: EmulatedPad) -> GamepadCoverState {
-    switch pad {
-    case .xboxWireless: xboxLabels
-    case .dualSense, .dualShock4, .dualSenseEdge: playStationLabels
-    case .switchPro: switchLabels
-    }
-}
-
-private let xboxLabels = GamepadCoverState(
-    leftShoulder: "LB",
-    rightShoulder: "RB",
-    leftTrigger: "LT",
-    rightTrigger: "RT",
-    top: FaceButtonState(button: .faceY, glyph: .letter("Y"), tint: DishTheme.padYellow),
-    left: FaceButtonState(button: .faceX, glyph: .letter("X"), tint: DishTheme.padBlue),
-    right: FaceButtonState(button: .faceB, glyph: .letter("B"), tint: DishTheme.padRed),
-    bottom: FaceButtonState(button: .faceA, glyph: .letter("A"), tint: DishTheme.padGreen),
-    leftThumb: "L3",
-    rightThumb: "R3"
-)
-
-private let playStationLabels = GamepadCoverState(
-    leftShoulder: "L1",
-    rightShoulder: "R1",
-    leftTrigger: "L2",
-    rightTrigger: "R2",
-    top: FaceButtonState(button: .faceY, glyph: .symbol("triangle"), tint: DishTheme.padGreen),
-    left: FaceButtonState(button: .faceX, glyph: .symbol("square"), tint: DishTheme.padPink),
-    right: FaceButtonState(button: .faceB, glyph: .symbol("circle"), tint: DishTheme.padRed),
-    bottom: FaceButtonState(button: .faceA, glyph: .symbol("xmark"), tint: DishTheme.padBlue),
-    leftThumb: "L3",
-    rightThumb: "R3"
-)
-
-private let switchLabels = GamepadCoverState(
-    leftShoulder: "L",
-    rightShoulder: "R",
-    leftTrigger: "ZL",
-    rightTrigger: "ZR",
-    top: FaceButtonState(button: .faceY, glyph: .letter("X"), tint: DishTheme.onSurface),
-    left: FaceButtonState(button: .faceX, glyph: .letter("Y"), tint: DishTheme.onSurface),
-    right: FaceButtonState(button: .faceB, glyph: .letter("A"), tint: DishTheme.onSurface),
-    bottom: FaceButtonState(button: .faceA, glyph: .letter("B"), tint: DishTheme.onSurface),
-    leftThumb: "L3",
-    rightThumb: "R3"
-)
-
-// MARK: - From a control's touch to the reducer's event
-
-/// A button held or let go.
-func padHold(_ button: WireButton, held: Bool) -> OnScreenPadEvent {
-    held ? .press(button) : .release(button)
-}
-
-/// A stick's finger, in radii from its centre with y down, or its lift.
-func stickMove(_ stick: PadStick, _ offset: CGVector?) -> OnScreenPadEvent {
-    guard let offset else { return .stickReleased(stick) }
-    return .stick(stick, x: Float(offset.dx), y: Float(offset.dy))
-}
-
-/// L3's or R3's finger: the stick's button pressed as the stick tilts with
-/// it, as one press on a real stick does both; its lift lets go of both.
-func clickStickEvents(_ stick: PadStick, _ offset: CGVector?) -> [OnScreenPadEvent] {
-    let button = thumbButton(stick)
-    guard let offset else { return [.stickReleased(stick), .release(button)] }
-    return [.press(button), stickMove(stick, offset)]
-}
-
-/// The stick's own button: L3 or R3.
-func thumbButton(_ stick: PadStick) -> WireButton {
-    switch stick {
-    case .left: .leftThumb
-    case .right: .rightThumb
-    }
-}
-
-/// A rail's finger, 0 at its top and 1 at its bottom, or its lift.
-func railPull(_ trigger: PadTrigger, _ railY: Double?) -> OnScreenPadEvent {
-    guard let railY else { return .triggerReleased(trigger) }
-    return .trigger(trigger, railY: Float(railY))
-}
-
-/// The d-pad's finger, in arm lengths from its centre, or its lift.
-func dpadMove(_ offset: CGVector?) -> OnScreenPadEvent {
-    guard let offset else { return .dpadReleased }
-    return .dpad(x: Float(offset.dx), y: Float(offset.dy))
-}
-
-/// A finger on a touch surface, by the slot the surface gave it, or its lift.
-func fingerMove(_ slot: Int, _ point: CGPoint?) -> TouchSurfaceEvent {
-    let touchSlot: TouchSlot = slot == 0 ? .first : .second
-    guard let point else { return .lifted(touchSlot) }
-    return .finger(touchSlot, x: Float(point.x), y: Float(point.y))
 }

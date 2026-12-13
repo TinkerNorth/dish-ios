@@ -61,7 +61,7 @@ struct RowActions<Action: Hashable & Sendable>: ViewModifier {
 }
 
 /// The long-press menu: each action, and each submenu with its own.
-private struct RowMenu<Action: Hashable & Sendable>: View {
+struct RowMenu<Action: Hashable & Sendable>: View {
     let entries: [RowMenuEntry<Action>]
     let perform: @MainActor (Action) -> Void
 

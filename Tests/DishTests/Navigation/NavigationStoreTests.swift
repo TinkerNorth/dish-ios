@@ -88,7 +88,7 @@ final class NavigationStoreTests: XCTestCase {
         let log = SetupLog()
         let store = try store(OnboardingPreferenceStore(defaults: freshDefaults()), log: log)
         XCTAssertEqual(store.state.cover, .setup(.firstRun))
-        XCTAssertEqual(store.state.tab, .controllers)
+        XCTAssertEqual(store.state.tab, .home)
         XCTAssertEqual(log.started, [.firstRun])
     }
 
@@ -125,7 +125,7 @@ final class NavigationStoreTests: XCTestCase {
         store.send(.openSetup(.guide))
         store.cover.wrappedValue = nil
         XCTAssertNil(store.state.cover, "a system dismissal is a skip")
-        XCTAssertEqual(store.state.tab, .controllers)
+        XCTAssertEqual(store.state.tab, .home)
     }
 
     func testPlayOpensAndClosesTheModelsScreens() throws {
@@ -195,6 +195,7 @@ final class NavigationStoreTests: XCTestCase {
 
     func testTheDetailColumnHoldsWhatIsPushedOverThePageItsListOpened() throws {
         let store = try store(completedOnboarding())
+        store.send(.select(.controllers))
         store.send(.show(.controller(id: "a"), in: .controllers))
         let detail = store.detailPath(of: .controllers)
         XCTAssertEqual(detail.wrappedValue, [])

@@ -59,7 +59,7 @@ final class PairingMappersTests: XCTestCase {
             PinCellState(index: 2, digit: "", focused: true),
             PinCellState(index: 3, digit: "", focused: false)
         ])
-        XCTAssertEqual(card.cellStroke, DishTheme.outline)
+        XCTAssertEqual(card.cellStroke, DishTheme.outlineStrong)
         XCTAssertTrue(card.fieldEnabled)
         XCTAssertFalse(card.submitting)
         XCTAssertNil(card.pinError)

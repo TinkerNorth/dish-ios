@@ -4,18 +4,18 @@
 import DishEngine
 import SwiftUI
 
-/// The three tabs, each its own stack, the session accessory on every tab
-/// while a session is up, the sheets over the tabs, and the covers over all
-/// of it. On an iPad the tabs open into a sidebar, and Controllers and
-/// Connections draw their list beside the page it opens. The model's
-/// pairing card opening or closing moves the pair sheet.
+/// The four tabs (Home, Controllers, Connections, Settings), each its own stack,
+/// the multi-PC session accessory on every tab while a session is up, the sheets
+/// over the tabs, modal-aware notification toasts, and the covers over all of it.
+/// On an iPad the tabs open into a sidebar, Home lays out a 2-column fluid grid,
+/// and Controllers and Connections draw their list beside the page it opens.
 struct ShellView: View {
     @Environment(AppModel.self) private var model
     @Environment(NavigationStore.self) private var navigation
 
     var body: some View {
         TabView(selection: navigation.tab) {
-            ForEach(tabItems(session: model.sessionFacts.session, paired: model.connectionsFacts.paired)) { item in
+            ForEach(tabItems(sessions: model.sessionFacts.sessions, paired: model.connectionsFacts.paired)) { item in
                 SwiftUI.Tab(item.title, systemImage: item.symbol, value: item.tab) {
                     TabStack(tab: item.tab)
                 }
@@ -24,11 +24,16 @@ struct ShellView: View {
         }
         .tabViewStyle(.sidebarAdaptable)
         .modifier(SessionAccessory(
-            state: sessionBarState(model.sessionFacts.session, lowPower: model.sessionFacts.lowPower),
+            state: sessionBarState(sessions: model.sessionFacts.sessions, lowPower: model.sessionFacts.lowPower),
             dim: dim,
-            reconnect: model.reconnect
+            reconnectAll: model.reconnectAllFailed,
+            reconnectSession: model.reconnectSession,
+            openMouse: openMouse
         ))
         .tabBarMinimizeBehavior(.onScrollDown)
+        .overlay(alignment: .bottom) {
+            NotificationToastHost(toast: navigation.activeToast, onUndo: undoToast, onDismiss: navigation.dismissToast)
+        }
         .sheet(item: navigation.tabsSheet) { ShellSheet(sheet: $0) }
         .fullScreenCover(item: navigation.cover) { ShellCover(cover: $0) }
         .dimLayer()
@@ -39,6 +44,18 @@ struct ShellView: View {
 
     private func dim() {
         navigation.send(.dim)
+    }
+
+    private func openMouse(_ connectionId: String) {
+        model.openMouse(for: connectionId)
+        navigation.send(.openPlay(.mouse))
+    }
+
+    private func undoToast(_ toast: ToastMessage) {
+        navigation.dismissToast()
+        if let slotId = toast.undoSlotId, let connectionId = toast.undoConnectionId {
+            model.bind(slotId: slotId, to: connectionId)
+        }
     }
 
     /// The countdown ended: the dim rises and the model hears it.
@@ -79,6 +96,7 @@ private struct TabStack: View {
 
     @ViewBuilder private var root: some View {
         switch tab {
+        case .home: HomePage()
         case .controllers: ControllersPage()
         case .connections: ConnectionsPage()
         case .settings: SettingsPage()
@@ -137,6 +155,7 @@ private struct PageView: View {
         switch page {
         case .deviceName: DeviceNamePage()
         case let .controller(id): ControllerPage(id: id)
+        case let .bindingEditor(id): BindingEditorPage(id: id)
         case let .pcDetail(id): PcDetailPage(id: id)
         case .help: HelpPage()
         case .licenses: LicensesPage()
@@ -152,16 +171,24 @@ private struct PageView: View {
 
 /// The accessory, attached only while there is a session to show: iOS 26.0
 /// has no `isEnabled:` form, and an empty accessory still draws its glass.
-/// Reconnect brings a stopped PC back.
 private struct SessionAccessory: ViewModifier {
     let state: SessionBarState?
     let dim: () -> Void
-    let reconnect: () -> Void
+    let reconnectAll: () -> Void
+    let reconnectSession: (String) -> Void
+    let openMouse: (String) -> Void
 
     func body(content: Content) -> some View {
         if let state {
             content.tabViewBottomAccessory {
-                SessionBar(state: state, dim: dim, reconnect: reconnect, dimHint: hintState(.dim))
+                SessionBar(
+                    state: state,
+                    dim: dim,
+                    reconnect: reconnectAll,
+                    reconnectSession: reconnectSession,
+                    openMouse: openMouse,
+                    dimHint: hintState(.dim)
+                )
             }
         } else {
             content

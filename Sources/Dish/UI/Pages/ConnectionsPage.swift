@@ -4,8 +4,8 @@
 import DishEngine
 import SwiftUI
 
-/// What the Connections rows and toolbar do: a paired row opens its PC's
-/// page, Pair opens the sheet, Connect and Disconnect move the session,
+/// What the Connections cards and toolbar do: a paired card opens its PC's
+/// page, Pair opens the sheet, Connect/Disconnect/Open mouse act on the session,
 /// Forget drops the PC, the toolbar's plus adds a PC by address, and a pull
 /// looks again.
 struct ConnectionsActions {
@@ -16,18 +16,17 @@ struct ConnectionsActions {
     /// A scan without the wait, for the split layout's Scan.
     let rescan: @MainActor () -> Void
 
-    /// Controls that do nothing, for a preview.
     @MainActor static let preview = ConnectionsActions(open: { _ in }, act: { _ in }, add: {}, refresh: {}, rescan: {})
 }
 
-/// The Connections tab (D1, D3): paired PCs, the ones found on the network,
-/// Moonlight hosts; or, with Local Network off, the way to turn it on. It
-/// looks for PCs as it opens and when pulled. A paired PC's page is pushed
-/// on a phone and shown beside the list on an iPad.
+/// The Connections tab (D-62, D-63): fluid `PcCardView` cards for paired PCs
+/// (Satellite + Moonlight unified) and PCs found on Wi-Fi, with NWPathMonitor
+/// offline/cellular banner and Local Network denied blocker.
 struct ConnectionsPage: View {
     @Environment(AppModel.self) private var model
     @Environment(NavigationStore.self) private var navigation
     @Environment(\.settingsURL) private var settingsURL
+    @Environment(\.openURL) private var openURL
     @Environment(\.windowFacts) private var window
 
     var body: some View {
@@ -42,13 +41,10 @@ struct ConnectionsPage: View {
         .onDisappear { model.pageDisappeared(.connections) }
     }
 
-    /// A paired row's page, alone on the tab.
     private func open(_ page: Page) {
         navigation.send(.show(page, in: .connections))
     }
 
-    /// A row's button, menu and swipes, through the same intents the PC's
-    /// page calls.
     private func act(_ action: ConnectionRowAction) {
         switch action {
         case let .pair(serverId): navigation.send(.openSheet(.pair(serverId: serverId)))
@@ -57,6 +53,13 @@ struct ConnectionsPage: View {
         case let .cancel(id): model.disconnect(id)
         case let .disconnect(id): model.disconnect(id)
         case let .forget(id): model.forget(id)
+        case let .openMouse(id):
+            model.openMouse(for: id)
+            navigation.send(.openPlay(.mouse))
+        case .updateDish:
+            if let url = DishLinks.website {
+                openURL(url)
+            }
         }
     }
 
@@ -69,13 +72,9 @@ struct ConnectionsPage: View {
     }
 }
 
-/// The page over its state, so a preview can draw every content state. On
-/// an iPad the list selects the PC shown beside it. Every state takes a pull
-/// to refresh, the empty ones included.
 struct ConnectionsPageBody: View {
     let state: ConnectionsPageState
     var layout = TabLayout.stack
-    /// The page beside the list; nil while the list is a stack's.
     var selection: Binding<Page?>?
     let actions: ConnectionsActions
 
@@ -102,15 +101,26 @@ struct ConnectionsPageBody: View {
         case let .denied(denied):
             PullableEmptyState { NetworkDeniedView(state: denied) }
         case let .empty(title, body):
-            PullableEmptyState { ContentUnavailableView(title, systemImage: satelliteSymbol, description: Text(body)) }
+            PullableEmptyState {
+                VStack(spacing: DishSpace.s8) {
+                    if let banner = state.networkBanner {
+                        ErrorBanner(tone: banner.tone, title: banner.title, detail: banner.detail)
+                            .padding(.horizontal, DishSpace.page)
+                    }
+                    ContentUnavailableView(title, systemImage: satelliteSymbol, description: Text(body))
+                }
+            }
         case let .list(list):
-            ConnectionsList(state: list, layout: layout, selection: selection, actions: actions)
+            ConnectionsCardList(
+                state: list,
+                networkBanner: state.networkBanner,
+                shown: selection?.wrappedValue,
+                actions: actions
+            )
         }
     }
 }
 
-/// An empty state that fills the page and still scrolls, so a pull reaches
-/// the refresh.
 private struct PullableEmptyState<Content: View>: View {
     @ViewBuilder let content: Content
 
@@ -121,56 +131,68 @@ private struct PullableEmptyState<Content: View>: View {
     }
 }
 
-/// PAIRED, FOUND ON, Moonlight hosts and the footnote.
-private struct ConnectionsList: View {
+/// Fluid card list for PAIRED, FOUND ON, Moonlight hosts, and footnote.
+private struct ConnectionsCardList: View {
     let state: ConnectionsListState
-    let layout: TabLayout
-    let selection: Binding<Page?>?
-
-    /// The page the split's detail shows, which marks its row.
-    private var shown: Page? {
-        selection?.wrappedValue
-    }
-
+    let networkBanner: NetworkBannerState?
+    let shown: Page?
     let actions: ConnectionsActions
 
     var body: some View {
-        List(selection: selection) {
-            if let paired = state.paired {
-                Section {
-                    ForEach(paired.rows) { row in
-                        ConnectionRow(state: row, layout: layout, selection: shown, open: actions.open, act: actions.act)
-                    }
-                } header: {
-                    SectionEyebrow(title: paired.title, color: DishTheme.muted)
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: DishSpace.s8) {
+                if let banner = networkBanner {
+                    ErrorBanner(tone: banner.tone, title: banner.title, detail: banner.detail)
                 }
-                .listRowBackground(DishTheme.surface)
-            }
-            if let found = state.found {
-                Section {
-                    ForEach(found.rows) { row in
-                        ConnectionRow(state: row, layout: layout, selection: shown, open: actions.open, act: actions.act)
+                if let paired = state.paired {
+                    VStack(alignment: .leading, spacing: DishSpace.cardGap) {
+                        SectionEyebrow(title: paired.title, color: DishTheme.muted)
+                        ForEach(paired.cards) { card in
+                            PcCardView(
+                                state: card,
+                                selected: isCardSelected(card.page, shown: shown),
+                                open: actions.open,
+                                act: actions.act
+                            )
+                        }
                     }
-                } header: {
-                    FoundHeader(state: found)
                 }
-                .listRowBackground(DishTheme.surface)
+                if let found = state.found {
+                    VStack(alignment: .leading, spacing: DishSpace.cardGap) {
+                        FoundHeader(state: found)
+                        ForEach(found.cards) { card in
+                            PcCardView(state: card, open: actions.open, act: actions.act)
+                        }
+                    }
+                }
+                moonlightCard
+                Text(state.footnote)
+                    .font(DishFont.detail)
+                    .foregroundStyle(DishTheme.muted)
             }
-            Section {
-                MoonlightHostsRow(
-                    title: state.moonlightTitle,
-                    hint: state.moonlightHint,
-                    layout: layout,
-                    selection: shown,
-                    open: actions.open
-                )
-            } footer: {
-                Text(state.footnote).font(DishFont.detail).foregroundStyle(DishTheme.muted)
-            }
-            .listRowBackground(DishTheme.surface)
+            .padding(DishSpace.page)
         }
-        .listStyle(.insetGrouped)
-        .scrollContentBackground(.hidden)
+    }
+
+    private var moonlightCard: some View {
+        Button { actions.open(.moonlightHosts) } label: {
+            HStack(spacing: DishSpace.s6) {
+                RowGlyph(symbol: "desktopcomputer")
+                VStack(alignment: .leading, spacing: DishSpace.s1) {
+                    Text(state.moonlightTitle).font(DishFont.headline).foregroundStyle(DishTheme.onSurface)
+                    Text(state.moonlightHint).font(DishFont.detail).foregroundStyle(DishTheme.muted)
+                }
+                Spacer()
+                Image(systemName: DishSymbol.disclosure).font(DishFont.detail).foregroundStyle(DishTheme.muted)
+            }
+            .padding(DishSpace.cardInset)
+            .background(RoundedRectangle(cornerRadius: DishSize.cardCorner, style: .continuous).fill(DishTheme.surface))
+            .overlay(
+                RoundedRectangle(cornerRadius: DishSize.cardCorner, style: .continuous)
+                    .strokeBorder(DishTheme.cardStroke, lineWidth: DishSize.cardHairline)
+            )
+        }
+        .buttonStyle(.card)
     }
 }
 
@@ -205,26 +227,5 @@ private struct ConnectionsList: View {
     )
     NavigationStack {
         ConnectionsPageBody(state: connectionsPageState(facts: facts.connectionsFacts, settingsURL: nil), actions: .preview)
-    }
-}
-
-#Preview("Local Network off") {
-    let facts = ShellFacts(
-        controllers: [],
-        attachedPads: [],
-        paired: [],
-        found: [],
-        scanning: false,
-        session: nil,
-        localNetwork: .denied,
-        preferences: PreferencesFacts(deviceName: "", keepScreenOn: true, dimAfter: .twentySeconds, appearance: .system),
-        now: .distantPast,
-        setup: nil
-    )
-    NavigationStack {
-        ConnectionsPageBody(
-            state: connectionsPageState(facts: facts.connectionsFacts, settingsURL: URL(string: "app-settings:")),
-            actions: .preview
-        )
     }
 }

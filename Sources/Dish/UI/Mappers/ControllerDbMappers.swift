@@ -180,7 +180,7 @@ struct ControllerDbSectionState: Equatable {
 func controllerDbSection(_ status: ControllerDbStatus, words: L10n = .app) -> ControllerDbSectionState {
     let canCheck = status.checksEnabled && !status.checking
     return ControllerDbSectionState(
-        title: words.controllerDatabase,
+        title: words.updatesAndControllerDb,
         toggleTitle: words.checkForControllerUpdatesAutomatically,
         isOn: status.checksEnabled,
         line: dotted(databaseVersionText(status, words: words), lastCheckText(status, words: words)),

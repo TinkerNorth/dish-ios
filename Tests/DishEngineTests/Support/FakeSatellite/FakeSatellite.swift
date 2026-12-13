@@ -440,7 +440,7 @@ final class FakeSatellite: @unchecked Sendable {
 
     func awaitFrameCount(opcode: UInt16, atLeast: Int, timeout: TimeInterval = 5) -> Bool {
         store.wait(timeout: timeout) { state in
-            state.frames.filter { $0.opcode == opcode }.count >= atLeast
+            state.frames.count(where: { $0.opcode == opcode }) >= atLeast
         }
     }
 

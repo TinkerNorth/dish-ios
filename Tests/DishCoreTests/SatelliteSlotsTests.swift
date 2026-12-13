@@ -9,8 +9,9 @@ import XCTest
 
 final class SatelliteSlotsTests: XCTestCase {
 
-    func testASatelliteCarriesFourPadsLikeTheDesktops() {
-        XCTAssertEqual(SatelliteSlots.maxPerSatellite, 4)
+    func testASatelliteCarriesUpToSixteenDynamicPadsAndMoonlightFour() {
+        XCTAssertEqual(SatelliteSlots.maxPerSatellite, 16)
+        XCTAssertEqual(SatelliteSlots.maxPerMoonlight, 4)
     }
 
     func testTheFirstPadTakesIndexZero() {
@@ -24,7 +25,8 @@ final class SatelliteSlotsTests: XCTestCase {
     }
 
     func testAFullSatelliteHasNoFreeIndex() {
-        XCTAssertNil(SatelliteSlots.lowestFreeIndex(taken: [0, 1, 2, 3]))
+        XCTAssertNil(SatelliteSlots.lowestFreeIndex(taken: Set(0 ..< 16)))
+        XCTAssertNil(SatelliteSlots.lowestFreeIndex(taken: [0, 1, 2, 3], maxSlots: 4))
     }
 
     func testAnIndexBeyondTheCapNeverCountsAsHeld() {

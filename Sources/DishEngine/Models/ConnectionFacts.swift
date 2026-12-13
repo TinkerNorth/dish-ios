@@ -23,10 +23,12 @@ package enum ConnectionState: Equatable {
 package struct SatelliteFeaturesFact: Equatable {
     package let motion: Bool
     package let rumble: Bool
+    package let hapticAudio: Bool
 
-    package init(motion: Bool, rumble: Bool) {
+    package init(motion: Bool, rumble: Bool, hapticAudio: Bool = false) {
         self.motion = motion
         self.rumble = rumble
+        self.hapticAudio = hapticAudio
     }
 }
 
@@ -51,6 +53,21 @@ package struct ConnectionFact: Equatable, Identifiable {
     package let protocolVersion: Int?
     /// Nil until the satellite was probed.
     package let features: SatelliteFeaturesFact?
+    /// Dynamic capacity reported by the receiver (up to 16 on Satellite, 4 on Moonlight).
+    package let maxControllers: Int
+    /// Privacy-isolated count of slots held by other clients (`elsewhere`).
+    package let otherSlots: Int
+    /// Protocol 5 / probe mouse control grant and deny reason.
+    package let mouseControlGranted: Bool
+    package let mouseControlDenyReason: String?
+    /// Protocol compatibility state (`Update ready`, `Update needed`, `Update Dish`).
+    package let protocolCompat: ProtocolCompat
+    /// Seconds until next retry while connection lost; nil otherwise.
+    package let retryingInSeconds: Int?
+    /// Active virtual controller backend driver name (`hidmaestro`, `vigem`, `uinput`, `machid`).
+    package let backendName: String?
+    /// True while a Moonlight host was taken over by another device (P28).
+    package let takenOver: Bool
 
     package init(
         id: String,
@@ -62,7 +79,15 @@ package struct ConnectionFact: Equatable, Identifiable {
         boundControllerIds: [String] = [],
         satelliteVersion: String? = nil,
         protocolVersion: Int? = nil,
-        features: SatelliteFeaturesFact? = nil
+        features: SatelliteFeaturesFact? = nil,
+        maxControllers: Int? = nil,
+        otherSlots: Int = 0,
+        mouseControlGranted: Bool = false,
+        mouseControlDenyReason: String? = nil,
+        protocolCompat: ProtocolCompat = .unknown,
+        retryingInSeconds: Int? = nil,
+        backendName: String? = nil,
+        takenOver: Bool = false
     ) {
         self.id = id
         self.name = name
@@ -74,6 +99,27 @@ package struct ConnectionFact: Equatable, Identifiable {
         self.satelliteVersion = satelliteVersion
         self.protocolVersion = protocolVersion
         self.features = features
+        let defaultMax = kind == .moonlight ? SatelliteSlots.maxPerMoonlight : SatelliteSlots.maxPerSatellite
+        self.maxControllers = maxControllers ?? defaultMax
+        self.otherSlots = max(0, otherSlots)
+        self.mouseControlGranted = mouseControlGranted
+        self.mouseControlDenyReason = mouseControlDenyReason
+        self.protocolCompat = protocolCompat
+        self.retryingInSeconds = retryingInSeconds
+        self.backendName = backendName
+        self.takenOver = takenOver
+    }
+
+    /// True when Open mouse is available on this connection: Satellite online,
+    /// not denied by host, and either Protocol v5 (zero-pad MSG_POINTER 0x0016)
+    /// or v1–v4 with at least one bound controller.
+    package var canOpenMouse: Bool {
+        guard kind == .satellite, case .online = state, mouseControlDenyReason == nil else { return false }
+        let speaksV5 = protocolVersion.map(ProtocolConstants.settledSpeaksV5) ?? false
+        if speaksV5 {
+            return mouseControlGranted
+        }
+        return !boundControllerIds.isEmpty && mouseControlGranted
     }
 }
 
@@ -106,7 +152,7 @@ package enum SessionPhase: Equatable {
 
 /// The live link the session accessory shows on every tab, or the one
 /// being brought back.
-package struct SessionFact: Equatable {
+package struct SessionFact: Equatable, Identifiable {
     /// The PC's connection id; empty in a fixture that names none.
     package let id: String
     package let pcName: String
@@ -117,15 +163,26 @@ package struct SessionFact: Equatable {
     /// Nil until the first round trip is measured, and while reconnecting.
     package let latencyMs: Int?
     package let phase: SessionPhase
+    /// Whether `Open mouse` can open right now on this live PC (v5 zero-pad or v1-v4 bound).
+    package let canOpenMouse: Bool
 
     /// `active` is every bound pad unless said otherwise.
-    package init(id: String = "", pcName: String, pads: Int, active: Int? = nil, latencyMs: Int?, phase: SessionPhase) {
+    package init(
+        id: String = "",
+        pcName: String,
+        pads: Int,
+        active: Int? = nil,
+        latencyMs: Int?,
+        phase: SessionPhase,
+        canOpenMouse: Bool = false
+    ) {
         self.id = id
         self.pcName = pcName
         self.pads = pads
         self.active = active ?? pads
         self.latencyMs = latencyMs
         self.phase = phase
+        self.canOpenMouse = canOpenMouse
     }
 }
 

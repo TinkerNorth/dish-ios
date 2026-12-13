@@ -37,6 +37,7 @@ package extension AppModel {
             return nil
         case .dim:
             clock.start()
+            dimDrift.start()
             return nil
         case .support:
             return loadTips()
@@ -57,7 +58,10 @@ package extension AppModel {
 
     func pageDisappeared(_ page: ShownPage) {
         switch page {
-        case .connections, .dim: clock.stop()
+        case .connections: clock.stop()
+        case .dim:
+            clock.stop()
+            dimDrift.stop()
         case .support, .addByAddress: break
         case .diagnostics, .controller: diagnostics.stop()
         case .moonlightHosts: leftMoonlightHosts()

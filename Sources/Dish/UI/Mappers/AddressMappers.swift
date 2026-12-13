@@ -1,16 +1,20 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // Copyright (C) 2026 Dish contributors.
 
+import DishCore
 import DishEngine
 import Foundation
 
-/// The Add a PC by address sheet: the field, the default port under it,
-/// Connect, and what went wrong with the last attempt.
+/// The Add a PC by address sheet: unified host[:port] field (IPv4, DNS/mDNS,
+/// bracketed IPv6) with bare-IPv6 guidance and collapsed Advanced UDP port.
 struct AddByAddressSheetState: Equatable {
     let title: String
     let prompt: String
     let placeholder: String
     let footnote: String
+    let advancedTitle: String
+    let udpPortTitle: String
+    let udpPortPlaceholder: String
     let connect: String
     let connectEnabled: Bool
     /// The spinner while the PC is being reached for.
@@ -25,25 +29,42 @@ struct AddByAddressSheetState: Equatable {
 /// its attempt failed when it did.
 func addByAddressSheetState(
     draft: String,
+    udpPortDraft: String = "",
     rejected: Bool,
     added: AddedByAddressFact?,
     words: L10n = .app
 ) -> AddByAddressSheetState {
     let typed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-    let failure = rejected ? words.invalidAddress : added?.failure.map { connectionFailureText($0, name: typed, words: words) }
+    let validationError: String? = if rejected {
+        addressValidationText(draft: typed, udpPortDraft: udpPortDraft, words: words)
+    } else {
+        nil
+    }
+    let failure = validationError ?? added?.failure.map { connectionFailureText($0, name: typed, words: words) }
     let reaching = added?.reaching ?? false
     let waiting = reaching && failure == nil
     return AddByAddressSheetState(
         title: words.addAPCByAddress,
-        prompt: words.enterThePCsAddress,
+        prompt: words.enterHostAddressPrompt,
         placeholder: words.addressExample,
         footnote: words.dishUsesPort(String(defaultSatelliteUdpPort)),
+        advancedTitle: words.advanced,
+        udpPortTitle: words.udpPort,
+        udpPortPlaceholder: words.defaultPortPlaceholder,
         connect: words.connect,
         connectEnabled: !typed.isEmpty && !waiting,
         connecting: waiting,
         error: failure,
         cancel: words.cancel
     )
+}
+
+private func addressValidationText(draft: String, udpPortDraft: String, words: L10n) -> String {
+    switch parseHostAddress(draft, udpPortText: udpPortDraft) {
+    case .invalid(.unbracketedIPv6): words.ipv6BracketsRequired
+    case .invalid(.invalidPort), .invalid(.invalidUdpPort): words.invalidPort
+    case .invalid(.empty), .invalid(.invalidHost), .valid: words.invalidAddress
+    }
 }
 
 /// Every failure the pool can report, worded for the person; `name` is the
@@ -66,5 +87,8 @@ func connectionFailureText(_ failure: ConnectionFailure, name: String, words: L1
     case .pairingRejected: words.pinNotAccepted(name)
     case .dataPathBlocked: words.noDataGetsThrough(name)
     case .sessionReplaced: words.anotherDeviceTookOver(name)
+    case .serverBusy: words.pcIsBusy
+    case .satelliteStopped: words.satelliteStopped
+    case .disconnectedOnPC: words.disconnectedOnPC
     }
 }

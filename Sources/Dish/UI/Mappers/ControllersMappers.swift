@@ -56,22 +56,22 @@ struct ToolbarLinkState: Equatable {
 
 /// The hints TipKit points at on the Controllers tab.
 struct ControllersHints: Equatable {
-    /// The heart's; nil while no controller is listed, so it waits until
-    /// Dish is set up.
-    let support: HintState?
     /// Add a controller's.
     let add: HintState
 }
 
-/// The Controllers tab.
+/// The Controllers tab (D-62, D-63): fluid cards and Add a controller (zero
+/// Support Dish heart button on the toolbar; Support Dish sits LAST in Settings).
 struct ControllersPageState: Equatable {
     let title: String
     /// The pads iOS sees, then the on-screen controller, which is always listed.
     let rows: [ControllerRowState]
+    /// Fluid Dish 1.0 controller cards.
+    let cards: [ControllerCardState]
+    /// Empty C0 card when no controllers exist.
+    let emptyCard: EmptyControllerCardState?
     let addTitle: String
     let addHint: String
-    /// The heart on the toolbar: Support Dish.
-    let support: ToolbarLinkState
     let hints: ControllersHints
     /// The Lightning note while no pad is listed; nil otherwise.
     let adapter: AdapterNoteState?
@@ -87,26 +87,21 @@ func controllersPageState(
     controllers: [ControllerFact],
     apply: ApplyFact? = nil,
     paired: [ConnectionFact] = [],
+    pads: [PadDiagnostics] = [],
     port: DevicePort = .usbC,
     words: L10n = .app
 ) -> ControllersPageState {
     let padListed = controllers.contains { $0.link != .onScreen }
+    let cards = controllers.map { controllerCardState($0, apply: apply, paired: paired, pads: pads, port: port, words: words) }
     return ControllersPageState(
         title: words.controllers,
         rows: controllers.map { controllerRow($0, apply: apply, paired: paired, port: port, words: words) },
+        cards: cards,
+        emptyCard: cards.isEmpty ? emptyControllerCardState(words: words) : nil,
         addTitle: words.addAController,
         addHint: words.addAControllerHint,
-        support: ToolbarLinkState(title: words.supportDish, symbol: heartSymbol, page: .support),
-        hints: controllersHints(padListed: padListed, port: port, words: words),
+        hints: ControllersHints(add: hintState(.addController, port: port, words: words)),
         adapter: padListed ? nil : adapterNote(port: port, words: words)
-    )
-}
-
-/// The heart's hint waits until a pad is listed.
-private func controllersHints(padListed: Bool, port: DevicePort, words: L10n) -> ControllersHints {
-    ControllersHints(
-        support: padListed ? hintState(.supportDish, words: words) : nil,
-        add: hintState(.addController, port: port, words: words)
     )
 }
 

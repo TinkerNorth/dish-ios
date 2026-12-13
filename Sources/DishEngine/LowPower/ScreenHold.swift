@@ -9,9 +9,18 @@ import Foundation
 /// that stopped responding or failed, a bare connection and a binding whose
 /// pad is away let the phone lock like any other app. The low-power
 /// countdown runs exactly while the screen is held.
+/// Whether Dish holds the screen on (M-7 union rule, D-69): ANY live session
+/// streaming with an active binding (`active > 0`) and Keep screen on set.
+/// Evaluates the union across ALL live sessions so a background streaming PC
+/// never lets the screen lock while another PC holds idle/remembered bindings.
+package func screenHeld(sessions: [SessionFact], keepScreenOn: Bool) -> Bool {
+    guard keepScreenOn else { return false }
+    return sessions.contains { streams($0.phase) && $0.active > 0 }
+}
+
+/// Single-session convenience delegating to the multi-session union rule.
 package func screenHeld(session: SessionFact?, keepScreenOn: Bool) -> Bool {
-    guard let session, keepScreenOn else { return false }
-    return streams(session.phase) && session.active > 0
+    screenHeld(sessions: session.map { [$0] } ?? [], keepScreenOn: keepScreenOn)
 }
 
 private func streams(_ phase: SessionPhase) -> Bool {

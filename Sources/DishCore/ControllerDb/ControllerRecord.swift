@@ -90,7 +90,7 @@ package struct ControllerDatabase: Equatable {
 
 /// The index's key for a pad: `vid:pid`, four lowercase hex digits each.
 package func controllerIdentity(vendorId: UInt16, productId: UInt16) -> String {
-    let vendor = String(format: "%04x", vendorId)
-    let product = String(format: "%04x", productId)
+    let vendor = String(format: "%04x", locale: ProtocolConstants.posixLocale, vendorId)
+    let product = String(format: "%04x", locale: ProtocolConstants.posixLocale, productId)
     return "\(vendor):\(product)"
 }

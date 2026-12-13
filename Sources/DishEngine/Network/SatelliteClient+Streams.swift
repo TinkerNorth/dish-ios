@@ -61,6 +61,16 @@ extension SatelliteClient {
             }
         }
     }
+
+    /// MSG_POINTER 0x0016 (protocol 5): session-scoped 18-byte TouchpadReportV2
+    /// with no ctrlIdx, gated on `mouseControlGranted` and working with zero
+    /// bound controllers.
+    func sendPointer(sample: TouchpadSample, eventTimeMs: UInt32) {
+        guard ProtocolConstants.settledSpeaksV5(settledProtocolVersion), mouseControlGranted.get() else { return }
+        sendEncrypted(msgType: ProtocolConstants.msgPointer, payloadCount: ProtocolConstants.pointerPayloadBytes) { out in
+            Encoders.writeSessionPointerPayload(sample: sample, eventTimeMs: eventTimeMs, into: out)
+        }
+    }
 }
 
 /// A bound pad's feed sends here, under the controller index the pad holds

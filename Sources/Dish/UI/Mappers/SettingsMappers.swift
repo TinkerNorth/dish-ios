@@ -6,11 +6,11 @@ import DishEngine
 import Foundation
 import SwiftUI
 
-/// THIS IPHONE.
+/// Section 1: THIS PHONE / THIS IPAD.
 struct DeviceSectionState: Equatable {
     let title: String
     let nameTitle: String
-    /// The stored name, or "iPhone" while there is none.
+    /// The stored name, or "iPhone" / "iPad" while there is none.
     let name: String
     let footer: String
 }
@@ -25,7 +25,7 @@ struct DimOptionState: Equatable, Identifiable {
     }
 }
 
-/// WHILE STREAMING.
+/// Section 4: POWER AND SCREEN.
 struct StreamingSectionState: Equatable {
     let title: String
     let keepScreenOnTitle: String
@@ -36,7 +36,7 @@ struct StreamingSectionState: Equatable {
     let footer: String
 }
 
-/// The three global switches that are a toggle each.
+/// The three global switches that are a toggle each (plus Light bar = 4 controls total).
 enum ForwardedFeature: Equatable {
     case motion, rumble, touchpad
 }
@@ -63,7 +63,7 @@ struct LightBarOptionState: Equatable, Identifiable {
     }
 }
 
-/// FORWARDED FEATURES: the global switches above every controller's own.
+/// Section 3: FORWARDED FEATURES (4 global controls: Motion, Rumble, Touchpad, Light bar).
 struct ForwardedFeaturesSectionState: Equatable {
     let title: String
     let rows: [ForwardedFeatureRowState]
@@ -85,7 +85,7 @@ struct SteamBluetoothLine: Equatable {
     }
 }
 
-/// STEAM CONTROLLERS: the opt-in, where it stands, and why it exists.
+/// Section 5: PLATFORM AND INPUT (Steam Controllers over Bluetooth).
 struct SteamControllersSectionState: Equatable {
     let title: String
     let toggleTitle: String
@@ -94,15 +94,23 @@ struct SteamControllersSectionState: Equatable {
     let footer: String
 }
 
-/// SETUP & HELP: Setup guide, Help & FAQ and Diagnostics.
+/// Section 7: SETUP AND HELP (Setup guide, Help & FAQ).
 struct SetupHelpSectionState: Equatable {
     let title: String
     let guide: String
     let guideSymbol: String
     let help: String
     let helpSymbol: String
+}
+
+/// Section 8: DIAGNOSTICS AND SUPPORT (Diagnostics + opt-in Crash reports defaulting OFF).
+struct DiagnosticsSupportSectionState: Equatable {
+    let title: String
     let diagnostics: String
     let diagnosticsSymbol: String
+    let crashReportsTitle: String
+    let crashReportsEnabled: Bool
+    let crashReportsDisclosure: String
 }
 
 /// One Appearance choice.
@@ -115,37 +123,40 @@ struct AppearanceOptionState: Equatable, Identifiable {
     }
 }
 
-/// APPEARANCE.
+/// Section 2: APPEARANCE.
 struct AppearanceSectionState: Equatable {
     let title: String
     let selected: Appearance
     let options: [AppearanceOptionState]
 }
 
-/// ABOUT, as D5 draws it with Support Dish at its head: the tips, the
-/// version, the links and the licenses.
+/// Section 9: ABOUT AND SUPPORT DISH (Version, links, licenses, and Support Dish LAST).
 struct AboutSectionState: Equatable {
     let title: String
-    let support: String
-    /// The row's value: what Support Dish offers.
-    let supportValue: String
-    let supportSymbol: String
     let versionTitle: String
     let version: String
     let links: [PageLink]
     let licenses: String
+    let support: String
+    /// The row's value: what Support Dish offers.
+    let supportValue: String
+    let supportSymbol: String
 }
 
-/// The Settings tab (D5), section by section.
+/// The canonical 9-section Settings tab (D-72):
+/// 1. This device, 2. Appearance, 3. Forwarded features, 4. Power and screen,
+/// 5. Platform and input, 6. Updates and controller database, 7. Setup and help,
+/// 8. Diagnostics and support, 9. About and Support Dish (Support Dish LAST).
 struct SettingsPageState: Equatable {
     let title: String
     let device: DeviceSectionState
-    let streaming: StreamingSectionState
+    let appearance: AppearanceSectionState
     let features: ForwardedFeaturesSectionState
+    let streaming: StreamingSectionState
     let steamControllers: SteamControllersSectionState
     let controllerDb: ControllerDbSectionState
     let help: SetupHelpSectionState
-    let appearance: AppearanceSectionState
+    let diagnosticsSupport: DiagnosticsSupportSectionState
     let about: AboutSectionState
 }
 
@@ -160,13 +171,18 @@ func settingsPageState(
     SettingsPageState(
         title: words.settings,
         device: DeviceSectionState(
-            title: words.thisIPhone,
+            title: words.thisPhone,
             nameTitle: words.nameOnYourPC,
             name: deviceNameText(preferences.deviceName, words: words),
             footer: words.deviceNameFooter
         ),
-        streaming: streamingSection(preferences, words: words),
+        appearance: AppearanceSectionState(
+            title: words.appearance,
+            selected: preferences.appearance,
+            options: Appearance.allCases.map { AppearanceOptionState(appearance: $0, title: appearanceText($0, words: words)) }
+        ),
         features: forwardedFeatures(forwarding, words: words),
+        streaming: streamingSection(preferences, words: words),
         steamControllers: steamControllersSection(steamBluetooth, words: words),
         controllerDb: controllerDbSection(controllerDb, words: words),
         help: SetupHelpSectionState(
@@ -174,14 +190,15 @@ func settingsPageState(
             guide: words.setupGuide,
             guideSymbol: "sparkles",
             help: words.helpAndFaq,
-            helpSymbol: "questionmark.circle",
-            diagnostics: words.diagnostics,
-            diagnosticsSymbol: DishSymbol.diagnostics
+            helpSymbol: "questionmark.circle"
         ),
-        appearance: AppearanceSectionState(
-            title: words.appearance,
-            selected: preferences.appearance,
-            options: Appearance.allCases.map { AppearanceOptionState(appearance: $0, title: appearanceText($0, words: words)) }
+        diagnosticsSupport: DiagnosticsSupportSectionState(
+            title: words.diagnosticsAndSupport,
+            diagnostics: words.diagnostics,
+            diagnosticsSymbol: DishSymbol.diagnostics,
+            crashReportsTitle: words.crashReports,
+            crashReportsEnabled: preferences.crashReportingEnabled,
+            crashReportsDisclosure: words.crashReportsDisclosure
         ),
         about: aboutSection(appVersion: appVersion, words: words)
     )
@@ -189,10 +206,7 @@ func settingsPageState(
 
 private func aboutSection(appVersion: String, words: L10n) -> AboutSectionState {
     AboutSectionState(
-        title: words.about,
-        support: words.supportDish,
-        supportValue: words.tips,
-        supportSymbol: heartSymbol,
+        title: words.aboutAndSupportDish,
         versionTitle: words.version,
         version: appVersion,
         links: [
@@ -200,7 +214,10 @@ private func aboutSection(appVersion: String, words: L10n) -> AboutSectionState 
             PageLink(title: words.sourceCode, url: DishLinks.source),
             PageLink(title: words.privacyPolicy, url: DishLinks.privacy)
         ],
-        licenses: words.openSourceLicenses
+        licenses: words.openSourceLicenses,
+        support: words.supportDish,
+        supportValue: words.tips,
+        supportSymbol: heartSymbol
     )
 }
 
@@ -222,7 +239,7 @@ private func forwardedFeatures(_ flags: ForwardingFlags, words: L10n) -> Forward
 
 private func steamControllersSection(_ status: SteamBluetoothStatus, words: L10n) -> SteamControllersSectionState {
     SteamControllersSectionState(
-        title: words.steamControllers,
+        title: words.platformAndInput,
         toggleTitle: words.readOverBluetooth,
         isOn: status != .off,
         line: steamBluetoothLine(status, words: words),
@@ -253,7 +270,7 @@ func lightbarModeText(_ mode: LightbarMode, words: L10n = .app) -> String {
 
 private func streamingSection(_ preferences: PreferencesFacts, words: L10n) -> StreamingSectionState {
     StreamingSectionState(
-        title: words.whileStreaming,
+        title: words.powerAndScreen,
         keepScreenOnTitle: words.keepScreenOn,
         keepScreenOn: preferences.keepScreenOn,
         dimTitle: words.dimScreenAfter,
@@ -263,7 +280,7 @@ private func streamingSection(_ preferences: PreferencesFacts, words: L10n) -> S
     )
 }
 
-/// The name Satellite sees: the stored one, or what iOS calls every iPhone.
+/// The name Satellite sees: the stored one, or what iOS calls every iPhone/iPad.
 func deviceNameText(_ stored: String, words: L10n = .app) -> String {
     stored.isEmpty ? words.iPhone : stored
 }

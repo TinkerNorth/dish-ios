@@ -62,7 +62,7 @@ struct ConnectionRow: View {
     private func perform(_ action: ConnectionRowAction) {
         switch action {
         case .forget: forgetAsked = true
-        case .pair, .connect, .reconnect, .cancel, .disconnect: act(action)
+        case .pair, .connect, .reconnect, .cancel, .disconnect, .openMouse, .updateDish: act(action)
         }
     }
 

@@ -7,6 +7,7 @@ import Foundation
 
 /// A tab: the root of its own navigation stack.
 enum Tab: CaseIterable, Hashable {
+    case home
     case controllers
     case connections
     case settings
@@ -18,15 +19,17 @@ enum Page: Hashable {
     case deviceName
     /// Controllers › a controller's own page, by its slot id.
     case controller(id: String)
+    /// Controllers › a controller › Configure binding, by its slot id.
+    case bindingEditor(id: String)
     /// Connections › a paired PC's page, by its connection id.
     case pcDetail(id: String)
     /// Settings › Setup & help › Help & FAQ.
     case help
     /// Settings › About › Open source licenses.
     case licenses
-    /// Support Dish: the Controllers tab's heart, and Settings › About.
+    /// Support Dish: Settings › About and Support Dish.
     case support
-    /// Settings › Setup & help › Diagnostics.
+    /// Settings › Diagnostics and support › Diagnostics.
     case diagnostics
     /// Connections › Moonlight hosts.
     case moonlightHosts
@@ -133,7 +136,7 @@ enum NavigationEffect: Equatable {
 }
 
 struct NavigationState: Equatable {
-    var tab = Tab.controllers
+    var tab = Tab.home
     var paths: [Tab: [Page]] = [:]
     var cover: Cover?
     var sheet: Sheet?
@@ -296,14 +299,14 @@ private func ended(_ cover: Cover?, by next: Cover) -> [NavigationEffect] {
     }
 }
 
-/// Both roads out of setup land on Controllers and complete the welcome, or
+/// Both roads out of setup land on Home and complete the welcome, or
 /// it would rise again on the next launch; a sheet over the cover goes too.
 private func setupLeft(_ state: NavigationState, _ ending: SetupEnding) -> NavigationStep {
     guard case .setup = state.cover else { return NavigationStep(state: state, effects: []) }
     let lowered = sheetDropped(state)
     var next = lowered.state
     next.cover = nil
-    next.tab = .controllers
+    next.tab = .home
     switch ending {
     case .bound, .skipped: return NavigationStep(state: next, effects: lowered.effects + [.endSetup, .markWelcomeComplete])
     }

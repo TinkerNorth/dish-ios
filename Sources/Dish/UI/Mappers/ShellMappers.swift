@@ -22,37 +22,69 @@ struct TabItemState: Equatable, Identifiable {
     }
 }
 
-/// The session accessory: the live link on every tab.
+/// One PC row inside an expanded multi-PC session accessory (S2–S8).
+struct SessionBarEntryState: Equatable, Identifiable {
+    let id: String
+    let pcName: String
+    let line: String
+    let lineColor: Color
+    let mark: StatusMark
+    let openMouseTitle: String?
+    let reconnectTitle: String?
+}
+
+/// Multi-PC session accessory state (S2–S8): collapsed summary plus expandable
+/// in-place per-PC rows, per-PC Reconnect/Open mouse, and grouped Reconnect N PCs.
+struct MultiSessionBarState: Equatable {
+    let title: String
+    let line: String
+    let shortLine: String
+    let lineColor: Color
+    let hasProblems: Bool
+    let reconnectAllTitle: String?
+    let dimTitle: String
+    let expandTitle: String
+    let collapseTitle: String
+    let entries: [SessionBarEntryState]
+}
+
+/// The session accessory: the live link(s) on every tab (S0–S8, zero mic chip).
 enum SessionBarState: Equatable {
-    /// `line` under the PC's name; `shortLine` alone while the tab bar is
-    /// minimized; `dim` labels the one button.
-    case streaming(pcName: String, line: String, shortLine: String, dim: String)
-    /// The PC stopped answering: the warning line and Reconnect.
-    case problem(pcName: String, line: String, reconnect: String)
-    /// The PC the person reached for is being connected to: the spinner and
-    /// its line, no button.
+    /// S1: single streaming PC (`openMouse` present on Protocol v5 or when a pad is bound).
+    case streaming(pcName: String, line: String, shortLine: String, dim: String, openMouse: String?, connectionId: String)
+    /// Single PC that stopped answering: the warning line and Reconnect.
+    case problem(pcName: String, line: String, reconnect: String, connectionId: String)
+    /// Single PC being reached for: the spinner and its line, no button.
     case reconnecting(pcName: String, line: String)
+    /// S2–S8: two or more live sessions with collapsed summary and expandable per-PC list.
+    case multi(MultiSessionBarState)
 }
 
 /// The whole, for a test that holds one.
 func tabItems(facts: ShellFacts, words: L10n = .app) -> [TabItemState] {
-    tabItems(session: facts.session, paired: facts.paired, words: words)
+    tabItems(sessions: facts.sessions, paired: facts.paired, words: words)
 }
 
-/// `session` and `paired` carry the Connections badge.
+/// Single-session convenience wrapper.
 func tabItems(session: SessionFact?, paired: [ConnectionFact], words: L10n = .app) -> [TabItemState] {
+    tabItems(sessions: session.map { [$0] } ?? [], paired: paired, words: words)
+}
+
+/// `sessions` and `paired` carry the Connections badge across all live PCs.
+func tabItems(sessions: [SessionFact], paired: [ConnectionFact], words: L10n = .app) -> [TabItemState] {
     Tab.allCases.map { tab in
         TabItemState(
             tab: tab,
             title: tabTitle(tab, words: words),
             symbol: tabSymbol(tab),
-            badge: tabBadge(tab, session: session, paired: paired)
+            badge: tabBadge(tab, sessions: sessions, paired: paired)
         )
     }
 }
 
 func tabTitle(_ tab: Tab, words: L10n = .app) -> String {
     switch tab {
+    case .home: words.home
     case .controllers: words.controllers
     case .connections: words.connections
     case .settings: words.settings
@@ -65,6 +97,7 @@ func pageTitle(_ page: Page, words: L10n = .app) -> String {
     switch page {
     case .deviceName: words.nameOnYourPC
     case .controller: words.controller
+    case .bindingEditor: words.configureBinding
     case .pcDetail: words.pc
     case .help: words.helpAndFaq
     case .licenses: words.openSourceLicenses
@@ -80,6 +113,7 @@ func pageTitle(_ page: Page, words: L10n = .app) -> String {
 
 func tabSymbol(_ tab: Tab) -> String {
     switch tab {
+    case .home: "house"
     case .controllers: "gamecontroller"
     case .connections: satelliteSymbol
     case .settings: "gearshape"
@@ -90,10 +124,10 @@ func tabSymbol(_ tab: Tab) -> String {
 /// the session accessory and a Satellite PC's row.
 let satelliteSymbol = "antenna.radiowaves.left.and.right"
 
-private func tabBadge(_ tab: Tab, session: SessionFact?, paired: [ConnectionFact]) -> Int? {
+private func tabBadge(_ tab: Tab, sessions: [SessionFact], paired: [ConnectionFact]) -> Int? {
     switch tab {
-    case .connections: connectionsBadge(session: session, paired: paired)
-    case .controllers, .settings: nil
+    case .connections: connectionsBadge(sessions: sessions, paired: paired)
+    case .home, .controllers, .settings: nil
     }
 }
 
@@ -103,14 +137,24 @@ func pairingSheetId(_ open: OpenPairing?) -> String? {
     open?.server.id
 }
 
-/// What on Connections needs the person: the session's PC that stopped
+/// Single-session convenience wrapper for Connections badge.
+func connectionsBadge(session: SessionFact?, paired: [ConnectionFact] = []) -> Int? {
+    connectionsBadge(sessions: session.map { [$0] } ?? [], paired: paired)
+}
+
+/// What on Connections needs the person: any session PC that stopped
 /// responding, and each paired PC whose key was revoked or whose last
 /// attempt failed; nil while nothing does.
-func connectionsBadge(session: SessionFact?, paired: [ConnectionFact] = []) -> Int? {
+func connectionsBadge(sessions: [SessionFact], paired: [ConnectionFact] = []) -> Int? {
     let pcs = paired.filter(needsAttention)
-    let counted = Set(pcs.map(\.id))
-    let sessionApart = sessionNeedsAttention(session?.phase) && !counted.contains(session?.id ?? "")
-    let count = pcs.count + (sessionApart ? 1 : 0)
+    var counted = Set(pcs.map(\.id))
+    var extra = 0
+    for session in sessions where sessionNeedsAttention(session.phase) {
+        if counted.insert(session.id).inserted {
+            extra += 1
+        }
+    }
+    let count = pcs.count + extra
     return count == 0 ? nil : count
 }
 
@@ -136,18 +180,37 @@ private func isUnsteady(_ state: ConnectionState) -> Bool {
     }
 }
 
-/// `lowPower` is the countdown: its last seconds take the streaming line.
+/// Multi-PC session bar mapper (S0–S8): returns nil for S0, single-PC bar for 1
+/// session, and collapsed/expandable multi-PC bar for 2+ sessions.
+func sessionBarState(
+    sessions: [SessionFact],
+    lowPower: LowPowerFact = .idle,
+    words: L10n = .app
+) -> SessionBarState? {
+    if sessions.isEmpty { return nil }
+    if sessions.count == 1, let only = sessions.first {
+        return sessionBarState(only, lowPower: lowPower, words: words)
+    }
+    return multiSessionBar(sessions, lowPower: lowPower, words: words)
+}
+
+/// Single-PC session bar mapper; `lowPower` is the countdown whose last seconds
+/// take the streaming line.
 func sessionBarState(_ session: SessionFact?, lowPower: LowPowerFact = .idle, words: L10n = .app) -> SessionBarState? {
     guard let session else { return nil }
     switch session.phase {
-    case .streaming: return streamingBar(session, lowPower: lowPower, words: words)
-    case .stoppedResponding: return .problem(pcName: session.pcName, line: words.stoppedResponding, reconnect: words.reconnect)
-    case .reconnecting: return .reconnecting(pcName: session.pcName, line: words.connecting)
+    case .streaming:
+        return streamingBar(session, lowPower: lowPower, words: words)
+    case .stoppedResponding:
+        return .problem(pcName: session.pcName, line: words.stoppedResponding, reconnect: words.reconnect, connectionId: session.id)
+    case .reconnecting:
+        return .reconnecting(pcName: session.pcName, line: words.connecting)
     case let .failed(failure):
         return .problem(
             pcName: session.pcName,
             line: connectionFailureText(failure, name: session.pcName, words: words),
-            reconnect: words.reconnect
+            reconnect: words.reconnect,
+            connectionId: session.id
         )
     }
 }
@@ -156,11 +219,132 @@ private func streamingBar(_ session: SessionFact, lowPower: LowPowerFact, words:
     let counts = [words.padCount(session.pads)] + [session.latencyMs.map(words.latency)].compactMap(\.self)
     let shortLine = counts.joined(separator: lineSeparator)
     let line = ([words.streaming] + counts).joined(separator: lineSeparator)
+    let openMouse = session.canOpenMouse ? words.openMouse : nil
     guard let seconds = lowPower.countdown else {
-        return .streaming(pcName: session.pcName, line: line, shortLine: shortLine, dim: words.dim)
+        return .streaming(
+            pcName: session.pcName,
+            line: line,
+            shortLine: shortLine,
+            dim: words.dim,
+            openMouse: openMouse,
+            connectionId: session.id
+        )
     }
     let countdown = words.lowPowerIn(seconds)
-    return .streaming(pcName: session.pcName, line: countdown, shortLine: countdown, dim: words.dim)
+    return .streaming(
+        pcName: session.pcName,
+        line: countdown,
+        shortLine: countdown,
+        dim: words.dim,
+        openMouse: openMouse,
+        connectionId: session.id
+    )
+}
+
+private func multiSessionBar(_ sessions: [SessionFact], lowPower: LowPowerFact, words: L10n) -> SessionBarState {
+    let streamingCount = sessions.count(where: { $0.phase == .streaming })
+    let problemCount = sessions.count(where: { sessionNeedsAttention($0.phase) })
+    let totalPads = sessions.reduce(0) { $0 + $1.pads }
+    let maxLatency = sessions.compactMap(\.latencyMs).max()
+    let entries = sessions.map { sessionEntry($0, words: words) }
+    let summary = multiSummaryLine(
+        streamingCount: streamingCount,
+        problemCount: problemCount,
+        totalPads: totalPads,
+        maxLatency: maxLatency,
+        lowPower: lowPower,
+        words: words
+    )
+    let reconnectTitle: String? = if problemCount >= 2 {
+        words.reconnectPCs(problemCount)
+    } else if problemCount == 1 {
+        words.reconnect
+    } else {
+        nil
+    }
+    return .multi(MultiSessionBarState(
+        title: words.pcCount(sessions.count),
+        line: summary.line,
+        shortLine: summary.shortLine,
+        lineColor: problemCount > 0 ? DishTheme.error : DishTheme.muted,
+        hasProblems: problemCount > 0,
+        reconnectAllTitle: reconnectTitle,
+        dimTitle: words.dim,
+        expandTitle: words.expandSessions,
+        collapseTitle: words.collapseSessions,
+        entries: entries
+    ))
+}
+
+private func multiSummaryLine(
+    streamingCount: Int,
+    problemCount: Int,
+    totalPads: Int,
+    maxLatency: Int?,
+    lowPower: LowPowerFact,
+    words: L10n
+) -> (line: String, shortLine: String) {
+    if problemCount > 0, streamingCount == 0 {
+        let text = words.pcsDisconnected(problemCount)
+        return (text, text)
+    }
+    if problemCount > 0 {
+        let text = words.pcsStreamingDisconnected(streamingCount, problemCount)
+        return (text, text)
+    }
+    if let seconds = lowPower.countdown {
+        let countdown = words.lowPowerIn(seconds)
+        return (countdown, countdown)
+    }
+    let parts = [words.padCount(totalPads)] + [maxLatency.map(words.latency)].compactMap(\.self)
+    let joined = parts.joined(separator: lineSeparator)
+    return (([words.streaming] + parts).joined(separator: lineSeparator), joined)
+}
+
+private func sessionEntry(_ session: SessionFact, words: L10n) -> SessionBarEntryState {
+    switch session.phase {
+    case .streaming:
+        let counts = [words.padCount(session.pads)] + [session.latencyMs.map(words.latency)].compactMap(\.self)
+        return SessionBarEntryState(
+            id: session.id,
+            pcName: session.pcName,
+            line: counts.joined(separator: lineSeparator),
+            lineColor: DishTheme.muted,
+            mark: .dot(DishTheme.success),
+            openMouseTitle: session.canOpenMouse ? words.openMouse : nil,
+            reconnectTitle: nil
+        )
+    case .reconnecting:
+        return SessionBarEntryState(
+            id: session.id,
+            pcName: session.pcName,
+            line: words.connecting,
+            lineColor: DishTheme.muted,
+            mark: .busy,
+            openMouseTitle: nil,
+            reconnectTitle: nil
+        )
+    case .stoppedResponding:
+        return SessionBarEntryState(
+            id: session.id,
+            pcName: session.pcName,
+            line: words.stoppedResponding,
+            lineColor: DishTheme.error,
+            mark: .dot(DishTheme.error),
+            openMouseTitle: nil,
+            reconnectTitle: words.reconnect
+        )
+    case let .failed(failure):
+        return SessionBarEntryState(
+            id: session.id,
+            pcName: session.pcName,
+            line: connectionFailureText(failure, name: session.pcName, words: words),
+            lineColor: DishTheme.error,
+            mark: .dot(DishTheme.error),
+            openMouseTitle: nil,
+            reconnectTitle: words.reconnect
+        )
+    }
 }
 
 // MARK: - A tab's list beside its page, on a regular width
@@ -171,13 +355,13 @@ enum TabLayout: Equatable {
     case split
 }
 
-/// On a regular width (an iPad) the tabs whose list opens a page of its own,
-/// Controllers and Connections, draw the list beside the page; Settings, a
-/// list of settings, and every tab on a compact width keep their stack.
+/// On a regular width (an iPad), Controllers and Connections draw the list
+/// beside the detail page; Home uses a 2-column fluid grid inside a stack;
+/// Settings and every tab on a compact width keep their stack.
 func tabLayout(_ tab: Tab, width: SizeClass) -> TabLayout {
     switch (tab, width) {
     case (.controllers, .regular), (.connections, .regular): .split
-    case (.settings, _), (_, .compact): .stack
+    case (.home, _), (.settings, _), (_, .compact): .stack
     }
 }
 
@@ -208,6 +392,12 @@ func rowOpening(_ page: Page?, layout: TabLayout, selection: Page? = nil) -> Row
     case .stack: return .push(page)
     case .split: return .select(page, selected: selection == page)
     }
+}
+
+/// True when `page` is non-nil and equals the currently open split detail page.
+func isCardSelected(_ page: Page?, shown: Page?) -> Bool {
+    guard let page else { return false }
+    return page == shown
 }
 
 /// The column beside a split tab's list.
@@ -245,19 +435,23 @@ private func detailInvitation(_ tab: Tab, controllers: [ControllerFact], paired:
     case .connections:
         let somethingToOpen = !paired.isEmpty
         return somethingToOpen ? .pick(title: words.pickAPC, symbol: satelliteSymbol) : .blank
-    case .settings:
+    case .home, .settings:
         return .blank
     }
 }
 
-/// The whole, for a test that holds one.
+/// The whole, for a test that holds one (M-7 union across all live sessions).
 func idleTimerDisabled(facts: ShellFacts) -> Bool {
-    idleTimerDisabled(session: facts.session, preferences: facts.preferences)
+    idleTimerDisabled(sessions: facts.sessions, preferences: facts.preferences)
 }
 
-/// iOS suspends Dish when the screen locks, so the idle timer is held off
-/// exactly while the engine says the screen is held (`screenHeld`): a
-/// session streaming with an active binding and Keep screen on set.
+/// M-7 multi-PC wake-lock union: iOS holds the idle timer off whenever ANY live
+/// session is streaming with an active binding and Keep screen on is enabled.
+func idleTimerDisabled(sessions: [SessionFact], preferences: PreferencesFacts) -> Bool {
+    screenHeld(sessions: sessions, keepScreenOn: preferences.keepScreenOn)
+}
+
+/// Single-session convenience wrapper.
 func idleTimerDisabled(session: SessionFact?, preferences: PreferencesFacts) -> Bool {
     screenHeld(session: session, keepScreenOn: preferences.keepScreenOn)
 }

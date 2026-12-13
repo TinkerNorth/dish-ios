@@ -26,9 +26,9 @@ extension View {
     }
 }
 
-/// C5, the low-power dim: true black with the system's overlays hidden, so
-/// the panel draws almost nothing while a pad streams. The clock, the
-/// session card and the words; a touch anywhere wakes, and streaming goes on.
+/// C5, the burn-in-safe OLED low-power dim (D-73): true `#000000` canvas,
+/// warm `#8F8A80` foreground (`DishTheme.dimText`), zero cyan chrome,
+/// Halton(2, 3) drift every 2000 ms, and 10 s wake-hint fade-out.
 struct DimCover: View {
     @Environment(AppModel.self) private var model
     @Environment(NavigationStore.self) private var navigation
@@ -38,7 +38,8 @@ struct DimCover: View {
             state: dimCoverState(
                 session: model.sessionFacts.session,
                 controllers: model.controllersFacts.controllers,
-                now: model.connectionsFacts.now
+                now: model.connectionsFacts.now,
+                drift: model.sessionFacts.dimDrift
             ),
             wake: wake
         )
@@ -63,7 +64,7 @@ struct DimCoverBody: View {
                 .onTapGesture(perform: wake)
             VStack(spacing: DishSpace.s6) {
                 Spacer()
-                SectionEyebrow(title: state.eyebrow, color: DishTheme.primaryDark)
+                SectionEyebrow(title: state.eyebrow, color: DishTheme.dimText)
                 Text(state.clock)
                     .font(DishFont.dimClock)
                     .monospacedDigit()
@@ -73,12 +74,17 @@ struct DimCoverBody: View {
                         .padding(.top, DishSpace.s12)
                 }
                 Spacer()
-                SectionEyebrow(title: state.wake, color: DishTheme.dimText)
-                Text(state.footnote)
-                    .font(DishFont.detail)
-                    .foregroundStyle(DishTheme.dimText)
-                    .multilineTextAlignment(.center)
+                VStack(spacing: DishSpace.s3) {
+                    SectionEyebrow(title: state.wake, color: DishTheme.dimText)
+                    Text(state.footnote)
+                        .font(DishFont.detail)
+                        .foregroundStyle(DishTheme.dimText)
+                        .multilineTextAlignment(.center)
+                }
+                .opacity(state.wakeHintOpacity)
             }
+            .offset(x: state.driftX, y: state.driftY)
+            .animation(DishMotion.pressOut, value: state.driftX)
             .padding(.horizontal, DishSpace.page)
             .padding(.bottom, DishSpace.s8)
             .allowsHitTesting(false)
@@ -92,7 +98,8 @@ struct DimCoverBody: View {
     }
 }
 
-/// The PC streaming on, its session line, and each bound pad's level.
+/// The PC streaming on, its session line, and each bound pad's level — strictly
+/// OLED warm monochrome with zero cyan borders or accents (D-73).
 private struct DimSessionCard: View {
     let state: DimCardState
 
@@ -104,7 +111,6 @@ private struct DimSessionCard: View {
             }
             Text(state.line).font(DishFont.monoDetail).foregroundStyle(state.lineColor)
             if !state.pads.isEmpty {
-                Divider().overlay(DishTheme.cardStroke)
                 ForEach(state.pads) { pad in
                     HStack {
                         Text(pad.name)
@@ -119,7 +125,6 @@ private struct DimSessionCard: View {
         .padding(DishSpace.s8)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: DishSize.dimCardCorner).fill(DishTheme.dimCard))
-        .overlay(RoundedRectangle(cornerRadius: DishSize.dimCardCorner).stroke(DishTheme.cardStroke, lineWidth: DishSize.padStroke))
     }
 }
 

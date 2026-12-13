@@ -201,9 +201,9 @@ final class FakeSatelliteStore: @unchecked Sendable {
         /// Knobs.
         var forced401Code: String?
         /// The range the fake accepts (contract §Versioning); the real
-        /// satellite's is [1, 4].
+        /// satellite's is [1, 5].
         var supportedProtocolMin = 1
-        var supportedProtocol = 4
+        var supportedProtocol = 5
         /// The version the last accepted offer settled on, echoed back.
         var settledProtocolVersion = 1
         /// Every offer the range refused, in order.

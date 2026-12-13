@@ -30,12 +30,14 @@ struct SlotApply: Equatable {
     let result: String
 }
 
-/// A satellite connection's pads, keyed by slot id, at most
-/// `SatelliteSlots.maxPerSatellite` of them. A pad's descriptor reads the
-/// switches in force for it. Pure state: the connection converges whatever
+/// A satellite connection's pads, keyed by slot id, up to `maxControllers`
+/// (dynamically reported by the satellite, up to 16). A pad's descriptor reads
+/// the switches in force for it. Pure state: the connection converges whatever
 /// an edit changed.
 struct SatelliteSlotTable: Equatable {
     private(set) var slots: [String: SatelliteSlot] = [:]
+    /// Dynamic capacity reported by the satellite (`maxControllers`, up to 16).
+    var maxControllers = ProtocolConstants.maxControllersPerConnection
     /// How many times the satellite confirmed each slot plugged, this session
     /// or an earlier one; kept across a detach, so a count never rewinds.
     private(set) var applyCounts: [String: Int] = [:]
@@ -52,7 +54,7 @@ struct SatelliteSlotTable: Equatable {
     }
 
     var hasRoom: Bool {
-        SatelliteSlots.lowestFreeIndex(taken: takenIndices) != nil
+        SatelliteSlots.lowestFreeIndex(taken: takenIndices, maxSlots: maxControllers) != nil
     }
 
     private var takenIndices: Set<Int> {
@@ -78,11 +80,11 @@ struct SatelliteSlotTable: Equatable {
     // MARK: - Edits
 
     /// A bound slot keeps its index and takes the new facts; a new one takes
-    /// the lowest free index. Nil when the satellite already carries four.
+    /// the lowest free index within `maxControllers`. Nil when full.
     @discardableResult
     mutating func attach(_ slotId: String, controllerType: Int, capabilities: ControllerCapabilities, emulateAs: EmulatedPad) -> Int? {
         guard let bound = slots[slotId] else {
-            guard let index = SatelliteSlots.lowestFreeIndex(taken: takenIndices) else { return nil }
+            guard let index = SatelliteSlots.lowestFreeIndex(taken: takenIndices, maxSlots: maxControllers) else { return nil }
             slots[slotId] = SatelliteSlot(
                 controllerIndex: index,
                 controllerType: controllerType,

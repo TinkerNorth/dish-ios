@@ -10,18 +10,18 @@ import XCTest
 /// screen, from the engine's facts.
 final class ShellMappersTests: XCTestCase {
 
-    func testTheTabsAreControllersConnectionsAndSettingsWithTheirSymbols() {
+    func testTheTabsAreHomeControllersConnectionsAndSettingsWithTheirSymbols() {
         let items = tabItems(facts: FactsFixture.shell())
-        XCTAssertEqual(items.map(\.tab), [.controllers, .connections, .settings])
-        XCTAssertEqual(items.map(\.title), ["Controllers", "Connections", "Settings"])
-        XCTAssertEqual(items.map(\.symbol), ["gamecontroller", "antenna.radiowaves.left.and.right", "gearshape"])
-        XCTAssertEqual(items.map(\.badge), [nil, nil, nil])
+        XCTAssertEqual(items.map(\.tab), [.home, .controllers, .connections, .settings])
+        XCTAssertEqual(items.map(\.title), ["Home", "Controllers", "Connections", "Settings"])
+        XCTAssertEqual(items.map(\.symbol), ["house", "gamecontroller", "antenna.radiowaves.left.and.right", "gearshape"])
+        XCTAssertEqual(items.map(\.badge), [nil, nil, nil, nil])
     }
 
     func testConnectionsWearsABadgeWhileTheSessionsPCStoppedResponding() {
         let items = tabItems(facts: FactsFixture.shell(session: FactsFixture.stopped))
-        XCTAssertEqual(items.map(\.badge), [nil, 1, nil])
-        XCTAssertEqual(items.map(\.badgeCount), [0, 1, 0])
+        XCTAssertEqual(items.map(\.badge), [nil, nil, 1, nil])
+        XCTAssertEqual(items.map(\.badgeCount), [0, 0, 1, 0])
     }
 
     func testTheBadgeIsOnlyForAPCThatStoppedResponding() {
@@ -65,14 +65,28 @@ final class ShellMappersTests: XCTestCase {
     func testAStreamingSessionNamesItsPCPadsAndLatency() {
         XCTAssertEqual(
             sessionBarState(FactsFixture.streaming()),
-            .streaming(pcName: "Living Room PC", line: "Streaming · 3 pads · 4 ms", shortLine: "3 pads · 4 ms", dim: "Dim")
+            .streaming(
+                pcName: "Living Room PC",
+                line: "Streaming · 3 pads · 4 ms",
+                shortLine: "3 pads · 4 ms",
+                dim: "Dim",
+                openMouse: nil,
+                connectionId: ""
+            )
         )
     }
 
     func testASessionWithNoLatencyYetLeavesItOut() {
         XCTAssertEqual(
             sessionBarState(FactsFixture.streaming(pads: 2, latencyMs: nil)),
-            .streaming(pcName: "Living Room PC", line: "Streaming · 2 pads", shortLine: "2 pads", dim: "Dim")
+            .streaming(
+                pcName: "Living Room PC",
+                line: "Streaming · 2 pads",
+                shortLine: "2 pads",
+                dim: "Dim",
+                openMouse: nil,
+                connectionId: ""
+            )
         )
     }
 
@@ -82,7 +96,14 @@ final class ShellMappersTests: XCTestCase {
         let counting = LowPowerFact(countdown: 3, due: false)
         XCTAssertEqual(
             sessionBarState(FactsFixture.streaming(), lowPower: counting),
-            .streaming(pcName: "Living Room PC", line: "Low power in 3 s", shortLine: "Low power in 3 s", dim: "Dim")
+            .streaming(
+                pcName: "Living Room PC",
+                line: "Low power in 3 s",
+                shortLine: "Low power in 3 s",
+                dim: "Dim",
+                openMouse: nil,
+                connectionId: ""
+            )
         )
         XCTAssertEqual(
             sessionBarState(FactsFixture.stopped, lowPower: counting),
@@ -108,7 +129,8 @@ final class ShellMappersTests: XCTestCase {
             .problem(
                 pcName: "Living Room PC",
                 line: "No data gets through to Living Room PC. The network may block traffic between devices, or the PC’s firewall does.",
-                reconnect: "Reconnect"
+                reconnect: "Reconnect",
+                connectionId: "lr"
             )
         )
         let taken = SessionFact(id: "lr", pcName: "Living Room PC", pads: 1, latencyMs: nil, phase: .failed(.sessionReplaced))
@@ -117,9 +139,24 @@ final class ShellMappersTests: XCTestCase {
             .problem(
                 pcName: "Living Room PC",
                 line: "Another device took over Living Room PC. Connect to take it back.",
-                reconnect: "Reconnect"
+                reconnect: "Reconnect",
+                connectionId: "lr"
             )
         )
+    }
+
+    func testMultiPcSessionBarSummarizesAndGroupsReconnect() {
+        let streaming = SessionFact(id: "a", pcName: "Living Room", pads: 1, latencyMs: 4, phase: .streaming, canOpenMouse: true)
+        let stopped1 = SessionFact(id: "b", pcName: "Office", pads: 1, latencyMs: nil, phase: .stoppedResponding)
+        let stopped2 = SessionFact(id: "c", pcName: "Den", pads: 1, latencyMs: nil, phase: .failed(.unreachable(detail: "x")))
+        let mixed = sessionBarState(sessions: [streaming, stopped1, stopped2])
+        guard case let .multi(state) = mixed else { return XCTFail("expected multi session bar") }
+        XCTAssertEqual(state.title, "3 PCs")
+        XCTAssertEqual(state.line, "1 streaming · 2 disconnected")
+        XCTAssertEqual(state.reconnectAllTitle, "Reconnect 2 PCs")
+        XCTAssertEqual(state.entries.count, 3)
+        XCTAssertEqual(state.entries[0].openMouseTitle, "Open mouse")
+        XCTAssertEqual(state.entries[1].reconnectTitle, "Reconnect")
     }
 
     /// A PC counts once on the badge, whether it is the session's or a
@@ -146,8 +183,15 @@ final class ShellMappersTests: XCTestCase {
     func testAPCThatStoppedRespondingOffersReconnect() {
         XCTAssertEqual(
             sessionBarState(FactsFixture.stopped),
-            .problem(pcName: "Living Room PC", line: "Stopped responding", reconnect: "Reconnect")
+            .problem(pcName: "Living Room PC", line: "Stopped responding", reconnect: "Reconnect", connectionId: "")
         )
+    }
+
+    func testIdleTimerDisabledComputesMultiPcUnion() {
+        let pcA = SessionFact(id: "a", pcName: "Office PC", pads: 2, active: 0, latencyMs: 4, phase: .streaming)
+        let pcB = SessionFact(id: "b", pcName: "Living Room PC", pads: 1, active: 1, latencyMs: 5, phase: .streaming)
+        XCTAssertTrue(idleTimerDisabled(sessions: [pcA, pcB], preferences: FactsFixture.preferences))
+        XCTAssertFalse(idleTimerDisabled(sessions: [pcA], preferences: FactsFixture.preferences))
     }
 
     /// The scene follows the engine's `screenHeld`: streaming with an active
@@ -217,12 +261,12 @@ final class ShellSplitMappersTests: XCTestCase {
     private static let pad = ControllerFact(id: "pad", name: "DualSense", link: .usbC, batteryPercent: 84, destination: nil)
     private static let den = ConnectionFact(id: "den", name: "Den PC", address: "192.168.1.40", kind: .satellite, state: .needsPairing)
 
-    func testOnARegularWidthControllersAndConnectionsSplitAndSettingsKeepsItsStack() {
-        XCTAssertEqual(Tab.allCases.map { tabLayout($0, width: .regular) }, [.split, .split, .stack])
+    func testOnARegularWidthControllersAndConnectionsSplitAndHomeAndSettingsKeepTheirStacks() {
+        XCTAssertEqual(Tab.allCases.map { tabLayout($0, width: .regular) }, [.stack, .split, .split, .stack])
     }
 
     func testOnACompactWidthEveryTabKeepsItsStack() {
-        XCTAssertEqual(Tab.allCases.map { tabLayout($0, width: .compact) }, [.stack, .stack, .stack])
+        XCTAssertEqual(Tab.allCases.map { tabLayout($0, width: .compact) }, [.stack, .stack, .stack, .stack])
     }
 
     func testARowPushesFromAStackAndIsSelectedBesideASplitsList() {

@@ -17,6 +17,7 @@ final class CapabilitySolverTests: XCTestCase {
         inputs.padLightbar = true
         inputs.padTriggerEffects = true
         inputs.padPlayerLeds = true
+        inputs.padExtendedButtons = true
         inputs.padMic = true
         inputs.padSpeaker = true
         inputs.linkRoutesMouse = true
@@ -27,6 +28,7 @@ final class CapabilitySolverTests: XCTestCase {
         inputs.typeLightbar = true
         inputs.typeTriggerEffects = true
         inputs.typePlayerLeds = true
+        inputs.typeExtendedButtons = true
         inputs.typeMic = true
         inputs.typeSpeaker = true
         inputs.hostResolved = true
@@ -45,10 +47,11 @@ final class CapabilitySolverTests: XCTestCase {
 
     // MARK: - The shape
 
-    func testTheElevenFeaturesComeBackInTheFixedRenderOrder() {
+    func testTheTwelveFeaturesComeBackInTheFixedRenderOrder() {
         let order = solveCapabilities(everythingCarries()).map(\.feature)
         XCTAssertEqual(order, [
-            .gamepad, .triggers, .motion, .touchpad, .mouse, .rumble, .lightbar, .triggerEffects, .playerLeds, .mic, .speaker
+            .gamepad, .triggers, .motion, .touchpad, .mouse, .rumble, .lightbar, .triggerEffects, .playerLeds, .extendedButtons,
+            .mic, .speaker
         ])
         XCTAssertEqual(order, CapFeature.allCases, "a row inserted in the middle would reshuffle every table")
     }

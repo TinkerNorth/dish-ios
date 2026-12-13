@@ -1,0 +1,71 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+// Copyright (C) 2026 Dish contributors.
+
+import DishCore
+import Foundation
+import Observation
+
+/// Persists `PadArrange` per-skin layouts independently for landscape and
+/// upright orientations plus the player's chosen on-screen `PadSkin` (D-73).
+@MainActor
+@Observable
+package final class PadArrangeStore {
+    private static let layoutsKey = "pad_arrange_layouts_v1"
+    private static let skinKey = "pad_skin_override_v1"
+
+    package private(set) var layouts: [String: PadSkinArrangement]
+    package private(set) var skinOverride: PadSkin?
+    @ObservationIgnored private let defaults: UserDefaults?
+
+    package init(defaults: UserDefaults? = nil) {
+        self.defaults = defaults
+        if let data = defaults?.data(forKey: Self.layoutsKey),
+           let decoded = try? JSONDecoder().decode([String: PadSkinArrangement].self, from: data)
+        {
+            layouts = decoded
+        } else {
+            layouts = [:]
+        }
+        skinOverride = defaults?.string(forKey: Self.skinKey).flatMap(PadSkin.init(rawValue:))
+    }
+
+    package func arrangement(skin: PadSkin, orientation: PadArrangeOrientation) -> PadSkinArrangement {
+        layouts[Self.slotKey(skin: skin, orientation: orientation)] ?? .default
+    }
+
+    package func update(
+        skin: PadSkin,
+        orientation: PadArrangeOrientation,
+        cluster: PadCluster,
+        _ transform: (inout PadClusterLayout) -> Void
+    ) {
+        let key = Self.slotKey(skin: skin, orientation: orientation)
+        let current = layouts[key] ?? .default
+        layouts[key] = current.updating(cluster, transform)
+        persistLayouts()
+    }
+
+    package func reset(skin: PadSkin, orientation: PadArrangeOrientation) {
+        layouts.removeValue(forKey: Self.slotKey(skin: skin, orientation: orientation))
+        persistLayouts()
+    }
+
+    package func setSkin(_ skin: PadSkin?) {
+        skinOverride = skin
+        if let skin {
+            defaults?.set(skin.rawValue, forKey: Self.skinKey)
+        } else {
+            defaults?.removeObject(forKey: Self.skinKey)
+        }
+    }
+
+    private func persistLayouts() {
+        if let data = try? JSONEncoder().encode(layouts) {
+            defaults?.set(data, forKey: Self.layoutsKey)
+        }
+    }
+
+    private static func slotKey(skin: PadSkin, orientation: PadArrangeOrientation) -> String {
+        "\(skin.rawValue):\(orientation.rawValue)"
+    }
+}

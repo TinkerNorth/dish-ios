@@ -47,17 +47,38 @@ package extension AppModel {
         let path = applyPath(connectionId)
         endApplyWatch()
         let picked = pads.types.typeFor(slotId)
+        let resolvedEmulation = picked ?? pad.family
         let bound = network.hub.bind(
             slotId: slotId,
             connectionId: connectionId,
             capabilities: pad.capabilities,
-            emulateAs: picked ?? pad.family,
+            emulateAs: resolvedEmulation,
             pick: picked
         )
         advanceApply(.started(path))
         guard bound else { return advanceApply(.hostRejected) }
+        pads.perPcEmulation.remember(resolvedEmulation, slotId: slotId, connectionId: connectionId)
         refreshRouting()
         follow(path, slotId: slotId, connectionId: connectionId)
+    }
+
+    /// Atomic apply from `BindingEditor` (D-70, M-2): sets the emulated type,
+    /// remembers it per-PC (D-5), and binds the controller to `connectionId`.
+    func applyBindingDraft(slotId: String, connectionId: String, emulateAs: EmulatedPad) {
+        let family = pads.slots.first { $0.id == slotId }?.family.emulatedPad
+        if emulateAs == family {
+            pads.types.clear(slotId)
+        } else {
+            pads.types.setType(emulateAs, for: slotId)
+        }
+        pads.perPcEmulation.remember(emulateAs, slotId: slotId, connectionId: connectionId)
+        bind(slotId: slotId, to: connectionId)
+    }
+
+    /// Initial draft values for `BindingEditorPage` (current destination & emulated pad).
+    func bindingDraftSeed(slotId: String) -> (destinationId: String?, emulateAs: EmulatedPad) {
+        let controller = controllersFacts.controllers.first { $0.id == slotId }
+        return (controller?.destination?.id, controller?.emulateAs ?? InputKind.onScreen.defaultEmulation)
     }
 
     /// A pad iOS lists, or the on-screen gamepad, which is always one of
@@ -201,6 +222,8 @@ package extension AppModel {
     internal func clientChanged() {
         clearNoticesOfLiveRows()
         refreshRouting()
+        syncPlaySessionPointer()
+        evaluatePlayLinkGuard()
         guard let watch = applyWatch, sessionIsUp(network.hub.summary(watch.connectionId)?.live) else { return }
         advanceApply(.putSent)
     }

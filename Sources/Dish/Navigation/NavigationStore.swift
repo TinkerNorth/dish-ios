@@ -5,6 +5,27 @@ import DishEngine
 import Observation
 import SwiftUI
 
+/// A transient notification toast with an optional undo action (D-71).
+struct ToastMessage: Equatable, Identifiable {
+    let id = UUID()
+    let message: String
+    let actionTitle: String?
+    let undoSlotId: String?
+    let undoConnectionId: String?
+
+    init(
+        message: String,
+        actionTitle: String? = nil,
+        undoSlotId: String? = nil,
+        undoConnectionId: String? = nil
+    ) {
+        self.message = message
+        self.actionTitle = actionTitle
+        self.undoSlotId = undoSlotId
+        self.undoConnectionId = undoConnectionId
+    }
+}
+
 /// The navigation machine at the app layer: it applies events, runs the
 /// effects the machine returns (the welcome's completion persists; the
 /// model's setup walk, play screens and pairing start and end), and hands
@@ -16,6 +37,11 @@ import SwiftUI
 final class NavigationStore {
 
     private(set) var state: NavigationState
+    /// The toast currently visible over the tabs; deferred while a modal is up (D-71).
+    private(set) var activeToast: ToastMessage?
+
+    @ObservationIgnored private var deferredToasts: [ToastMessage] = []
+    @ObservationIgnored private var toastDismissTask: Task<Void, Never>?
 
     @ObservationIgnored private let onboarding: OnboardingPreferenceStore
     @ObservationIgnored private let startSetup: (SetupEntry) -> Void
@@ -63,6 +89,43 @@ final class NavigationStore {
         step.effects.forEach(run)
         if let hint = learnedHint(event, from: before, to: step.state) {
             learned(hint)
+        }
+        flushDeferredToastIfClear()
+    }
+
+    /// Posts a transient toast; deferred while any sheet or cover is up (D-71).
+    func showToast(_ toast: ToastMessage) {
+        if hasModalPresented {
+            deferredToasts.append(toast)
+            return
+        }
+        presentToast(toast)
+    }
+
+    func dismissToast() {
+        toastDismissTask?.cancel()
+        toastDismissTask = nil
+        activeToast = nil
+        flushDeferredToastIfClear()
+    }
+
+    private var hasModalPresented: Bool {
+        state.sheet != nil || state.cover != nil
+    }
+
+    private func flushDeferredToastIfClear() {
+        guard !hasModalPresented, activeToast == nil, !deferredToasts.isEmpty else { return }
+        presentToast(deferredToasts.removeFirst())
+    }
+
+    private func presentToast(_ toast: ToastMessage) {
+        toastDismissTask?.cancel()
+        activeToast = toast
+        let id = toast.id
+        toastDismissTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(4))
+            guard let self, activeToast?.id == id else { return }
+            dismissToast()
         }
     }
 

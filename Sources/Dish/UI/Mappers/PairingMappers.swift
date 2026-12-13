@@ -44,6 +44,8 @@ struct PairCardState: Equatable {
     /// The spinner while a typed PIN is on its way.
     let submitting: Bool
     let pinError: String?
+    /// Shown in an inline Callout once 3 wrong PINs have been rejected.
+    let pinRotationCallout: String?
     let pinHint: String
     let orWord: String
     /// Nil while no operator request is filed.
@@ -73,10 +75,11 @@ func pairSheetState(pairing: OpenPairing?, serverId: String, deviceName: String,
         title: words.pairWith(name),
         prompt: words.enterThePinSatelliteShows,
         cells: pinCells(typed),
-        cellStroke: pinError == nil ? DishTheme.outline : DishTheme.error,
+        cellStroke: pinError == nil ? DishTheme.outlineStrong : DishTheme.error,
         fieldEnabled: typingOpen,
         submitting: attempt.submittingPin,
         pinError: pinError,
+        pinRotationCallout: attempt.rejections >= refreshHintRejections ? words.codeChangesOnRefresh : nil,
         pinHint: words.currentPinPath,
         orWord: words.orWord,
         request: pairRequestState(attempt, name: name, deviceName: deviceName, timeoutMs: pairing.requestTimeoutMs, words: words),
@@ -193,7 +196,7 @@ private func isASCIIDigit(_ character: Character) -> Bool {
 /// time is out), and never below nothing.
 func remainingText(_ milliseconds: Int) -> String {
     let seconds = (max(milliseconds, 0) + 999) / 1000
-    let digits = String(format: "%02d", seconds % secondsPerMinute)
+    let digits = String(format: "%02d", locale: ProtocolConstants.posixLocale, seconds % secondsPerMinute)
     return "\(seconds / secondsPerMinute):\(digits)"
 }
 

@@ -29,11 +29,20 @@ package struct PreferencesFacts: Equatable {
     package let keepScreenOn: Bool
     package let dimAfter: DimDelay
     package let appearance: Appearance
+    /// Opt-in crash reporting preference (defaults to off per D-72).
+    package let crashReportingEnabled: Bool
 
-    package init(deviceName: String, keepScreenOn: Bool, dimAfter: DimDelay, appearance: Appearance) {
+    package init(
+        deviceName: String,
+        keepScreenOn: Bool,
+        dimAfter: DimDelay,
+        appearance: Appearance,
+        crashReportingEnabled: Bool = false
+    ) {
         self.deviceName = deviceName
         self.keepScreenOn = keepScreenOn
         self.dimAfter = dimAfter
         self.appearance = appearance
+        self.crashReportingEnabled = crashReportingEnabled
     }
 }

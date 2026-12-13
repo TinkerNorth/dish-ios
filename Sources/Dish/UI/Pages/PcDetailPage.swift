@@ -4,19 +4,19 @@
 import DishEngine
 import SwiftUI
 
-/// What a PC page's buttons do: Re-pair opens the sheet, Connect and
-/// Disconnect move the session, Forget drops the PC and pops the page.
+/// What a PC page's buttons do: Re-pair opens the sheet, Connect/Disconnect
+/// move the session, Open mouse starts Protocol v5 pointer control, Forget
+/// drops the PC and pops the page.
 struct PcActions {
     let act: @MainActor (PcAction) -> Void
     let forget: @MainActor () -> Void
 
-    /// Controls that do nothing, for a preview.
     @MainActor static let preview = PcActions(act: { _ in }, forget: {})
 }
 
-/// Connections › a paired PC (D2): the status card, what it carries each
-/// way, the controllers bound to it, Re-pair, Disconnect or Connect, and
-/// Forget This PC, which asks first.
+/// Connections › a paired PC (D2, D-69, D-70, D-75): unified Satellite + Moonlight
+/// detail with SlotMeterView, privacy-isolated elsewhere count, Protocol v5
+/// Open mouse, TOFU security state, receiver capabilities, and Forget dialog.
 struct PcDetailPage: View {
     let id: String
 
@@ -37,6 +37,9 @@ struct PcDetailPage: View {
         case .reconnect: model.reconnect(id)
         case .cancel: model.disconnect(id)
         case .disconnect: model.disconnect(id)
+        case .openMouse:
+            model.openMouse(for: id)
+            navigation.send(.openPlay(.mouse))
         }
     }
 
@@ -47,7 +50,6 @@ struct PcDetailPage: View {
     }
 }
 
-/// The page over its state, so a preview can draw every state.
 struct PcDetailPageBody: View {
     let state: PcDetailPageState
     let actions: PcActions
@@ -70,7 +72,6 @@ struct PcDetailPageBody: View {
     }
 }
 
-/// The sections of a paired PC's page, in the board's order.
 private struct PcSections: View {
     let state: PcDetailState
     let actions: PcActions
@@ -82,7 +83,17 @@ private struct PcSections: View {
             PcStatusCard(state: state.status)
         }
         .listRowBackground(DishTheme.surface)
+        if let mouse = state.mouseAction {
+            Section {
+                PcMouseActionRow(state: mouse) { actions.act(.openMouse) }
+            }
+            .listRowBackground(DishTheme.surface)
+        }
         Section {
+            if let meter = state.carrying.slotMeter {
+                SlotMeterView(state: meter)
+                    .padding(.vertical, DishSpace.s2)
+            }
             if let empty = state.carrying.empty {
                 Text(empty).font(DishFont.detail).foregroundStyle(DishTheme.muted)
             }
@@ -91,6 +102,9 @@ private struct PcSections: View {
                     Text(row.slot).font(DishFont.monoDetail).foregroundStyle(DishTheme.muted)
                 }
                 .foregroundStyle(DishTheme.onSurface)
+            }
+            if let elsewhere = state.carrying.elsewhereNote {
+                Text(elsewhere).font(DishFont.detail).foregroundStyle(DishTheme.muted)
             }
         } header: {
             SectionEyebrow(title: state.carrying.title, color: DishTheme.muted)
@@ -106,6 +120,15 @@ private struct PcSections: View {
                 SectionEyebrow(title: carries.title, color: DishTheme.muted)
             }
             .listRowBackground(DishTheme.surface)
+        }
+        if let security = state.security {
+            Section {
+                ErrorBanner(tone: security.tone, title: security.headline, detail: security.detail)
+                    .listRowInsets(EdgeInsets())
+            } header: {
+                SectionEyebrow(title: security.title, color: DishTheme.muted)
+            }
+            .listRowBackground(EmptyView())
         }
         Section {
             ForEach(state.actions) { action in
@@ -126,8 +149,28 @@ private struct PcSections: View {
     }
 }
 
-/// The card at the head of the page: the PC's glyph, how its link stands,
-/// and its version, protocol and address in mono.
+private struct PcMouseActionRow: View {
+    let state: PcMouseActionState
+    let open: @MainActor () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DishSpace.s3) {
+            Button(action: open) {
+                Label(state.title, systemImage: DishSymbol.mouse)
+            }
+            .buttonStyle(DishCardActionStyle(emphasis: .tonal))
+            .disabled(state.disabled)
+            .accessibilityHint(Text(state.accessibilityHint))
+            if let detail = state.detail {
+                Text(detail)
+                    .font(DishFont.detail)
+                    .foregroundStyle(DishTheme.muted)
+            }
+        }
+        .padding(.vertical, DishSpace.s2)
+    }
+}
+
 private struct PcStatusCard: View {
     let state: PcStatusState
 
@@ -144,64 +187,5 @@ private struct PcStatusCard: View {
         }
         .padding(.vertical, DishSpace.s4)
         .accessibilityElement(children: .combine)
-    }
-}
-
-/// The boards' PCs, for the previews.
-private enum PcPreview {
-    static let living = ConnectionFact(
-        id: "lr",
-        name: "Living Room PC",
-        address: "192.168.1.24",
-        kind: .satellite,
-        state: .online(latencyMs: 4, controllers: 2),
-        boundControllerIds: ["pad", "on-screen"],
-        satelliteVersion: "2.1.11",
-        protocolVersion: 3,
-        features: SatelliteFeaturesFact(motion: true, rumble: true)
-    )
-    static let office = ConnectionFact(
-        id: "office",
-        name: "Office PC",
-        address: "192.168.1.31",
-        kind: .satellite,
-        state: .offline(lastSeen: nil)
-    )
-    static let controllers = [
-        ControllerFact(id: "pad", name: "DualSense", link: .usbC, batteryPercent: 84, destination: nil),
-        ControllerFact(id: "on-screen", name: "", link: .onScreen, batteryPercent: nil, destination: nil)
-    ]
-
-    static func facts(paired: [ConnectionFact]) -> ShellFacts {
-        ShellFacts(
-            controllers: controllers,
-            attachedPads: [],
-            paired: paired,
-            found: [],
-            scanning: false,
-            session: nil,
-            localNetwork: .allowed,
-            preferences: PreferencesFacts(deviceName: "", keepScreenOn: true, dimAfter: .twentySeconds, appearance: .system),
-            now: Date(timeIntervalSince1970: 1_800_000_000),
-            setup: nil
-        )
-    }
-}
-
-#Preview("Online") {
-    NavigationStack {
-        PcDetailPageBody(state: pcDetailPageState(facts: PcPreview.facts(paired: [PcPreview.living]), id: "lr"), actions: .preview)
-    }
-}
-
-#Preview("Offline") {
-    NavigationStack {
-        PcDetailPageBody(state: pcDetailPageState(facts: PcPreview.facts(paired: [PcPreview.office]), id: "office"), actions: .preview)
-    }
-}
-
-#Preview("Gone") {
-    NavigationStack {
-        PcDetailPageBody(state: pcDetailPageState(facts: PcPreview.facts(paired: []), id: "office"), actions: .preview)
     }
 }

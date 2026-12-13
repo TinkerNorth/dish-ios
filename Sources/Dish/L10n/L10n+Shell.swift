@@ -7,6 +7,10 @@ extension L10n {
 
     // MARK: - Tabs
 
+    var home: String {
+        catalog.text("Home")
+    }
+
     var controllers: String {
         catalog.text("Controllers")
     }
@@ -17,6 +21,10 @@ extension L10n {
 
     var settings: String {
         catalog.text("Settings")
+    }
+
+    var configureBinding: String {
+        catalog.text("Configure binding")
     }
 
     // MARK: - The page beside a list, on an iPad

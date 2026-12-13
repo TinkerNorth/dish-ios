@@ -4,36 +4,50 @@
 import DishCore
 import Foundation
 
+/// How long a transient link drop waits before raising the play-screen
+/// link-loss guard overlay (5 s disconnect grace).
+let playDisconnectGraceNs: UInt64 = 5_000_000_000
+
 /// The play screens' facts and intents: a screen opens on the on-screen
-/// controller, always one of the controllers, or lends the phone's touchpad
-/// or mouse to the pad the phone was aimed at, and closes releasing what it
-/// held. The touches go straight to the aimed slot's feed.
+/// controller, lends the phone's touchpad to a bound pad, or opens the
+/// session-scoped Protocol 5 mouse directly on a PC (working with 0 bound
+/// controllers on v5 while preserving v1–v4 slot fallback).
 package extension AppModel {
 
-    /// The screen on display, the slot it serves, and the on-screen
-    /// controller's switches; nil while no screen is up.
+    /// The screen on display, the slot or PC it serves, UIPI refusal, link
+    /// guard, 5 canonical skins, PadArrange layouts, and switches; nil while closed.
     var playFacts: PlayFacts? {
         guard let screen = playSource.state else { return nil }
         let switches = pads.switches.preferences(for: onScreenSlotId)
+        let skin = activePadSkin
+        let dest = activePlayDestination
+        let connId = activePlayConnectionId
+        let refused = connId.flatMap { network.wifi.get($0)?.pointerRefused } ?? false
         return PlayFacts(
             screen: screen,
             target: playTargetFact,
-            destination: destination(slotId: playTarget),
+            destination: dest,
             emulateAs: onScreenEmulateAs,
             rumble: switches.rumble,
             motion: switches.motion,
-            motionAvailability: playMotion
+            motionAvailability: playMotion,
+            pointerRefused: screen == .mouse && refused,
+            linkLost: playLinkLost.state,
+            targetConnectionId: connId,
+            skin: skin,
+            landscapeArrangement: padArrange.arrangement(skin: skin, orientation: .landscape),
+            uprightArrangement: padArrange.arrangement(skin: skin, orientation: .upright)
         )
     }
 
     /// The on-screen controller as the Controllers tab lists it, screen or
-    /// no screen; its name is the app's to word.
+    /// no screen; its name is the app's to word unless renamed.
     internal var onScreenFact: [ControllerFact] {
         let switches = pads.switches.preferences(for: onScreenSlotId)
         let carried: [SlotSwitch] = onScreen.hasMotionSensor ? [.motion, .rumble] : [.rumble]
         return [ControllerFact(
             id: onScreenSlotId,
-            name: "",
+            name: pads.names.name(for: onScreenSlotId) ?? "",
             link: .onScreen,
             batteryPercent: nil,
             destination: destination(slotId: onScreenSlotId),
@@ -75,7 +89,7 @@ package extension AppModel {
 
     /// The screen the phone lends the slot right now, for its descriptor.
     internal func phoneSurface(on slotId: String) -> PhoneSurface? {
-        guard slotId == playTarget else { return nil }
+        guard playPointerConnectionId == nil, slotId == playTarget else { return nil }
         switch playSource.state {
         case .touchpad: return .touchpad
         case .mouse: return .mouse
@@ -86,7 +100,27 @@ package extension AppModel {
     /// Aim the phone's touchpad or mouse at a pad before its screen opens.
     func aimPlay(at slotId: String) {
         guard playSource.state == nil else { return }
+        playPointerConnectionId = nil
         playTarget = slotId
+    }
+
+    /// Aim the phone's mouse directly at a PC (Protocol 5 session-scoped
+    /// `MSG_POINTER 0x0016` works with 0 bound controllers; falls back to a
+    /// bound slot on Satellite v1–v4).
+    func aimMouse(at connectionId: String) {
+        guard playSource.state == nil else { return }
+        if let conn = network.wifi.get(connectionId),
+           ProtocolConstants.settledSpeaksV5(conn.settledProtocolVersion)
+        {
+            playPointerConnectionId = connectionId
+            return
+        }
+        if let boundSlot = network.hub.summary(connectionId)?.boundSlotIds.first {
+            playPointerConnectionId = nil
+            playTarget = boundSlot
+        } else {
+            playPointerConnectionId = connectionId
+        }
     }
 
     func openPlay(_ screen: PlayScreen) {
@@ -98,10 +132,12 @@ package extension AppModel {
     }
 
     func openGamepad() {
+        playPointerConnectionId = nil
         show(.gamepad)
     }
 
     func openTouchpad() {
+        playPointerConnectionId = nil
         show(.touchpad)
     }
 
@@ -109,13 +145,25 @@ package extension AppModel {
         show(.mouse)
     }
 
+    /// Open Mouse directly for a specific PC connection id (P5 zero-pad on v5).
+    func openMouse(for connectionId: String) {
+        aimMouse(at: connectionId)
+        openMouse()
+    }
+
     /// The screen closed: what it held is released and the aim returns to
     /// the on-screen controller.
     func closePlay() {
         guard playSource.state != nil else { return }
         onScreen.stop()
+        onScreen.aimSessionPointer(at: nil)
+        if let pointerConnId = playPointerConnectionId {
+            network.wifi.get(pointerConnId)?.setSessionPointerActive(false)
+        }
+        playPointerConnectionId = nil
         playSource.setState(nil)
         playTarget = onScreenSlotId
+        cancelPlayGrace()
         pushSlotFlags()
     }
 
@@ -132,6 +180,39 @@ package extension AppModel {
         pads.types.setType(pad, for: onScreenSlotId)
         onScreen.useAnalogTriggers(hasAnalogTriggers(pad))
         syncPlayMotion()
+    }
+
+    // MARK: - 5 Canonical Skins & PadArrange (D-73)
+
+    func setPadSkin(_ skin: PadSkin) {
+        padArrange.setSkin(skin)
+    }
+
+    func updatePadCluster(
+        skin: PadSkin,
+        orientation: PadArrangeOrientation,
+        cluster: PadCluster,
+        offsetX: Double,
+        offsetY: Double,
+        scale: Double,
+        visible: Bool
+    ) {
+        padArrange.update(skin: skin, orientation: orientation, cluster: cluster) { layout in
+            layout.offsetX = offsetX
+            layout.offsetY = offsetY
+            layout.scale = scale
+            layout.visible = visible
+        }
+    }
+
+    func resetPadArrange(skin: PadSkin, orientation: PadArrangeOrientation) {
+        padArrange.reset(skin: skin, orientation: orientation)
+    }
+
+    /// Reconnects the PC served by the active play screen after a link drop.
+    func reconnectPlayTarget() {
+        guard let connId = activePlayConnectionId else { return }
+        reconnect(connId)
     }
 
     /// Stop gamepad: the screen closes and the binding stays.
@@ -160,10 +241,72 @@ package extension AppModel {
         setControllerFeature(slotId: onScreenSlotId, .motion, enabled: draft.motion)
     }
 
+    /// Re-syncs the Protocol 5 session-scoped pointer client when a session
+    /// reconnects or rotates while the Mouse screen is open.
+    internal func syncPlaySessionPointer() {
+        guard playSource.state == .mouse, let connId = playPointerConnectionId else { return }
+        let conn = network.wifi.get(connId)
+        let speaksV5 = conn.map { ProtocolConstants.settledSpeaksV5($0.settledProtocolVersion) } ?? false
+        onScreen.aimSessionPointer(at: speaksV5 ? conn?.client : nil)
+    }
+
+    /// Evaluates the 5-second disconnect grace for an active play surface:
+    /// if the served connection drops, arms a 5 s timer before raising the
+    /// link-loss guard overlay; if the connection returns, cancels immediately.
+    internal func evaluatePlayLinkGuard() {
+        guard playSource.state != nil, let connId = activePlayConnectionId else {
+            cancelPlayGrace()
+            return
+        }
+        let isLive = network.hub.summary(connId)?.live == .connected
+        if isLive {
+            cancelPlayGrace()
+            return
+        }
+        guard playGraceTask == nil, !playLinkLost.state else { return }
+        playGraceTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: playDisconnectGraceNs)
+            guard !Task.isCancelled, let self else { return }
+            playGraceTask = nil
+            if playSource.state != nil,
+               let currentId = activePlayConnectionId,
+               network.hub.summary(currentId)?.live != .connected
+            {
+                playLinkLost.setState(true)
+            }
+        }
+    }
+
+    private func cancelPlayGrace() {
+        playGraceTask?.cancel()
+        playGraceTask = nil
+        if playLinkLost.state {
+            playLinkLost.setState(false)
+        }
+    }
+
+    private var activePadSkin: PadSkin {
+        padArrange.skinOverride ?? PadSkin(emulatedPad: onScreenEmulateAs)
+    }
+
+    private var activePlayConnectionId: String? {
+        if let connId = playPointerConnectionId {
+            return connId
+        }
+        return network.hub.bindings[playTarget]
+    }
+
+    private var activePlayDestination: DestinationFact? {
+        if let connId = playPointerConnectionId, let row = network.hub.summary(connId) {
+            return DestinationFact(id: row.id, name: row.recordName, health: linkHealth(row.live))
+        }
+        return destination(slotId: playTarget)
+    }
+
     /// The slot the phone's touches serve, as the play screens word it.
     private var playTargetFact: PlayTarget {
         guard playTarget != onScreenSlotId else { return .onScreen }
-        let name = pads.slots.first { $0.id == playTarget }?.name ?? playTarget
+        let name = pads.names.name(for: playTarget) ?? pads.slots.first { $0.id == playTarget }?.name ?? playTarget
         return .pad(id: playTarget, name: name)
     }
 
@@ -177,23 +320,36 @@ package extension AppModel {
         return .available
     }
 
-    /// A screen opens on the on-screen controller, or on the pad the phone
-    /// is aimed at; a screen it replaces releases what it held first.
+    /// A screen opens on the on-screen controller, on a bound pad, or directly
+    /// on a Protocol 5 PC's session pointer (`MSG_POINTER 0x0016`).
     private func show(_ screen: PlayScreen) {
         let previous = playSource.state
         guard previous != screen else { return }
         if previous != nil {
             onScreen.stop()
+            if let oldPointerConnId = playPointerConnectionId, screen != .mouse {
+                network.wifi.get(oldPointerConnId)?.setSessionPointerActive(false)
+                playPointerConnectionId = nil
+            }
         }
         if screen == .gamepad {
             playTarget = onScreenSlotId
+            playPointerConnectionId = nil
         }
-        onScreen.aimTouch(at: pads.source.processor.feed(for: playTarget))
+        if screen == .mouse, let connId = playPointerConnectionId, let conn = network.wifi.get(connId),
+           ProtocolConstants.settledSpeaksV5(conn.settledProtocolVersion)
+        {
+            conn.setSessionPointerActive(true)
+            onScreen.aimSessionPointer(at: conn.client)
+        } else {
+            onScreen.aimTouch(at: pads.source.processor.feed(for: playTarget))
+        }
         onScreen.useAnalogTriggers(hasAnalogTriggers(onScreenEmulateAs))
         playSource.setState(screen)
         onScreen.start()
         syncPlayMotion()
         pushSlotFlags()
+        evaluatePlayLinkGuard()
     }
 
     /// The phone's motion runs while the gamepad is on screen, its Motion

@@ -5,9 +5,9 @@ import DishCore
 import DishEngine
 import SwiftUI
 
-/// C4, the mouse, its glyph at the top: Left, the Scroll strip and Right
-/// down the left, the move pad filling the rest. The pad reports touches
-/// and clicks; the pointer's shape on the wire is the sender's business.
+/// C4, the mouse (Protocol v5 slot-less MSG_POINTER 0x0016 + UIPI persistent
+/// ErrorBanner on MSG_POINTER_REFUSED 0x0017): Left, Scroll and Right down
+/// the left, move pad filling the rest.
 struct MouseCover: View {
     let state: PlayCoverState
     let actions: PlayActions
@@ -17,11 +17,14 @@ struct MouseCover: View {
     }
 
     var body: some View {
-        VStack(spacing: DishSpace.s8) {
+        VStack(spacing: DishSpace.s6) {
             PlayTopBar(state: state, actions: actions) {
                 PlayEyebrow(symbol: words.symbol, title: words.eyebrow)
             } trailing: {
                 EmptyView()
+            }
+            if let refusedTitle = words.pointerRefusedTitle {
+                ErrorBanner(tone: .warning, title: refusedTitle, detail: words.pointerRefusedDetail)
             }
             HStack(spacing: DishSpace.s12) {
                 VStack(spacing: DishSpace.s8) {
@@ -47,10 +50,4 @@ struct MouseCover: View {
     .padding(.horizontal, DishSpace.page)
     .background(DishTheme.background)
     .environment(\.colorScheme, .dark)
-}
-
-#Preview("Mouse, iPad on its side", traits: .landscapeLeft) {
-    let state = playCoverState(facts: FactsPreview.playing(.mouse), screen: .mouse, window: PreviewWindow.iPadOnItsSide)
-    PlayCoverBody(state: state, actions: .preview)
-        .environment(\.colorScheme, .dark)
 }

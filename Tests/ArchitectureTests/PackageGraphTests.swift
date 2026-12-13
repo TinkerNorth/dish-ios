@@ -113,17 +113,18 @@ final class PackageGraphTests: XCTestCase {
             .map { String($0.dropFirst(marker.count)) }
     }
 
-    func testCoreAndKernelDependOnNothing() {
+    func testCoreKernelAndTokensDependOnNothing() {
         XCTAssertNil(block("DishCore")?.dependencies)
         XCTAssertNil(block("DishKernel")?.dependencies)
+        XCTAssertNil(block("DishTokens")?.dependencies)
     }
 
     func testTheEngineDependsOnCoreAndKernelOnly() {
         XCTAssertEqual(block("DishEngine")?.dependencies, ["DishCore", "DishKernel"])
     }
 
-    func testTheUILibraryDependsOnTheEngineCoreAndKernelOnly() {
-        XCTAssertEqual(block("Dish")?.dependencies, ["DishEngine", "DishCore", "DishKernel"])
+    func testTheUILibraryDependsOnTheEngineCoreKernelAndTokensOnly() {
+        XCTAssertEqual(block("Dish")?.dependencies, ["DishEngine", "DishCore", "DishKernel", "DishTokens"])
     }
 
     func testThereAreNoThirdPartyPackages() {

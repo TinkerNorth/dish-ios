@@ -4,8 +4,8 @@
 import DishCore
 import Foundation
 
-/// The satellite's controller indices a connection can carry.
-private let padsPerSatellite = 4
+/// The satellite's maximum controller indices a connection can carry (up to 16).
+private let maxPadsPerSatellite = ProtocolConstants.maxControllersPerConnection
 
 /// Which return paths a pad acts on: each kind behind its switch.
 package enum ReturnPathRouting {
@@ -37,7 +37,7 @@ package struct FeedbackRoutes {
     /// The routes `snapshot` gives the connection's indices.
     @MainActor
     package init(connectionId: String, snapshot: RoutingSnapshot, global: ForwardingFlags, feedback: PadFeedback) {
-        var byIndex = [Route?](repeating: nil, count: padsPerSatellite)
+        var byIndex = [Route?](repeating: nil, count: maxPadsPerSatellite)
         for (pad, bound) in snapshot.bySatellitePad
             where pad.connectionId == connectionId && byIndex.indices.contains(pad.controllerIndex)
         {

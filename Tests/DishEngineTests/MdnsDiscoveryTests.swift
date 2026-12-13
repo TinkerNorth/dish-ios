@@ -75,10 +75,14 @@ final class MdnsDiscoveryTests: XCTestCase {
 
     // MARK: - A typed address
 
-    func testATypedAddressIsAnIPv4LiteralWithAnOptionalPort() {
+    func testATypedAddressAcceptsIpv4HostnameBracketedIpv6AndOptionalPorts() {
         XCTAssertEqual(DiscoveredServer.manual(from: " 192.168.1.40 "), DiscoveredServer(ip: "192.168.1.40", source: .manual))
-        XCTAssertEqual(DiscoveredServer.manual(from: "192.168.1.40:9900")?.udpPort, 9900)
-        XCTAssertNil(DiscoveredServer.manual(from: "den.local"))
+        XCTAssertEqual(DiscoveredServer.manual(from: "192.168.1.40:9444")?.httpPort, 9444)
+        XCTAssertEqual(DiscoveredServer.manual(from: "192.168.1.40:9444", udpPortText: "9900")?.udpPort, 9900)
+        XCTAssertEqual(DiscoveredServer.manual(from: "den.local")?.ip, "den.local")
+        XCTAssertEqual(DiscoveredServer.manual(from: "[fd00::1]:9445")?.ip, "fd00::1")
+        XCTAssertEqual(DiscoveredServer.manual(from: "[fd00::1]:9445")?.httpPort, 9445)
+        XCTAssertNil(DiscoveredServer.manual(from: "fd00::1"))
         XCTAssertNil(DiscoveredServer.manual(from: "192.168.1.40:0"))
         XCTAssertNil(DiscoveredServer.manual(from: "192.168.1.40:1:2"))
         XCTAssertNil(DiscoveredServer.manual(from: ""))

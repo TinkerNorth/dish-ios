@@ -101,6 +101,9 @@ private struct PairCard: View {
                     .multilineTextAlignment(.center)
                 typedPin
                 PinNotes(hint: state.pinHint, error: state.pinError, submitting: state.submitting)
+                if let callout = state.pinRotationCallout {
+                    Callout(tone: .warning, text: callout)
+                }
                 OrRule(word: state.orWord)
                 if let request = state.request {
                     PairRequestCard(state: request, tryAgain: actions.tryAgain)

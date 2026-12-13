@@ -154,19 +154,73 @@ struct BusyRow: View {
     }
 }
 
-/// Unbind, alone at the foot of the page, where iOS keeps what takes
-/// something away.
+/// Unbind, alone at the foot of the page (D-71: streaming confirmation dialog vs
+/// idle immediate unbind + Undo toast).
 struct ControllerUnbindSection: View {
-    let item: RowActionItem<ControllerAction>
-    let perform: @MainActor (ControllerAction) -> Void
+    let control: UnbindControlState
+    let unbindStreamingConfirmed: @MainActor () -> Void
+    let unbindIdleWithUndo: @MainActor () -> Void
+
+    @State private var confirmAsked = false
 
     var body: some View {
         Section {
-            RowButton { perform(item.action) } label: {
-                Text(item.title).font(DishFont.body).foregroundStyle(DishTheme.error)
+            RowButton(action: handleTap) {
+                Text(control.title).font(DishFont.body).foregroundStyle(DishTheme.error)
+            }
+            .confirmationDialog(control.confirmTitle, isPresented: $confirmAsked, titleVisibility: .visible) {
+                Button(control.confirmButton, role: .destructive, action: unbindStreamingConfirmed)
+                Button(control.cancelButton, role: .cancel) {}
+            } message: {
+                Text(control.confirmMessage)
             }
         }
         .listRowBackground(DishTheme.surface)
+    }
+
+    private func handleTap() {
+        if control.isStreaming {
+            confirmAsked = true
+        } else {
+            unbindIdleWithUndo()
+        }
+    }
+}
+
+/// F1–F3 capability matrix on ControllerPage.
+struct ControllerCapabilitiesSection: View {
+    let title: String
+    let rows: [CapabilityMatrixRow]
+
+    var body: some View {
+        Section {
+            ForEach(rows) { row in
+                CapabilityMatrixRowView(row: row)
+            }
+        } header: {
+            SectionEyebrow(title: title, color: DishTheme.muted)
+        }
+        .listRowBackground(DishTheme.surface)
+    }
+}
+
+/// Configure binding row opening the M-2 draft editor.
+struct ControllerConfigureBindingRow: View {
+    let title: String
+    let open: @MainActor () -> Void
+
+    var body: some View {
+        RowButton(action: open) {
+            HStack(spacing: DishSpace.s4) {
+                Label(title, systemImage: DishSymbol.arrange)
+                    .font(DishFont.body)
+                    .foregroundStyle(DishTheme.primary)
+                Spacer()
+                Image(systemName: DishSymbol.disclosure)
+                    .font(DishFont.detail)
+                    .foregroundStyle(DishTheme.muted)
+            }
+        }
     }
 }
 

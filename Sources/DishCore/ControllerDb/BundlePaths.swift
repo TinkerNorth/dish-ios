@@ -51,14 +51,14 @@ package struct BundleInputState: Equatable, Encodable {
     /// the XUSB word, eight for the extended one.
     package func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
-        try container.encode(String(format: "%04x", buttons), forKey: .buttons)
+        try container.encode(String(format: "%04x", locale: ProtocolConstants.posixLocale, buttons), forKey: .buttons)
         try container.encode(lx, forKey: .lx)
         try container.encode(ly, forKey: .ly)
         try container.encode(rx, forKey: .rx)
         try container.encode(ry, forKey: .ry)
         try container.encode(lt, forKey: .lt)
         try container.encode(rt, forKey: .rt)
-        try container.encode(String(format: "%08x", ext), forKey: .ext)
+        try container.encode(String(format: "%08x", locale: ProtocolConstants.posixLocale, ext), forKey: .ext)
     }
 }
 

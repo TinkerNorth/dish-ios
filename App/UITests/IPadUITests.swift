@@ -19,13 +19,13 @@ final class IPadUITests: XCTestCase {
         XCUIDevice.shared.orientation = .portrait
     }
 
-    func testTheSidebarListsTheThreeTabs() {
+    func testTheSidebarListsTheFourTabs() {
         let app = ShellUI.launch(welcomeCompleted: true)
         ShellUI.openTheSidebar(in: app)
-        for title in ["Controllers", "Connections", "Settings"] {
+        for title in ["Home", "Controllers", "Connections", "Settings"] {
             XCTAssertTrue(ShellUI.sidebarTab(title, in: app).waitForExistence(timeout: ShellUI.patience), "\(title) is in the sidebar")
         }
-        XCTAssertTrue(ShellUI.sidebarTab("Controllers", in: app).isSelected)
+        XCTAssertTrue(ShellUI.sidebarTab("Home", in: app).isSelected)
         ShellUI.sidebarTab("Settings", in: app).tap()
         let guide = ShellUI.scrolled(to: ShellUI.element("Setup guide", in: app), in: app)
         XCTAssertTrue(guide.waitForExistence(timeout: ShellUI.patience))

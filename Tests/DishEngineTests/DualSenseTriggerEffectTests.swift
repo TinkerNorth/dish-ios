@@ -76,7 +76,7 @@ final class DualSenseTriggerEffectTests: XCTestCase {
         let decoded = DualSenseTriggerEffect.decode(block(0x26, params))
         guard case let .positionalVibration(values, frequency) = decoded else { return XCTFail("\(decoded)") }
         XCTAssertEqual(values[3], 5 / 8)
-        XCTAssertEqual(values.filter { $0 != 0 }.count, 1)
+        XCTAssertEqual(values.count(where: { $0 != 0 }), 1)
         XCTAssertEqual(frequency, 0.2)
     }
 
@@ -87,7 +87,7 @@ final class DualSenseTriggerEffectTests: XCTestCase {
         guard case let .positionalVibration(values, frequency) = decoded else { return XCTFail("\(decoded)") }
         XCTAssertEqual(values[2], 1)
         XCTAssertEqual(values[5], 1)
-        XCTAssertEqual(values.filter { $0 != 0 }.count, 2)
+        XCTAssertEqual(values.count(where: { $0 != 0 }), 2)
         XCTAssertEqual(frequency, 1)
     }
 

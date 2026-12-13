@@ -87,9 +87,10 @@ final class ControllersMappersTests: XCTestCase {
         XCTAssertEqual(state.addHint, "Wired, Bluetooth, or on-screen.")
     }
 
-    func testTheToolbarsHeartOpensSupportDish() {
-        let state = controllersPageState(controllers: [])
-        XCTAssertEqual(state.support, ToolbarLinkState(title: "Support Dish", symbol: "heart.fill", page: .support))
+    func testControllersPageUsesFluidCardsWithNoToolbarSupportHeart() {
+        let state = controllersPageState(controllers: [ControllerFixture.pad()])
+        XCTAssertEqual(state.cards.map(\.id), ["pad"])
+        XCTAssertNil(state.emptyCard)
     }
 
     func testABoundPadNamesItsPCItsLinkAndItsBattery() {
@@ -334,15 +335,12 @@ final class ControllersMappersTests: XCTestCase {
 
     // MARK: - Hints
 
-    /// The heart's hint waits until a pad is listed, so a new person meets
-    /// Add a controller's first; the on-screen controller, always listed,
-    /// is no pad.
-    func testTheHeartsHintWaitsUntilAPadIsListed() {
+    func testAddControllerHintIsAlwaysPresent() {
         let onScreen = ControllerFixture.pad(name: "", link: .onScreen, battery: nil, destination: nil)
         let empty = controllersPageState(controllers: [onScreen])
-        XCTAssertEqual(empty.hints, ControllersHints(support: nil, add: hintState(.addController)))
+        XCTAssertEqual(empty.hints, ControllersHints(add: hintState(.addController)))
         let listed = controllersPageState(controllers: [ControllerFixture.pad(), onScreen])
-        XCTAssertEqual(listed.hints, ControllersHints(support: hintState(.supportDish), add: hintState(.addController)))
+        XCTAssertEqual(listed.hints, ControllersHints(add: hintState(.addController)))
     }
 
     /// A Lightning iPhone hosts no pad over a plain cable: while nothing is

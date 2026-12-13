@@ -167,7 +167,7 @@ final class MoonlightMediaPinger: Sendable {
 
     /// The lanes the SETUPs named; a port the host did not name gets none.
     init(address: String, videoPort: UInt16?, audioPort: UInt16?, payload: String) {
-        lanes = [videoPort, audioPort].compactMap { $0 }.map { Lane(address: address, port: $0) }
+        lanes = [videoPort, audioPort].compactMap(\.self).map { Lane(address: address, port: $0) }
         self.payload = payload
     }
 

@@ -274,7 +274,7 @@ final class SteamBluetoothPadsTests: XCTestCase {
         radio.lose(pad)
         spinUntil({ rig.pads.slots.isEmpty }, "the pad went to sleep")
         rig.clock.advance(by: 5000, on: rig.queue)
-        XCTAssertEqual(radio.calls.filter { $0 == .connect(pad) }.count, 2, "the next look finds it connected again")
+        XCTAssertEqual(radio.calls.count(where: { $0 == .connect(pad) }), 2, "the next look finds it connected again")
         radio.connected(pad)
         radio.servicesFound(pad)
         radio.characteristicsFound(pad, [Self.input2015, Self.report])

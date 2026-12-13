@@ -49,4 +49,10 @@ package enum ConnectionFailure: Equatable {
     /// A newer PUT, another device's, took the session; only the person
     /// takes it back.
     case sessionReplaced
+    /// HTTP 503: Satellite is busy or shutting down temporarily (P24).
+    case serverBusy
+    /// Authenticated close-notify `shutdown` (Satellite stopped, P16).
+    case satelliteStopped
+    /// Authenticated close-notify `kicked` (Disconnected on the PC, P29).
+    case disconnectedOnPC
 }

@@ -12,6 +12,30 @@ struct PlayActions {
     /// A tap on the gamepad's touchpad: its click.
     let tap: @MainActor () -> Void
     let stop: @MainActor () -> Void
+    let selectSkin: @MainActor (PadSkin) -> Void
+    let updateCluster: @MainActor (PadCluster, PadClusterLayout) -> Void
+    let resetArrangement: @MainActor () -> Void
+    let reconnect: @MainActor () -> Void
+
+    init(
+        pad: @escaping @MainActor (OnScreenPadEvent) -> Void,
+        touch: @escaping @MainActor (TouchSurfaceEvent) -> Void,
+        tap: @escaping @MainActor () -> Void,
+        stop: @escaping @MainActor () -> Void,
+        selectSkin: @escaping @MainActor (PadSkin) -> Void = { _ in },
+        updateCluster: @escaping @MainActor (PadCluster, PadClusterLayout) -> Void = { _, _ in },
+        resetArrangement: @escaping @MainActor () -> Void = {},
+        reconnect: @escaping @MainActor () -> Void = {}
+    ) {
+        self.pad = pad
+        self.touch = touch
+        self.tap = tap
+        self.stop = stop
+        self.selectSkin = selectSkin
+        self.updateCluster = updateCluster
+        self.resetArrangement = resetArrangement
+        self.reconnect = reconnect
+    }
 }
 
 /// C3: the way out of every play screen, a back chevron beside the PC pill.

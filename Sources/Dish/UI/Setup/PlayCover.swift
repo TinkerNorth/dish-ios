@@ -5,11 +5,8 @@ import DishCore
 import DishEngine
 import SwiftUI
 
-/// The play cover: the screen the navigation asked for, over the on-screen
-/// controller, on its side on an iPhone (the scene turns the window) and
-/// the way an iPad is held, dark, with the status bar and the system's
-/// overlays hidden and its edge gestures held back so a swipe never leaves
-/// a game. The way out is the back button.
+/// The play cover: gamepad (5 skins + PadArrange), touchpad, or Protocol v5
+/// mouse, with link-loss guard overlay after the 5 s disconnect grace expires.
 struct PlayCover: View {
     let screen: PlayScreen
 
@@ -18,15 +15,16 @@ struct PlayCover: View {
     @Environment(\.windowFacts) private var window
 
     var body: some View {
+        let state = playCoverState(
+            play: model.playFacts,
+            session: model.sessionFacts.session,
+            lowPower: model.sessionFacts.lowPower,
+            screen: screen,
+            window: window
+        )
         PlayCoverBody(
-            state: playCoverState(
-                play: model.playFacts,
-                session: model.sessionFacts.session,
-                lowPower: model.sessionFacts.lowPower,
-                screen: screen,
-                window: window
-            ),
-            actions: actions
+            state: state,
+            actions: actions(skin: state.arrange.skin, orientation: state.arrange.orientation)
         )
         .dimLayer()
         .statusBarHidden()
@@ -35,37 +33,51 @@ struct PlayCover: View {
         .environment(\.colorScheme, .dark)
     }
 
-    private var actions: PlayActions {
+    private func actions(skin: PadSkin, orientation: PadArrangeOrientation) -> PlayActions {
         PlayActions(
             pad: { model.onScreenPad($0) },
             touch: { model.onScreenTouch($0) },
             tap: model.tapOnScreenTouchpad,
-            stop: stop
+            stop: stop,
+            selectSkin: model.setPadSkin,
+            updateCluster: { cluster, layout in
+                model.updatePadCluster(
+                    skin: skin,
+                    orientation: orientation,
+                    cluster: cluster,
+                    offsetX: layout.offsetX,
+                    offsetY: layout.offsetY,
+                    scale: layout.scale,
+                    visible: layout.visible
+                )
+            },
+            resetArrangement: { model.resetPadArrange(skin: skin, orientation: orientation) },
+            reconnect: model.reconnectPlayTarget
         )
     }
 
-    /// The back button closes the cover and keeps the controller listed.
     private func stop() {
         navigation.send(.closePlay)
         model.stopOnScreenGamepad()
     }
 }
 
-/// The cover over its state, so a preview can draw every screen.
 struct PlayCoverBody: View {
     let state: PlayCoverState
     let actions: PlayActions
 
     var body: some View {
-        screen
-            .padding(.horizontal, DishSpace.page)
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(DishTheme.background.ignoresSafeArea())
+        ZStack {
+            screen
+                .padding(.horizontal, DishSpace.page)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(DishTheme.background.ignoresSafeArea())
+            if let guardState = state.linkLostGuard {
+                PlayLinkLostOverlay(state: guardState, reconnect: actions.reconnect, leave: actions.stop)
+            }
+        }
     }
 
-    /// The gamepad fills the window on its side and stands in its band along
-    /// the bottom of an upright one; the touchpad and the mouse fill it
-    /// either way.
     @ViewBuilder private var screen: some View {
         switch state.screen {
         case .gamepad:
@@ -74,6 +86,42 @@ struct PlayCoverBody: View {
                 .frame(maxHeight: .infinity, alignment: .bottom)
         case .touchpad: TouchpadCover(state: state, actions: actions)
         case .mouse: MouseCover(state: state, actions: actions)
+        }
+    }
+}
+
+private struct PlayLinkLostOverlay: View {
+    let state: PlayLinkLostState
+    let reconnect: @MainActor () -> Void
+    let leave: @MainActor () -> Void
+
+    var body: some View {
+        ZStack {
+            DishTheme.scrim.ignoresSafeArea()
+            VStack(spacing: DishSpace.s6) {
+                RowGlyph(symbol: DishSymbol.warning, tint: DishTheme.error, fill: DishTheme.errorDim)
+                Text(state.title)
+                    .font(DishFont.title)
+                    .foregroundStyle(DishTheme.onSurface)
+                Text(state.body)
+                    .font(DishFont.body)
+                    .foregroundStyle(DishTheme.muted)
+                    .multilineTextAlignment(.center)
+                HStack(spacing: DishSpace.s6) {
+                    Button(state.leaveTitle, action: leave)
+                        .buttonStyle(DishCardActionStyle(emphasis: .tonal))
+                    Button(state.reconnectTitle, action: reconnect)
+                        .buttonStyle(DishCardActionStyle(emphasis: .prominent))
+                }
+            }
+            .padding(DishSpace.s12)
+            .frame(maxWidth: DishSize.iPadHomeColumn)
+            .background(RoundedRectangle(cornerRadius: DishSize.cardCorner, style: .continuous).fill(DishTheme.surface))
+            .overlay(
+                RoundedRectangle(cornerRadius: DishSize.cardCorner, style: .continuous)
+                    .strokeBorder(DishTheme.cardStroke, lineWidth: DishSize.contrastStroke)
+            )
+            .padding(DishSpace.page)
         }
     }
 }

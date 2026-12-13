@@ -16,10 +16,10 @@ final class NavigationMachineTests: XCTestCase {
         }
     }
 
-    func testTheAppOpensOnControllersWithEmptyStacksAndNoCover() {
+    func testTheAppOpensOnHomeWithFourEmptyStacksAndNoCover() {
         let state = NavigationState()
-        XCTAssertEqual(state.tab, .controllers)
-        XCTAssertEqual(Tab.allCases.map(state.path(of:)), [[], [], []])
+        XCTAssertEqual(state.tab, .home)
+        XCTAssertEqual(Tab.allCases.map(state.path(of:)), [[], [], [], []])
         XCTAssertNil(state.cover)
     }
 
@@ -37,9 +37,7 @@ final class NavigationMachineTests: XCTestCase {
         XCTAssertEqual(step.state.path(of: .settings), [])
     }
 
-    func testSupportDishOpensFromTheControllersHeartAndFromSettings() {
-        let fromHeart = after(.push(.support))
-        XCTAssertEqual(fromHeart.state.path(of: .controllers), [.support])
+    func testSupportDishOpensFromSettings() {
         let fromSettings = after(.select(.settings), .push(.support))
         XCTAssertEqual(fromSettings.state.path(of: .settings), [.support])
         XCTAssertEqual(fromSettings.state.path(of: .controllers), [])
@@ -85,17 +83,17 @@ final class NavigationMachineTests: XCTestCase {
         XCTAssertEqual(after(.dim, .openSetup(.guide)).state.cover, .setup(.guide), "setup rises under the dim")
     }
 
-    func testSkippingSetupLandsOnControllersAndCompletesTheWelcome() {
+    func testSkippingSetupLandsOnHomeAndCompletesTheWelcome() {
         let step = after(.select(.settings), .openSetup(.guide), .setupEnded(.skipped))
         XCTAssertNil(step.state.cover)
-        XCTAssertEqual(step.state.tab, .controllers)
+        XCTAssertEqual(step.state.tab, .home)
         XCTAssertEqual(step.effects, [.startSetup(.guide), .endSetup, .markWelcomeComplete])
     }
 
-    func testBindingLandsOnControllersAndCompletesTheWelcome() {
+    func testBindingLandsOnHomeAndCompletesTheWelcome() {
         let step = after(.openSetup(.firstRun), .setupEnded(.bound))
         XCTAssertNil(step.state.cover)
-        XCTAssertEqual(step.state.tab, .controllers)
+        XCTAssertEqual(step.state.tab, .home)
         XCTAssertEqual(step.effects, [.startSetup(.firstRun), .endSetup, .markWelcomeComplete])
     }
 
@@ -137,7 +135,7 @@ final class NavigationMachineTests: XCTestCase {
     func testADismissedCoverEndsWhatItShowed() {
         let skipped = after(.openSetup(.firstRun), .coverDismissed)
         XCTAssertNil(skipped.state.cover)
-        XCTAssertEqual(skipped.state.tab, .controllers)
+        XCTAssertEqual(skipped.state.tab, .home)
         XCTAssertEqual(skipped.effects, [.startSetup(.firstRun), .endSetup, .markWelcomeComplete])
         XCTAssertEqual(after(.dim, .coverDismissed).state, after(.dim).state, "the dim is no cover to lower")
         XCTAssertEqual(after(.coverDismissed).state, NavigationState(), "nothing to lower")
@@ -358,7 +356,7 @@ final class NavigationMachineTests: XCTestCase {
         let underSetup = after(.openSetup(.firstRun), .openSheet(.addByAddress), .connectTo(id: "lr"))
         XCTAssertEqual(underSetup.state.cover, .setup(.firstRun))
         XCTAssertEqual(underSetup.state.sheet, .addByAddress, "the walk's sheet stays")
-        XCTAssertEqual(underSetup.state.tab, .controllers)
+        XCTAssertEqual(underSetup.state.tab, .home)
         XCTAssertEqual(underSetup.effects, [.startSetup(.firstRun), .connect(id: "lr")])
     }
 

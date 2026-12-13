@@ -243,7 +243,8 @@ final class HTTPClient: Sendable {
         hmacProof: String,
         timeout: TimeInterval
     ) async -> SnapshotReply {
-        guard let url = URL(string: "https://\(ip):\(port)/api/connections/\(connectionId)/diagnostics") else { return .unreachable }
+        let authority = ip.contains(":") && !ip.hasPrefix("[") ? "[\(ip)]" : ip
+        guard let url = URL(string: "https://\(authority):\(port)/api/connections/\(connectionId)/diagnostics") else { return .unreachable }
         var req = URLRequest(url: url, timeoutInterval: timeout)
         req.httpMethod = "GET"
         req.setValue(deviceId, forHTTPHeaderField: "X-Device-Id")
@@ -282,7 +283,8 @@ final class HTTPClient: Sendable {
         deviceId: String,
         hmacProof: String
     ) async -> RawReply {
-        guard let url = URL(string: "https://\(ip):\(port)\(path)") else { return RawReply() }
+        let authority = ip.contains(":") && !ip.hasPrefix("[") ? "[\(ip)]" : ip
+        guard let url = URL(string: "https://\(authority):\(port)\(path)") else { return RawReply() }
         var req = URLRequest(url: url)
         req.httpMethod = method
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")

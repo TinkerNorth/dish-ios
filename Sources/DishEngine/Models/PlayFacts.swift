@@ -43,17 +43,28 @@ package func onScreenSurfaces(sessionUp: Bool, hostMouseControl: Bool) -> [PlayS
     sessionUp && hostMouseControl ? [.mouse] : []
 }
 
-/// The play screen on display, the slot it serves, its PC, and the
-/// on-screen controller's switches.
+/// The play screen on display, the slot or Protocol 5 PC it serves, its PC,
+/// UIPI pointer refusal, link-loss guard, skin, and PadArrange state.
 package struct PlayFacts: Equatable {
     package let screen: PlayScreen
     package let target: PlayTarget
-    /// The PC the served slot is bound to; nil while it is unbound.
+    /// The PC the served slot (or Protocol 5 pointer session) sends to; nil while unbound.
     package let destination: DestinationFact?
     package let emulateAs: EmulatedPad
     package let rumble: Bool
     package let motion: Bool
     package let motionAvailability: PlayMotion
+    /// True while Satellite Protocol 5 reports Windows UIPI pointer refusal (`0x0017`).
+    package let pointerRefused: Bool
+    /// True after the 5 s disconnect grace elapses while a play surface is active.
+    package let linkLost: Bool
+    /// Connection id for the Reconnect button on the link-loss guard overlay.
+    package let targetConnectionId: String?
+    /// Active on-screen controller skin (one of the 5 canonical skins, D-73).
+    package let skin: PadSkin
+    /// Per-orientation PadArrange layout for `skin` (D-73).
+    package let landscapeArrangement: PadSkinArrangement
+    package let uprightArrangement: PadSkinArrangement
 
     package init(
         screen: PlayScreen,
@@ -62,7 +73,13 @@ package struct PlayFacts: Equatable {
         emulateAs: EmulatedPad,
         rumble: Bool,
         motion: Bool,
-        motionAvailability: PlayMotion
+        motionAvailability: PlayMotion,
+        pointerRefused: Bool = false,
+        linkLost: Bool = false,
+        targetConnectionId: String? = nil,
+        skin: PadSkin? = nil,
+        landscapeArrangement: PadSkinArrangement = .default,
+        uprightArrangement: PadSkinArrangement = .default
     ) {
         self.screen = screen
         self.target = target
@@ -71,5 +88,11 @@ package struct PlayFacts: Equatable {
         self.rumble = rumble
         self.motion = motion
         self.motionAvailability = motionAvailability
+        self.pointerRefused = pointerRefused
+        self.linkLost = linkLost
+        self.targetConnectionId = targetConnectionId ?? destination?.id
+        self.skin = skin ?? PadSkin(emulatedPad: emulateAs)
+        self.landscapeArrangement = landscapeArrangement
+        self.uprightArrangement = uprightArrangement
     }
 }

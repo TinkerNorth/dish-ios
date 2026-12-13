@@ -108,9 +108,10 @@ final class AppModelConnectionsTests: XCTestCase {
     }
 
     func testATypedAddressIsReadBeforeAnythingIsSent() {
-        XCTAssertFalse(fixture.model.addByAddress("den.local"))
+        XCTAssertFalse(fixture.model.addByAddress("not a valid host"))
+        XCTAssertFalse(fixture.model.addByAddress("fd00::1"))
         XCTAssertTrue(fixture.network.wifi.connections.isEmpty)
-        XCTAssertTrue(fixture.model.addByAddress("127.0.0.1:\(fixture.ports.udp)"))
+        XCTAssertTrue(fixture.model.addByAddress("127.0.0.1:\(fixture.ports.rest)", udpPort: "\(fixture.ports.udp)"))
         XCTAssertNotNil(fixture.network.wifi.get("wifi:127.0.0.1:\(fixture.ports.udp)"))
     }
 
@@ -121,7 +122,7 @@ final class AppModelConnectionsTests: XCTestCase {
     /// connecting until it answers or fails.
     func testAPCAddedByAddressIsFoundBeforeItIsPaired() {
         let id = "wifi:127.0.0.1:\(fixture.ports.udp)"
-        XCTAssertTrue(fixture.model.addByAddress("127.0.0.1:\(fixture.ports.udp)"))
+        XCTAssertTrue(fixture.model.addByAddress("127.0.0.1:\(fixture.ports.rest)", udpPort: "\(fixture.ports.udp)"))
         XCTAssertEqual(fixture.model.shellFacts.found, [ConnectionFact(
             id: id,
             name: "",
@@ -136,10 +137,17 @@ final class AppModelConnectionsTests: XCTestCase {
 
     func testAPCAddedByAddressThatIsAlreadyPairedIsPairedNotFound() {
         let port = Int(fixture.ports.udp)
-        let remembered = DiscoveredServer(name: "Den PC", ip: "127.0.0.1", udpPort: port, source: .manual)
+        let remembered = DiscoveredServer(
+            name: "Den PC",
+            ip: "127.0.0.1",
+            udpPort: port,
+            pairPort: Int(fixture.ports.rest),
+            httpPort: Int(fixture.ports.rest),
+            source: .manual
+        )
         fixture.network.wifi.store.remember(remembered)
         fixture.network.wifi.refreshRemembered()
-        XCTAssertTrue(fixture.model.addByAddress("127.0.0.1:\(port)"))
+        XCTAssertTrue(fixture.model.addByAddress("127.0.0.1:\(fixture.ports.rest)", udpPort: "\(port)"))
         XCTAssertEqual(fixture.model.shellFacts.found, [])
         XCTAssertEqual(fixture.model.shellFacts.paired.map(\.id), [remembered.id])
     }
@@ -147,7 +155,7 @@ final class AppModelConnectionsTests: XCTestCase {
     func testAPCThatScanAndAddressBothNameIsListedOnce() async {
         let scanned = await fixture.scan()
         XCTAssertTrue(scanned)
-        XCTAssertTrue(fixture.model.addByAddress("127.0.0.1:\(fixture.ports.udp)"))
+        XCTAssertTrue(fixture.model.addByAddress("127.0.0.1:\(fixture.ports.rest)", udpPort: "\(fixture.ports.udp)"))
         let ids = fixture.model.shellFacts.found.map(\.id)
         XCTAssertEqual(Set(ids).count, ids.count, "no PC is listed twice")
     }
@@ -170,7 +178,7 @@ final class AppModelConnectionsTests: XCTestCase {
         let row = fixture.model.shellFacts.paired.first
         XCTAssertEqual(row?.boundControllerIds, ["pad"])
         XCTAssertEqual(row?.satelliteVersion, "1.6.0")
-        XCTAssertEqual(row?.protocolVersion, 4)
+        XCTAssertEqual(row?.protocolVersion, 5)
         XCTAssertEqual(row?.features, SatelliteFeaturesFact(motion: true, rumble: true))
     }
 
@@ -192,7 +200,7 @@ final class AppModelConnectionsTests: XCTestCase {
         XCTAssertNil(fixture.model.connectionsFacts.addedByAddress)
         let id = "wifi:127.0.0.1:\(fixture.ports.udp)"
         fixture.model.recordNotice(.unreachable(detail: "timed out"), for: id)
-        XCTAssertTrue(fixture.model.addByAddress("127.0.0.1:\(fixture.ports.udp)"))
+        XCTAssertTrue(fixture.model.addByAddress("127.0.0.1:\(fixture.ports.rest)", udpPort: "\(fixture.ports.udp)"))
         let added = fixture.model.connectionsFacts.addedByAddress
         XCTAssertEqual(added?.id, id)
         XCTAssertNil(added?.failure, "a fresh attempt starts clean")
