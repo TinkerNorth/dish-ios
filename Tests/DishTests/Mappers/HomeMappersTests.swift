@@ -155,4 +155,63 @@ final class HomeMappersTests: XCTestCase {
         XCTAssertNil(card.page)
         XCTAssertEqual(card.statusText, "Can’t be read on iPhone")
     }
+
+    func testUnboundControllerWithPairedPCOpensUnifiedControllerPageForBinding() {
+        let pc = ConnectionFact(
+            id: "lr",
+            name: "Living Room PC",
+            address: "192.168.1.10",
+            kind: .satellite,
+            state: .online(latencyMs: 3, controllers: 0)
+        )
+        let pad = ControllerFact(id: "ds", name: "DualSense", link: .bluetooth, batteryPercent: 75, destination: nil)
+        let card = controllerCardState(pad, paired: [pc])
+        XCTAssertEqual(card.page, .controller(id: "ds"))
+        XCTAssertEqual(card.primaryAction?.title, "Bind")
+        XCTAssertEqual(card.primaryAction?.action, .open(.controller(id: "ds")))
+        XCTAssertNil(card.configure, "no duplicate second configure button when Bind opens ControllerPage")
+
+        let noPcCard = controllerCardState(pad, paired: [])
+        XCTAssertEqual(noPcCard.primaryAction?.action, .perform(.findPC))
+        XCTAssertEqual(noPcCard.configure?.page, .controller(id: "ds"))
+    }
+
+    func testPlaySurfaceCardsKeepOneTapPlayActionPlusUnifiedTuneDestination() {
+        let onScreen = ControllerFact(
+            id: onScreenSlotId,
+            name: "",
+            link: .onScreen,
+            batteryPercent: nil,
+            destination: DestinationFact(id: "lr", name: "Living Room PC", health: .online)
+        )
+        let onScreenCard = controllerCardState(onScreen)
+        XCTAssertEqual(onScreenCard.primaryAction?.action, .perform(.openGamepad))
+        XCTAssertEqual(onScreenCard.primaryAction?.emphasis, .tonal)
+        XCTAssertEqual(onScreenCard.configure?.page, .controller(id: onScreenSlotId))
+
+        let ds = ControllerFact(
+            id: "ds",
+            name: "DualSense",
+            link: .usbC,
+            batteryPercent: 80,
+            destination: DestinationFact(id: "lr", name: "Living Room PC", health: .online),
+            surfaces: [.touchpad]
+        )
+        let dsCard = controllerCardState(ds)
+        XCTAssertEqual(dsCard.primaryAction?.action, .perform(.openSurface(slotId: "ds", screen: .touchpad)))
+        XCTAssertEqual(dsCard.primaryAction?.emphasis, .tonal)
+        XCTAssertEqual(dsCard.configure?.page, .controller(id: "ds"))
+    }
+
+    func testSlotMeterFractionsAdaptAcrossPipAndProportionalModes() {
+        let pips = SlotMeterState(usedByYou: 2, usedElsewhere: 1, maxSlots: 4, summary: "3 of 4", accessibilityLabel: "3 of 4")
+        XCTAssertTrue(pips.usesPips)
+        XCTAssertEqual(pips.yoursFraction, 0.5, accuracy: 0.001)
+        XCTAssertEqual(pips.elsewhereFraction, 0.25, accuracy: 0.001)
+
+        let bar = SlotMeterState(usedByYou: 3, usedElsewhere: 5, maxSlots: 16, summary: "8 of 16", accessibilityLabel: "8 of 16")
+        XCTAssertFalse(bar.usesPips)
+        XCTAssertEqual(bar.yoursFraction, 3.0 / 16.0, accuracy: 0.001)
+        XCTAssertEqual(bar.elsewhereFraction, 5.0 / 16.0, accuracy: 0.001)
+    }
 }

@@ -191,10 +191,16 @@ struct NotificationToastHost: View {
             .padding(.horizontal, DishSpace.s8)
             .padding(.vertical, DishSpace.s5)
             .frame(maxWidth: DishSize.sheetMaxWidth)
-            .background(RoundedRectangle(cornerRadius: DishSize.bannerCorner, style: .continuous).fill(DishTheme.surface))
+            .background(RoundedRectangle(cornerRadius: DishSize.bannerCorner, style: .continuous).fill(DishTheme.surfaceFloating))
             .overlay(
                 RoundedRectangle(cornerRadius: DishSize.bannerCorner, style: .continuous)
                     .strokeBorder(DishTheme.outlineStrong, lineWidth: DishSize.contrastStroke)
+            )
+            .shadow(
+                color: DishTheme.floatingShadow.color,
+                radius: DishTheme.floatingShadow.blur / 2,
+                x: DishTheme.floatingShadow.x,
+                y: DishTheme.floatingShadow.y
             )
             .padding(.horizontal, DishSpace.page)
             .padding(.top, DishSpace.s4)

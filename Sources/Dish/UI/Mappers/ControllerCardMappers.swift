@@ -12,12 +12,18 @@ struct ControllerCardFix: Equatable {
     let action: ControllerAction
 }
 
+/// Action taken when tapping a controller card's primary button.
+enum ControllerCardButtonAction: Equatable {
+    case perform(ControllerAction)
+    case open(Page)
+}
+
 /// Primary button in a controller card's action bar.
 struct ControllerCardButton: Equatable {
     let title: String
     let symbol: String
     let emphasis: CardActionEmphasis
-    let action: ControllerAction
+    let action: ControllerCardButtonAction
 }
 
 /// Secondary Configure binding control on a controller card.
@@ -102,8 +108,7 @@ func controllerCardState(
         fix: status.fix,
         facts: controller.supported ? controllerCardFacts(controller, pads: pads, words: words) : nil,
         primaryAction: controllerPrimaryAction(controller, paired: paired, words: words),
-        configure: controller
-            .supported ? ControllerCardConfigure(title: words.configureBinding, page: .bindingEditor(id: controller.id)) : nil,
+        configure: controllerConfigureButton(controller, paired: paired, words: words),
         page: controller.supported ? .controller(id: controller.id) : nil,
         actions: actions
     )
@@ -179,6 +184,19 @@ private func controllerCardFacts(
     )
 }
 
+private func controllerConfigureButton(
+    _ controller: ControllerFact,
+    paired: [ConnectionFact],
+    words: L10n
+) -> ControllerCardConfigure? {
+    guard controller.supported else { return nil }
+    // When unbound with paired PCs, primary action is already "Bind" -> unified page.
+    if controller.destination == nil, !paired.isEmpty {
+        return nil
+    }
+    return ControllerCardConfigure(title: words.configureBinding, page: .controller(id: controller.id))
+}
+
 private func controllerPrimaryAction(
     _ controller: ControllerFact,
     paired: [ConnectionFact],
@@ -186,14 +204,19 @@ private func controllerPrimaryAction(
 ) -> ControllerCardButton? {
     guard controller.supported else { return nil }
     if opensGamepad(controller) {
-        return ControllerCardButton(title: words.openGamepad, symbol: "gamecontroller.fill", emphasis: .prominent, action: .openGamepad)
+        return ControllerCardButton(
+            title: words.openGamepad,
+            symbol: "gamecontroller.fill",
+            emphasis: .tonal,
+            action: .perform(.openGamepad)
+        )
     }
     if let surface = controller.surfaces.first {
         return ControllerCardButton(
             title: openSurfaceTitle(surface, words: words),
             symbol: playScreenSymbol(surface),
             emphasis: .tonal,
-            action: .openSurface(slotId: controller.id, screen: surface)
+            action: .perform(.openSurface(slotId: controller.id, screen: surface))
         )
     }
     if let destination = controller.destination {
@@ -202,21 +225,25 @@ private func controllerPrimaryAction(
                 title: words.reconnect,
                 symbol: DishSymbol.rescan,
                 emphasis: .prominent,
-                action: .reconnect(connectionId: destination.id)
+                action: .perform(.reconnect(connectionId: destination.id))
             )
         }
         return nil
     }
-    let active = bindableConnections(paired)
-    if let first = active.first {
+    if !paired.isEmpty {
         return ControllerCardButton(
-            title: words.bindTo,
+            title: words.setupBind,
             symbol: RowActionSymbol.bind,
             emphasis: .prominent,
-            action: .bind(slotId: controller.id, connectionId: first.id)
+            action: .open(.controller(id: controller.id))
         )
     }
-    return ControllerCardButton(title: words.findAPC, symbol: RowActionSymbol.pair, emphasis: .tonal, action: .findPC)
+    return ControllerCardButton(
+        title: words.findAPC,
+        symbol: RowActionSymbol.pair,
+        emphasis: .tonal,
+        action: .perform(.findPC)
+    )
 }
 
 private func cardControllerSymbol(_ link: ControllerLink) -> String {

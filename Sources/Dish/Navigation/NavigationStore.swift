@@ -39,6 +39,10 @@ final class NavigationStore {
     private(set) var state: NavigationState
     /// The toast currently visible over the tabs; deferred while a modal is up (D-71).
     private(set) var activeToast: ToastMessage?
+    /// Slot ID of a currently dirty unified controller binding page (`N-14`).
+    private(set) var dirtyControllerId: String?
+    /// Blocked leave event waiting on the user's `Keep editing` / `Discard` choice (`N-14`).
+    private(set) var pendingNavigation: NavigationEvent?
 
     @ObservationIgnored private var deferredToasts: [ToastMessage] = []
     @ObservationIgnored private var toastDismissTask: Task<Void, Never>?
@@ -83,14 +87,44 @@ final class NavigationStore {
     }
 
     func send(_ event: NavigationEvent) {
+        if shouldBlockNavigation(from: state, guardedControllerId: dirtyControllerId, event: event) {
+            pendingNavigation = event
+            return
+        }
         let before = state
         let step = reduceNavigation(before, event)
+        if let guarded = dirtyControllerId,
+           !step.state.paths.values.contains(where: { $0.contains(.controller(id: guarded)) })
+        {
+            dirtyControllerId = nil
+        }
         move(to: step.state, from: before)
         step.effects.forEach(run)
         if let hint = learnedHint(event, from: before, to: step.state) {
             learned(hint)
         }
         flushDeferredToastIfClear()
+    }
+
+    func setControllerDirty(_ slotId: String, isDirty: Bool) {
+        if isDirty {
+            dirtyControllerId = slotId
+        } else if dirtyControllerId == slotId {
+            dirtyControllerId = nil
+            pendingNavigation = nil
+        }
+    }
+
+    func keepEditing() {
+        pendingNavigation = nil
+    }
+
+    func confirmDiscardAndProceed(_ event: NavigationEvent? = nil) {
+        let proceeding = event ?? pendingNavigation
+        pendingNavigation = nil
+        dirtyControllerId = nil
+        guard let proceeding else { return }
+        send(proceeding)
     }
 
     /// Posts a transient toast; deferred while any sheet or cover is up (D-71).

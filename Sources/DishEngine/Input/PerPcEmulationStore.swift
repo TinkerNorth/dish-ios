@@ -25,6 +25,16 @@ package final class PerPcEmulationStore {
         return Self.decode(raw)
     }
 
+    package func allRemembered(slotId: String) -> [String: EmulatedPad] {
+        let prefix = "\(slotId)|"
+        var out: [String: EmulatedPad] = [:]
+        for (key, raw) in entries where key.hasPrefix(prefix) {
+            guard let pad = Self.decode(raw) else { continue }
+            out[String(key.dropFirst(prefix.count))] = pad
+        }
+        return out
+    }
+
     package func remember(_ pad: EmulatedPad, slotId: String, connectionId: String) {
         entries[Self.pairKey(slotId: slotId, connectionId: connectionId)] = Self.encode(pad)
         defaults?.set(entries, forKey: Self.key)

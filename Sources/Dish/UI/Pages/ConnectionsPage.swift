@@ -151,7 +151,7 @@ private struct ConnectionsCardList: View {
                     ErrorBanner(tone: banner.tone, title: banner.title, detail: banner.detail)
                 }
                 if let paired = state.paired {
-                    VStack(alignment: .leading, spacing: DishSpace.cardGap) {
+                    LazyVStack(alignment: .leading, spacing: DishSpace.cardGap) {
                         SectionEyebrow(title: paired.title, color: DishTheme.muted)
                         ForEach(paired.cards) { card in
                             PcCardView(
@@ -164,7 +164,7 @@ private struct ConnectionsCardList: View {
                     }
                 }
                 if let found = state.found {
-                    VStack(alignment: .leading, spacing: DishSpace.cardGap) {
+                    LazyVStack(alignment: .leading, spacing: DishSpace.cardGap) {
                         FoundHeader(state: found)
                         ForEach(found.cards) { card in
                             PcCardView(state: card, open: actions.open, act: actions.act)

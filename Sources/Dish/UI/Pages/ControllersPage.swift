@@ -19,7 +19,6 @@ struct ControllersPage: View {
                 controllers: model.controllersFacts.controllers,
                 apply: model.controllersFacts.apply,
                 paired: model.connectionsFacts.paired,
-                pads: model.diagnosticsFacts.snapshot.pads,
                 port: model.controllersFacts.port
             ),
             layout: layout,

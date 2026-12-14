@@ -30,6 +30,26 @@ private struct BindablePad {
     let family: EmulatedPad
 }
 
+/// Initial draft seed for the unified `ControllerPage` binding flow (M-2, D-5, D-82).
+package struct BindingDraftSeed: Equatable {
+    package let destinationId: String?
+    package let emulateAs: EmulatedPad
+    package let hostEmulateType: Int?
+    package let autoPreselected: Bool
+
+    package init(
+        destinationId: String?,
+        emulateAs: EmulatedPad,
+        hostEmulateType: Int?,
+        autoPreselected: Bool
+    ) {
+        self.destinationId = destinationId
+        self.emulateAs = emulateAs
+        self.hostEmulateType = hostEmulateType
+        self.autoPreselected = autoPreselected
+    }
+}
+
 /// Binding a pad to a satellite: the binding, the pick and the switches go
 /// out with the session PUT (or the per-slot PUT while live), and the apply
 /// follows the satellite until it carries the pad, refuses it, or the
@@ -62,9 +82,15 @@ package extension AppModel {
         follow(path, slotId: slotId, connectionId: connectionId)
     }
 
-    /// Atomic apply from `BindingEditor` (D-70, M-2): sets the emulated type,
-    /// remembers it per-PC (D-5), and binds the controller to `connectionId`.
-    func applyBindingDraft(slotId: String, connectionId: String, emulateAs: EmulatedPad) {
+    /// Atomic apply from unified `ControllerPage` (D-70, D-82, M-2): sets the emulated
+    /// type (including Moonlight protocol override when applicable), remembers it per-PC
+    /// (D-5), and binds the controller to `connectionId`.
+    func applyBindingDraft(
+        slotId: String,
+        connectionId: String,
+        emulateAs: EmulatedPad,
+        hostEmulateType: Int? = nil
+    ) {
         let family = pads.slots.first { $0.id == slotId }?.family.emulatedPad
         if emulateAs == family {
             pads.types.clear(slotId)
@@ -73,9 +99,60 @@ package extension AppModel {
         }
         pads.perPcEmulation.remember(emulateAs, slotId: slotId, connectionId: connectionId)
         bind(slotId: slotId, to: connectionId)
+        if ConnectionHub.isMoonlight(connectionId) {
+            network.hub.setMoonlightEmulatedType(slotId: slotId, hostEmulateType)
+            refreshRouting()
+        }
     }
 
-    /// Initial draft values for `BindingEditorPage` (current destination & emulated pad).
+    /// Remembered per-PC `EmulatedPad` map keyed by connection id for `slotId` (D-5).
+    func rememberedEmulations(slotId: String) -> [String: EmulatedPad] {
+        pads.perPcEmulation.allRemembered(slotId: slotId)
+    }
+
+    /// Initial unified draft values for `ControllerPage` (D-82): keeps the current
+    /// binding when bound, or pre-selects a single ready/selectable PC plus its
+    /// remembered `EmulatedPad` (D-5) when unbound.
+    func unifiedBindingDraftSeed(slotId: String) -> BindingDraftSeed {
+        let controller = controllerFacts.first { $0.id == slotId }
+        let fallback = controller?.emulateAs ?? InputKind.onScreen.defaultEmulation
+        if let currentDestination = controller?.destination?.id {
+            let hostType = controller?.hostEmulation.flatMap { $0.isOverride ? $0.type : nil }
+            return BindingDraftSeed(
+                destinationId: currentDestination,
+                emulateAs: fallback,
+                hostEmulateType: hostType,
+                autoPreselected: false
+            )
+        }
+        let selectable = pairedFacts.filter { pc in
+            guard pc.state != .needsPairing else { return false }
+            guard pc.kind == .satellite else { return true }
+            return pc.boundControllerIds.contains(slotId) || pc.boundControllerIds.count + pc.otherSlots < pc.maxControllers
+        }
+        let ready = selectable.filter { pc in
+            switch pc.state {
+            case .online, .unsteady: true
+            case .connecting, .offline, .needsPairing: false
+            }
+        }
+        let preselected: ConnectionFact? = if ready.count == 1 {
+            ready.first
+        } else if ready.isEmpty, selectable.count == 1 {
+            selectable.first
+        } else {
+            nil
+        }
+        let emulateAs = preselected.flatMap { pads.perPcEmulation.remembered(slotId: slotId, connectionId: $0.id) } ?? fallback
+        return BindingDraftSeed(
+            destinationId: preselected?.id,
+            emulateAs: emulateAs,
+            hostEmulateType: nil,
+            autoPreselected: preselected != nil
+        )
+    }
+
+    /// Initial draft values for binding state tests (current destination & emulated pad).
     func bindingDraftSeed(slotId: String) -> (destinationId: String?, emulateAs: EmulatedPad) {
         let controller = controllersFacts.controllers.first { $0.id == slotId }
         return (controller?.destination?.id, controller?.emulateAs ?? InputKind.onScreen.defaultEmulation)

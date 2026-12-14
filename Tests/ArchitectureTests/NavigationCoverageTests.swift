@@ -81,7 +81,8 @@ final class NavigationCoverageTests: XCTestCase {
     func testTheSweepSeesEveryTabPageAndCover() throws {
         XCTAssertEqual(try tabs, ["home", "controllers", "connections", "settings"])
         XCTAssertTrue(try pages.contains("deviceName"), "the sweep must read the Page enum")
-        XCTAssertTrue(try pages.contains("bindingEditor"), "the sweep must see Page.bindingEditor")
+        XCTAssertTrue(try pages.contains("controller"), "the sweep must see Page.controller")
+        XCTAssertFalse(try pages.contains("bindingEditor"), "D-82 removes the separate bindingEditor route")
         XCTAssertEqual(try covers, ["setup", "play"])
     }
 

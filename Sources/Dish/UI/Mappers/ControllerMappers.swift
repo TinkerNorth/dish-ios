@@ -13,49 +13,92 @@ struct ControllerStatusState: Equatable {
     let mark: StatusMark
 }
 
-/// BINDING › Destination: the PC the pad sends to beside its mark, or that
-/// nothing is bound.
-enum BindingDestinationState: Equatable {
-    case bound(pcName: String, mark: StatusMark)
-    case unbound(note: String)
-}
-
-/// A PC the pad can be bound to, and whether it is the one it sends to.
-struct BindChoice: Equatable, Identifiable {
+/// Interactive destination choice card in unified `ControllerPage` (`Sends to`).
+struct DraftDestinationOption: Equatable, Identifiable {
     let id: String
     let name: String
-    let current: Bool
+    let kindLabel: String
+    let statusText: String
+    let statusColor: Color
+    let mark: StatusMark
+    let slotsText: String
+    let selected: Bool
+    let blocker: String?
+    let selectable: Bool
 }
 
-/// How the destination is changed: a menu of the active PCs, or Find a PC
-/// when none is up.
-enum BindingPickerState: Equatable {
-    case choices([BindChoice])
-    case findPC(String)
+/// Interactive Moonlight host controls shown inline when a Moonlight destination is selected.
+struct MoonlightDestinationDraftState: Equatable {
+    let hostId: String
+    let statusLine: String?
+    let app: AppPickerState?
+    let actions: [MoonlightActionState]
+    let pin: MoonlightPinCardState?
 }
 
-/// BINDING: where the pad sends, the picker that changes it, and the footer
-/// that says what to do on the Connections tab when nothing can be picked.
-struct ControllerBindingState: Equatable {
+/// Selectable `Emulate as` card row option (Satellite / dish types) with optional `D-5` badge.
+struct DraftEmulateOption: Equatable, Identifiable {
+    let pad: EmulatedPad
+    let name: String
+    let selected: Bool
+    let lastUsedBadge: String?
+
+    var id: EmulatedPad {
+        pad
+    }
+}
+
+/// Selectable Moonlight `Emulate as` option row (Auto, Xbox, PlayStation, Nintendo).
+struct DraftMoonlightEmulateOption: Equatable, Identifiable {
+    let id: Int?
+    let label: String
+    let selected: Bool
+}
+
+/// N-14 dirty leave guard confirmation state.
+struct DiscardChangesDialogState: Equatable {
     let title: String
-    let destinationTitle: String
-    let destination: BindingDestinationState
-    let picker: BindingPickerState
-    let hint: String?
+    let message: String
+    let keepEditing: String
+    let discard: String
+}
+
+func discardChangesDialogState(words: L10n = .app) -> DiscardChangesDialogState {
+    DiscardChangesDialogState(
+        title: words.discardBindingChanges,
+        message: words.discardBindingChangesBody,
+        keepEditing: words.keepEditing,
+        discard: words.discard
+    )
+}
+
+func showsControllerBackGuard(_ shouldGuardLeave: Bool, tab: Tab, window: WindowFacts) -> Bool {
+    shouldGuardLeave && tabLayout(tab, window: window) == .stack
+}
+
+/// One capability badge in the non-interactive `What reaches your game` flow (F1-F3, D-66, D-82).
+struct CapabilityMatrixRow: Equatable, Identifiable {
+    let feature: CapFeature
+    let title: String
+    let statusText: String
+    let detailText: String?
+    let statusColor: Color
+    let fillColor: Color
+
+    var id: CapFeature {
+        feature
+    }
 }
 
 /// What a controller offers besides its facts: the strip under its row, and
 /// Unbind alone at the foot of its page.
 struct ControllerOffers: Equatable {
-    /// Open gamepad or the lent screens, Reconnect while the PC is lost,
-    /// Bind to or Find a PC while unbound; nil with nothing to offer.
     let strip: [RowMenuEntry<ControllerAction>]?
-    /// The red row at the foot of the page; nil while nothing is bound.
     let unbind: RowActionItem<ControllerAction>?
 }
 
-/// The apply drawn inline under Destination: where the bind stands, and
-/// Try again, which binds to the same PC, once it failed.
+/// The apply status for a bound controller: spinner while running, text once ended,
+/// and Try again when it failed.
 struct ApplyRowState: Equatable {
     let text: String
     let color: Color
@@ -64,15 +107,15 @@ struct ApplyRowState: Equatable {
     let connectionId: String
 }
 
-/// Emulate as: Dish's four pads, or the protocol's four while the pad is
-/// bound to a Moonlight host.
+/// `Emulate as`: Dish's selectable controller cards, or Moonlight's protocol cards
+/// when the drafted destination is a Moonlight host.
 struct ControllerEmulateState: Equatable {
     let title: String
     let emulateAs: EmulatedPad
     let options: [EmulateOption]
-    /// The protocol's picker, which takes the place of Dish's four pads
-    /// while the pad is bound to a Moonlight host.
+    let selectableOptions: [DraftEmulateOption]
     let host: MoonlightHostEmulateState?
+    let hostSelectableOptions: [DraftMoonlightEmulateOption]?
 }
 
 /// Emulate as for a pad on a Moonlight host: Auto and the protocol's three
@@ -81,96 +124,6 @@ struct MoonlightHostEmulateState: Equatable {
     let options: [MoonlightEmulateOption]
     let selection: Int?
     let detail: String
-}
-
-/// The line under the Motion row: why motion does or does not reach the PC.
-struct MotionRowStatus: Equatable {
-    let text: String
-    let warns: Bool
-
-    var color: Color {
-        warns ? DishTheme.warning : DishTheme.muted
-    }
-}
-
-/// The gyro chip's state worded for the row; only the two states the
-/// satellite is to blame for warn, the rest read as the row's ordinary on
-/// and off.
-func motionRowStatus(_ state: MotionIndicatorState, words: L10n = .app) -> MotionRowStatus {
-    switch state {
-    case .unavailable: MotionRowStatus(text: words.motionNoGyroscope, warns: false)
-    case .userDisabled: MotionRowStatus(text: words.motionTurnedOff, warns: false)
-    case .notForwarded: MotionRowStatus(text: words.motionNotSent, warns: false)
-    case .noHostSink: MotionRowStatus(text: words.motionHostCannotReceive, warns: true)
-    case .backendBroken: MotionRowStatus(text: words.motionServerCannotDeliver, warns: true)
-    case .forwarding: MotionRowStatus(text: words.motionStreaming, warns: false)
-    }
-}
-
-/// The pad, the switch, the binding and the satellite's word, most blocking
-/// first; a satellite that has not answered yet reads as fine.
-func motionIndicator(_ controller: ControllerFact, switchOn: Bool) -> MotionIndicatorState {
-    motionIndicatorFor(MotionIndicatorInputs(
-        hasGyro: true,
-        userEnabled: switchOn,
-        carriesOnConnection: controller.motion.carries,
-        hostHasSinkForType: controller.motion.status?.sinkSupportedForType ?? true,
-        backendOk: controller.motion.status?.backendOk ?? true
-    ))
-}
-
-/// One switch of FUNCTIONS.
-struct ControllerFunctionRowState: Equatable, Identifiable {
-    let feature: SlotSwitch
-    let symbol: String
-    let title: String
-    let isOn: Bool
-    let status: MotionRowStatus?
-
-    var id: SlotSwitch {
-        feature
-    }
-}
-
-/// One choice of Trackpads.
-struct TrackpadOptionState: Equatable, Identifiable {
-    let pick: TouchpadPick
-    let title: String
-
-    var id: TouchpadPick {
-        pick
-    }
-}
-
-/// FUNCTIONS › Trackpads: a Steam Controller's pick, in place of the
-/// Touchpad switch.
-struct TrackpadsRowState: Equatable {
-    let title: String
-    let symbol: String
-    let selection: TouchpadPick
-    let options: [TrackpadOptionState]
-}
-
-/// FUNCTIONS: the switches the pad has the hardware for, and a Steam
-/// Controller's trackpads.
-struct ControllerFunctionsState: Equatable {
-    let title: String
-    let rows: [ControllerFunctionRowState]
-    let trackpads: TrackpadsRowState?
-}
-
-/// One rate of TELEMETRY: the stream and its rate.
-struct TelemetryRowState: Equatable, Identifiable {
-    let id: String
-    let label: String
-    let value: String
-}
-
-/// TELEMETRY: the rates of the streams the pad has, read off the same
-/// trackers Diagnostics shows.
-struct ControllerTelemetryState: Equatable {
-    let title: String
-    let rows: [TelemetryRowState]
 }
 
 /// Controller rename dialog state (hidden for on-screen pad).
@@ -196,53 +149,81 @@ struct UnbindControlState: Equatable {
     let previousConnectionId: String?
 }
 
-/// The page for a pad that is attached: what it is set to, over where it
-/// sends; its actions are its row's.
+/// Unified single-page Controller & Binding screen state (D-82, D-70, D-71, D-5, M-2, N-14).
 struct ControllerPadState: Equatable {
     let id: String
     let status: ControllerStatusState
     let rename: ControllerRenameState?
-    let binding: ControllerBindingState
-    let configureBindingTitle: String
-    /// The bind in flight or just ended for this pad; nil otherwise.
     let apply: ApplyRowState?
-    /// "Updating…" while the PC applies the pad's settings; nil otherwise.
     let updating: String?
+    let bindingTitle: String
+    let destinationTitle: String
+    let destinations: [DraftDestinationOption]
+    let addPCTitle: String
+    let findPCTitle: String?
+    let bindingHint: String?
+    let moonlightDestination: MoonlightDestinationDraftState?
     let emulate: ControllerEmulateState
-    /// Nil for a pad with no switch to offer: the section is left out.
-    let functions: ControllerFunctionsState?
     let capabilitiesTitle: String
     let capabilities: [CapabilityMatrixRow]
+    let thisControllerTitle: String
+    let functions: ControllerFunctionsState?
     let footnote: String
-    /// The row that pushes the Dead zones page; nil for the on-screen gamepad.
     let deadZones: String?
-    /// Nil until the pad has sent a report.
+    let benchTitle: String?
     let telemetry: ControllerTelemetryState?
-    /// Nil for a pad whose ids Dish does not read.
     let record: ControllerRecordState?
-    /// Unbind, the red row at the foot; nil while nothing is bound.
     let unbind: RowActionItem<ControllerAction>?
-    /// D-71 streaming confirmation / idle undo toast metadata; nil while unbound.
     let unbindControl: UnbindControlState?
+    let errorBanner: String?
+    let tryAgainTitle: String
+    let failedConnectionId: String?
+    let footer: BindingDraftFooterState?
+    let hasChanges: Bool
+    let shouldGuardLeave: Bool
+    let applying: Bool
+    let applyingTitle: String
+    let appliedDone: Bool
+    let appliedToast: String
+    let cancelTitle: String
+    let discardDialog: DiscardChangesDialogState
 }
 
 enum ControllerContent: Equatable {
     case pad(ControllerPadState)
-    /// The pad left while its page was open.
     case gone(message: String)
 }
 
-/// A controller's page (C1): what the pad is set to, over where it sends.
+/// Unified controller page state (D-82).
 struct ControllerPageState: Equatable {
     let title: String
-    /// "84% battery · USB-C"; empty while the pad is away.
     let subtitle: String
     let content: ControllerContent
+    let shouldGuardLeave: Bool
+    let discardDialog: DiscardChangesDialogState
 }
 
-/// `paired` are the PCs the pad can be bound to; `apply` the bind in flight
-/// or just ended, drawn when it is this pad's; `port` the one an attached
-/// pad is attached to.
+struct UnifiedDraftInputs {
+    let destinationId: String?
+    let emulateAs: EmulatedPad
+    let hostEmulateType: Int?
+    let userEditedDraft: Bool
+    let rememberedEmulations: [String: EmulatedPad]
+    let now: Date
+}
+
+private struct ControllerPadInputs {
+    let controller: ControllerFact
+    let paired: [ConnectionFact]
+    let apply: ApplyFact?
+    let pads: [PadDiagnostics]
+    let port: DevicePort
+    let forwarding: ForwardingFlags
+    let strings: ControllerStrings
+    let moonlight: MoonlightFacts
+    let draft: UnifiedDraftInputs
+}
+
 func controllerPageState(
     controllers: [ControllerFact],
     paired: [ConnectionFact] = [],
@@ -251,216 +232,231 @@ func controllerPageState(
     port: DevicePort = .usbC,
     forwarding: ForwardingFlags = ForwardingFlags(),
     strings: ControllerStrings = ControllerStrings(tables: [:]),
+    moonlight: MoonlightFacts = MoonlightFacts(),
     id: String,
+    draftDestinationId: String? = nil,
+    draftEmulateAs: EmulatedPad? = nil,
+    draftHostEmulateType: Int? = nil,
+    hasDraftOverride: Bool = false,
+    userEditedDraft: Bool = false,
+    rememberedEmulations: [String: EmulatedPad] = [:],
+    now: Date = Date(),
     words: L10n = .app
 ) -> ControllerPageState {
     guard let controller = controllers.first(where: { $0.id == id }) else {
-        return ControllerPageState(
-            title: pageTitle(.controller(id: id), words: words),
-            subtitle: "",
-            content: .gone(message: words.controllerGone)
-        )
+        return goneControllerState(id: id, words: words)
     }
-    return ControllerPageState(
-        title: controllerName(controller, words: words),
-        subtitle: controllerSubtitle(controller, port: port, words: words),
-        content: .pad(controllerPadState(
-            controller,
+    let boundOverride = controller.hostEmulation.flatMap { $0.isOverride ? $0.type : nil }
+    let draft = UnifiedDraftInputs(
+        destinationId: hasDraftOverride ? draftDestinationId : controller.destination?.id,
+        emulateAs: hasDraftOverride ? (draftEmulateAs ?? controller.emulateAs) : controller.emulateAs,
+        hostEmulateType: hasDraftOverride ? draftHostEmulateType : boundOverride,
+        userEditedDraft: userEditedDraft,
+        rememberedEmulations: rememberedEmulations,
+        now: now
+    )
+    let pad = controllerPadState(
+        inputs: ControllerPadInputs(
+            controller: controller,
             paired: paired,
             apply: apply,
             pads: pads,
             port: port,
             forwarding: forwarding,
             strings: strings,
-            words: words
-        ))
-    )
-}
-
-private func controllerSubtitle(_ controller: ControllerFact, port: DevicePort, words: L10n) -> String {
-    let battery = [controller.batteryPercent.map(words.batteryLevel)].compactMap(\.self)
-    return (battery + [linkWord(controller.link, port: port, words: words)]).joined(separator: lineSeparator)
-}
-
-private func controllerPadState(
-    _ controller: ControllerFact,
-    paired: [ConnectionFact],
-    apply: ApplyFact?,
-    pads: [PadDiagnostics],
-    port: DevicePort,
-    forwarding: ForwardingFlags,
-    strings: ControllerStrings,
-    words: L10n
-) -> ControllerPadState {
-    let rows = controller.features.map { functionRow($0, of: controller, words: words) }
-    let offers = controllerOffers(controllerRowActions(controller, paired: paired, words: words))
-    let trackpads = trackpadsRow(controller.trackpads, words: words)
-    let destinationPc = paired.first { $0.id == controller.destination?.id }
-    let capabilities = capabilityMatrixRows(
-        controller: controller,
-        emulateAs: controller.emulateAs,
-        destination: destinationPc,
-        forwarding: forwarding,
+            moonlight: moonlight,
+            draft: draft
+        ),
         words: words
     )
+    return ControllerPageState(
+        title: controllerName(controller, words: words),
+        subtitle: controllerSubtitle(controller, port: port, words: words),
+        content: .pad(pad),
+        shouldGuardLeave: pad.shouldGuardLeave,
+        discardDialog: pad.discardDialog
+    )
+}
+
+private func goneControllerState(id: String, words: L10n) -> ControllerPageState {
+    ControllerPageState(
+        title: pageTitle(.controller(id: id), words: words),
+        subtitle: "",
+        content: .gone(message: words.controllerGone),
+        shouldGuardLeave: false,
+        discardDialog: discardChangesDialogState(words: words)
+    )
+}
+
+private func controllerPadState(inputs: ControllerPadInputs, words: L10n) -> ControllerPadState {
+    let controller = inputs.controller
+    let destinations = draftDestinationOptions(
+        controller: controller,
+        paired: inputs.paired,
+        selectedId: inputs.draft.destinationId,
+        now: inputs.draft.now,
+        words: words
+    )
+    let selectedPc = inputs.paired.first { $0.id == inputs.draft.destinationId }
+    let draftMeta = buildDraftMeta(inputs: inputs, destinations: destinations, selectedPc: selectedPc, words: words)
+    let binding = buildBindingPresentation(inputs: inputs, selectedPc: selectedPc, words: words)
+    return assemblePadState(
+        inputs: inputs,
+        destinations: destinations,
+        binding: binding,
+        meta: draftMeta,
+        words: words
+    )
+}
+
+private func assemblePadState(
+    inputs: ControllerPadInputs,
+    destinations: [DraftDestinationOption],
+    binding: BindingPresentation,
+    meta: DraftMeta,
+    words: L10n
+) -> ControllerPadState {
+    let controller = inputs.controller
     return ControllerPadState(
         id: controller.id,
         status: ControllerStatusState(
             symbol: controllerSymbol(controller.link),
             title: controllerName(controller, words: words),
-            line: statusLine(controller, port: port, words: words),
+            line: statusLine(controller, port: inputs.port, words: words),
             mark: destinationMark(controller.destination?.health)
         ),
         rename: controllerRenameState(controller, words: words),
-        binding: controllerBindingState(controller, paired: paired, words: words),
-        configureBindingTitle: words.configureBinding,
-        apply: applyRowState(apply, slotId: controller.id, words: words),
+        apply: applyRowState(inputs.apply, slotId: controller.id, words: words),
         updating: updatingLine(controller, words: words),
-        emulate: ControllerEmulateState(
-            title: words.setupEmulateAs,
-            emulateAs: controller.emulateAs,
-            options: EmulatedPad.allCases.map { EmulateOption(pad: $0, name: emulatedPadName($0, words: words)) },
-            host: hostEmulateState(controller, words: words)
-        ),
-        functions: (!rows.isEmpty || trackpads != nil)
-            ? ControllerFunctionsState(title: words.functions, rows: rows, trackpads: trackpads)
-            : nil,
-        capabilitiesTitle: words.capabilitiesSection,
-        capabilities: capabilities,
+        bindingTitle: words.binding,
+        destinationTitle: words.sendsTo,
+        destinations: destinations,
+        addPCTitle: words.addAPC,
+        findPCTitle: destinations.isEmpty ? words.findAPC : nil,
+        bindingHint: destinations.isEmpty ? words.pairAPCToBind : nil,
+        moonlightDestination: binding.moonlightDestination,
+        emulate: binding.emulate,
+        capabilitiesTitle: words.whatReachesYourGame,
+        capabilities: binding.capabilities,
+        thisControllerTitle: words.thisController,
+        functions: controllerFunctionsSection(controller, forwarding: inputs.forwarding, words: words),
         footnote: words.noPadAudio,
         deadZones: hasDeadZones(controller.link) ? words.deadZones : nil,
-        telemetry: telemetryState(controller, readings: pads, words: words),
-        record: controllerRecordState(controller, strings: strings, words: words),
-        unbind: offers.unbind,
-        unbindControl: controllerUnbindControl(controller, words: words)
+        benchTitle: hasBenchTests(controller) ? words.controllerTests : nil,
+        telemetry: telemetryState(controller, readings: inputs.pads, words: words),
+        record: controllerRecordState(controller, strings: inputs.strings, words: words),
+        unbind: controllerOffers(controllerRowActions(controller, paired: inputs.paired, words: words)).unbind,
+        unbindControl: controllerUnbindControl(controller, words: words),
+        errorBanner: meta.failedInfo?.message,
+        tryAgainTitle: words.tryAgain,
+        failedConnectionId: meta.failedInfo?.connectionId,
+        footer: meta.footer,
+        hasChanges: meta.hasChanges,
+        shouldGuardLeave: meta.shouldGuardLeave,
+        applying: meta.runningApply,
+        applyingTitle: words.applyingBinding,
+        appliedDone: meta.appliedDone,
+        appliedToast: words.bindingApplied,
+        cancelTitle: words.cancel,
+        discardDialog: meta.discard
     )
 }
 
-private func controllerBindingState(_ controller: ControllerFact, paired: [ConnectionFact], words: L10n) -> ControllerBindingState {
-    ControllerBindingState(
-        title: words.binding,
-        destinationTitle: words.destination,
-        destination: bindingDestination(controller, words: words),
-        picker: bindingPicker(controller, paired: paired, words: words),
-        hint: bindingHint(controller, paired: paired, words: words)
+private struct BindingPresentation {
+    let moonlightDestination: MoonlightDestinationDraftState?
+    let emulate: ControllerEmulateState
+    let capabilities: [CapabilityMatrixRow]
+}
+
+private func buildBindingPresentation(
+    inputs: ControllerPadInputs,
+    selectedPc: ConnectionFact?,
+    words: L10n
+) -> BindingPresentation {
+    let controller = inputs.controller
+    let effectiveCapPad = resolvedEmulatedPadForCapabilities(
+        controller: controller,
+        emulateAs: inputs.draft.emulateAs,
+        selectedPc: selectedPc,
+        hostEmulateType: inputs.draft.hostEmulateType
+    )
+    let rememberedForSelected = selectedPc.flatMap { inputs.draft.rememberedEmulations[$0.id] }
+    let rememberedBadge = selectedPc.map { words.lastUsedOn(connectionTitle($0)) }
+    return BindingPresentation(
+        moonlightDestination: selectedPc.flatMap { moonlightDraftState(host: $0, moonlight: inputs.moonlight, words: words) },
+        emulate: controllerEmulateState(
+            controller: controller,
+            selectedPc: selectedPc,
+            draft: inputs.draft,
+            rememberedPad: rememberedForSelected,
+            rememberedBadge: rememberedBadge,
+            words: words
+        ),
+        capabilities: capabilityMatrixRows(
+            controller: controller,
+            emulateAs: effectiveCapPad,
+            destination: selectedPc,
+            forwarding: inputs.forwarding,
+            words: words
+        )
     )
 }
 
-/// The row's strip offers what its menu does, all but Unbind, which takes
-/// the binding away and stands alone at the foot of the page.
-func controllerOffers(_ actions: RowActionsState<ControllerAction>) -> ControllerOffers {
-    let strip = actions.menu.filter { !takesAway($0) }
-    return ControllerOffers(
-        strip: strip.isEmpty ? nil : strip,
-        unbind: actions.menu.compactMap(menuItem).first(where: \.destructive)
+private struct DraftMeta {
+    let runningApply: Bool
+    let appliedDone: Bool
+    let failedInfo: FailedApplyInfo?
+    let hasChanges: Bool
+    let shouldGuardLeave: Bool
+    let footer: BindingDraftFooterState?
+    let discard: DiscardChangesDialogState
+}
+
+private func buildDraftMeta(
+    inputs: ControllerPadInputs,
+    destinations: [DraftDestinationOption],
+    selectedPc: ConnectionFact?,
+    words: L10n
+) -> DraftMeta {
+    let controller = inputs.controller
+    let forThisPad = inputs.apply?.slotId == controller.id ? inputs.apply : nil
+    let runningApply = isApplying(forThisPad?.progress)
+    let isUnbound = controller.destination == nil
+    let hasChanges = draftHasChanges(controller: controller, selectedPc: selectedPc, draft: inputs.draft)
+    let shouldGuardLeave = hasChanges && (!isUnbound || inputs.draft.userEditedDraft)
+    let canApplyDestination = destinations.first { $0.id == inputs.draft.destinationId }?.selectable == true
+    let footer: BindingDraftFooterState? = (isUnbound || hasChanges)
+        ? BindingDraftFooterState(
+            discardTitle: shouldGuardLeave ? words.discard : nil,
+            applyTitle: isUnbound ? words.setupBind : words.apply,
+            canApply: canApplyDestination && !runningApply,
+            applying: runningApply
+        )
+        : nil
+    return DraftMeta(
+        runningApply: runningApply,
+        appliedDone: forThisPad?.progress == .done,
+        failedInfo: failedApplyInfo(forThisPad, words: words),
+        hasChanges: hasChanges,
+        shouldGuardLeave: shouldGuardLeave,
+        footer: footer,
+        discard: discardChangesDialogState(words: words)
     )
 }
 
-private func takesAway(_ entry: RowMenuEntry<ControllerAction>) -> Bool {
-    switch entry {
-    case let .item(item): item.destructive
-    case .submenu: false
+private struct FailedApplyInfo {
+    let connectionId: String
+    let message: String
+}
+
+private func isApplying(_ progress: ApplyProgress?) -> Bool {
+    if case .running = progress {
+        return true
     }
+    return false
 }
 
-private func menuItem(_ entry: RowMenuEntry<ControllerAction>) -> RowActionItem<ControllerAction>? {
-    switch entry {
-    case let .item(item): item
-    case .submenu: nil
-    }
-}
-
-/// The PC the pad sends to beside its mark, or Not bound.
-private func bindingDestination(_ controller: ControllerFact, words: L10n) -> BindingDestinationState {
-    guard let destination = controller.destination else { return .unbound(note: words.notBound) }
-    return .bound(pcName: destination.name, mark: destinationMark(destination.health))
-}
-
-/// The active PCs, the one the pad sends to marked; with none up, Find a PC.
-private func bindingPicker(_ controller: ControllerFact, paired: [ConnectionFact], words: L10n) -> BindingPickerState {
-    let choices = bindableConnections(paired).map { pc in
-        BindChoice(id: pc.id, name: connectionTitle(pc), current: pc.id == controller.destination?.id)
-    }
-    return choices.isEmpty ? .findPC(words.findAPC) : .choices(choices)
-}
-
-/// Unbound with nothing to pick, the footer says what to do on the
-/// Connections tab: pair a PC when none is, connect one when none is up.
-private func bindingHint(_ controller: ControllerFact, paired: [ConnectionFact], words: L10n) -> String? {
-    guard controller.destination == nil, bindableConnections(paired).isEmpty else { return nil }
-    return paired.isEmpty ? words.pairAPCToBind : words.connectAPCToBind
-}
-
-/// "Updating…" while the PC the pad is bound to applies its settings.
-func updatingLine(_ controller: ControllerFact, words: L10n = .app) -> String? {
-    guard controller.destination?.updating == true else { return nil }
-    return words.updating
-}
-
-/// The on-screen gamepad has no stick drift to tune out.
-private func hasDeadZones(_ link: ControllerLink) -> Bool {
-    switch link {
-    case .usbC, .bluetooth: true
-    case .onScreen: false
-    }
-}
-
-/// The protocol's picker for a pad bound to a Moonlight host; nil for any
-/// other pad, which keeps Dish's four.
-private func hostEmulateState(_ controller: ControllerFact, words: L10n) -> MoonlightHostEmulateState? {
-    guard let emulation = controller.hostEmulation, let host = controller.destination?.name else { return nil }
-    let hasMotion = controller.features.contains { $0.feature == .motion }
-    return MoonlightHostEmulateState(
-        options: moonlightEmulateOptions(words: words),
-        selection: moonlightEmulateSelection(emulation),
-        detail: moonlightEmulateDetail(emulation, hasMotion: hasMotion, host: host, words: words)
-    )
-}
-
-/// The Gamepad rate, and the motion and touch rates when the pad has the
-/// hardware for them.
-private func telemetryState(_ controller: ControllerFact, readings: [PadDiagnostics], words: L10n) -> ControllerTelemetryState? {
-    guard let reading = readings.first(where: { $0.controller.id == controller.id }), reading.reports > 0 else { return nil }
-    let has = Set(controller.features.map(\.feature))
-    let gamepad = TelemetryRowState(id: "gamepad", label: words.gamepad, value: words.hertz(reading.rates.reportHz))
-    let motion = TelemetryRowState(id: "motion", label: words.setupMotion, value: words.hertz(reading.rates.motionHz))
-    let touch = TelemetryRowState(id: "touch", label: words.touch, value: words.hertz(reading.rates.touchHz))
-    let rows = [gamepad] + (has.contains(.motion) ? [motion] : []) + (has.contains(.touchpad) ? [touch] : [])
-    return ControllerTelemetryState(title: words.telemetry, rows: rows)
-}
-
-/// "USB-C · DualSense · 84%": the link, the family, and the level when the
-/// pad reports one.
-private func statusLine(_ controller: ControllerFact, port: DevicePort, words: L10n) -> String {
-    let battery = [controller.batteryPercent.map(words.batteryPercent)].compactMap(\.self)
-    let parts = [linkWord(controller.link, port: port, words: words), padFamilyName(controller.family, words: words)] + battery
-    return parts.joined(separator: lineSeparator)
-}
-
-private func functionRow(_ fact: ControllerFeatureFact, of controller: ControllerFact, words: L10n) -> ControllerFunctionRowState {
-    ControllerFunctionRowState(
-        feature: fact.feature,
-        symbol: functionSymbol(fact.feature),
-        title: functionTitle(fact.feature, words: words),
-        isOn: fact.enabled,
-        status: motionStatus(fact, of: controller, words: words)
-    )
-}
-
-private func trackpadsRow(_ fact: TrackpadsFact?, words: L10n) -> TrackpadsRowState? {
-    guard let fact else { return nil }
-    return TrackpadsRowState(
-        title: words.trackpads,
-        symbol: functionSymbol(.touchpad),
-        selection: fact.pick,
-        options: fact.choices.map { TrackpadOptionState(pick: $0, title: trackpadPickText($0, words: words)) }
-    )
-}
-
-/// Only the Motion row has a line under it.
-private func motionStatus(_ fact: ControllerFeatureFact, of controller: ControllerFact, words: L10n) -> MotionRowStatus? {
-    switch fact.feature {
-    case .motion: motionRowStatus(motionIndicator(controller, switchOn: fact.enabled), words: words)
-    case .rumble, .triggerEffects, .lightbar, .playerLeds, .touchpad: nil
-    }
+private func failedApplyInfo(_ apply: ApplyFact?, words: L10n) -> FailedApplyInfo? {
+    guard let apply, case let .failed(failure) = apply.progress else { return nil }
+    return FailedApplyInfo(connectionId: apply.connectionId, message: applyFailureText(failure, words: words))
 }

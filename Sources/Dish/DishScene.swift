@@ -110,6 +110,7 @@ public struct DishScene: Scene {
         let navigation = navigation
         for window in windowScenes.flatMap(\.windows) where !(window.gestureRecognizers ?? []).contains(where: { $0 is TouchWatcher }) {
             let watcher = TouchWatcher(target: nil, action: nil)
+            watcher.shouldBypassDebounce = { navigation.state.dimmed }
             watcher.onTouch = { touched(model, navigation) }
             window.addGestureRecognizer(watcher)
         }

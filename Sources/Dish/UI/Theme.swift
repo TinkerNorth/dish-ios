@@ -11,6 +11,8 @@ enum DishTheme {
     static let background = DishColor.background
     static let surface = DishColor.surface
     static let surfaceDim = DishColor.surfaceDim
+    static let surfaceFloating = DishColor.surfaceFloating
+    static let floatingShadow = DishTokens.DishShadow.floating
     static let primary = DishColor.primary
     static let primaryDark = DishColor.primaryStrong
     static let onPrimary = DishColor.onPrimary
@@ -289,6 +291,16 @@ enum DishSize {
     static let sessionMultiMaxHeight: CGFloat = 240
     /// Corner radius for banners, callouts and toasts.
     static let bannerCorner: CGFloat = DishTokens.DishRadius.tile
+    /// Corner radius for floating bottom chrome (`DishRadius.floating` = 24 pt, D-82).
+    static let floatingCorner: CGFloat = DishTokens.DishRadius.floating
+    /// Maximum width for centered floating bottom chrome (`DishLayout.floatingBarMaxWidth` = 520 pt, D-82).
+    static let floatingBarMaxWidth: CGFloat = DishTokens.DishLayout.floatingBarMaxWidth
+    /// Corner radius for full-width clickable selection cards (`12 pt`, D-82).
+    static let selectionCorner: CGFloat = 12
+    /// Accent border width for a selected destination or emulation row (`1.5 pt`, D-82).
+    static let selectionStroke: CGFloat = 1.5
+    /// Corner radius for flat capability preview chips (`DishRadius.chip` = 6 pt, D-82).
+    static let chipCorner: CGFloat = DishTokens.DishRadius.chip
     /// The gamepad on an iPad on its side: a stick's base and thumb, a face
     /// button, a d-pad arm and a trigger rail.
     static let padStickRegular: CGFloat = 200

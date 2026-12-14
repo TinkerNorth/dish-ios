@@ -277,4 +277,29 @@ final class AppModelBindingTests: XCTestCase {
         model.unbind(slotId: "pad")
         XCTAssertEqual(model.shellFacts.controllers.first?.motion, MotionFact(carries: false, status: nil))
     }
+
+    func testUnifiedDraftSeedPreSelectsSinglePairedPCAndRememberedEmulation() async {
+        let live = await fixture.connectPaired()
+        XCTAssertTrue(live)
+        model.pads.perPcEmulation.remember(.dualShock4, slotId: "pad", connectionId: fixture.serverId)
+
+        let seed = model.unifiedBindingDraftSeed(slotId: "pad")
+        XCTAssertEqual(seed, BindingDraftSeed(
+            destinationId: fixture.serverId,
+            emulateAs: .dualShock4,
+            hostEmulateType: nil,
+            autoPreselected: true
+        ))
+        XCTAssertEqual(model.rememberedEmulations(slotId: "pad")[fixture.serverId], .dualShock4)
+        XCTAssertTrue(model.hasLiveSession)
+        XCTAssertEqual(model.connectionsBadgeCount, 0)
+
+        model.applyBindingDraft(slotId: "pad", connectionId: fixture.serverId, emulateAs: .switchPro)
+        let applied = await fixture.waitUntil { self.model.bindingProgress == .done }
+        XCTAssertTrue(applied)
+        let boundSeed = model.unifiedBindingDraftSeed(slotId: "pad")
+        XCTAssertEqual(boundSeed.destinationId, fixture.serverId)
+        XCTAssertEqual(boundSeed.emulateAs, .switchPro)
+        XCTAssertFalse(boundSeed.autoPreselected)
+    }
 }

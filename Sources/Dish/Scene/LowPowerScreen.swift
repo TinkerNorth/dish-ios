@@ -3,10 +3,32 @@
 
 import UIKit
 
+/// Debounces non-wake touch idle resets so rapid scrolling gestures do not
+/// trigger redundant state updates on every frame, while a dimmed screen wakes
+/// immediately (`bypass == true`).
+func shouldEmitTouchReset(
+    now: TimeInterval,
+    last: TimeInterval,
+    bypass: Bool,
+    minInterval: TimeInterval = TouchWatcher.debounceInterval
+) -> Bool {
+    if bypass {
+        return true
+    }
+    if last == -.infinity {
+        return true
+    }
+    return now - last >= minInterval
+}
+
 /// Sees every touch in a window and recognizes none, so nothing under it
 /// is delayed or cancelled.
 final class TouchWatcher: UIGestureRecognizer {
+    nonisolated static let debounceInterval: TimeInterval = 0.5
+
     var onTouch: @MainActor () -> Void = {}
+    var shouldBypassDebounce: @MainActor () -> Bool = { false }
+    private var lastSentAt: TimeInterval = -.infinity
 
     override init(target: Any?, action: Selector?) {
         super.init(target: target, action: action)
@@ -16,7 +38,11 @@ final class TouchWatcher: UIGestureRecognizer {
     }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
-        onTouch()
+        let now = event.timestamp
+        if shouldEmitTouchReset(now: now, last: lastSentAt, bypass: shouldBypassDebounce()) {
+            lastSentAt = now
+            onTouch()
+        }
         state = .failed
     }
 }

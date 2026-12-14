@@ -9,6 +9,51 @@ import Foundation
 /// with pads bound being reached for, and every bound PC carrying a failure.
 package extension AppModel {
 
+    /// True whenever at least one live, reconnecting, or bound-failed session
+    /// exists; reads structural connection state without observing 1 Hz RTT ticks
+    /// so `ShellView`'s `TabView` root does not re-evaluate while scrolling.
+    var hasLiveSession: Bool {
+        let reachedFor = reaching.state
+        return network.hub.connectionsWithoutLatency.contains { row in
+            if sessionIsUp(row.live) {
+                return true
+            }
+            if reachedFor.contains(row.id), row.live == .connecting, !row.boundSlotIds.isEmpty {
+                return true
+            }
+            return noticeOf(row) != nil && !row.boundSlotIds.isEmpty
+        }
+    }
+
+    /// Number of paired PCs or active sessions needing attention; omits RTT and
+    /// clock reads so 1 Hz ticks never re-render tabs while scrolling.
+    var connectionsBadgeCount: Int {
+        let rememberedWifi = Set(network.wifi.remembered().map(\.id))
+        let rememberedMoonlight = Set(network.moonlight.rememberedHosts.filter(\.paired).map(\.id))
+        let allowed = rememberedWifi.union(rememberedMoonlight)
+        var attentionIds: Set<String> = []
+        for row in network.hub.connectionsWithoutLatency {
+            let notice = noticeOf(row)
+            if allowed.contains(row.id), row.live == .stale || row.live == .unstable || notice != nil {
+                attentionIds.insert(row.id)
+            }
+            if sessionIsUp(row.live) || (notice != nil && !row.boundSlotIds.isEmpty) {
+                switch sessionPhase(row.live, notice: notice) {
+                case .stoppedResponding, .failed:
+                    attentionIds.insert(row.id)
+                case .streaming, .reconnecting:
+                    break
+                }
+            }
+        }
+        return attentionIds.count
+    }
+
+    /// True once the low-power idle countdown completes; avoids observing per-second countdown ticks at root.
+    var lowPowerDue: Bool {
+        lowPower.state.due
+    }
+
     /// All live, reconnecting, and bound-failed sessions across every PC,
     /// sorted worst-first (problems before healthy), then highest active pads,
     /// then by name. Drives multi-PC `SessionBar` (`S2`–`S8`) AND the `M-7`

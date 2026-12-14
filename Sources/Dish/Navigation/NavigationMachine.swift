@@ -19,8 +19,6 @@ enum Page: Hashable {
     case deviceName
     /// Controllers › a controller's own page, by its slot id.
     case controller(id: String)
-    /// Controllers › a controller › Configure binding, by its slot id.
-    case bindingEditor(id: String)
     /// Connections › a paired PC's page, by its connection id.
     case pcDetail(id: String)
     /// Settings › Setup & help › Help & FAQ.
@@ -183,6 +181,25 @@ func reduceNavigation(_ state: NavigationState, _ event: NavigationEvent) -> Nav
     case .closeSheet: sheetDropped(state)
     case let .pairingChanged(serverId): pairingChanged(state, serverId)
     case let .connectTo(id): connectedTo(state, id)
+    }
+}
+
+/// True when `event` would unwind, pop, or replace a dirty `ControllerPage` draft (`N-14`).
+func shouldBlockNavigation(from state: NavigationState, guardedControllerId: String?, event: NavigationEvent) -> Bool {
+    guard let id = guardedControllerId else { return false }
+    let route = Page.controller(id: id)
+    switch event {
+    case let .select(tab):
+        return state.tab == tab && state.path(of: tab).contains(route)
+    case let .show(page, tab):
+        return state.opened(in: tab) == route && page != route
+    case let .pathChanged(tab, path):
+        return state.path(of: tab).contains(route) && !path.contains(route)
+    case .pop:
+        return state.path(of: state.tab).last == route
+    case .push, .openSetup, .setupEnded, .openPlay, .closePlay, .dim, .wake,
+         .coverDismissed, .openSheet, .closeSheet, .pairingChanged, .connectTo:
+        return false
     }
 }
 

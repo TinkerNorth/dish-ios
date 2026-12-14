@@ -9,9 +9,10 @@ import SwiftUI
 /// drops the PC and pops the page.
 struct PcActions {
     let act: @MainActor (PcAction) -> Void
+    let open: @MainActor (Page) -> Void
     let forget: @MainActor () -> Void
 
-    @MainActor static let preview = PcActions(act: { _ in }, forget: {})
+    @MainActor static let preview = PcActions(act: { _ in }, open: { _ in }, forget: {})
 }
 
 /// Connections › a paired PC (D2, D-69, D-70, D-75): unified Satellite + Moonlight
@@ -26,8 +27,12 @@ struct PcDetailPage: View {
     var body: some View {
         PcDetailPageBody(
             state: pcDetailPageState(connections: model.connectionsFacts, controllers: model.controllersFacts.controllers, id: id),
-            actions: PcActions(act: act, forget: forget)
+            actions: PcActions(act: act, open: openPage, forget: forget)
         )
+    }
+
+    private func openPage(_ page: Page) {
+        navigation.send(.push(page))
     }
 
     private func act(_ action: PcAction) {
@@ -98,10 +103,7 @@ private struct PcSections: View {
                 Text(empty).font(DishFont.detail).foregroundStyle(DishTheme.muted)
             }
             ForEach(state.carrying.rows) { row in
-                LabeledContent(row.name) {
-                    Text(row.slot).font(DishFont.monoDetail).foregroundStyle(DishTheme.muted)
-                }
-                .foregroundStyle(DishTheme.onSurface)
+                carriedRow(row)
             }
             if let elsewhere = state.carrying.elsewhereNote {
                 Text(elsewhere).font(DishFont.detail).foregroundStyle(DishTheme.muted)
@@ -139,6 +141,19 @@ private struct PcSections: View {
             .modifier(ForgetDialog(state: state.forget, isPresented: $forgetAsked, forget: actions.forget))
         }
         .listRowBackground(DishTheme.surface)
+    }
+
+    private func carriedRow(_ row: CarriedControllerState) -> some View {
+        RowButton { actions.open(.controller(id: row.id)) } label: {
+            HStack(spacing: DishSpace.s3) {
+                Text(row.name).font(DishFont.body).foregroundStyle(DishTheme.onSurface)
+                Spacer()
+                Text(row.slot).font(DishFont.monoDetail).foregroundStyle(DishTheme.muted)
+                Image(systemName: DishSymbol.disclosure)
+                    .font(DishFont.detail)
+                    .foregroundStyle(DishTheme.muted)
+            }
+        }
     }
 
     private func askForget() {

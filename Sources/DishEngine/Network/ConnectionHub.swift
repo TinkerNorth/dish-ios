@@ -49,7 +49,17 @@ package final class ConnectionHub {
     ///   heartbeat drop and the retry;
     /// - no session: marked stale → `.stale`; heard → `.ready`; else `.saved`.
     package var connections: [ConnectionSummary] {
-        let rows = satelliteSummaries() + moonlightSummaries()
+        connections(includeLatency: true)
+    }
+
+    /// Structural snapshot omitting per-second latency updates so shell chrome
+    /// outside the session accessory does not re-evaluate on heartbeat ticks.
+    package var connectionsWithoutLatency: [ConnectionSummary] {
+        connections(includeLatency: false)
+    }
+
+    private func connections(includeLatency: Bool) -> [ConnectionSummary] {
+        let rows = satelliteSummaries(includeLatency: includeLatency) + moonlightSummaries(includeLatency: includeLatency)
         return rows.sorted { ($0.recordName, $0.id) < ($1.recordName, $1.id) }
     }
 
@@ -57,7 +67,7 @@ package final class ConnectionHub {
         connections.first { $0.id == id }
     }
 
-    private func satelliteSummaries() -> [ConnectionSummary] {
+    private func satelliteSummaries(includeLatency: Bool) -> [ConnectionSummary] {
         let pool = wifi.connections
         let remembered = Dictionary(wifi.remembered().map { ($0.id, $0) }) { first, _ in first }
         let discoveredIds = Set(wifi.discoveredServers.map(\.id))
@@ -73,7 +83,7 @@ package final class ConnectionHub {
                 address: server.ip,
                 udpPort: server.udpPort,
                 live: linkState(conn?.state, stale: staleIds.contains(id), heard: discoveredIds.contains(id)),
-                latencyMs: conn?.latencyOneWayMs,
+                latencyMs: includeLatency ? conn?.latencyOneWayMs : nil,
                 compat: conn?.protocolCompat ?? .unknown,
                 boundSlotIds: satelliteSlotIds(id, conn: conn),
                 maxControllers: capacity,
@@ -83,7 +93,7 @@ package final class ConnectionHub {
     }
 
     /// One row per Moonlight host in the pool or the records.
-    private func moonlightSummaries() -> [ConnectionSummary] {
+    private func moonlightSummaries(includeLatency: Bool) -> [ConnectionSummary] {
         guard let moonlight else { return [] }
         let records = Dictionary(moonlight.rememberedHosts.map { ($0.id, $0) }) { first, _ in first }
         let pool = moonlight.connections
@@ -95,7 +105,7 @@ package final class ConnectionHub {
             return MoonlightDesire.summary(
                 host: host,
                 phase: conn?.phase ?? .idle,
-                roundTripMs: conn?.controlRoundTripMs,
+                roundTripMs: includeLatency ? conn?.controlRoundTripMs : nil,
                 paired: records[id]?.paired ?? false,
                 verified: moonlight.verifiedHostIds.contains(id),
                 discovered: discoveredIds.contains(id),

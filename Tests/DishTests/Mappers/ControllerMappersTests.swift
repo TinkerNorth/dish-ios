@@ -109,74 +109,32 @@ final class ControllerMappersTests: XCTestCase {
         )
     }
 
-    // MARK: - Binding and the foot
+    // MARK: - Unified Binding, Pre-Selection, Destinations, Footer, and Foot
 
     func testABoundPadNamesItsPCWithItsMarkAndOffersUnbindAtTheFoot() throws {
-        let online = DestinationFact(name: "Living Room PC", health: .online)
-        let page = try XCTUnwrap(PadFixture.page(PadFixture.dualSense(destination: online)))
-        XCTAssertEqual(page.binding.title, "Binding")
-        XCTAssertEqual(page.binding.destinationTitle, "Destination")
-        XCTAssertEqual(page.binding.destination, .bound(pcName: "Living Room PC", mark: .dot(DishTheme.success)))
-        XCTAssertNil(page.binding.hint)
+        let living = PadFixture.pc("lr", "Living Room PC", state: .online(latencyMs: 4, controllers: 1))
+        let online = DestinationFact(id: "lr", name: "Living Room PC", health: .online)
+        let page = try XCTUnwrap(PadFixture.page(PadFixture.dualSense(destination: online), paired: [living]))
+        XCTAssertEqual(page.bindingTitle, "Binding")
+        XCTAssertEqual(page.destinationTitle, "Sends to")
         XCTAssertEqual(page.status.mark, .dot(DishTheme.success))
         XCTAssertEqual(page.unbind, PadFixture.unbind("pad"))
+        XCTAssertNil(page.footer, "clean bound state hides the draft footer")
+        XCTAssertFalse(page.shouldGuardLeave)
+        XCTAssertEqual(page.destinations.first?.selected, true)
     }
 
     func testAPadWhosePCIsLostWearsTheError() throws {
         let lost = DestinationFact(id: "lr", name: "Living Room PC", health: .lost)
         let page = try XCTUnwrap(PadFixture.page(PadFixture.dualSense(destination: lost)))
-        XCTAssertEqual(page.binding.destination, .bound(pcName: "Living Room PC", mark: .dot(DishTheme.error)))
         XCTAssertEqual(page.status.mark, .dot(DishTheme.error))
     }
 
-    /// A PC being reached for marks the card and the destination with the spinner.
-    func testAPCBeingReachedForSpinsOnTheCardAndTheDestination() throws {
+    /// A PC being reached for marks the card with the spinner.
+    func testAPCBeingReachedForSpinsOnTheCard() throws {
         let reaching = DestinationFact(id: "lr", name: "Living Room PC", health: .connecting)
         let page = try XCTUnwrap(PadFixture.page(PadFixture.dualSense(destination: reaching)))
         XCTAssertEqual(page.status.mark, .busy)
-        XCTAssertEqual(page.binding.destination, .bound(pcName: "Living Room PC", mark: .busy))
-    }
-
-    /// Unbound, the page says so and offers no Unbind; the destination row
-    /// opens the PCs whose link is up; with none up, Find a PC and the footer
-    /// says what to do on the Connections tab: connect one, or pair one when
-    /// none is paired.
-    func testAnUnboundPadPicksAmongTheActivePCsOrFindsOne() throws {
-        let living = PadFixture.pc("lr", "Living Room PC", state: .online(latencyMs: 4, controllers: 0))
-        let office = PadFixture.pc("office", "", state: .offline(lastSeen: nil))
-        let page = try XCTUnwrap(PadFixture.page(PadFixture.dualSense(), paired: [living, office]))
-        XCTAssertEqual(page.binding.destination, .unbound(note: "Not bound"))
-        XCTAssertEqual(
-            page.binding.picker,
-            .choices([BindChoice(id: "lr", name: "Living Room PC", current: false)]),
-            "a resting PC is not offered"
-        )
-        XCTAssertNil(page.binding.hint)
-        XCTAssertNil(page.unbind)
-        let resting = try XCTUnwrap(PadFixture.page(PadFixture.dualSense(), paired: [office]))
-        XCTAssertEqual(resting.binding.picker, .findPC("Find a PC"))
-        XCTAssertEqual(resting.binding.hint, "Connect a PC on the Connections tab to bind this controller.")
-        let alone = try XCTUnwrap(PadFixture.page(PadFixture.dualSense()))
-        XCTAssertEqual(alone.binding.picker, .findPC("Find a PC"))
-        XCTAssertEqual(alone.binding.hint, "Pair a PC on the Connections tab to bind this controller.")
-    }
-
-    /// Bound, the destination row still opens the active PCs, the current
-    /// one checked, so the pad can be sent elsewhere from here.
-    func testABoundPadCanBeSentToAnotherActivePCFromItsPage() throws {
-        let living = PadFixture.pc("lr", "Living Room PC", state: .online(latencyMs: 4, controllers: 1))
-        let den = PadFixture.pc("den", "Den PC", state: .unsteady(latencyMs: 40, controllers: 0))
-        let bound = DestinationFact(id: "lr", name: "Living Room PC", health: .online)
-        let page = try XCTUnwrap(PadFixture.page(PadFixture.dualSense(destination: bound), paired: [living, den]))
-        XCTAssertEqual(page.binding.picker, .choices([
-            BindChoice(id: "lr", name: "Living Room PC", current: true),
-            BindChoice(id: "den", name: "Den PC", current: false)
-        ]))
-        XCTAssertNil(page.binding.hint)
-        let lost = DestinationFact(id: "lr", name: "Living Room PC", health: .lost)
-        let alone = try XCTUnwrap(PadFixture.page(PadFixture.dualSense(destination: lost)))
-        XCTAssertEqual(alone.binding.picker, .findPC("Find a PC"), "nothing up to send the pad to")
-        XCTAssertNil(alone.binding.hint, "the pad is bound; the footer speaks to an unbound one")
     }
 
     func testTheOnScreenControllerOffersUnbindOnceBound() throws {

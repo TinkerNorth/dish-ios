@@ -29,6 +29,14 @@ struct SlotMeterState: Equatable {
     var usesPips: Bool {
         clampedMax <= 4
     }
+
+    var yoursFraction: Double {
+        Double(clampedYours) / Double(clampedMax)
+    }
+
+    var elsewhereFraction: Double {
+        Double(clampedElsewhere) / Double(clampedMax)
+    }
 }
 
 struct SlotMeterView: View {
@@ -61,28 +69,14 @@ struct SlotMeterView: View {
     }
 
     private var proportionalBar: some View {
-        GeometryReader { proxy in
-            let totalWidth = proxy.size.width
-            let total = CGFloat(state.clampedMax)
-            let yoursWidth = totalWidth * CGFloat(state.clampedYours) / total
-            let elsewhereWidth = totalWidth * CGFloat(state.clampedElsewhere) / total
-            ZStack(alignment: .leading) {
-                RoundedRectangle(cornerRadius: DishSize.slotMeterCorner, style: .continuous)
-                    .fill(DishTheme.surfaceDim)
-                HStack(spacing: 0) {
-                    if yoursWidth > 0 {
-                        Rectangle()
-                            .fill(DishTheme.primary)
-                            .frame(width: yoursWidth)
-                    }
-                    if elsewhereWidth > 0 {
-                        Rectangle()
-                            .fill(DishTheme.mutedStrong)
-                            .frame(width: elsewhereWidth)
-                    }
-                }
-                .clipShape(RoundedRectangle(cornerRadius: DishSize.slotMeterCorner, style: .continuous))
+        ZStack(alignment: .leading) {
+            RoundedRectangle(cornerRadius: DishSize.slotMeterCorner, style: .continuous)
+                .fill(DishTheme.surfaceDim)
+            SlotBarLayout(yoursFraction: state.yoursFraction, elsewhereFraction: state.elsewhereFraction) {
+                Rectangle().fill(DishTheme.primary)
+                Rectangle().fill(DishTheme.mutedStrong)
             }
+            .clipShape(RoundedRectangle(cornerRadius: DishSize.slotMeterCorner, style: .continuous))
         }
         .frame(height: DishSize.slotMeterHeight)
     }
@@ -95,5 +89,28 @@ struct SlotMeterView: View {
             return DishTheme.mutedStrong
         }
         return DishTheme.surfaceDim
+    }
+}
+
+private struct SlotBarLayout: Layout {
+    let yoursFraction: Double
+    let elsewhereFraction: Double
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        CGSize(width: proposal.width ?? 0, height: DishSize.slotMeterHeight)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard subviews.count == 2 else { return }
+        let yoursWidth = bounds.width * CGFloat(yoursFraction)
+        let elsewhereWidth = bounds.width * CGFloat(elsewhereFraction)
+        subviews[0].place(
+            at: bounds.origin,
+            proposal: ProposedViewSize(width: yoursWidth, height: bounds.height)
+        )
+        subviews[1].place(
+            at: CGPoint(x: bounds.minX + yoursWidth, y: bounds.minY),
+            proposal: ProposedViewSize(width: elsewhereWidth, height: bounds.height)
+        )
     }
 }

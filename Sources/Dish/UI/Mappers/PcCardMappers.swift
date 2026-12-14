@@ -114,18 +114,18 @@ func pcSlotMeter(_ connection: ConnectionFact, words: L10n = .app) -> SlotMeterS
     )
 }
 
-private struct PcStatusSummary {
+struct PcStatusSummary {
     let mark: StatusMark
     let text: String
     let color: Color
     let fix: PcCardFix?
 }
 
-private func pcCardStatus(
+func pcCardStatus(
     _ connection: ConnectionFact,
     now: Date,
     paired: Bool,
-    words: L10n
+    words: L10n = .app
 ) -> PcStatusSummary {
     if let notice = connection.notice {
         let text = connectionFailureText(notice, name: connectionTitle(connection), words: words)

@@ -36,6 +36,8 @@ default"; `Tests/PARITY.md` lists the difference).
 | `DishTheme.background` | `0x060818` | `0xF2F4F8` | A page's ground (`--tn-ink`) |
 | `DishTheme.surface` | `0x0C1027` | `0xFFFFFF` | Cards, list rows and grouped sections (`--tn-night`) |
 | `DishTheme.surfaceDim` | `0x131A3A` | `0xE7ECF6` | The glyph tile behind a row's symbol and PIN wells (`--tn-deep`) |
+| `DishTheme.surfaceFloating` | `0x131A3A` | `0xFFFFFF` | Elevated floating chrome, toasts and pinned draft bars (`D-82`) |
+| `DishTheme.floatingShadow` | `0x000000` @ 32 % | `0x0C1430` @ 16 % | Floating shadow (`x: 0, y: 6, blur: 16`, `DishShadow.floating`, `D-82`) |
 | `DishTheme.primary` | `0x4FE3FF` | `0x0D748E` | The accent (`--tn-signal`) |
 | `DishTheme.primaryDark` | `0x2C93AD` | `0x0A5E73` | Pressed and strong accent (`--tn-signal-dim`) |
 | `DishTheme.pressWash` | ink @ 12 % | ink @ 12 % | The wash over a control's own surface while the finger is down |
@@ -187,6 +189,11 @@ Points. Every size a kit component sets is one of these names.
 | `DishSize.sessionMultiMaxHeightCompact` | 110 | Max scroll height for expanded multi-PC session list in `CompactHeight` |
 | `DishSize.sessionMultiMaxHeight` | 240 | Max scroll height for expanded multi-PC session list in standard height |
 | `DishSize.bannerCorner` | 10 | Corner radius for banners, callouts and toasts (`DishRadius.tile`) |
+| `DishSize.floatingCorner` | 24 | Corner radius for floating bottom chrome (`DishRadius.floating`, D-82) |
+| `DishSize.floatingBarMaxWidth` | 520 | Maximum width for centered floating bottom chrome (`DishLayout.floatingBarMaxWidth`, D-82) |
+| `DishSize.selectionCorner` | 12 | Corner radius for full-width clickable selection cards (D-82) |
+| `DishSize.selectionStroke` | 1.5 | Accent border width for a selected destination or emulation row (D-82) |
+| `DishSize.chipCorner` | 6 | Corner radius for flat capability preview chips (`DishRadius.chip`, D-82) |
 | `DishSize.padStickRegular` | 200 | A stick's base on an iPad on its side |
 | `DishSize.padStickThumbRegular` | 92 | A stick's thumb on an iPad on its side |
 | `DishSize.padClickStickRegular` | 140 | The click stick on an iPad on its side |

@@ -70,8 +70,32 @@ extension L10n {
         catalog.text("Back buttons")
     }
 
-    var capabilitiesSection: String {
-        catalog.text("Capabilities")
+    var whatReachesYourGame: String {
+        catalog.text("What reaches your game")
+    }
+
+    var thisController: String {
+        catalog.text("This controller")
+    }
+
+    var offInSettings: String {
+        catalog.text("Off in Settings")
+    }
+
+    var moonlight: String {
+        catalog.text("Moonlight")
+    }
+
+    var noFreeSlots: String {
+        catalog.text("No free slots")
+    }
+
+    var pairBeforeBinding: String {
+        catalog.text("Pair this PC before binding.")
+    }
+
+    var addAPC: String {
+        catalog.text("Add a PC")
     }
 
     var capabilityActive: String {

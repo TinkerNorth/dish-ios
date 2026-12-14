@@ -41,7 +41,6 @@ struct HomePage: View {
             state: homePageState(
                 controllers: model.controllersFacts,
                 connections: model.connectionsFacts,
-                pads: model.diagnosticsFacts.snapshot.pads,
                 settingsURL: settingsURL,
                 window: window
             ),
@@ -112,7 +111,7 @@ struct HomePageBody: View {
     var body: some View {
         let twoColumns = homeResolvedTwoColumns(measuredWidth: measuredWidth, fallback: state.twoColumns, pageInset: state.pageInset)
         ScrollView {
-            VStack(alignment: .leading, spacing: DishSpace.s12) {
+            LazyVStack(alignment: .leading, spacing: DishSpace.cardGap) {
                 if let banner = state.networkBanner {
                     ErrorBanner(tone: banner.tone, title: banner.title, detail: banner.detail)
                 }
@@ -129,8 +128,11 @@ struct HomePageBody: View {
                 if twoColumns {
                     twoColumnGrid
                 } else {
-                    controllersColumn
-                    pcsColumn
+                    SectionEyebrow(title: state.controllersTitle, color: DishTheme.muted)
+                    controllerSectionItems
+                    SectionEyebrow(title: state.pcsTitle, color: DishTheme.muted)
+                        .padding(.top, DishSpace.s8)
+                    pcSectionItems
                 }
             }
             .padding(state.pageInset)
@@ -172,36 +174,44 @@ struct HomePageBody: View {
     }
 
     private var controllersColumn: some View {
-        VStack(alignment: .leading, spacing: DishSpace.cardGap) {
+        LazyVStack(alignment: .leading, spacing: DishSpace.cardGap) {
             SectionEyebrow(title: state.controllersTitle, color: DishTheme.muted)
-            if let empty = state.emptyControllers {
-                EmptyControllerCardView(state: empty, add: actions.addController)
-            } else {
-                ForEach(state.controllerCards) { card in
-                    ControllerCardView(state: card, open: actions.open, act: actions.actController)
-                }
-            }
-            if let adapter = state.adapter {
-                AdapterNoteRow(state: adapter, more: actions.openAdapter)
-                    .padding(DishSpace.cardInset)
-                    .background(RoundedRectangle(cornerRadius: DishSize.cardCorner, style: .continuous).fill(DishTheme.surface))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: DishSize.cardCorner, style: .continuous)
-                            .strokeBorder(DishTheme.cardStroke, lineWidth: DishSize.cardHairline)
-                    )
-            }
+            controllerSectionItems
         }
     }
 
     private var pcsColumn: some View {
-        VStack(alignment: .leading, spacing: DishSpace.cardGap) {
+        LazyVStack(alignment: .leading, spacing: DishSpace.cardGap) {
             SectionEyebrow(title: state.pcsTitle, color: DishTheme.muted)
-            if let empty = state.emptyPCs {
-                EmptyPcCardView(state: empty, add: actions.addPC)
-            } else {
-                ForEach(state.pcCards) { card in
-                    PcCardView(state: card, open: actions.open, act: actions.actPC)
-                }
+            pcSectionItems
+        }
+    }
+
+    @ViewBuilder private var controllerSectionItems: some View {
+        if let empty = state.emptyControllers {
+            EmptyControllerCardView(state: empty, add: actions.addController)
+        } else {
+            ForEach(state.controllerCards) { card in
+                ControllerCardView(state: card, open: actions.open, act: actions.actController)
+            }
+        }
+        if let adapter = state.adapter {
+            AdapterNoteRow(state: adapter, more: actions.openAdapter)
+                .padding(DishSpace.cardInset)
+                .background(RoundedRectangle(cornerRadius: DishSize.cardCorner, style: .continuous).fill(DishTheme.surface))
+                .overlay(
+                    RoundedRectangle(cornerRadius: DishSize.cardCorner, style: .continuous)
+                        .strokeBorder(DishTheme.cardStroke, lineWidth: DishSize.cardHairline)
+                )
+        }
+    }
+
+    @ViewBuilder private var pcSectionItems: some View {
+        if let empty = state.emptyPCs {
+            EmptyPcCardView(state: empty, add: actions.addPC)
+        } else {
+            ForEach(state.pcCards) { card in
+                PcCardView(state: card, open: actions.open, act: actions.actPC)
             }
         }
     }

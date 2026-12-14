@@ -251,6 +251,11 @@ final class ShellMappersTests: XCTestCase {
     func testTheMoonlightHostsPageIsTitledAsItsConnectionsRow() {
         XCTAssertEqual(pageTitle(.moonlightHosts), "Moonlight hosts")
     }
+
+    func testShellTabItemsApplyBadgeSolelyToConnectionsTabWithoutVolatileSessionReads() {
+        XCTAssertEqual(shellTabItems(connectionsBadge: 0).map(\.badgeCount), [0, 0, 0, 0])
+        XCTAssertEqual(shellTabItems(connectionsBadge: 2).map(\.badgeCount), [0, 0, 2, 0])
+    }
 }
 
 /// The shell on a regular width (an iPad): which tabs split into a list and

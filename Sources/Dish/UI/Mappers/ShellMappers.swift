@@ -82,6 +82,19 @@ func tabItems(sessions: [SessionFact], paired: [ConnectionFact], words: L10n = .
     }
 }
 
+/// Tab bar items keyed solely by precomputed `connectionsBadge` so `ShellView`'s
+/// root `TabView` avoids observing volatile session latency fields while scrolling.
+func shellTabItems(connectionsBadge: Int, words: L10n = .app) -> [TabItemState] {
+    Tab.allCases.map { tab in
+        TabItemState(
+            tab: tab,
+            title: tabTitle(tab, words: words),
+            symbol: tabSymbol(tab),
+            badge: tab == .connections && connectionsBadge > 0 ? connectionsBadge : nil
+        )
+    }
+}
+
 func tabTitle(_ tab: Tab, words: L10n = .app) -> String {
     switch tab {
     case .home: words.home
@@ -97,7 +110,6 @@ func pageTitle(_ page: Page, words: L10n = .app) -> String {
     switch page {
     case .deviceName: words.nameOnYourPC
     case .controller: words.controller
-    case .bindingEditor: words.configureBinding
     case .pcDetail: words.pc
     case .help: words.helpAndFaq
     case .licenses: words.openSourceLicenses

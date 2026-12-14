@@ -17,7 +17,7 @@ struct ControllerCardView: View {
             cardHeader
             statusRow
             if let facts = state.facts {
-                ControllerFactsStrip(facts: facts)
+                cardFacts(facts)
             }
             if state.hasActionBar {
                 actionBar
@@ -54,6 +54,19 @@ struct ControllerCardView: View {
             .buttonStyle(.card)
         } else {
             headerContent(showsDisclosure: false)
+        }
+    }
+
+    @ViewBuilder
+    private func cardFacts(_ facts: ControllerCardFacts) -> some View {
+        if let page = state.page {
+            Button { open(page) } label: {
+                ControllerFactsStrip(facts: facts)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.card)
+        } else {
+            ControllerFactsStrip(facts: facts)
         }
     }
 
@@ -162,7 +175,7 @@ struct ControllerCardView: View {
     @ViewBuilder
     private func actionControls(compactConfigure: Bool) -> some View {
         if let primary = state.primaryAction {
-            Button { act(primary.action) } label: {
+            Button { trigger(primary.action) } label: {
                 Label(primary.title, systemImage: primary.symbol)
             }
             .buttonStyle(DishCardActionStyle(emphasis: primary.emphasis))
@@ -180,6 +193,13 @@ struct ControllerCardView: View {
                 }
                 .buttonStyle(DishCardActionStyle(emphasis: .tonal))
             }
+        }
+    }
+
+    private func trigger(_ action: ControllerCardButtonAction) {
+        switch action {
+        case let .perform(controllerAction): act(controllerAction)
+        case let .open(page): open(page)
         }
     }
 }

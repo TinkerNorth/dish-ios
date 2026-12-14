@@ -241,4 +241,68 @@ final class NavigationStoreTests: XCTestCase {
         store.send(.openSetup(.addController))
         XCTAssertEqual(reach.learned, [.supportDish, .dim, .addController])
     }
+
+    func testShouldBlockNavigationCoversSameTabReselectSplitSwitchAndPopForDirtyController() {
+        let dirtyRoute = Page.controller(id: "a")
+        var state = NavigationState(tab: .controllers, paths: [.controllers: [dirtyRoute]])
+
+        XCTAssertTrue(shouldBlockNavigation(from: state, guardedControllerId: "a", event: .select(.controllers)))
+        XCTAssertFalse(shouldBlockNavigation(from: state, guardedControllerId: "a", event: .select(.home)))
+        XCTAssertTrue(shouldBlockNavigation(from: state, guardedControllerId: "a", event: .show(.controller(id: "b"), in: .controllers)))
+        XCTAssertFalse(shouldBlockNavigation(from: state, guardedControllerId: "a", event: .show(.controller(id: "a"), in: .controllers)))
+        XCTAssertTrue(shouldBlockNavigation(from: state, guardedControllerId: "a", event: .pathChanged(.controllers, [])))
+        XCTAssertTrue(shouldBlockNavigation(from: state, guardedControllerId: "a", event: .pop))
+        XCTAssertFalse(shouldBlockNavigation(from: state, guardedControllerId: "a", event: .push(.deadZones(id: "a"))))
+        XCTAssertFalse(shouldBlockNavigation(from: state, guardedControllerId: "a", event: .openSheet(.addByAddress)))
+        XCTAssertFalse(shouldBlockNavigation(from: state, guardedControllerId: "a", event: .openPlay(.gamepad)))
+
+        state.paths[.controllers] = [dirtyRoute, .deadZones(id: "a")]
+        XCTAssertTrue(shouldBlockNavigation(from: state, guardedControllerId: "a", event: .select(.controllers)))
+        XCTAssertTrue(shouldBlockNavigation(from: state, guardedControllerId: "a", event: .show(.controller(id: "b"), in: .controllers)))
+        XCTAssertFalse(shouldBlockNavigation(from: state, guardedControllerId: "a", event: .pop))
+        XCTAssertFalse(shouldBlockNavigation(from: state, guardedControllerId: nil, event: .select(.controllers)))
+    }
+
+    func testDirtyControllerDraftGuardsActiveTabReselectAndIPadSplitSwitching() throws {
+        let store = try store(completedOnboarding())
+        store.send(.select(.controllers))
+        store.send(.show(.controller(id: "a"), in: .controllers))
+        store.setControllerDirty("a", isDirty: true)
+
+        store.send(.select(.controllers))
+        XCTAssertEqual(store.pendingNavigation, .select(.controllers))
+        XCTAssertEqual(store.state.path(of: .controllers), [.controller(id: "a")])
+
+        store.keepEditing()
+        XCTAssertNil(store.pendingNavigation)
+        XCTAssertEqual(store.dirtyControllerId, "a")
+
+        store.send(.show(.controller(id: "b"), in: .controllers))
+        XCTAssertEqual(store.pendingNavigation, .show(.controller(id: "b"), in: .controllers))
+        XCTAssertEqual(store.state.path(of: .controllers), [.controller(id: "a")])
+
+        store.confirmDiscardAndProceed()
+        XCTAssertNil(store.pendingNavigation)
+        XCTAssertNil(store.dirtyControllerId)
+        XCTAssertEqual(store.state.path(of: .controllers), [.controller(id: "b")])
+
+        store.setControllerDirty("b", isDirty: true)
+        store.setControllerDirty("b", isDirty: false)
+        store.send(.select(.controllers))
+        XCTAssertNil(store.pendingNavigation)
+        XCTAssertEqual(store.state.path(of: .controllers), [])
+    }
+
+    func testSwitchingToAnotherTabDoesNotBlockAndPreservesDirtyControllerStack() throws {
+        let store = try store(completedOnboarding())
+        store.send(.select(.controllers))
+        store.send(.show(.controller(id: "a"), in: .controllers))
+        store.setControllerDirty("a", isDirty: true)
+
+        store.send(.select(.connections))
+        XCTAssertNil(store.pendingNavigation)
+        XCTAssertEqual(store.state.tab, .connections)
+        XCTAssertEqual(store.state.path(of: .controllers), [.controller(id: "a")])
+        XCTAssertEqual(store.dirtyControllerId, "a")
+    }
 }
