@@ -28,8 +28,6 @@ package enum ShownPage: Hashable {
     case controller
     /// The Add a PC by address / Custom connection sheet words only its own attempt's failure.
     case addByAddress
-    /// Browses for Moonlight hosts as it opens, and ends a pairing it leaves behind.
-    case moonlightHosts
 }
 
 /// The pages' lifecycle intents.
@@ -65,9 +63,6 @@ package extension AppModel {
         case .addByAddress:
             clearAddedByAddressNotice()
             return nil
-        case .moonlightHosts:
-            scanMoonlightHosts()
-            return nil
         }
     }
 
@@ -80,13 +75,11 @@ package extension AppModel {
             syncClockRunning()
             dimDrift.stop()
         case .addByAddress:
-            clearCustomConnectionCompletion()
+            cancelCustomConnection()
         case .play, .setupPickPC, .support:
             break
         case .diagnostics, .controller:
             syncDiagnosticsRunning()
-        case .moonlightHosts:
-            leftMoonlightHosts()
         }
         syncContinuousDiscovery()
     }

@@ -82,6 +82,7 @@ struct ForwardedFeaturesSection: View {
 struct SteamControllersSection: View {
     let state: SteamControllersSectionState
     let set: @MainActor (Bool) -> Void
+    let open: @MainActor (URL?) -> Void
 
     var body: some View {
         Section {
@@ -91,6 +92,13 @@ struct SteamControllersSection: View {
                     Text(state.line.text).font(DishFont.detail).foregroundStyle(state.line.color)
                 }
             }
+            if let recoveryTitle = state.recoveryTitle {
+                RowButton(action: openRecovery) {
+                    Text(recoveryTitle)
+                        .font(DishFont.body)
+                        .foregroundStyle(DishTheme.primary)
+                }
+            }
         } header: {
             SectionEyebrow(title: state.title, color: DishTheme.muted)
         } footer: {
@@ -98,6 +106,10 @@ struct SteamControllersSection: View {
         }
         .foregroundStyle(DishTheme.onSurface)
         .listRowBackground(DishTheme.surface)
+    }
+
+    private func openRecovery() {
+        open(state.settingsURL)
     }
 }
 

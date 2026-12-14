@@ -54,6 +54,53 @@ struct InputStep: View {
     }
 }
 
+/// D-84: Bluetooth controller guidance step reached when picking "Bluetooth controller"
+/// on `InputStep`; waits for a paired Bluetooth `GCController` and offers `Open Settings`.
+struct BluetoothPairingStep: View {
+    let state: BluetoothPairingStepState
+
+    @Environment(AppModel.self) private var model
+    @Environment(\.openURL) private var openURL
+    @Environment(\.settingsURL) private var settingsURL
+
+    var body: some View {
+        List {
+            SetupHeading(title: state.title, detail: state.body)
+            if let found = state.found {
+                Section {
+                    ForEach(found.pads) { pad in
+                        SetupPadRowView(row: pad, pick: model.pickSetupInput)
+                    }
+                } header: {
+                    SectionEyebrow(title: found.title, color: DishTheme.primary)
+                }
+                .listRowBackground(DishTheme.surface)
+            }
+            Section {
+                HStack(spacing: DishSpace.s6) {
+                    ProgressView()
+                    Text(state.waitingTitle)
+                        .font(DishFont.body)
+                        .foregroundStyle(DishTheme.muted)
+                }
+            } footer: {
+                Text(state.footnote)
+                    .font(DishFont.detail)
+            }
+            .listRowBackground(DishTheme.surface)
+        }
+        .listStyle(.insetGrouped)
+        .safeAreaInset(edge: .bottom) {
+            SetupBottomBar(title: state.openSettingsTitle, action: openSettings)
+        }
+    }
+
+    private func openSettings() {
+        guard let settingsURL else { return }
+        openURL(settingsURL)
+    }
+}
+
 private struct SetupPadRowView: View {
     let row: SetupPadRow
     let pick: (InputKind) -> Void
@@ -65,7 +112,6 @@ private struct SetupPadRowView: View {
             Spacer(minLength: DishSpace.s4)
             Button(row.use, action: use)
                 .buttonStyle(.borderedProminent)
-                .buttonBorderShape(.capsule)
         }
     }
 

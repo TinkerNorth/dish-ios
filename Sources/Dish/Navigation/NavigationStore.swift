@@ -54,6 +54,7 @@ final class NavigationStore {
     @ObservationIgnored private let endPlay: () -> Void
     @ObservationIgnored private let beginPairing: (String) -> Void
     @ObservationIgnored private let cancelPairing: (String) -> Void
+    @ObservationIgnored private let cancelCustomConnection: () -> Void
     @ObservationIgnored private let connect: (String) -> Void
     @ObservationIgnored private let learned: (Hint) -> Void
 
@@ -67,6 +68,7 @@ final class NavigationStore {
         endPlay: @escaping () -> Void = {},
         beginPairing: @escaping (String) -> Void = { _ in },
         cancelPairing: @escaping (String) -> Void = { _ in },
+        cancelCustomConnection: @escaping () -> Void = {},
         connect: @escaping (String) -> Void = { _ in },
         learned: @escaping (Hint) -> Void = { _ in }
     ) {
@@ -77,6 +79,7 @@ final class NavigationStore {
         self.endPlay = endPlay
         self.beginPairing = beginPairing
         self.cancelPairing = cancelPairing
+        self.cancelCustomConnection = cancelCustomConnection
         self.connect = connect
         self.learned = learned
         let firstRun = !onboarding.state.welcomeCompleted
@@ -182,6 +185,7 @@ final class NavigationStore {
         case .endPlay: endPlay()
         case let .beginPairing(serverId): beginPairing(serverId)
         case let .cancelPairing(serverId): cancelPairing(serverId)
+        case .cancelCustomConnection: cancelCustomConnection()
         case let .connect(id): connect(id)
         }
     }

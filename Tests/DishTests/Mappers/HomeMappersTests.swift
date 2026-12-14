@@ -81,29 +81,6 @@ final class HomeMappersTests: XCTestCase {
         XCTAssertEqual(cellular.networkBanner?.title, "On cellular")
     }
 
-    private func sampleSatellite(
-        id: String,
-        name: String,
-        protocolVersion: Int,
-        maxControllers: Int = 16,
-        otherSlots: Int = 0,
-        denyReason: String? = nil,
-        mouseControlGranted: Bool
-    ) -> ConnectionFact {
-        ConnectionFact(
-            id: id,
-            name: name,
-            address: "192.168.1.24",
-            kind: .satellite,
-            state: .online(latencyMs: 3, controllers: 0),
-            protocolVersion: protocolVersion,
-            maxControllers: maxControllers,
-            otherSlots: otherSlots,
-            mouseControlGranted: mouseControlGranted,
-            mouseControlDenyReason: denyReason
-        )
-    }
-
     func testPcCardHandlesProtocolV5ZeroPadMouseAndSixteenSlots() {
         let now = Date(timeIntervalSince1970: 1_800_000_000)
         let v5Ready = sampleSatellite(id: "lr", name: "Living Room PC", protocolVersion: 5, otherSlots: 2, mouseControlGranted: true)
@@ -200,8 +177,13 @@ final class HomeMappersTests: XCTestCase {
         )
         XCTAssertFalse(state.scanning, "settled non-empty Home keeps scanning loader quiet")
         XCTAssertNil(state.emptyPCs)
+        XCTAssertEqual(state.pcsTitle, "PCs")
         XCTAssertEqual(state.manageConnectionsTitle, "Manage connections")
-        XCTAssertEqual(state.customConnectionTitle, "Custom connection")
+        XCTAssertEqual(
+            state.connectionsMenu,
+            HomeConnectionsMenuState(manageTitle: "Manage connections", customTitle: "Custom connection")
+        )
+        XCTAssertNil(state.addControllerTitle, "toolbar Add a controller hides when EmptyControllerCard already offers it")
         XCTAssertEqual(state.pcCards.map(\.id), ["sat-paired", "sat-found", "moonlight:192.168.1.50"])
         XCTAssertEqual(state.pcCards[1].statusText, "Found")
         XCTAssertEqual(state.pcCards[1].actionsBar.first?.action, .pair(serverId: "sat-found"))
@@ -272,6 +254,40 @@ final class HomeMappersTests: XCTestCase {
         XCTAssertEqual(denied.emptyPCs?.customTitle, "Custom connection")
     }
 
+    func testEmptyHomeHidesManageConnectionsAndToolbarMenuAndPopulatedControllersRestoreToolbarButton() {
+        let fullyEmpty = homePageState(
+            controllers: ControllersFacts(controllers: [], apply: nil, port: .usbC),
+            connections: ConnectionsFacts(
+                paired: [],
+                found: [],
+                scanning: false,
+                localNetwork: .allowed,
+                localNetworkPrimed: true,
+                now: .distantPast
+            )
+        )
+        XCTAssertEqual(fullyEmpty.pcsTitle, "PCs")
+        XCTAssertNil(fullyEmpty.manageConnectionsTitle, "0-PC Home hides Manage connections link")
+        XCTAssertNil(fullyEmpty.connectionsMenu, "0-PC Home omits duplicate + menu")
+        XCTAssertNil(fullyEmpty.addControllerTitle, "0-controller Home omits duplicate toolbar button")
+
+        let pad = ControllerFact(id: "ds", name: "DualSense", link: .usbC, batteryPercent: 80, destination: nil)
+        let withControllerOnly = homePageState(
+            controllers: ControllersFacts(controllers: [pad], apply: nil, port: .usbC),
+            connections: ConnectionsFacts(
+                paired: [],
+                found: [],
+                scanning: false,
+                localNetwork: .allowed,
+                localNetworkPrimed: true,
+                now: .distantPast
+            )
+        )
+        XCTAssertEqual(withControllerOnly.addControllerTitle, "Add a controller")
+        XCTAssertNil(withControllerOnly.manageConnectionsTitle)
+        XCTAssertNil(withControllerOnly.connectionsMenu)
+    }
+
     func testPlaySurfaceCardsKeepOneTapPlayActionPlusUnifiedTuneDestination() {
         let onScreen = ControllerFact(
             id: onScreenSlotId,
@@ -310,4 +326,27 @@ final class HomeMappersTests: XCTestCase {
         XCTAssertEqual(bar.yoursFraction, 3.0 / 16.0, accuracy: 0.001)
         XCTAssertEqual(bar.elsewhereFraction, 5.0 / 16.0, accuracy: 0.001)
     }
+}
+
+private func sampleSatellite(
+    id: String,
+    name: String,
+    protocolVersion: Int,
+    maxControllers: Int = 16,
+    otherSlots: Int = 0,
+    denyReason: String? = nil,
+    mouseControlGranted: Bool
+) -> ConnectionFact {
+    ConnectionFact(
+        id: id,
+        name: name,
+        address: "192.168.1.24",
+        kind: .satellite,
+        state: .online(latencyMs: 3, controllers: 0),
+        protocolVersion: protocolVersion,
+        maxControllers: maxControllers,
+        otherSlots: otherSlots,
+        mouseControlGranted: mouseControlGranted,
+        mouseControlDenyReason: denyReason
+    )
 }

@@ -284,4 +284,29 @@ final class AppModelMoonlightTests: XCTestCase {
         XCTAssertEqual(model.lastMoonlightEvent, .appCloseRequested(host))
         XCTAssertEqual(gateway.count(.secure, "/cancel"), 1, "closing the app is the one way to take it down")
     }
+
+    func testCancelOrDismissCustomMoonlightStopsSpinnerAndNeverPopsPairSheetLate() async {
+        let hold = gateway.holdPlain("/serverinfo")
+        model.pageAppeared(.addByAddress)
+        XCTAssertTrue(model.connectCustomMoonlight("10.0.0.99"))
+        XCTAssertTrue(model.addingCustomMoonlight)
+        let asked = await waitUntil { hold.asked }
+        XCTAssertTrue(asked)
+
+        model.cancelCustomConnection()
+        model.pageDisappeared(.addByAddress)
+        XCTAssertFalse(model.addingCustomMoonlight)
+        XCTAssertNil(model.customMoonlightTask)
+        XCTAssertNil(model.customMoonlightErrorAddress)
+
+        hold.answer(.init(status: 200, body: MoonlightManagerTestCase.unpairedInfo.replacingOccurrences(of: "abc", with: "late-host")))
+        await moonlight.awaitQuiet()
+        await Task.yield()
+
+        XCTAssertFalse(model.addingCustomMoonlight)
+        XCTAssertNil(model.activePairingSheetId, "cancelled probe must never pop PairSheet late")
+        XCTAssertNil(model.moonlightPairingTargetId)
+        XCTAssertFalse(model.customMoonlightCompleted)
+        XCTAssertNil(model.customMoonlightErrorAddress)
+    }
 }

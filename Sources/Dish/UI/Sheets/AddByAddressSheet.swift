@@ -34,7 +34,7 @@ struct AddByAddressSheet: View {
         )
         .onAppear { model.pageAppeared(.addByAddress) }
         .onDisappear { model.pageDisappeared(.addByAddress) }
-        .onChange(of: transport) { _, _ in clearRejection() }
+        .onChange(of: transport) { _, _ in switchTransport() }
         .onChange(of: draft) { _, _ in clearRejection() }
         .onChange(of: udpPortDraft) { _, _ in clearRejection() }
         .onChange(of: state.completed) { _, completed in dismissIfCompleted(completed) }
@@ -48,6 +48,11 @@ struct AddByAddressSheet: View {
         rejected = !accepted
     }
 
+    private func switchTransport() {
+        rejected = false
+        model.cancelCustomConnection()
+    }
+
     private func clearRejection() {
         rejected = false
     }
@@ -59,6 +64,7 @@ struct AddByAddressSheet: View {
     }
 
     private func cancel() {
+        model.cancelCustomConnection()
         navigation.send(.closeSheet)
     }
 }

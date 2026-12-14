@@ -27,7 +27,7 @@ enum ChipTone: Equatable {
     }
 }
 
-/// A small tracked capsule beside a row's title or a section's eyebrow:
+/// A small tracked badge beside a row's title or a section's eyebrow:
 /// BEST, FASTEST, FAST.
 struct Chip: View {
     let text: String
@@ -41,7 +41,7 @@ struct Chip: View {
             .foregroundStyle(tone.foreground)
             .padding(.horizontal, DishSpace.s3)
             .padding(.vertical, DishSpace.s1)
-            .background(tone.fill, in: Capsule())
+            .background(tone.fill, in: RoundedRectangle(cornerRadius: DishSize.chipCorner, style: .continuous))
     }
 }
 

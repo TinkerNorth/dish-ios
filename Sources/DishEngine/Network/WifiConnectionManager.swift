@@ -122,6 +122,10 @@ package final class WifiConnectionManager {
     @ObservationIgnored let pinMismatches = PinMismatchLog()
     @ObservationIgnored lazy var pairing = PairingClient(pinVerifier: makePinVerifier())
     @ObservationIgnored lazy var http = HTTPClient(pinVerifier: makePinVerifier())
+    /// In-flight connection setup tasks keyed by connection id so disconnect or
+    /// custom-sheet dismissal cancels an outstanding probe cleanly.
+    @ObservationIgnored var connectTasks: [String: Task<Void, Never>] = [:]
+    @ObservationIgnored var connectGenerations: [String: Int] = [:]
     /// In-flight path-B approval polls by connection id, so a re-issued
     /// request supersedes the prior poll and forget or disconnect cancels it.
     @ObservationIgnored var approvalPolls: [String: Task<Void, Never>] = [:]
@@ -338,7 +342,7 @@ package final class WifiConnectionManager {
         let conn = pooledConnection(for: server)
         conn.updateServer(server)
         conn.markConnecting()
-        Task { await pairAndConnect(conn: conn, server: server, intent: intent) }
+        startConnectTask(for: conn, server: server, intent: intent)
     }
 
     /// Every attempt's failure is told, marked by whose it was: the model
@@ -350,8 +354,9 @@ package final class WifiConnectionManager {
     /// Graceful close: `DELETE /api/connections/{id}`. The row and the key
     /// survive, and no scheduled retry resurrects a session the user closed.
     func disconnect(id: String) {
-        guard let conn = connections[id] else { return }
+        cancelConnectTask(id)
         dropPairing(id)
+        guard let conn = connections[id] else { return }
         let server = conn.server
         let connectionId = conn.connectionId
         let did = deviceId

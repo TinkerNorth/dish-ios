@@ -155,17 +155,21 @@ struct HomePageBody: View {
         .navigationTitle(state.title)
         .navigationBarTitleDisplayMode(state.titleDisplayMode)
         .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button(state.addControllerTitle, systemImage: "gamecontroller", action: actions.addController)
-            }
-            ToolbarItem(placement: .topBarTrailing) {
-                Menu {
-                    Button(state.manageConnectionsTitle, systemImage: DishSymbol.pc, action: actions.manageConnections)
-                    Button(state.customConnectionTitle, systemImage: DishSymbol.add, action: actions.customConnection)
-                } label: {
-                    Image(systemName: DishSymbol.add)
+            if let addControllerTitle = state.addControllerTitle {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(addControllerTitle, systemImage: "gamecontroller", action: actions.addController)
                 }
-                .accessibilityLabel(state.pcsTitle)
+            }
+            if let menu = state.connectionsMenu {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Button(menu.manageTitle, systemImage: DishSymbol.pc, action: actions.manageConnections)
+                        Button(menu.customTitle, systemImage: DishSymbol.add, action: actions.customConnection)
+                    } label: {
+                        Image(systemName: DishSymbol.add)
+                    }
+                    .accessibilityLabel(state.pcsTitle)
+                }
             }
         }
     }
@@ -174,8 +178,10 @@ struct HomePageBody: View {
         HStack {
             SectionEyebrow(title: state.pcsTitle, color: DishTheme.muted)
             Spacer()
-            Button(state.manageConnectionsTitle, action: actions.manageConnections)
-                .buttonStyle(DishFixButtonStyle(tint: DishTheme.primary))
+            if let manageTitle = state.manageConnectionsTitle {
+                Button(manageTitle, action: actions.manageConnections)
+                    .buttonStyle(DishFixButtonStyle(tint: DishTheme.primary))
+            }
         }
     }
 

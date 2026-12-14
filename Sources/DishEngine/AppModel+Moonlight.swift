@@ -144,6 +144,9 @@ package extension AppModel {
                 moonlightPairingTargetId = nil
                 moonlightPairingFailure = nil
             }
+            if pendingSetupCustomConnectionId == host.id {
+                advanceSetupFromCustomConnection(id: host.id, kind: .moonlight)
+            }
         case let .pairingFailed(host, reason):
             if moonlightPin?.host.id == host.id {
                 moonlightPin = nil

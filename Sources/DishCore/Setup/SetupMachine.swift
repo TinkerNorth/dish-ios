@@ -34,7 +34,7 @@ private func continued(_ state: SetupState, _ localNetwork: LocalNetworkStatus) 
     switch state.step {
     case .welcome: (moved(state, to: .input), [])
     case .localNetworkPrimer: primerContinued(state, localNetwork)
-    case .input, .pickPC, .review: (state, [])
+    case .input, .bluetoothPairing, .pickPC, .review: (state, [])
     }
 }
 
@@ -59,7 +59,7 @@ private func steppedBack(_ state: SetupState, _ localNetwork: LocalNetworkStatus
     guard state.canGoBack else { return state }
     switch state.step {
     case .welcome, .input: return moved(state, to: .welcome)
-    case .localNetworkPrimer, .pickPC: return moved(state, to: .input)
+    case .bluetoothPairing, .localNetworkPrimer, .pickPC: return moved(state, to: .input)
     case .review: return moved(state, to: destinationPage(localNetwork))
     }
 }
@@ -71,15 +71,19 @@ private func destinationPage(_ localNetwork: LocalNetworkStatus) -> SetupStep {
     }
 }
 
-/// A pick answers Input and opens the Destination step; the emulated pad
-/// and motion start from what was picked.
+/// A pick answers Input and opens the Destination step, except `.bluetooth`
+/// which stops at a dedicated pairing guidance step until a Bluetooth pad
+/// attaches (D-84); the emulated pad and motion start from what was picked.
 private func pickedInput(_ state: SetupState, _ kind: InputKind, _ localNetwork: LocalNetworkStatus) -> (SetupState, [SetupEffect]) {
-    guard state.step == .input else { return (state, []) }
+    guard state.step == .input || state.step == .bluetoothPairing else { return (state, []) }
     let pad = kind.defaultEmulation
     var next = state
     next.draft.input = kind
     next.draft.emulateAs = pad
     next.draft.motion = pad.hasMotion
+    if kind == .bluetooth {
+        return (moved(next, to: .bluetoothPairing), [])
+    }
     return enteredDestination(next, localNetwork)
 }
 
@@ -90,19 +94,24 @@ private func answered(_ state: SetupState, allowed: Bool) -> (SetupState, [Setup
     switch state.step {
     case .localNetworkPrimer: return (moved(state, to: .pickPC), effects)
     case .pickPC: return (state, effects)
-    case .welcome, .input, .review: return (state, [])
+    case .welcome, .input, .bluetoothPairing, .review: return (state, [])
     }
 }
 
-/// Adding by address is offered on the primer too, so either Destination
-/// page takes a pick.
+/// Adding by address opens its sheet on Step 2 and only advances to Review
+/// once a concrete Satellite or Moonlight host has been resolved.
 private func pickedDestination(_ state: SetupState, _ pick: DestinationPick) -> SetupState {
     switch state.step {
     case .localNetworkPrimer, .pickPC:
-        var next = moved(state, to: .review)
-        next.draft.destination = pick
-        return next
-    case .welcome, .input, .review:
+        switch pick {
+        case .satellite, .moonlightHost:
+            var next = moved(state, to: .review)
+            next.draft.destination = pick
+            return next
+        case .byAddress:
+            return state
+        }
+    case .welcome, .input, .bluetoothPairing, .review:
         return state
     }
 }

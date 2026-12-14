@@ -83,7 +83,7 @@ func setupInputs(controllers: ControllersFacts, connections: ConnectionsFacts) -
         found: paired + found,
         scanning: connections.scanning,
         localNetwork: connections.localNetwork,
-        addedByAddress: connections.addedByAddress?.id,
+        addedByAddress: connections.addedByAddress?.id ?? connections.addedMoonlightByAddress?.hostId,
         port: controllers.port
     )
 }
@@ -122,6 +122,7 @@ func setupPCKind(_ kind: ConnectionKind) -> SetupPCKind {
 enum SetupStepState: Equatable {
     case welcome(WelcomeStepState)
     case input(InputStepState)
+    case bluetoothPairing(BluetoothPairingStepState)
     case localNetwork(LocalNetworkStepState)
     case pickPC(PickPCStepState)
     case review(ReviewStepState)
@@ -162,6 +163,7 @@ func setupStepState(_ walk: SetupState, _ inputs: SetupInputs, words: L10n = .ap
     switch walk.step {
     case .welcome: .welcome(welcomeStepState(words: words))
     case .input: .input(inputStepState(inputs, words: words))
+    case .bluetoothPairing: .bluetoothPairing(bluetoothPairingStepState(inputs, words: words))
     case .localNetworkPrimer: .localNetwork(localNetworkStepState(words: words))
     case .pickPC: .pickPC(pickPCStepState(inputs, words: words))
     case .review: .review(reviewStepState(walk.draft, inputs, words: words))
@@ -194,7 +196,7 @@ func setupChromeState(_ walk: SetupState, words: L10n = .app) -> SetupChromeStat
 private func setupSubtitle(_ step: SetupStep, words: L10n) -> String? {
     switch step {
     case .welcome: nil
-    case .input: words.setupInputStep
+    case .input, .bluetoothPairing: words.setupInputStep
     case .localNetworkPrimer, .pickPC: words.setupDestinationStep
     case .review: words.setupBindingStep
     }
@@ -324,6 +326,29 @@ private func wiredChoice(_ port: DevicePort, words: L10n) -> SetupChoiceRow {
             pick: .wired
         )
     }
+}
+
+struct BluetoothPairingStepState: Equatable {
+    let title: String
+    let body: String
+    let waitingTitle: String
+    let found: SetupFoundPads?
+    let openSettingsTitle: String
+    let footnote: String
+}
+
+func bluetoothPairingStepState(_ inputs: SetupInputs, words: L10n = .app) -> BluetoothPairingStepState {
+    let bluetoothPads = inputs.detectedPads
+        .filter { $0.link == .bluetooth }
+        .map { setupPadRow($0, port: inputs.port, words: words) }
+    return BluetoothPairingStepState(
+        title: words.bluetoothController,
+        body: words.bluetoothPairingGuidance,
+        waitingTitle: words.waitingForBluetoothController,
+        found: bluetoothPads.isEmpty ? nil : SetupFoundPads(title: words.foundOnThisIPhone, pads: bluetoothPads),
+        openSettingsTitle: words.openSettings,
+        footnote: words.dishReadsAnyController
+    )
 }
 
 private func setupPadRow(_ pad: SetupPadInput, port: DevicePort, words: L10n) -> SetupPadRow {

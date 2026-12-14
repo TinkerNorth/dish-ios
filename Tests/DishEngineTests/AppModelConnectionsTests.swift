@@ -290,52 +290,6 @@ final class AppModelConnectionsTests: XCTestCase {
         guard case .offline = fixture.model.connectionsFacts.paired.first?.state else { return XCTFail("the PC rests") }
     }
 
-    /// The person's own attempt says why it failed; a silent one only when
-    /// the failure needs them, never that the PC was merely off.
-    func testOnlyAFailureOfTheConnectionIsTheRowsToWord() {
-        XCTAssertFalse(isRowNotice(.controllerNotApplied, attempt: .own), "the apply's word on the pad's row")
-        XCTAssertFalse(isRowNotice(.noServersFound, attempt: .own), "the page's empty state")
-        XCTAssertFalse(isRowNotice(.localNetworkDenied, attempt: .own), "the page's denied state")
-        XCTAssertTrue(isRowNotice(.unreachable(detail: ""), attempt: .own))
-        XCTAssertFalse(isRowNotice(.unreachable(detail: ""), attempt: .silent), "a PC that is off is not news")
-        XCTAssertFalse(isRowNotice(.noSharedKey, attempt: .silent))
-        XCTAssertTrue(isRowNotice(.repairNeeded, attempt: .silent))
-        XCTAssertTrue(isRowNotice(.satelliteUpdateRequired, attempt: .silent))
-        XCTAssertTrue(isRowNotice(.dataPathBlocked, attempt: .silent))
-        XCTAssertTrue(isRowNotice(.sessionReplaced, attempt: .silent))
-        XCTAssertTrue(isRowNotice(.identityChanged, attempt: .silent))
-        XCTAssertTrue(endsAReach(.unreachable(detail: "")))
-        XCTAssertFalse(endsAReach(.controllerNotApplied), "the slot's business, not the link's")
-    }
-
-    /// A PUT that did not grant: an identity that changed, no HTTPS answer
-    /// at all, or an answer that refused.
-    func testAPutThatDidNotGrantIsReadForWhatItWas() {
-        XCTAssertEqual(refusedOpenFailure(identityChanged: true, reachable: false, detail: nil), .identityChanged)
-        XCTAssertEqual(refusedOpenFailure(identityChanged: false, reachable: false, detail: "timed out"), .unreachable(detail: "timed out"))
-        XCTAssertEqual(refusedOpenFailure(identityChanged: false, reachable: true, detail: "busy"), .sessionRefused(detail: "busy"))
-    }
-
-    /// A session that opens over HTTPS but never hears an ack over UDP dies,
-    /// and the row names the data path the network blocks, with Reconnect;
-    /// the retry curve keeps trying behind it and the word stays.
-    func testASessionWithNoAcksIsNamedABlockedDataPath() async throws {
-        fixture.prePair()
-        fixture.satellite.silenceUdp()
-        fixture.model.bind(slotId: "pad", to: fixture.serverId)
-        let live = await fixture.waitUntil { self.fixture.network.wifi.get(self.fixture.serverId)?.state == .live }
-        XCTAssertTrue(live, "the session opens over REST")
-        let conn = try XCTUnwrap(fixture.network.wifi.get(fixture.serverId))
-        XCTAssertEqual(conn.latencySamples, 0, "no ack came back")
-        try XCTUnwrap(conn.client).connectionAlive.set(false)
-        conn.aliveTick()
-        XCTAssertEqual(fixture.model.connectionsFacts.paired.first?.notice, .dataPathBlocked)
-        guard case .unsteady = fixture.model.connectionsFacts.paired.first?.state else {
-            return XCTFail("parked on the retry window: \(String(describing: fixture.model.connectionsFacts.paired.first?.state))")
-        }
-        XCTAssertEqual(fixture.model.sessionFacts.session?.phase, .failed(.dataPathBlocked), "the accessory names it on every tab")
-    }
-
     /// Another device's PUT took the session: the row rests and says so, no
     /// silent retry fights it, and Reconnect takes it back.
     func testASessionAnotherDeviceTookIsNamedAndWaitsForThePerson() async throws {
@@ -366,6 +320,76 @@ final class AppModelConnectionsTests: XCTestCase {
         guard case .unreachable = fixture.model.connectionsFacts.paired.first?.notice else {
             return XCTFail("the PC's own failure: \(String(describing: fixture.model.connectionsFacts.paired.first?.notice))")
         }
+    }
+
+    func testCancelOrDismissCustomSatelliteStopsReachingAndCancelsProbeTask() async throws {
+        fixture.model.pageAppeared(.addByAddress)
+        XCTAssertTrue(fixture.model.addByAddress("127.0.0.1:\(fixture.ports.rest)", udpPort: "\(fixture.ports.udp)"))
+        let manualId = try XCTUnwrap(fixture.model.addedByAddress?.id)
+        XCTAssertEqual(fixture.model.reaching.state, [manualId])
+        XCTAssertEqual(fixture.model.connectionsFacts.addedByAddress?.reaching, true)
+
+        fixture.model.cancelCustomConnection()
+        fixture.model.pageDisappeared(.addByAddress)
+
+        XCTAssertEqual(fixture.model.reaching.state, [])
+        XCTAssertEqual(fixture.model.connectionsFacts.addedByAddress?.reaching, false)
+        XCTAssertTrue(fixture.network.wifi.connectTasks.isEmpty)
+
+        try? await Task.sleep(nanoseconds: 100_000_000)
+        XCTAssertNil(fixture.model.openPairing, "cancelled custom Satellite probe never pops PairSheet late")
+        XCTAssertNil(fixture.model.activePairingSheetId)
+        XCTAssertFalse(fixture.model.customSatelliteCompleted)
+    }
+
+    /// A session that opens over HTTPS but never hears an ack over UDP dies,
+    /// and the row names the data path the network blocks, with Reconnect;
+    /// the retry curve keeps trying behind it and the word stays.
+    func testASessionWithNoAcksIsNamedABlockedDataPath() async throws {
+        fixture.prePair()
+        fixture.satellite.silenceUdp()
+        fixture.model.bind(slotId: "pad", to: fixture.serverId)
+        let live = await fixture.waitUntil { self.fixture.network.wifi.get(self.fixture.serverId)?.state == .live }
+        XCTAssertTrue(live, "the session opens over REST")
+        let conn = try XCTUnwrap(fixture.network.wifi.get(fixture.serverId))
+        XCTAssertEqual(conn.latencySamples, 0, "no ack came back")
+        try XCTUnwrap(conn.client).connectionAlive.set(false)
+        conn.aliveTick()
+        XCTAssertEqual(fixture.model.connectionsFacts.paired.first?.notice, .dataPathBlocked)
+        guard case .unsteady = fixture.model.connectionsFacts.paired.first?.state else {
+            return XCTFail("parked on the retry window: \(String(describing: fixture.model.connectionsFacts.paired.first?.state))")
+        }
+        XCTAssertEqual(fixture.model.sessionFacts.session?.phase, .failed(.dataPathBlocked), "the accessory names it on every tab")
+    }
+}
+
+@MainActor
+final class ConnectionNoticePolicyTests: XCTestCase {
+
+    /// The person's own attempt says why it failed; a silent one only when
+    /// the failure needs them, never that the PC was merely off.
+    func testOnlyAFailureOfTheConnectionIsTheRowsToWord() {
+        XCTAssertFalse(isRowNotice(.controllerNotApplied, attempt: .own), "the apply's word on the pad's row")
+        XCTAssertFalse(isRowNotice(.noServersFound, attempt: .own), "the page's empty state")
+        XCTAssertFalse(isRowNotice(.localNetworkDenied, attempt: .own), "the page's denied state")
+        XCTAssertTrue(isRowNotice(.unreachable(detail: ""), attempt: .own))
+        XCTAssertFalse(isRowNotice(.unreachable(detail: ""), attempt: .silent), "a PC that is off is not news")
+        XCTAssertFalse(isRowNotice(.noSharedKey, attempt: .silent))
+        XCTAssertTrue(isRowNotice(.repairNeeded, attempt: .silent))
+        XCTAssertTrue(isRowNotice(.satelliteUpdateRequired, attempt: .silent))
+        XCTAssertTrue(isRowNotice(.dataPathBlocked, attempt: .silent))
+        XCTAssertTrue(isRowNotice(.sessionReplaced, attempt: .silent))
+        XCTAssertTrue(isRowNotice(.identityChanged, attempt: .silent))
+        XCTAssertTrue(endsAReach(.unreachable(detail: "")))
+        XCTAssertFalse(endsAReach(.controllerNotApplied), "the slot's business, not the link's")
+    }
+
+    /// A PUT that did not grant: an identity that changed, no HTTPS answer
+    /// at all, or an answer that refused.
+    func testAPutThatDidNotGrantIsReadForWhatItWas() {
+        XCTAssertEqual(refusedOpenFailure(identityChanged: true, reachable: false, detail: nil), .identityChanged)
+        XCTAssertEqual(refusedOpenFailure(identityChanged: false, reachable: false, detail: "timed out"), .unreachable(detail: "timed out"))
+        XCTAssertEqual(refusedOpenFailure(identityChanged: false, reachable: true, detail: "busy"), .sessionRefused(detail: "busy"))
     }
 
     /// A failure is worded while the PC rests, falters or wants a PIN, and

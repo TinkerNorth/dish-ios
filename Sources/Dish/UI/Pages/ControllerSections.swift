@@ -154,7 +154,6 @@ private struct MoonlightInlineDraftView: View {
                     ForEach(state.actions) { action in
                         Button(action.title) { perform(action.kind, state.hostId) }
                             .buttonStyle(.bordered)
-                            .buttonBorderShape(.capsule)
                             .font(DishFont.detail)
                             .disabled(!action.enabled)
                     }

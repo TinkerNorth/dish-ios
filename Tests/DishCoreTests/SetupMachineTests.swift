@@ -10,49 +10,6 @@ import XCTest
 /// one step, and nothing is sent until Bind.
 final class SetupMachineTests: XCTestCase {
 
-    private let dualSense = InputKind.detectedPad(id: "pad-1", family: .dualSense)
-    private let den = DestinationPick.satellite(id: "den")
-
-    private func reduce(
-        _ state: SetupState,
-        _ event: SetupEvent,
-        localNetwork: LocalNetworkStatus = .unknown
-    ) -> (state: SetupState, effects: [SetupEffect]) {
-        reduceSetup(state, event, localNetwork: localNetwork)
-    }
-
-    private func run(_ state: SetupState, _ events: [SetupEvent], localNetwork: LocalNetworkStatus = .unknown) -> SetupState {
-        events.reduce(state) { reduceSetup($0, $1, localNetwork: localNetwork).state }
-    }
-
-    private var onWelcome: SetupState {
-        SetupState(start: .welcome)
-    }
-
-    private var onInput: SetupState {
-        run(onWelcome, [.next])
-    }
-
-    private var onInputFromAddController: SetupState {
-        SetupState(start: .input)
-    }
-
-    private var onPrimer: SetupState {
-        run(onInput, [.pickInput(dualSense)])
-    }
-
-    private var onPickPC: SetupState {
-        run(onInput, [.pickInput(dualSense)], localNetwork: .allowed)
-    }
-
-    private var onReview: SetupState {
-        run(onPickPC, [.pickDestination(den)], localNetwork: .allowed)
-    }
-
-    private var everyStep: [SetupState] {
-        [onWelcome, onInput, onPrimer, onPickPC, onReview]
-    }
-
     // MARK: - Opening
 
     func testAFirstRunOpensOnTheWelcomeWithNothingAnswered() {
@@ -137,8 +94,8 @@ final class SetupMachineTests: XCTestCase {
     }
 
     func testBackFromReviewReturnsToThePrimerWhileTheLocalNetworkIsUnasked() {
-        let byAddress = run(onPrimer, [.pickDestination(.byAddress)])
-        let step = reduce(byAddress, .back)
+        let resolved = run(onPrimer, [.pickDestination(.satellite(id: "office"))])
+        let step = reduce(resolved, .back)
         XCTAssertEqual(step.state.step, .localNetworkPrimer)
         XCTAssertEqual(step.effects, [])
     }
@@ -153,10 +110,28 @@ final class SetupMachineTests: XCTestCase {
     }
 
     func testPickingAnInputOnceTheLocalNetworkIsAllowedOpensPickYourPCAndScans() {
-        let step = reduce(onInput, .pickInput(.bluetooth), localNetwork: .allowed)
+        let step = reduce(onInput, .pickInput(.wired), localNetwork: .allowed)
         XCTAssertEqual(step.state.step, .pickPC)
-        XCTAssertEqual(step.state.draft.input, .bluetooth)
+        XCTAssertEqual(step.state.draft.input, .wired)
         XCTAssertEqual(step.effects, [.scan])
+    }
+
+    func testPickingBluetoothOpensPairingGuidanceAndDoesNotAdvanceToStepTwoUntilAPadAttaches() {
+        for status in [LocalNetworkStatus.unknown, .allowed, .denied] {
+            let step = reduce(onInputFromAddController, .pickInput(.bluetooth), localNetwork: status)
+            XCTAssertEqual(step.state.step, .bluetoothPairing)
+            XCTAssertEqual(step.state.stepNumber, 1)
+            XCTAssertTrue(step.state.canGoBack, "Bluetooth pairing step always allows Back even when starting from Input")
+            XCTAssertEqual(step.effects, [])
+        }
+        let back = reduce(run(onInputFromAddController, [.pickInput(.bluetooth)]), .back)
+        XCTAssertEqual(back.state.step, .input)
+        XCTAssertEqual(back.effects, [])
+
+        let attached = reduce(onBluetoothPairing, .pickInput(.detectedPad(id: "bt-1", family: .dualSense)), localNetwork: .allowed)
+        XCTAssertEqual(attached.state.step, .pickPC)
+        XCTAssertEqual(attached.state.draft.input, .detectedPad(id: "bt-1", family: .dualSense))
+        XCTAssertEqual(attached.effects, [.scan])
     }
 
     func testPickingAnInputOnceTheLocalNetworkIsDeniedOpensPickYourPCWithoutAScan() {
@@ -191,7 +166,7 @@ final class SetupMachineTests: XCTestCase {
     }
 
     func testAnUnseenPadOrTheScreenEmulatesAnXboxWirelessWithoutMotion() {
-        for kind in [InputKind.wired, .bluetooth, .onScreen] {
+        for kind in [InputKind.wired, .onScreen] {
             let state = run(onInput, [.pickInput(kind)])
             XCTAssertEqual(state.draft.emulateAs, .xboxWireless)
             XCTAssertFalse(state.draft.motion)
@@ -270,11 +245,24 @@ final class SetupMachineTests: XCTestCase {
         XCTAssertEqual(state.draft.destination, host)
     }
 
-    func testAddingByAddressFromThePrimerSkipsTheQuestionAndMovesToReview() {
-        let step = reduce(onPrimer, .pickDestination(.byAddress))
-        XCTAssertEqual(step.state.step, .review)
-        XCTAssertEqual(step.state.draft.destination, .byAddress)
-        XCTAssertEqual(step.effects, [])
+    func testUnresolvedByAddressNeverAdvancesToReviewWhileResolvedHostsDo() {
+        let unresolvedOnPrimer = reduce(onPrimer, .pickDestination(.byAddress))
+        XCTAssertEqual(unresolvedOnPrimer.state, onPrimer)
+        XCTAssertEqual(unresolvedOnPrimer.effects, [])
+
+        let unresolvedOnPickPC = reduce(onPickPC, .pickDestination(.byAddress), localNetwork: .allowed)
+        XCTAssertEqual(unresolvedOnPickPC.state, onPickPC)
+        XCTAssertEqual(unresolvedOnPickPC.effects, [])
+
+        let satelliteFromPrimer = reduce(onPrimer, .pickDestination(.satellite(id: "wifi:192.168.1.50:9876")))
+        XCTAssertEqual(satelliteFromPrimer.state.step, .review)
+        XCTAssertEqual(satelliteFromPrimer.state.draft.destination, .satellite(id: "wifi:192.168.1.50:9876"))
+        XCTAssertEqual(satelliteFromPrimer.effects, [])
+
+        let moonlightFromPrimer = reduce(onPrimer, .pickDestination(.moonlightHost(id: "moonlight:192.168.1.80")))
+        XCTAssertEqual(moonlightFromPrimer.state.step, .review)
+        XCTAssertEqual(moonlightFromPrimer.state.draft.destination, .moonlightHost(id: "moonlight:192.168.1.80"))
+        XCTAssertEqual(moonlightFromPrimer.effects, [])
     }
 
     func testContinueOnPickYourPCWaitsForAPick() {
@@ -376,5 +364,59 @@ final class SetupMachineTests: XCTestCase {
         let effects = [input, primer, asked, answered, picked, bound].flatMap(\.effects)
         let draft = SetupDraft(input: .wired, destination: den, emulateAs: .xboxWireless, motion: false)
         XCTAssertEqual(effects, [.askLocalNetwork, .scan, .bind(draft), .ended(.bound)])
+    }
+}
+
+private extension SetupMachineTests {
+    var dualSense: InputKind {
+        .detectedPad(id: "pad-1", family: .dualSense)
+    }
+
+    var den: DestinationPick {
+        .satellite(id: "den")
+    }
+
+    func reduce(
+        _ state: SetupState,
+        _ event: SetupEvent,
+        localNetwork: LocalNetworkStatus = .unknown
+    ) -> (state: SetupState, effects: [SetupEffect]) {
+        reduceSetup(state, event, localNetwork: localNetwork)
+    }
+
+    func run(_ state: SetupState, _ events: [SetupEvent], localNetwork: LocalNetworkStatus = .unknown) -> SetupState {
+        events.reduce(state) { reduceSetup($0, $1, localNetwork: localNetwork).state }
+    }
+
+    var onWelcome: SetupState {
+        SetupState(start: .welcome)
+    }
+
+    var onInput: SetupState {
+        run(onWelcome, [.next])
+    }
+
+    var onInputFromAddController: SetupState {
+        SetupState(start: .input)
+    }
+
+    var onBluetoothPairing: SetupState {
+        run(onInput, [.pickInput(.bluetooth)])
+    }
+
+    var onPrimer: SetupState {
+        run(onInput, [.pickInput(dualSense)])
+    }
+
+    var onPickPC: SetupState {
+        run(onInput, [.pickInput(dualSense)], localNetwork: .allowed)
+    }
+
+    var onReview: SetupState {
+        run(onPickPC, [.pickDestination(den)], localNetwork: .allowed)
+    }
+
+    var everyStep: [SetupState] {
+        [onWelcome, onInput, onBluetoothPairing, onPrimer, onPickPC, onReview]
     }
 }

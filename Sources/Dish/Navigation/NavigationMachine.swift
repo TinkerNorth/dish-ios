@@ -29,8 +29,6 @@ enum Page: Hashable {
     case support
     /// Settings › Diagnostics and support › Diagnostics.
     case diagnostics
-    /// Connections › Moonlight hosts.
-    case moonlightHosts
     /// Controllers › a controller › Dead zones, by its slot id.
     case deadZones(id: String)
     /// Diagnostics › Report a problem, or Ask a question: one screen.
@@ -131,6 +129,8 @@ enum NavigationEffect: Equatable {
     case beginPairing(serverId: String)
     /// The model closes its card: no poll and no typed PIN outlive the sheet.
     case cancelPairing(serverId: String)
+    /// The model stops an in-flight Custom connection probe when the sheet closes.
+    case cancelCustomConnection
     /// The model reaches for the PC.
     case connect(id: String)
 }
@@ -392,7 +392,8 @@ private func addByAddressDismissed(_ state: NavigationState) -> NavigationStep {
 private func cancelled(_ sheet: Sheet?) -> [NavigationEffect] {
     switch sheet {
     case let .pair(serverId): [.cancelPairing(serverId: serverId)]
-    case .addByAddress, .lightningAdapter, nil: []
+    case .addByAddress: [.cancelCustomConnection]
+    case .lightningAdapter, nil: []
     }
 }
 

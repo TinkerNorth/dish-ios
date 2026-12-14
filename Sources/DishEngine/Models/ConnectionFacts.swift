@@ -204,12 +204,14 @@ package struct AddedByAddressFact: Equatable {
 
 /// The Moonlight host typed into the unified `Custom connection` sheet.
 package struct AddedMoonlightByAddressFact: Equatable {
+    package let hostId: String?
     package let address: String
     package let connecting: Bool
     package let notAnswered: Bool
     package let completed: Bool
 
-    package init(address: String, connecting: Bool, notAnswered: Bool, completed: Bool = false) {
+    package init(hostId: String? = nil, address: String, connecting: Bool, notAnswered: Bool, completed: Bool = false) {
+        self.hostId = hostId
         self.address = address
         self.connecting = connecting
         self.notAnswered = notAnswered

@@ -30,6 +30,7 @@ struct SettingsPage: View {
     @Environment(NavigationStore.self) private var navigation
     @Environment(\.appVersion) private var appVersion
     @Environment(\.openURL) private var openURL
+    @Environment(\.settingsURL) private var settingsURL
     @Environment(\.windowFacts) private var window
 
     var body: some View {
@@ -39,6 +40,7 @@ struct SettingsPage: View {
                 forwarding: model.forwardingFacts,
                 steamBluetooth: model.steamBluetoothFacts,
                 controllerDb: model.controllerDbFacts.status,
+                settingsURL: settingsURL,
                 appVersion: appVersion
             ),
             titleDisplayMode: rootTitleDisplayMode(compactHeight: window.isCompactHeight),
@@ -104,7 +106,7 @@ struct SettingsPageBody: View {
             AppearanceSection(state: state.appearance, select: actions.setAppearance)
             ForwardedFeaturesSection(state: state.features, actions: actions)
             StreamingSection(state: state.streaming, actions: actions)
-            SteamControllersSection(state: state.steamControllers, set: actions.setSteamControllers)
+            SteamControllersSection(state: state.steamControllers, set: actions.setSteamControllers, open: actions.open)
             ControllerDbSection(state: state.controllerDb, set: actions.setControllerDbChecks, checkNow: actions.checkControllerDbNow)
             SetupHelpSection(state: state.help, actions: actions)
             DiagnosticsSupportSection(

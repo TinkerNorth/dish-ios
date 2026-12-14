@@ -17,8 +17,33 @@ package extension AppModel {
     }
 
     func endSetup() {
+        setupBluetoothBaselineIds = nil
+        pendingSetupCustomConnectionId = nil
+        pendingSetupCustomMoonlight = false
         setupSource.setState(nil)
         syncContinuousDiscovery()
+    }
+
+    internal var isOnSetupDestinationStep: Bool {
+        setup?.step == .localNetworkPrimer || setup?.step == .pickPC
+    }
+
+    internal func advanceSetupFromCustomConnection(id: String, kind: ConnectionKind) {
+        pendingSetupCustomConnectionId = nil
+        pendingSetupCustomMoonlight = false
+        guard isOnSetupDestinationStep else { return }
+        switch kind {
+        case .satellite, .bluetooth: pickSetupDestination(.satellite(id: id))
+        case .moonlight: pickSetupDestination(.moonlightHost(id: id))
+        }
+    }
+
+    internal func resolvePendingSetupCustomSatellite() {
+        guard let setupId = pendingSetupCustomConnectionId,
+              !ConnectionHub.isMoonlight(setupId),
+              let conn = network.wifi.get(setupId),
+              conn.state == .live else { return }
+        advanceSetupFromCustomConnection(id: setupId, kind: .satellite)
     }
 
     func setupNext() {
@@ -63,10 +88,27 @@ package extension AppModel {
     }
 
     private func apply(_ event: SetupEvent, to walk: SetupState) {
+        let previousStep = walk.step
         let step = reduceSetup(walk, event, localNetwork: localNetwork.status)
         setupSource.setState(step.state)
+        syncSetupBluetoothListener(previousStep: previousStep, currentStep: step.state.step)
         step.effects.forEach(run)
         syncContinuousDiscovery()
+    }
+
+    private func syncSetupBluetoothListener(previousStep: SetupStep, currentStep: SetupStep) {
+        if currentStep == .bluetoothPairing, previousStep != .bluetoothPairing {
+            setupBluetoothBaselineIds = Set(pads.slots.filter { $0.link == .bluetooth }.map(\.id))
+        } else if currentStep != .bluetoothPairing {
+            setupBluetoothBaselineIds = nil
+        }
+    }
+
+    internal func checkSetupBluetoothControllerAttached() {
+        guard setup?.step == .bluetoothPairing, let baseline = setupBluetoothBaselineIds else { return }
+        guard let newPad = pads.slots.first(where: { $0.link == .bluetooth && !baseline.contains($0.id) }) else { return }
+        setupBluetoothBaselineIds = nil
+        pickSetupInput(.detectedPad(id: newPad.id, family: newPad.family.emulatedPad))
     }
 
     private func run(_ effect: SetupEffect) {
@@ -134,13 +176,14 @@ package extension AppModel {
         }
     }
 
-    /// The PC the draft names: the satellite it picked, or the one added by
-    /// address; a Moonlight host has no satellite to bind to.
+    /// The PC the draft names: the satellite or Moonlight host it picked, or
+    /// the host resolved by address.
     private func draftConnectionId(_ destination: DestinationPick?) -> String? {
         switch destination {
         case let .satellite(id): id
-        case .byAddress: addedByAddress?.id
-        case .moonlightHost, nil: nil
+        case let .moonlightHost(id): id
+        case .byAddress: addedByAddress?.id ?? customMoonlightHostId
+        case nil: nil
         }
     }
 }

@@ -174,7 +174,6 @@ private struct PageView: View {
         case .licenses: LicensesPage()
         case .support: SupportPage()
         case .diagnostics: DiagnosticsPage()
-        case .moonlightHosts: MoonlightHostsPage()
         case let .deadZones(id): DeadZonesPage(id: id)
         case let .report(start): ReportPage(start: start)
         case let .bench(id): BenchPage(id: id)

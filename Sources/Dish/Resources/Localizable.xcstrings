@@ -13186,40 +13186,6 @@
         }
       }
     },
-    "Moonlight hosts" : {
-      "localizations" : {
-        "bs" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Moonlight hostovi"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Moonlight-Hosts"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hosts de Moonlight"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hôtes Moonlight"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hosts Moonlight"
-          }
-        }
-      }
-    },
     "More actions for %@" : {
       "comment" : "Connections: the accessible name of a host's ⋯ menu; %@ is the host.",
       "localizations" : {
@@ -14352,6 +14318,40 @@
         }
       }
     },
+    "No PCs found yet" : {
+      "localizations" : {
+        "bs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Još nema pronađenih PC-jeva"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Noch keine PCs gefunden"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aún no se ha encontrado ningún PC"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucun PC trouvé pour l’instant"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nenhum PC encontrado ainda"
+          }
+        }
+      }
+    },
     "No PCs found yet." : {
       "localizations" : {
         "bs" : {
@@ -14826,6 +14826,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Sem conexão de rede"
+          }
+        }
+      }
+    },
+    "No new PCs found" : {
+      "localizations" : {
+        "bs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nema novih pronađenih PC-jeva"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keine neuen PCs gefunden"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se encontró ningún PC nuevo"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucun nouveau PC trouvé"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nenhum novo PC encontrado"
           }
         }
       }
@@ -16295,6 +16329,40 @@
         }
       }
     },
+    "PCs" : {
+      "localizations" : {
+        "bs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PC-jevi"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PCs"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PCs"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PC"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PCs"
+          }
+        }
+      }
+    },
     "PCs running Satellite on this Wi‑Fi show up here." : {
       "localizations" : {
         "bs" : {
@@ -16496,6 +16564,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Pareie-o primeiro em Ajustes › Bluetooth ou conecte-o com cabo."
+          }
+        }
+      }
+    },
+    "Pair your controller in Settings › Bluetooth, then return here." : {
+      "localizations" : {
+        "bs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Upari svoj kontroler u Postavke › Bluetooth, zatim se vrati ovdje."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kopple deinen Controller in Einstellungen › Bluetooth und kehre dann hierher zurück."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Empareja tu mando en Ajustes › Bluetooth y vuelve aquí."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Appairez votre manette dans Réglages › Bluetooth, puis revenez ici."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pareie seu controle em Ajustes › Bluetooth e volte para cá."
           }
         }
       }
@@ -21387,40 +21489,6 @@
         }
       }
     },
-    "Sunshine, Apollo or Wolf. Input only." : {
-      "localizations" : {
-        "bs" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sunshine, Apollo ili Wolf. Samo unos."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sunshine, Apollo oder Wolf. Nur Eingabe."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sunshine, Apollo o Wolf. Solo entrada."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sunshine, Apollo ou Wolf. Entrée uniquement."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sunshine, Apollo ou Wolf. Somente entrada."
-          }
-        }
-      }
-    },
     "Support Dish" : {
       "localizations" : {
         "bs" : {
@@ -25014,6 +25082,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Aguardando o Bluetooth."
+          }
+        }
+      }
+    },
+    "Waiting for a Bluetooth controller…" : {
+      "localizations" : {
+        "bs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Čeka se Bluetooth kontroler…"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Warte auf einen Bluetooth-Controller…"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esperando un mando Bluetooth…"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "En attente d’une manette Bluetooth…"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aguardando um controle Bluetooth…"
           }
         }
       }

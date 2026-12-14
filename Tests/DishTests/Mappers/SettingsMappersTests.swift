@@ -114,8 +114,13 @@ final class SettingsMappersTests: XCTestCase {
 
     // MARK: - Steam Controllers
 
-    private func steam(_ status: SteamBluetoothStatus) -> SteamControllersSectionState {
-        settingsPageState(preferences: FactsFixture.preferences, steamBluetooth: status, appVersion: "0.1.0").steamControllers
+    private func steam(_ status: SteamBluetoothStatus, settingsURL: URL? = nil) -> SteamControllersSectionState {
+        settingsPageState(
+            preferences: FactsFixture.preferences,
+            steamBluetooth: status,
+            settingsURL: settingsURL,
+            appVersion: "0.1.0"
+        ).steamControllers
     }
 
     func testTheControllerDatabaseSectionFollowsItsStatus() {
@@ -131,9 +136,25 @@ final class SettingsMappersTests: XCTestCase {
             toggleTitle: "Read over Bluetooth",
             isOn: false,
             line: SteamBluetoothLine(text: "Dish doesn’t use Bluetooth until you turn this on.", warns: false),
+            recoveryTitle: nil,
+            settingsURL: nil,
             footer: "iOS doesn’t offer Steam Controllers to games, so Dish reads them over Bluetooth itself."
                 + " Turning this on asks for Bluetooth."
         ))
+    }
+
+    func testSteamBluetoothRefusedAndPoweredOffExposeOpenSettingsRecoveryAndOthersDoNot() {
+        let settingsURL = URL(string: "app-settings:")
+        for status in [SteamBluetoothStatus.refused, .bluetoothOff] {
+            let section = steam(status, settingsURL: settingsURL)
+            XCTAssertEqual(section.recoveryTitle, "Open Settings", "\(status)")
+            XCTAssertEqual(section.settingsURL, settingsURL, "\(status)")
+        }
+        for status in [SteamBluetoothStatus.off, .waiting, .on, .restricted, .unsupported] {
+            let section = steam(status, settingsURL: settingsURL)
+            XCTAssertNil(section.recoveryTitle, "\(status)")
+            XCTAssertNil(section.settingsURL, "\(status)")
+        }
     }
 
     func testEachStateOfBluetoothShowsItsOwnLineOnTheRow() {

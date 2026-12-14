@@ -191,4 +191,24 @@ final class PcDetailMappersTests: XCTestCase {
         XCTAssertEqual(page.title, "PC")
         XCTAssertEqual(page.content, .gone(message: "This PC is no longer remembered."))
     }
+
+    func testAMoonlightHostUsesSingularMoonlightHostDetailAndFourSlotCapacity() throws {
+        let host = ConnectionFact(
+            id: "moonlight:192.168.1.40",
+            name: "Apollo PC",
+            address: "192.168.1.40",
+            kind: .moonlight,
+            state: .online(latencyMs: 6, controllers: 1),
+            boundControllerIds: ["pad"]
+        )
+        let page = PcFixture.page(host)
+        XCTAssertEqual(page.title, "Apollo PC")
+        let detail = try XCTUnwrap(PcFixture.detail(host))
+        XCTAssertEqual(detail.status.symbol, "desktopcomputer")
+        XCTAssertEqual(detail.status.detail, "Moonlight host · 192.168.1.40")
+        XCTAssertEqual(detail.carrying.title, "Carrying · 1 of 4")
+        XCTAssertEqual(detail.carrying.slotMeter?.maxSlots, 4)
+        XCTAssertNil(detail.carries)
+        XCTAssertEqual(detail.actions.map(\.action), [.repair, .disconnect])
+    }
 }

@@ -71,6 +71,7 @@ extension WifiConnectionManager {
         }
         await readCatalogIfUnread(id: id, server: server)
         await readCapabilitiesIfUnread(id: id, server: server)
+        guard !Task.isCancelled else { return }
         refreshControllerTypes(conn, id: id)
         let descriptors = conn.desiredDescriptors
         let offered = conn.offeredProtocolVersion
@@ -81,6 +82,7 @@ extension WifiConnectionManager {
             protocolVersion: offered,
             mouseControl: conn.wantsMouseControl
         )
+        guard !Task.isCancelled else { return }
         switch Self.classifyOpen(resp) {
         case .unauthorized:
             handleTerminalAuth(id, loud: intent == .userInitiated)
@@ -261,6 +263,7 @@ extension WifiConnectionManager {
         conn.mouseControlDenyReason = response.mouseControl.granted ? nil : response.mouseControl.reason
         await fetchCatalog(id: id, server: server)
         await fetchCapabilities(id: id, server: server)
+        guard !Task.isCancelled else { return }
         conn.markConnected(client: client, connectionId: grant.connectionId, epoch: response.epoch, hooks: makeHooks(id: id))
     }
 

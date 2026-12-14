@@ -112,15 +112,22 @@ package final class AppModel {
     /// The pad and the PC of the last bind asked for; the apply fact names them.
     var applyTarget: ApplyTarget?
     @ObservationIgnored var applyWatch: ApplyWatch?
+    @ObservationIgnored var applyRollback: ApplyRollback?
+    @ObservationIgnored var pendingApplyRollback: ApplyRollback?
     /// The PC the person typed by its address this run.
     package internal(set) var addedByAddress: DiscoveredServer?
     var pendingCustomSatelliteId: String?
     package internal(set) var customSatelliteCompleted = false
     /// The Moonlight host address submitted from the Custom connection sheet.
     package internal(set) var customMoonlightAddress: String?
+    package internal(set) var customMoonlightHostId: String?
     package internal(set) var addingCustomMoonlight = false
     package internal(set) var customMoonlightErrorAddress: String?
     package internal(set) var customMoonlightCompleted = false
+    @ObservationIgnored var customMoonlightTask: Task<Void, Never>?
+    var pendingSetupCustomConnectionId: String?
+    var pendingSetupCustomMoonlight = false
+    var setupBluetoothBaselineIds: Set<String>?
     /// Foreground lifecycle + visible discovery screens and active covers for D-83 continuous discovery.
     package internal(set) var isSceneActive = false
     package internal(set) var isPlayCoverActive = false

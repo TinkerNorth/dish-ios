@@ -51,6 +51,7 @@ extension WifiConnectionManager {
             pin: "",
             protocolVersion: offered
         )
+        guard !Task.isCancelled else { return }
         switch PairingClient.classify(pair) {
         case let .success(sharedKey):
             await adoptPairedKey(sharedKey, conn: conn, server: server)
@@ -189,5 +190,26 @@ extension WifiConnectionManager {
 
     func cancelPinSubmission(_ id: String) {
         pinSubmissions.removeValue(forKey: id)?.cancel()
+    }
+
+    func startConnectTask(for conn: WifiConnection, server: DiscoveredServer, intent: ConnectIntent) {
+        let id = conn.id
+        cancelConnectTask(id)
+        let generation = (connectGenerations[id] ?? 0) &+ 1
+        connectGenerations[id] = generation
+        connectTasks[id] = Task { [weak self] in
+            defer { self?.finishConnectTask(id: id, generation: generation) }
+            await self?.pairAndConnect(conn: conn, server: server, intent: intent)
+        }
+    }
+
+    func cancelConnectTask(_ id: String) {
+        connectGenerations[id] = (connectGenerations[id] ?? 0) &+ 1
+        connectTasks.removeValue(forKey: id)?.cancel()
+    }
+
+    private func finishConnectTask(id: String, generation: Int) {
+        guard connectGenerations[id] == generation else { return }
+        connectTasks.removeValue(forKey: id)
     }
 }

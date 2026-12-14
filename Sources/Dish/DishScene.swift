@@ -182,6 +182,7 @@ private struct SceneRoot {
             endPlay: model.closePlay,
             beginPairing: { model.beginPairing(serverId: $0) },
             cancelPairing: model.cancelPairing,
+            cancelCustomConnection: model.cancelCustomConnection,
             connect: model.connect,
             learned: TipKitTips.learned
         )

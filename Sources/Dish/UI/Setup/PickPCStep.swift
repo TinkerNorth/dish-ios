@@ -74,7 +74,6 @@ struct PickPCStep: View {
     }
 
     private func addByAddress() {
-        model.pickSetupDestination(.byAddress)
         navigation.send(.openSheet(.addByAddress))
     }
 
@@ -184,7 +183,6 @@ private struct SetupRefusalView: View {
                 .foregroundStyle(DishTheme.muted)
             Button(refusal.action, action: openSettings)
                 .buttonStyle(.borderedProminent)
-                .buttonBorderShape(.capsule)
             Text(refusal.path)
                 .font(DishFont.caption)
                 .foregroundStyle(DishTheme.muted)

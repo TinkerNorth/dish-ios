@@ -116,6 +116,9 @@ package extension AppModel {
 
     /// The card closed: no poll and no typed PIN outlive it.
     func cancelPairing(_ serverId: String) {
+        if pendingSetupCustomConnectionId == serverId {
+            pendingSetupCustomConnectionId = nil
+        }
         if ConnectionHub.isMoonlight(serverId) {
             cancelMoonlightPairing(serverId)
             if moonlightPairingTargetId == serverId {

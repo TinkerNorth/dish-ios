@@ -71,4 +71,24 @@ final class D82ChromeAndScrollTests: XCTestCase {
         let shell = try RepoFiles.read("Sources/Dish/UI/Shell/ShellView.swift")
         XCTAssertTrue(shell.contains("DirtyLeaveGuardModifier"))
     }
+
+    func testD84ChipsUse6PtRadiusAndInlineBorderedButtonsDropCapsuleOverride() throws {
+        let chip = try RepoFiles.read("Sources/Dish/UI/Kit/Chip.swift")
+        XCTAssertTrue(chip.contains("DishSize.chipCorner"))
+        XCTAssertFalse(chip.contains("Capsule()"), "non-interactive Chip badges must stay 6 pt continuous rounded rects (D-84.2)")
+
+        for path in [
+            "Sources/Dish/UI/Pages/MoonlightHostRow.swift",
+            "Sources/Dish/UI/Pages/ControllerSections.swift",
+            "Sources/Dish/UI/Sheets/PairSheet.swift",
+            "Sources/Dish/UI/Setup/InputStep.swift",
+            "Sources/Dish/UI/Setup/PickPCStep.swift"
+        ] {
+            let source = try RepoFiles.read(path)
+            XCTAssertFalse(
+                source.contains(".buttonBorderShape(.capsule)"),
+                "\(path) must not force capsule borders on inline bordered buttons"
+            )
+        }
+    }
 }

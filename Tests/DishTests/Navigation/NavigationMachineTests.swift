@@ -9,13 +9,6 @@ import XCTest
 /// (docs/UI_CONTRACT.md, "The shell").
 final class NavigationMachineTests: XCTestCase {
 
-    private func after(_ events: NavigationEvent..., from start: NavigationState = NavigationState()) -> NavigationStep {
-        events.reduce(NavigationStep(state: start, effects: [])) { step, event in
-            let next = reduceNavigation(step.state, event)
-            return NavigationStep(state: next.state, effects: step.effects + next.effects)
-        }
-    }
-
     func testTheAppOpensOnHomeWithFourEmptyStacksAndNoCover() {
         let state = NavigationState()
         XCTAssertEqual(state.tab, .home)
@@ -41,14 +34,6 @@ final class NavigationMachineTests: XCTestCase {
         let fromSettings = after(.select(.settings), .push(.support))
         XCTAssertEqual(fromSettings.state.path(of: .settings), [.support])
         XCTAssertEqual(fromSettings.state.path(of: .controllers), [])
-    }
-
-    func testTheMoonlightHostsPushOntoConnectionsAndBackComesOff() {
-        let pushed = after(.select(.connections), .pathChanged(.connections, [.moonlightHosts]))
-        XCTAssertEqual(pushed.state.path(of: .connections), [.moonlightHosts], "the row's link moves the stack")
-        let back = after(.pathChanged(.connections, []), from: pushed.state)
-        XCTAssertEqual(back.state.path(of: .connections), [])
-        XCTAssertEqual(back.effects, [])
     }
 
     func testHelpAndTheLicensesPushOntoSettings() {
@@ -292,7 +277,11 @@ final class NavigationMachineTests: XCTestCase {
         let step = after(.openSheet(.pair(serverId: "den")), .closeSheet)
         XCTAssertNil(step.state.sheet)
         XCTAssertEqual(step.effects, [.beginPairing(serverId: "den"), .cancelPairing(serverId: "den")])
-        XCTAssertEqual(after(.openSheet(.addByAddress), .closeSheet).effects, [], "an address sheet has nothing to cancel")
+        XCTAssertEqual(
+            after(.openSheet(.addByAddress), .closeSheet).effects,
+            [.cancelCustomConnection],
+            "closing or swiping down Custom connection cancels any in-flight probe"
+        )
         XCTAssertEqual(after(.closeSheet).state, NavigationState(), "nothing to close")
     }
 
@@ -321,7 +310,7 @@ final class NavigationMachineTests: XCTestCase {
         )
         let playOverSheet = after(.openSheet(.addByAddress), .openPlay(.gamepad))
         XCTAssertNil(playOverSheet.state.sheet)
-        XCTAssertEqual(playOverSheet.effects, [.startPlay(.gamepad)])
+        XCTAssertEqual(playOverSheet.effects, [.cancelCustomConnection, .startPlay(.gamepad)])
     }
 
     // MARK: - App Intents
@@ -367,6 +356,15 @@ final class NavigationMachineTests: XCTestCase {
         let setup = after(.openSetup(.guide), .openSheet(.pair(serverId: "den"))).state
         XCTAssertEqual(presentedSheet(setup, by: .setup), .pair(serverId: "den"))
         XCTAssertNil(presentedSheet(setup, by: .tabs))
+    }
+}
+
+private extension NavigationMachineTests {
+    func after(_ events: NavigationEvent..., from start: NavigationState = NavigationState()) -> NavigationStep {
+        events.reduce(NavigationStep(state: start, effects: [])) { step, event in
+            let next = reduceNavigation(step.state, event)
+            return NavigationStep(state: next.state, effects: step.effects + next.effects)
+        }
     }
 }
 

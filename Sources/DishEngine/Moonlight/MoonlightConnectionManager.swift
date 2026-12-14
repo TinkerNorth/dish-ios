@@ -346,7 +346,9 @@ package final class MoonlightConnectionManager {
             targetPort = MoonlightProtocol.httpPort
         }
         let endpoint = MoonlightEndpoint(address: targetHost, httpPort: targetPort)
-        guard let info = await plainServerInfo(endpoint) else {
+        let info = await plainServerInfo(endpoint)
+        guard !Task.isCancelled else { return nil }
+        guard let info else {
             emit(.noHostAnswered(address: trimmed))
             return nil
         }

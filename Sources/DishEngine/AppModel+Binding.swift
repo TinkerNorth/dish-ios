@@ -23,6 +23,17 @@ struct ApplyTarget: Equatable {
     let connectionId: String
 }
 
+/// Pre-apply state captured before starting an apply so cancelling mid-flight
+/// restores the prior binding or unbinds cleanly if newly created (D-84.1).
+struct ApplyRollback {
+    let slotId: String
+    let targetConnectionId: String
+    let priorConnectionId: String?
+    let priorPickedType: EmulatedPad?
+    let priorTargetRememberedEmulation: EmulatedPad?
+    let priorMoonlightType: Int?
+}
+
 /// What a bind claims for a slot: the pad's hardware and the pad it is
 /// emulated as when the person picked none.
 private struct BindablePad {
@@ -62,8 +73,13 @@ package extension AppModel {
     /// session PUT; a Moonlight host takes the pad when its session next
     /// converges, so the bind is done at once.
     func bind(slotId: String, to connectionId: String) {
+        let rollback = pendingApplyRollback ?? captureApplyRollback(slotId: slotId, targetConnectionId: connectionId)
+        pendingApplyRollback = nil
         applyTarget = ApplyTarget(slotId: slotId, connectionId: connectionId)
-        guard let pad = bindablePad(slotId) else { return advanceApply(.padGone) }
+        guard let pad = bindablePad(slotId) else {
+            applyRollback = nil
+            return advanceApply(.padGone)
+        }
         let path = applyPath(connectionId)
         endApplyWatch()
         let picked = pads.types.typeFor(slotId)
@@ -76,7 +92,11 @@ package extension AppModel {
             pick: picked
         )
         advanceApply(.started(path))
-        guard bound else { return advanceApply(.hostRejected) }
+        guard bound else {
+            applyRollback = nil
+            return advanceApply(.hostRejected)
+        }
+        applyRollback = applyInFlight(bindingProgress) ? rollback : nil
         pads.perPcEmulation.remember(resolvedEmulation, slotId: slotId, connectionId: connectionId)
         refreshRouting()
         follow(path, slotId: slotId, connectionId: connectionId)
@@ -91,6 +111,7 @@ package extension AppModel {
         emulateAs: EmulatedPad,
         hostEmulateType: Int? = nil
     ) {
+        pendingApplyRollback = captureApplyRollback(slotId: slotId, targetConnectionId: connectionId)
         let family = pads.slots.first { $0.id == slotId }?.family.emulatedPad
         if emulateAs == family {
             pads.types.clear(slotId)
@@ -103,6 +124,17 @@ package extension AppModel {
             network.hub.setMoonlightEmulatedType(slotId: slotId, hostEmulateType)
             refreshRouting()
         }
+    }
+
+    private func captureApplyRollback(slotId: String, targetConnectionId: String) -> ApplyRollback {
+        ApplyRollback(
+            slotId: slotId,
+            targetConnectionId: targetConnectionId,
+            priorConnectionId: network.hub.bindings[slotId],
+            priorPickedType: pads.types.typeFor(slotId),
+            priorTargetRememberedEmulation: pads.perPcEmulation.remembered(slotId: slotId, connectionId: targetConnectionId),
+            priorMoonlightType: network.hub.hostEmulation(slotId: slotId)?.type
+        )
     }
 
     /// Remembered per-PC `EmulatedPad` map keyed by connection id for `slotId` (D-5).
@@ -200,9 +232,58 @@ package extension AppModel {
         refreshRouting()
     }
 
-    /// The apply's overlay went away.
+    /// The apply's overlay went away (cancels any in-flight bind or host apply,
+    /// rolling back to the prior binding or unbinding cleanly if newly created, or
+    /// clears an ended run's overlay state).
     func dismissApply() {
+        if applyCancellable(bindingProgress) {
+            let connectionId = applyWatch?.connectionId ?? applyTarget?.connectionId
+            let rollback = applyRollback
+            applyRollback = nil
+            advanceApply(.cancelled)
+            if let connectionId, network.hub.summary(connectionId)?.live == .connecting {
+                disconnect(connectionId)
+            }
+            if let rollback {
+                restoreApplyRollback(rollback)
+            }
+            return
+        }
         advanceApply(.dismissed)
+    }
+
+    private func restoreApplyRollback(_ rollback: ApplyRollback) {
+        if let priorType = rollback.priorPickedType {
+            pads.types.setType(priorType, for: rollback.slotId)
+        } else {
+            pads.types.clear(rollback.slotId)
+        }
+        if let priorRemembered = rollback.priorTargetRememberedEmulation {
+            pads.perPcEmulation.remember(priorRemembered, slotId: rollback.slotId, connectionId: rollback.targetConnectionId)
+        } else {
+            pads.perPcEmulation.forget(slotId: rollback.slotId, connectionId: rollback.targetConnectionId)
+        }
+        guard let priorId = rollback.priorConnectionId else {
+            unbind(slotId: rollback.slotId)
+            return
+        }
+        if priorId != rollback.targetConnectionId {
+            network.hub.unbind(slotId: rollback.slotId)
+        }
+        if let pad = bindablePad(rollback.slotId) {
+            let resolved = rollback.priorPickedType ?? pad.family
+            let restored = network.hub.bind(
+                slotId: rollback.slotId,
+                connectionId: priorId,
+                capabilities: pad.capabilities,
+                emulateAs: resolved,
+                pick: rollback.priorPickedType
+            )
+            if restored, ConnectionHub.isMoonlight(priorId) {
+                network.hub.setMoonlightEmulatedType(slotId: rollback.slotId, rollback.priorMoonlightType)
+            }
+        }
+        refreshRouting()
     }
 
     /// The PC the controller is bound to and how it is answering; nil while
@@ -286,6 +367,7 @@ package extension AppModel {
             advanceApply(.padGone)
         }
         refreshRouting()
+        checkSetupBluetoothControllerAttached()
         followAttachedPads()
     }
 
@@ -300,6 +382,7 @@ package extension AppModel {
     internal func clientChanged() {
         clearNoticesOfLiveRows()
         resolvePendingCustomSatellite()
+        resolvePendingSetupCustomSatellite()
         refreshRouting()
         syncPlaySessionPointer()
         evaluatePlayLinkGuard()
@@ -311,7 +394,7 @@ package extension AppModel {
     /// run that had failed on it is moot, so its word goes.
     internal func slotConfirmed(connectionId: String, slotId: String) {
         let target = ApplyTarget(slotId: slotId, connectionId: connectionId)
-        if applyTarget == target, applyEndedFailed(bindingProgress) {
+        if applyTarget == target, applyEndedFailed(bindingProgress), bindingProgress != .failed(.cancelled) {
             advanceApply(.dismissed)
         }
         guard let watch = applyWatch, watch.slotId == slotId, watch.connectionId == connectionId else { return }
@@ -359,6 +442,9 @@ package extension AppModel {
         }
         if applyInFlight(before), !applyInFlight(next) {
             endApplyWatch()
+            if event != .cancelled {
+                applyRollback = nil
+            }
         }
     }
 }

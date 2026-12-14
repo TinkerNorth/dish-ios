@@ -4,6 +4,12 @@
 import DishEngine
 import SwiftUI
 
+/// Toolbar `+` menu options on Home when 1+ PCs exist (D-84.3).
+struct HomeConnectionsMenuState: Equatable {
+    let manageTitle: String
+    let customTitle: String
+}
+
 /// Dish 1.0 Home tab state (D-62, D-63, D-80): explicit 2-column fluid grid
 /// gated by the Content-Space Grid Law (`availableWidth >= 2 * 328 + 12 = 668 pt`),
 /// compact inline navigation title below 480 pt height, and live NWPathMonitor banner.
@@ -24,9 +30,9 @@ struct HomePageState: Equatable {
     let scanning: Bool
     let needsLocalNetworkPrimer: Bool
     let localNetworkDenied: Bool
-    let manageConnectionsTitle: String
-    let customConnectionTitle: String
-    let addControllerTitle: String
+    let manageConnectionsTitle: String?
+    let connectionsMenu: HomeConnectionsMenuState?
+    let addControllerTitle: String?
     let addPCTitle: String
 }
 
@@ -92,15 +98,18 @@ func homePageState(
         controllerCards: controllerCards,
         emptyControllers: controllerCards.isEmpty ? emptyControllerCardState(words: words) : nil,
         adapter: padListed ? nil : adapterNote(port: controllers.port, words: words),
-        pcsTitle: words.connections,
+        pcsTitle: words.pcs,
         pcCards: allPCs,
         emptyPCs: emptyPCs,
         scanning: scanning,
         needsLocalNetworkPrimer: needsLocalNetworkPrimer,
         localNetworkDenied: localNetworkDenied,
-        manageConnectionsTitle: words.manageConnections,
-        customConnectionTitle: words.customConnection,
-        addControllerTitle: words.addAController,
+        manageConnectionsTitle: allPCs.isEmpty ? nil : words.manageConnections,
+        connectionsMenu: allPCs.isEmpty ? nil : HomeConnectionsMenuState(
+            manageTitle: words.manageConnections,
+            customTitle: words.customConnection
+        ),
+        addControllerTitle: controllerCards.isEmpty ? nil : words.addAController,
         addPCTitle: words.addAConnection
     )
 }

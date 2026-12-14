@@ -183,7 +183,7 @@ private struct ConnectionsCardList: View {
                     )
                 }
                 if let empty = state.empty {
-                    ConnectionsEmptyCard(state: empty, actions: actions)
+                    ConnectionsEmptyCanvas(state: empty, openSatellite: actions.openExternal)
                 }
                 if let paired = state.paired {
                     LazyVStack(alignment: .leading, spacing: DishSpace.cardGap) {
@@ -201,22 +201,21 @@ private struct ConnectionsCardList: View {
                 if let found = state.found {
                     LazyVStack(alignment: .leading, spacing: DishSpace.cardGap) {
                         FoundHeader(state: found)
-                        ForEach(found.cards) { card in
-                            PcCardView(state: card, open: actions.open, act: actions.act)
+                        if let idle = found.idle {
+                            FoundIdlePrompt(state: idle, openExternal: actions.openExternal)
+                        } else {
+                            ForEach(found.cards) { card in
+                                PcCardView(state: card, open: actions.open, act: actions.act)
+                            }
                         }
                     }
                 }
-                moonlightCard
-                VStack(alignment: .leading, spacing: DishSpace.s4) {
-                    Text(state.footnote)
-                        .font(DishFont.detail)
-                        .foregroundStyle(DishTheme.muted)
-                    Button {
-                        actions.openExternal(state.getSatellite.url)
-                    } label: {
-                        Label(state.getSatellite.title, systemImage: DishSymbol.external)
-                    }
-                    .buttonStyle(DishFixButtonStyle(tint: DishTheme.primary))
+                if state.showsFootnote {
+                    ConnectionsLegacyFootnote(
+                        footnote: state.footnote,
+                        getSatellite: state.getSatellite,
+                        openExternal: actions.openExternal
+                    )
                 }
             }
             .padding(pageInset)
@@ -225,30 +224,52 @@ private struct ConnectionsCardList: View {
         }
     }
 
-    private var moonlightCard: some View {
-        Button { actions.open(.moonlightHosts) } label: {
-            HStack(spacing: DishSpace.s6) {
-                RowGlyph(symbol: "desktopcomputer")
-                VStack(alignment: .leading, spacing: DishSpace.s1) {
-                    Text(state.moonlightTitle).font(DishFont.headline).foregroundStyle(DishTheme.onSurface)
-                    Text(state.moonlightHint).font(DishFont.detail).foregroundStyle(DishTheme.muted)
-                }
-                Spacer()
-                Image(systemName: DishSymbol.disclosure).font(DishFont.detail).foregroundStyle(DishTheme.muted)
-            }
-            .padding(DishSpace.cardInset)
-            .background(RoundedRectangle(cornerRadius: DishSize.cardCorner, style: .continuous).fill(DishTheme.surface))
-            .overlay(
-                RoundedRectangle(cornerRadius: DishSize.cardCorner, style: .continuous)
-                    .strokeBorder(DishTheme.cardStroke, lineWidth: DishSize.cardHairline)
-            )
-        }
-        .buttonStyle(.card)
-    }
-
     private func settingsAction(for url: URL?) -> (@MainActor () -> Void)? {
         guard let url else { return nil }
         return { actions.openExternal(url) }
+    }
+}
+
+private struct FoundIdlePrompt: View {
+    let state: FoundIdleState
+    let openExternal: @MainActor (URL?) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DishSpace.s3) {
+            Text(state.message)
+                .font(DishFont.detail)
+                .foregroundStyle(DishTheme.muted)
+            Button(action: openSatellite) {
+                Label(state.getSatellite.title, systemImage: DishSymbol.external)
+            }
+            .buttonStyle(DishFixButtonStyle(tint: DishTheme.primary))
+        }
+    }
+
+    private func openSatellite() {
+        openExternal(state.getSatellite.url)
+    }
+}
+
+private struct ConnectionsLegacyFootnote: View {
+    let footnote: String
+    let getSatellite: PageLink
+    let openExternal: @MainActor (URL?) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DishSpace.s4) {
+            Text(footnote)
+                .font(DishFont.detail)
+                .foregroundStyle(DishTheme.muted)
+            Button(action: openSatellite) {
+                Label(getSatellite.title, systemImage: DishSymbol.external)
+            }
+            .buttonStyle(DishFixButtonStyle(tint: DishTheme.primary))
+        }
+    }
+
+    private func openSatellite() {
+        openExternal(getSatellite.url)
     }
 }
 
@@ -269,55 +290,40 @@ struct FoundHeader: View {
     }
 }
 
-/// D-83 0-PC empty card on Connections with indeterminate loader and direct CTAs.
-private struct ConnectionsEmptyCard: View {
+/// D-84.4 unboxed 0-PC discovery canvas rendered directly on calm `background`;
+/// toolbar owns `Scan again` + `Custom connection`.
+private struct ConnectionsEmptyCanvas: View {
     let state: ConnectionsEmptyState
-    let actions: ConnectionsActions
+    let openSatellite: @MainActor (URL?) -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: DishSpace.s6) {
-            HStack(spacing: DishSpace.s6) {
+        VStack(alignment: .leading, spacing: DishSpace.s5) {
+            HStack(spacing: DishSpace.s5) {
                 RowGlyph(symbol: satelliteSymbol)
-                VStack(alignment: .leading, spacing: DishSpace.s1) {
+                HStack(spacing: DishSpace.s3) {
+                    if state.scanning {
+                        ProgressView()
+                            .controlSize(.small)
+                    }
                     Text(state.title)
                         .font(DishFont.headline)
                         .foregroundStyle(DishTheme.onSurface)
-                    Text(state.body)
-                        .font(DishFont.detail)
-                        .foregroundStyle(DishTheme.muted)
                 }
             }
-            if let searchingText = state.searchingText {
-                HStack(spacing: DishSpace.s3) {
-                    ProgressView()
-                        .controlSize(.small)
-                    Text(searchingText)
-                        .font(DishFont.detail)
-                        .foregroundStyle(DishTheme.muted)
-                }
-            }
-            VStack(spacing: DishSpace.s4) {
-                Button(state.customConnection, action: actions.add)
-                    .buttonStyle(DishCardActionStyle(emphasis: .prominent))
-                Button(state.scanAgain, action: actions.rescan)
-                    .buttonStyle(DishCardActionStyle(emphasis: .tonal))
-            }
+            Text(state.body)
+                .font(DishFont.detail)
+                .foregroundStyle(DishTheme.muted)
             Button(action: openSatelliteLink) {
                 Label(state.getSatellite.title, systemImage: DishSymbol.external)
             }
             .buttonStyle(DishFixButtonStyle(tint: DishTheme.primary))
         }
-        .padding(DishSpace.cardInset)
+        .padding(.vertical, DishSpace.s4)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: DishSize.cardCorner, style: .continuous).fill(DishTheme.surface))
-        .overlay(
-            RoundedRectangle(cornerRadius: DishSize.cardCorner, style: .continuous)
-                .strokeBorder(DishTheme.cardStroke, lineWidth: DishSize.cardHairline)
-        )
     }
 
     private func openSatelliteLink() {
-        actions.openExternal(state.getSatellite.url)
+        openSatellite(state.getSatellite.url)
     }
 }
 

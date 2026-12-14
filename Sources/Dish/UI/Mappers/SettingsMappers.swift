@@ -91,6 +91,8 @@ struct SteamControllersSectionState: Equatable {
     let toggleTitle: String
     let isOn: Bool
     let line: SteamBluetoothLine
+    let recoveryTitle: String?
+    let settingsURL: URL?
     let footer: String
 }
 
@@ -165,6 +167,7 @@ func settingsPageState(
     forwarding: ForwardingFlags = ForwardingFlags(),
     steamBluetooth: SteamBluetoothStatus = .off,
     controllerDb: ControllerDbStatus = ControllerDbFacts.none.status,
+    settingsURL: URL? = nil,
     appVersion: String,
     words: L10n = .app
 ) -> SettingsPageState {
@@ -183,7 +186,7 @@ func settingsPageState(
         ),
         features: forwardedFeatures(forwarding, words: words),
         streaming: streamingSection(preferences, words: words),
-        steamControllers: steamControllersSection(steamBluetooth, words: words),
+        steamControllers: steamControllersSection(steamBluetooth, settingsURL: settingsURL, words: words),
         controllerDb: controllerDbSection(controllerDb, words: words),
         help: SetupHelpSectionState(
             title: words.setupAndHelp,
@@ -237,12 +240,19 @@ private func forwardedFeatures(_ flags: ForwardingFlags, words: L10n) -> Forward
     )
 }
 
-private func steamControllersSection(_ status: SteamBluetoothStatus, words: L10n) -> SteamControllersSectionState {
-    SteamControllersSectionState(
+private func steamControllersSection(
+    _ status: SteamBluetoothStatus,
+    settingsURL: URL?,
+    words: L10n
+) -> SteamControllersSectionState {
+    let needsRecovery = status == .refused || status == .bluetoothOff
+    return SteamControllersSectionState(
         title: words.platformAndInput,
         toggleTitle: words.readOverBluetooth,
         isOn: status != .off,
         line: steamBluetoothLine(status, words: words),
+        recoveryTitle: needsRecovery ? words.openSettings : nil,
+        settingsURL: needsRecovery ? settingsURL : nil,
         footer: words.steamControllersFooter
     )
 }

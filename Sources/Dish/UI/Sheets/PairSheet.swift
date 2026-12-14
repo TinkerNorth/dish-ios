@@ -356,7 +356,6 @@ private struct PairRequestCard: View {
             if let retry = state.retry {
                 Button(retry, action: tryAgain)
                     .buttonStyle(.bordered)
-                    .buttonBorderShape(.capsule)
                     .font(DishFont.detail)
             }
         }
@@ -395,7 +394,6 @@ private struct RenameRow: View {
                     .onSubmit(commit)
                 Button(done, action: commit)
                     .buttonStyle(.borderedProminent)
-                    .buttonBorderShape(.capsule)
             }
         } else {
             Button(title, action: begin)

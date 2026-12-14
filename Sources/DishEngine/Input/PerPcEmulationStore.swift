@@ -40,6 +40,11 @@ package final class PerPcEmulationStore {
         defaults?.set(entries, forKey: Self.key)
     }
 
+    package func forget(slotId: String, connectionId: String) {
+        entries.removeValue(forKey: Self.pairKey(slotId: slotId, connectionId: connectionId))
+        defaults?.set(entries, forKey: Self.key)
+    }
+
     private static func pairKey(slotId: String, connectionId: String) -> String {
         "\(slotId)|\(connectionId)"
     }

@@ -19,7 +19,7 @@ final class ConnectionsUITests: XCTestCase {
     private static let customConnection = "Custom connection"
     private static let scanAgain = "Scan again"
     private static let addressExample = "192.168.1.50"
-    private static let noPCsYet = "No PCs yet"
+    private static let noPCsFoundYet = "No PCs found yet"
     private static let localNetworkNotAsked = "Not asked yet"
     private static let localNetworkAllowed = "Allowed"
 
@@ -35,7 +35,8 @@ final class ConnectionsUITests: XCTestCase {
 
     /// The empty page, once it is drawn: no PC answers the simulator.
     private func emptyPage(of app: XCUIApplication) -> XCUIElement {
-        let empty = app.staticTexts[Self.noPCsYet].firstMatch
+        let predicate = NSPredicate(format: "label == %@ OR label == %@", Self.noPCsFoundYet, "Looking for PCs on your network…")
+        let empty = app.staticTexts.matching(predicate).firstMatch
         XCTAssertTrue(empty.waitForExistence(timeout: ShellUI.patience), "the page is empty when no PC answers")
         return empty
     }
@@ -150,23 +151,23 @@ final class ConnectionsUITests: XCTestCase {
         XCTAssertTrue(allowed.waitForExistence(timeout: ShellUI.patience), "Scan ran a scan")
     }
 
-    /// Empty Home keeps unprimed primer + Custom connection distinct from Manage connections,
-    /// and Connections always keeps Moonlight hosts, Scan again, Custom connection, and Get Satellite visible.
+    /// Empty Home hides Manage connections and + menu while keeping PCs header and Custom connection,
+    /// and Connections omits redundant Moonlight hosts doorway and duplicate Get Satellite link.
     func testHomeThreeWayCtasAndConnectionsEmptyReachability() {
         let app = ShellUI.launch(welcomeCompleted: true, localNetworkPrimed: false)
         XCTAssertTrue(ShellUI.element("Let Dish find your PC", in: app).waitForExistence(timeout: ShellUI.patience))
         XCTAssertTrue(app.buttons["Continue"].firstMatch.exists)
         XCTAssertTrue(app.buttons[Self.customConnection].firstMatch.exists)
+        XCTAssertFalse(app.buttons["Manage connections"].firstMatch.exists, "empty Home hides Manage connections")
 
-        let manage = app.buttons["Manage connections"].firstMatch
-        XCTAssertTrue(manage.waitForExistence(timeout: ShellUI.patience))
-        manage.tap()
-        XCTAssertTrue(ShellUI.tab("Connections", in: app).isSelected)
+        let connectionsTab = ShellUI.tab("Connections", in: app)
+        XCTAssertTrue(connectionsTab.waitForExistence(timeout: ShellUI.patience))
+        connectionsTab.tap()
         XCTAssertTrue(ShellUI.element("Let Dish find your PC", in: app).waitForExistence(timeout: ShellUI.patience))
         XCTAssertTrue(app.buttons["Continue"].firstMatch.exists)
-        XCTAssertTrue(ShellUI.element("Moonlight hosts", in: app).waitForExistence(timeout: ShellUI.patience))
+        XCTAssertFalse(ShellUI.element("Moonlight hosts", in: app).exists, "redundant Moonlight hosts doorway removed")
         XCTAssertTrue(app.buttons[Self.customConnection].firstMatch.exists)
-        XCTAssertTrue(app.buttons["Get Satellite"].firstMatch.exists)
+        XCTAssertEqual(app.buttons.matching(identifier: "Get Satellite").count, 1)
 
         let custom = app.buttons[Self.customConnection].firstMatch
         custom.tap()
@@ -176,6 +177,7 @@ final class ConnectionsUITests: XCTestCase {
 
         app.buttons["Continue"].firstMatch.tap()
         XCTAssertTrue(emptyPage(of: app).exists)
+        XCTAssertEqual(app.buttons.matching(identifier: "Get Satellite").count, 1)
         XCTAssertTrue(app.buttons[Self.scanAgain].firstMatch.exists)
     }
 

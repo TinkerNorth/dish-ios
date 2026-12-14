@@ -115,6 +115,14 @@ extension L10n {
         catalog.text("A pad paired to this iPhone in Settings › Bluetooth.")
     }
 
+    var bluetoothPairingGuidance: String {
+        catalog.text("Pair your controller in Settings › Bluetooth, then return here.")
+    }
+
+    var waitingForBluetoothController: String {
+        catalog.text("Waiting for a Bluetooth controller…")
+    }
+
     var onScreenGamepad: String {
         catalog.text("On-screen gamepad")
     }

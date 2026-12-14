@@ -15,7 +15,17 @@ final class SetupReviewMappersTests: XCTestCase {
         edits: [SetupEvent] = [],
         inputs: SetupInputs = SetupFixture.inputs()
     ) -> ReviewStepState {
-        let walk = SetupFixture.walk(.input, [.pickInput(input), .pickDestination(destination)] + edits)
+        var walk = SetupFixture.walk(.input, [.pickInput(input), .pickDestination(destination)] + edits)
+        if walk.draft.destination == nil {
+            walk = SetupFixture.walk(.input, [.pickInput(input), .pickDestination(.satellite(id: "office"))] + edits)
+            let draft = SetupDraft(
+                input: walk.draft.input,
+                destination: destination,
+                emulateAs: walk.draft.emulateAs,
+                motion: walk.draft.motion
+            )
+            return reviewStepState(draft, inputs)
+        }
         return reviewStepState(walk.draft, inputs)
     }
 
@@ -124,6 +134,25 @@ final class SetupReviewMappersTests: XCTestCase {
         XCTAssertEqual(
             state.pc,
             ReviewEndState(symbol: "desktopcomputer", name: "192.168.1.50", detail: "Needs pairing", dot: DishTheme.warning)
+        )
+    }
+
+    func testAMoonlightHostAddedByAddressDisplaysHostSymbolNameAndPairedState() {
+        let pairedDen = SetupPCInput(
+            id: "moonlight:192.168.1.40",
+            name: "Den PC",
+            address: "192.168.1.40",
+            kind: .moonlightHost,
+            paired: true
+        )
+        let inputs = SetupFixture.inputs(found: [pairedDen], byAddress: pairedDen.id)
+        XCTAssertEqual(
+            review(.wired, .byAddress, inputs: inputs).pc,
+            ReviewEndState(symbol: "display", name: "Den PC", detail: "Paired", dot: DishTheme.success)
+        )
+        XCTAssertEqual(
+            review(.wired, .moonlightHost(id: pairedDen.id), inputs: inputs).pc,
+            ReviewEndState(symbol: "display", name: "Den PC", detail: "Paired", dot: DishTheme.success)
         )
     }
 

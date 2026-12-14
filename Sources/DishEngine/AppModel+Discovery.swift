@@ -23,7 +23,7 @@ package extension AppModel {
     }
 
     private var isOnDiscoverySurface: Bool {
-        !visiblePages.isDisjoint(with: [.connections, .moonlightHosts, .setupPickPC]) || setup?.step == .pickPC
+        !visiblePages.isDisjoint(with: [.connections, .setupPickPC]) || setup?.step == .pickPC
     }
 
     private var isDimOrPlayPresented: Bool {

@@ -38,6 +38,7 @@ struct SetupCover: View {
         switch step {
         case let .welcome(state): WelcomeStep(state: state)
         case let .input(state): InputStep(state: state)
+        case let .bluetoothPairing(state): BluetoothPairingStep(state: state)
         case let .localNetwork(state): LocalNetworkStep(state: state)
         case let .pickPC(state): PickPCStep(state: state)
         case let .review(state): ReviewStep(state: state, bind: bind)

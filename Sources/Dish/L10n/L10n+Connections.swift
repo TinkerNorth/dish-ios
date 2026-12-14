@@ -11,6 +11,10 @@ extension L10n {
         catalog.text("Paired")
     }
 
+    var pcs: String {
+        catalog.text("PCs")
+    }
+
     var foundOnNetwork: String {
         catalog.text("Found on network")
     }
@@ -86,12 +90,8 @@ extension L10n {
         catalog.text("Moonlight host")
     }
 
-    var moonlightHosts: String {
-        catalog.text("Moonlight hosts")
-    }
-
-    var moonlightHostsHint: String {
-        catalog.text("Sunshine, Apollo or Wolf. Input only.")
+    var noNewPCsFound: String {
+        catalog.text("No new PCs found")
     }
 
     var connectionsFootnote: String {
@@ -103,6 +103,10 @@ extension L10n {
 
     var noPCsYet: String {
         catalog.text("No PCs yet")
+    }
+
+    var connectionsNoPCsFoundYet: String {
+        catalog.text("No PCs found yet")
     }
 
     var noPCsYetBody: String {

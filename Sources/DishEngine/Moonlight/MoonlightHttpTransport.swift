@@ -50,42 +50,46 @@ final class MoonlightHttpTransport: Sendable {
     private let queue = DispatchQueue(label: "dish.moonlight.http", qos: .userInitiated)
 
     func get(_ request: MoonlightHttpRequest, tls: MoonlightTls?, timeout: TimeInterval) async -> MoonlightHttpReply {
-        await withCheckedContinuation { continuation in
-            let exchange = MoonlightHttpExchange(request: request, tls: tls, timeout: timeout, queue: queue) { reply in
-                continuation.resume(returning: reply)
+        if Task.isCancelled { return .unreachable }
+        let exchange = MoonlightHttpExchange(request: request, tls: tls, timeout: timeout, queue: queue)
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                exchange.start { reply in
+                    continuation.resume(returning: reply)
+                }
             }
-            exchange.start()
+        } onCancel: {
+            exchange.cancel()
         }
     }
 }
 
 /// One request over one connection, finished exactly once: by the reply, the
-/// close, the deadline or a failure.
+/// close, the deadline, cancellation or a failure.
 private final class MoonlightHttpExchange: Sendable {
     private struct Progress {
         var finished = false
         var buffer = Data()
         var head: MoonlightHttpFraming.Head?
+        var finish: (@Sendable (MoonlightHttpReply) -> Void)?
+        var deadlineWorkItem: DispatchWorkItem?
     }
 
     private let request: MoonlightHttpRequest
     private let timeout: TimeInterval
     private let queue: DispatchQueue
     private let connection: NWConnection
-    private let finish: @Sendable (MoonlightHttpReply) -> Void
     private let progress = Mutex(Progress())
 
     init(
         request: MoonlightHttpRequest,
         tls: MoonlightTls?,
         timeout: TimeInterval,
-        queue: DispatchQueue,
-        finish: @escaping @Sendable (MoonlightHttpReply) -> Void
+        queue: DispatchQueue
     ) {
         self.request = request
         self.timeout = timeout
         self.queue = queue
-        self.finish = finish
         let tcp = NWProtocolTCP.Options()
         tcp.connectionTimeout = Int(timeout.rounded(.up))
         let parameters = tls.map { NWParameters(tls: Self.tlsOptions($0, queue: queue), tcp: tcp) } ?? NWParameters(tls: nil, tcp: tcp)
@@ -96,12 +100,27 @@ private final class MoonlightHttpExchange: Sendable {
         )
     }
 
-    /// The deadline closure holds the exchange: nothing else does once `get`
-    /// has handed it off, and it has to live until the reply or the timeout.
-    func start() {
+    /// Starts the exchange once the caller's continuation is registered; if task
+    /// cancellation raced ahead of `start`, resolves immediately.
+    func start(_ finish: @escaping @Sendable (MoonlightHttpReply) -> Void) {
+        let alreadyFinished = progress.withLock { progress -> Bool in
+            if progress.finished { return true }
+            progress.finish = finish
+            let work = DispatchWorkItem { [weak self] in self?.complete(.unreachable) }
+            progress.deadlineWorkItem = work
+            queue.asyncAfter(deadline: .now() + timeout, execute: work)
+            return false
+        }
+        guard !alreadyFinished else {
+            finish(.unreachable)
+            return
+        }
         connection.stateUpdateHandler = { [weak self] state in self?.stateChanged(state) }
         connection.start(queue: queue)
-        queue.asyncAfter(deadline: .now() + timeout) { self.complete(.unreachable) }
+    }
+
+    func cancel() {
+        complete(.unreachable)
     }
 
     /// No resumption, the client identity when there is one, and the leaf
@@ -187,14 +206,21 @@ private final class MoonlightHttpExchange: Sendable {
     }
 
     private func complete(_ reply: MoonlightHttpReply) {
-        let first = progress.withLock { progress -> Bool in
-            let first = !progress.finished
+        let pending = progress.withLock { progress -> (@Sendable (MoonlightHttpReply) -> Void, DispatchWorkItem?)? in
+            guard !progress.finished else { return nil }
             progress.finished = true
-            return first
+            let callback = progress.finish
+            progress.finish = nil
+            let work = progress.deadlineWorkItem
+            progress.deadlineWorkItem = nil
+            return callback.map { ($0, work) }
         }
-        guard first else { return }
-        connection.stateUpdateHandler = nil
         connection.cancel()
+        queue.async { [connection] in
+            connection.stateUpdateHandler = nil
+        }
+        guard let (finish, work) = pending else { return }
+        work?.cancel()
         finish(reply)
     }
 }

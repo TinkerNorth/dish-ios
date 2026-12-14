@@ -195,10 +195,10 @@ private func statusLine(_ pc: ConnectionFact, now: Date, words: L10n) -> String 
     }
 }
 
-/// "Satellite 2.5.0 · Protocol 5 · 192.168.1.24" or "Moonlight hosts · 192.168.1.24".
+/// "Satellite 2.5.0 · Protocol 5 · 192.168.1.24" or "Moonlight host · 192.168.1.24".
 private func statusDetail(_ pc: ConnectionFact, words: L10n) -> String {
     if pc.kind == .moonlight {
-        return [words.moonlightHosts, pc.address].joined(separator: lineSeparator)
+        return [words.moonlightHost, pc.address].joined(separator: lineSeparator)
     }
     let version = [pc.satelliteVersion.map(words.satelliteVersion)].compactMap(\.self)
     let protocolVersion = [pc.protocolVersion.map(words.protocolVersion)].compactMap(\.self)
@@ -258,9 +258,9 @@ private func carries(_ features: SatelliteFeaturesFact, protocolVersion: Int?, w
     )
 }
 
-/// Re-pair for Satellite; Disconnect/Reconnect/Cancel/Connect according to state.
+/// Re-pair for paired PCs (Satellite and Moonlight); Disconnect/Reconnect/Cancel/Connect according to state.
 private func pcActions(_ pc: ConnectionFact, words: L10n) -> [PcActionState] {
-    let repair = pc.kind == .satellite ? [PcActionState(action: .repair, title: words.repair)] : []
+    let repair = [PcActionState(action: .repair, title: words.repair)]
     switch pc.state {
     case .online: return repair + [PcActionState(action: .disconnect, title: words.disconnect)]
     case .unsteady: return repair + [PcActionState(action: .reconnect, title: words.reconnect)]
