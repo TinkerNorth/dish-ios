@@ -34,7 +34,19 @@ package struct NetworkStack {
     package init(defaults: UserDefaults, keyStore: any KeyStore, pins: CertPins, deviceName: @escaping @MainActor () -> String) {
         let store = ConnectionStore(defaults: defaults, keyStore: keyStore, pins: pins)
         let gateway = MoonlightGateway(identity: nil, pins: pins)
-        let moonlight = MoonlightConnectionManager(store: MoonlightHostStore(defaults: defaults), gateway: gateway, identity: nil)
+        let moonlight = MoonlightConnectionManager(
+            store: MoonlightHostStore(defaults: defaults),
+            gateway: gateway,
+            identity: nil,
+            continuousDiscover: { onUpdate in
+                let browse = MoonlightDiscovery.startContinuous { hosts in
+                    Task { @MainActor in
+                        onUpdate(hosts)
+                    }
+                }
+                return WifiConnectionManager.ContinuousDiscoveryHandle(cancel: browse.cancel)
+            }
+        )
         self.init(wifi: WifiConnectionManager(store: store, deviceName: deviceName), moonlight: moonlight, moonlightGateway: gateway)
     }
 }

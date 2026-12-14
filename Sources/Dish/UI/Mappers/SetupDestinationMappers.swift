@@ -55,6 +55,7 @@ struct PickPCStepState: Equatable {
     let body: String
     let satellite: SatelliteSectionState
     let moonlight: MoonlightSectionState
+    let rescan: String
     let byAddress: String
     let getSatellite: PageLink
     let footnote: String
@@ -80,7 +81,8 @@ func pickPCStepState(_ inputs: SetupInputs, words: L10n = .app) -> PickPCStepSta
             body: words.useAMoonlightHostBody,
             hosts: hosts.map { setupPCRow($0, words: words) }
         ),
-        byAddress: words.addAPCByAddress,
+        rescan: words.rescan,
+        byAddress: words.customConnection,
         getSatellite: PageLink(title: words.getSatelliteForYourPC, url: DishLinks.satellite),
         footnote: words.dontSeeYourPC
     )

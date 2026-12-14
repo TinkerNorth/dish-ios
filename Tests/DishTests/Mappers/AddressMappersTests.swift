@@ -8,8 +8,20 @@ import XCTest
 /// The Add a PC by address sheet, and the words for every connection failure.
 final class AddressMappersTests: XCTestCase {
 
-    private func sheet(draft: String = "", rejected: Bool = false, added: AddedByAddressFact? = nil) -> AddByAddressSheetState {
-        addByAddressSheetState(draft: draft, rejected: rejected, added: added)
+    private func sheet(
+        transport: CustomConnectionTransport = .satellite,
+        draft: String = "",
+        rejected: Bool = false,
+        added: AddedByAddressFact? = nil,
+        addedMoonlight: AddedMoonlightByAddressFact? = nil
+    ) -> AddByAddressSheetState {
+        addByAddressSheetState(
+            transport: transport,
+            draft: draft,
+            rejected: rejected,
+            added: added,
+            addedMoonlight: addedMoonlight
+        )
     }
 
     private func added(reaching: Bool, failure: ConnectionFailure? = nil) -> AddedByAddressFact {
@@ -18,7 +30,10 @@ final class AddressMappersTests: XCTestCase {
 
     func testTheSheetAsksForAnAddressAndNamesTheDefaultPort() {
         let state = sheet()
-        XCTAssertEqual(state.title, "Add a PC by address")
+        XCTAssertEqual(state.title, "Custom connection")
+        XCTAssertEqual(state.transportLabel, "Connection type")
+        XCTAssertEqual(state.transportOptions.map(\.title), ["Satellite", "Moonlight host"])
+        XCTAssertTrue(state.showsUdpAdvanced)
         XCTAssertEqual(state.prompt, "Enter the PC’s IP address or hostname.")
         XCTAssertEqual(state.placeholder, "192.168.1.50")
         XCTAssertEqual(state.footnote, "Dish uses port 9876 unless you add another.")
@@ -29,6 +44,32 @@ final class AddressMappersTests: XCTestCase {
         XCTAssertEqual(state.done, "Done")
         XCTAssertNil(state.error)
         XCTAssertFalse(state.connecting)
+    }
+
+    func testMoonlightTransportHidesUdpAdvancedAndReportsProbingAndFailure() {
+        let idle = sheet(transport: .moonlight)
+        XCTAssertEqual(idle.title, "Custom connection")
+        XCTAssertEqual(idle.transport, .moonlight)
+        XCTAssertFalse(idle.showsUdpAdvanced)
+        XCTAssertEqual(idle.footnote, "Dish uses port 47989 unless you add another.")
+
+        let probing = sheet(
+            transport: .moonlight,
+            draft: "192.168.1.80",
+            addedMoonlight: AddedMoonlightByAddressFact(address: "192.168.1.80", connecting: true, notAnswered: false)
+        )
+        XCTAssertTrue(probing.connecting)
+        XCTAssertFalse(probing.connectEnabled)
+        XCTAssertNil(probing.error)
+
+        let failed = sheet(
+            transport: .moonlight,
+            draft: "192.168.1.80",
+            addedMoonlight: AddedMoonlightByAddressFact(address: "192.168.1.80", connecting: false, notAnswered: true)
+        )
+        XCTAssertFalse(failed.connecting)
+        XCTAssertTrue(failed.connectEnabled)
+        XCTAssertEqual(failed.error, "No Moonlight host answered at 192.168.1.80.")
     }
 
     func testConnectWaitsForSomethingTyped() {
@@ -66,7 +107,37 @@ final class AddressMappersTests: XCTestCase {
         let state = sheet(draft: "192.168.1.50", added: added(reaching: false))
         XCTAssertNil(state.error)
         XCTAssertFalse(state.connecting)
+        XCTAssertFalse(state.completed)
         XCTAssertTrue(state.connectEnabled)
+    }
+
+    func testCompletedAlreadyPairedSatelliteAndMoonlightTriggerSheetDismissal() {
+        let satelliteDone = sheet(
+            transport: .satellite,
+            draft: "192.168.1.50",
+            added: AddedByAddressFact(id: "mid:den", reaching: false, failure: nil, completed: true)
+        )
+        XCTAssertTrue(satelliteDone.completed)
+        XCTAssertFalse(satelliteDone.connecting)
+        XCTAssertNil(satelliteDone.error)
+
+        let moonlightDone = sheet(
+            transport: .moonlight,
+            draft: "192.168.1.80",
+            addedMoonlight: AddedMoonlightByAddressFact(address: "192.168.1.80", connecting: false, notAnswered: false, completed: true)
+        )
+        XCTAssertTrue(moonlightDone.completed)
+        XCTAssertFalse(moonlightDone.connecting)
+        XCTAssertNil(moonlightDone.error)
+
+        // Rejected input or failure never reports completed.
+        let rejectedDone = sheet(
+            transport: .satellite,
+            draft: "192.168.1.50",
+            rejected: true,
+            added: AddedByAddressFact(id: "mid:den", reaching: false, failure: nil, completed: true)
+        )
+        XCTAssertFalse(rejectedDone.completed)
     }
 
     func testEveryFailureHasItsWords() {

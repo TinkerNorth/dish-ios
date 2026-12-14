@@ -32,6 +32,9 @@ struct PickPCStep: View {
                 ForEach(state.moonlight.hosts) { host in
                     SetupPCRowView(row: host, pick: model.pickSetupDestination, pair: openPair)
                 }
+                RowButton(action: model.startScan) {
+                    Label(state.rescan, systemImage: DishSymbol.rescan).font(DishFont.body).foregroundStyle(DishTheme.primary)
+                }
                 RowButton(action: addByAddress) {
                     Label(state.byAddress, systemImage: DishSymbol.add).font(DishFont.body).foregroundStyle(DishTheme.primary)
                 }
@@ -46,6 +49,8 @@ struct PickPCStep: View {
             .listRowBackground(DishTheme.surface)
         }
         .listStyle(.insetGrouped)
+        .onAppear { model.pageAppeared(.setupPickPC) }
+        .onDisappear { model.pageDisappeared(.setupPickPC) }
     }
 
     @ViewBuilder

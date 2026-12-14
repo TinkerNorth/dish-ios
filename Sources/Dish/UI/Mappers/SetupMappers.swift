@@ -383,6 +383,6 @@ func localNetworkStepState(words: L10n = .app) -> LocalNetworkStepState {
             SetupFeature(symbol: "gearshape", title: words.yoursToChangeLater, body: words.yoursToChangeLaterBody)
         ],
         primary: words.setupContinue,
-        byAddress: words.addMyPCByAddressInstead
+        byAddress: words.customConnection
     )
 }

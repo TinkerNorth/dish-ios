@@ -37,6 +37,7 @@ final class IPadUITests: XCTestCase {
         ShellUI.bindTheOnScreenGamepad(in: app)
         let open = app.buttons["Open gamepad"].firstMatch
         XCTAssertTrue(open.waitForExistence(timeout: ShellUI.patience), "the gamepad opens from its row once a PC is bound to it")
+        _ = ShellUI.scrolled(to: open, in: app)
         open.tap()
         let back = app.buttons["Back"].firstMatch
         XCTAssertTrue(back.waitForExistence(timeout: ShellUI.patience))

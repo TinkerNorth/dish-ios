@@ -68,10 +68,7 @@ package final class ConnectionStore {
             collapseLegacyGhosts(server, stableId: id)
         }
         var list = remembered()
-        let oldIp = list.first { $0.id == id }?.ip
-        migratePinOnAddressChange(oldIp: oldIp, newIp: server.ip)
-        list.removeAll { $0.id == id }
-        list.append(RememberedWifi(
+        let entry = RememberedWifi(
             id: id,
             name: server.name,
             ip: server.ip,
@@ -79,7 +76,18 @@ package final class ConnectionStore {
             pairPort: server.pairPort,
             httpPort: server.httpPort,
             machineId: server.machineId
-        ))
+        )
+        if let existingIndex = list.firstIndex(where: { $0.id == id }) {
+            let old = list[existingIndex]
+            if old == entry {
+                return
+            }
+            migratePinOnAddressChange(oldIp: old.ip, newIp: server.ip)
+            list[existingIndex] = entry
+            persist(list)
+            return
+        }
+        list.append(entry)
         persist(list)
     }
 

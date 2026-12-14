@@ -75,6 +75,8 @@ package final class WifiConnectionManager {
     package private(set) var connections: [String: WifiConnection] = [:]
     package private(set) var discoveredServers: [DiscoveredServer] = []
     package private(set) var isScanning = false
+    /// True while continuous foreground Bonjour browsing is running.
+    package private(set) var isContinuousDiscoveryActive = false
     /// Whether iOS held the last scan on the Local Network policy; nil
     /// before any scan finished.
     package private(set) var localNetworkDenied: Bool?
@@ -100,6 +102,10 @@ package final class WifiConnectionManager {
     @ObservationIgnored var onClientChanged: (@MainActor () -> Void)?
     /// A connection joined or left the pool: the return paths follow.
     @ObservationIgnored var onPoolChanged: (@MainActor () -> Void)?
+    /// Continuous discovery observed OS Local Network policy denial.
+    @ObservationIgnored var onLocalNetworkDenied: (@MainActor () -> Void)?
+    @ObservationIgnored var continuousHandle: ContinuousDiscoveryHandle?
+    @ObservationIgnored var continuousGeneration = 0
 
     nonisolated static let discoveryLog = Logger(subsystem: "com.tinkernorth.dish.ios", category: "discovery")
 
@@ -271,13 +277,34 @@ package final class WifiConnectionManager {
     }
 
     func publishScan(_ servers: [DiscoveredServer], localNetworkDenied denied: Bool) {
-        if servers != discoveredServers {
+        if satelliteDiffKeys(servers) != satelliteDiffKeys(discoveredServers) {
             discoveredServers = servers
         }
         if localNetworkDenied != denied {
             localNetworkDenied = denied
         }
         isScanning = false
+    }
+
+    func applyDiscoveredDiff(_ servers: [DiscoveredServer], localNetworkDenied denied: Bool) {
+        if satelliteDiffKeys(servers) != satelliteDiffKeys(discoveredServers) {
+            discoveredServers = servers
+        }
+        if localNetworkDenied != denied {
+            localNetworkDenied = denied
+        }
+    }
+
+    func clearContinuousStateIfActive() {
+        if isContinuousDiscoveryActive {
+            isContinuousDiscoveryActive = false
+        }
+    }
+
+    func markContinuousActive() {
+        if !isContinuousDiscoveryActive {
+            isContinuousDiscoveryActive = true
+        }
     }
 
     // MARK: - Stale markers

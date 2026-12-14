@@ -177,10 +177,11 @@ private struct PcCardForgetModifier: ViewModifier {
     }
 }
 
-/// P0 empty PC card.
+/// P0 empty PC card with inline scanning loader, primer, or Settings recovery + 3-way CTAs.
 struct EmptyPcCardView: View {
     let state: EmptyPcCardState
-    let add: @MainActor () -> Void
+    let primary: @MainActor () -> Void
+    let custom: @MainActor () -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: DishSpace.s6) {
@@ -195,8 +196,21 @@ struct EmptyPcCardView: View {
                         .foregroundStyle(DishTheme.muted)
                 }
             }
-            Button(state.addTitle, action: add)
-                .buttonStyle(DishCardActionStyle(emphasis: .tonal))
+            if let scanningText = state.scanningText {
+                HStack(spacing: DishSpace.s3) {
+                    ProgressView()
+                        .controlSize(.small)
+                    Text(scanningText)
+                        .font(DishFont.detail)
+                        .foregroundStyle(DishTheme.muted)
+                }
+            }
+            VStack(spacing: DishSpace.s4) {
+                Button(state.primaryTitle, action: primary)
+                    .buttonStyle(DishCardActionStyle(emphasis: .prominent))
+                Button(state.customTitle, action: custom)
+                    .buttonStyle(DishCardActionStyle(emphasis: .tonal))
+            }
         }
         .padding(DishSpace.cardInset)
         .frame(maxWidth: .infinity, alignment: .leading)

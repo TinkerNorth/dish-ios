@@ -159,8 +159,8 @@ struct ControllerPadState: Equatable {
     let bindingTitle: String
     let destinationTitle: String
     let destinations: [DraftDestinationOption]
-    let addPCTitle: String
-    let findPCTitle: String?
+    let manageConnectionsTitle: String
+    let customConnectionTitle: String?
     let bindingHint: String?
     let moonlightDestination: MoonlightDestinationDraftState?
     let emulate: ControllerEmulateState
@@ -331,8 +331,8 @@ private func assemblePadState(
         bindingTitle: words.binding,
         destinationTitle: words.sendsTo,
         destinations: destinations,
-        addPCTitle: words.addAPC,
-        findPCTitle: destinations.isEmpty ? words.findAPC : nil,
+        manageConnectionsTitle: words.manageConnections,
+        customConnectionTitle: destinations.isEmpty ? words.customConnection : nil,
         bindingHint: destinations.isEmpty ? words.pairAPCToBind : nil,
         moonlightDestination: binding.moonlightDestination,
         emulate: binding.emulate,

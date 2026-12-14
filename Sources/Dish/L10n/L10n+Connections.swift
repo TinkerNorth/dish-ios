@@ -11,17 +11,53 @@ extension L10n {
         catalog.text("Paired")
     }
 
-    var foundOnYourWiFi: String {
-        catalog.text("Found on your Wi‑Fi")
+    var foundOnNetwork: String {
+        catalog.text("Found on network")
+    }
+
+    var lookingForPCsOnYourNetwork: String {
+        catalog.text("Looking for PCs on your network…")
     }
 
     var searching: String {
-        catalog.text("Searching")
+        catalog.text("Searching…")
     }
 
-    /// Beside the list on an iPad, where a pull does not reach the refresh.
-    var scan: String {
-        catalog.text("Scan")
+    /// Beside the list on an iPad, and toolbar/empty action to force a fresh probe.
+    var scanAgain: String {
+        catalog.text("Scan again")
+    }
+
+    var addAConnection: String {
+        catalog.text("Add a connection")
+    }
+
+    var manageConnections: String {
+        catalog.text("Manage connections")
+    }
+
+    var customConnection: String {
+        catalog.text("Custom connection")
+    }
+
+    var connectionType: String {
+        catalog.text("Connection type")
+    }
+
+    var foundStatus: String {
+        catalog.text("Found")
+    }
+
+    var getSatellite: String {
+        catalog.text("Get Satellite")
+    }
+
+    var installSatelliteOrMoonlight: String {
+        catalog.text("Install Satellite on a PC, or add a Moonlight host.")
+    }
+
+    var homePrimerBody: String {
+        catalog.text("Let Dish look for PCs on your Wi‑Fi, or set up a custom connection.")
     }
 
     var online: String {
@@ -44,6 +80,10 @@ extension L10n {
 
     func needsPairingAt(_ address: String) -> String {
         catalog.format("Needs pairing · %@", address)
+    }
+
+    var moonlightHost: String {
+        catalog.text("Moonlight host")
     }
 
     var moonlightHosts: String {

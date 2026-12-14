@@ -31,6 +31,7 @@ struct PairSheet: View {
         PairSheetBody(
             state: pairSheetState(
                 pairing: model.openPairing,
+                moonlightPairing: model.openMoonlightPairing,
                 serverId: serverId,
                 deviceName: model.preferencesFacts.deviceName,
                 typed: typed
@@ -86,9 +87,70 @@ struct PairSheetBody: View {
                         Button(card.cancel, systemImage: DishSymbol.close, action: actions.cancel)
                     }
                 }
+            case let .moonlight(moonlight):
+                MoonlightPairSheetCard(state: moonlight, tryAgain: actions.tryAgain)
+                    .background(DishTheme.background)
+                    .navigationTitle(moonlight.title)
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .topBarLeading) {
+                            Button(moonlight.cancel, systemImage: DishSymbol.close, action: actions.cancel)
+                        }
+                    }
             case .ended:
                 DishTheme.background.ignoresSafeArea()
             }
+        }
+    }
+}
+
+/// Displayed Moonlight 4-digit PIN inside `PairSheet` for Home/Connections 1-tap Pair.
+private struct MoonlightPairSheetCard: View {
+    let state: MoonlightPairSheetCardState
+    let tryAgain: @MainActor () -> Void
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: DishSpace.s8) {
+                Text(state.prompt)
+                    .font(DishFont.body)
+                    .foregroundStyle(DishTheme.muted)
+                    .multilineTextAlignment(.center)
+                if !state.cells.isEmpty {
+                    HStack(spacing: DishSpace.s4) {
+                        ForEach(Array(state.cells.enumerated()), id: \.offset) { _, digit in
+                            Text(digit)
+                                .font(DishFont.clientPin)
+                                .monospacedDigit()
+                                .foregroundStyle(DishTheme.primary)
+                                .frame(width: DishSize.pinCell, height: DishSize.pinCell)
+                                .background(RoundedRectangle(cornerRadius: DishSize.pinCellCorner, style: .continuous)
+                                    .fill(DishTheme.surfaceDim))
+                        }
+                    }
+                }
+                if let waiting = state.waiting {
+                    HStack(spacing: DishSpace.s3) {
+                        ProgressView().controlSize(.small)
+                        Text(waiting).font(DishFont.detail).foregroundStyle(DishTheme.muted)
+                    }
+                }
+                if let errorTitle = state.errorTitle {
+                    VStack(spacing: DishSpace.s2) {
+                        Text(errorTitle).font(DishFont.headline).foregroundStyle(DishTheme.error)
+                        if let errorBody = state.errorBody {
+                            Text(errorBody).font(DishFont.detail).foregroundStyle(DishTheme.muted).multilineTextAlignment(.center)
+                        }
+                    }
+                }
+                if let retry = state.retry {
+                    Button(retry, action: tryAgain)
+                        .buttonStyle(DishCardActionStyle(emphasis: .tonal))
+                }
+            }
+            .padding(DishSpace.page)
+            .frame(maxWidth: DishSize.sheetMaxWidth)
+            .frame(maxWidth: .infinity)
         }
     }
 }

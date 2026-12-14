@@ -281,6 +281,6 @@ final class SetupMappersTests: XCTestCase {
         XCTAssertEqual(state.thisIPhone, "This iPhone")
         XCTAssertEqual(state.yourPC, "Your PC")
         XCTAssertEqual(state.primary, "Continue")
-        XCTAssertEqual(state.byAddress, "Add my PC by address instead")
+        XCTAssertEqual(state.byAddress, "Custom connection")
     }
 }

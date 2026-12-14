@@ -108,6 +108,8 @@ enum NavigationEvent: Equatable {
     case openSheet(Sheet)
     /// The sheet's Cancel, or a swipe down.
     case closeSheet
+    /// Custom connection completed without needing a PIN sheet: closes `.addByAddress`.
+    case addByAddressCompleted
     /// The model's pairing card opened on a satellite, or closed: the pair
     /// sheet follows it.
     case pairingChanged(serverId: String?)
@@ -179,6 +181,7 @@ func reduceNavigation(_ state: NavigationState, _ event: NavigationEvent) -> Nav
     case .coverDismissed: coverLowered(state)
     case let .openSheet(sheet): sheetOpened(state, sheet)
     case .closeSheet: sheetDropped(state)
+    case .addByAddressCompleted: addByAddressDismissed(state)
     case let .pairingChanged(serverId): pairingChanged(state, serverId)
     case let .connectTo(id): connectedTo(state, id)
     }
@@ -198,7 +201,7 @@ func shouldBlockNavigation(from state: NavigationState, guardedControllerId: Str
     case .pop:
         return state.path(of: state.tab).last == route
     case .push, .openSetup, .setupEnded, .openPlay, .closePlay, .dim, .wake,
-         .coverDismissed, .openSheet, .closeSheet, .pairingChanged, .connectTo:
+         .coverDismissed, .openSheet, .closeSheet, .addByAddressCompleted, .pairingChanged, .connectTo:
         return false
     }
 }
@@ -216,10 +219,10 @@ func sheetHost(_ state: NavigationState) -> SheetHost? {
 /// screens turn the window, and the cover's own slide fighting that turn is
 /// what the store leaves out.
 func playCoverMoves(from before: Cover?, to after: Cover?) -> Bool {
-    isPlay(before) != isPlay(after)
+    isPlayCover(before) != isPlayCover(after)
 }
 
-private func isPlay(_ cover: Cover?) -> Bool {
+func isPlayCover(_ cover: Cover?) -> Bool {
     switch cover {
     case .play: true
     case .setup, nil: false
@@ -376,6 +379,14 @@ private func sheetDropped(_ state: NavigationState) -> NavigationStep {
     var next = state
     next.sheet = nil
     return NavigationStep(state: next, effects: cancelled(state.sheet))
+}
+
+/// Custom connection succeeded for an already-paired host; drops `.addByAddress` without disturbing any other sheet.
+private func addByAddressDismissed(_ state: NavigationState) -> NavigationStep {
+    guard state.sheet == .addByAddress else { return NavigationStep(state: state, effects: []) }
+    var next = state
+    next.sheet = nil
+    return NavigationStep(state: next, effects: [])
 }
 
 private func cancelled(_ sheet: Sheet?) -> [NavigationEffect] {

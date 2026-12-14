@@ -192,11 +192,28 @@ package struct AddedByAddressFact: Equatable {
     package let id: String
     package let reaching: Bool
     package let failure: ConnectionFailure?
+    package let completed: Bool
 
-    package init(id: String, reaching: Bool, failure: ConnectionFailure?) {
+    package init(id: String, reaching: Bool, failure: ConnectionFailure?, completed: Bool = false) {
         self.id = id
         self.reaching = reaching
         self.failure = failure
+        self.completed = completed
+    }
+}
+
+/// The Moonlight host typed into the unified `Custom connection` sheet.
+package struct AddedMoonlightByAddressFact: Equatable {
+    package let address: String
+    package let connecting: Bool
+    package let notAnswered: Bool
+    package let completed: Bool
+
+    package init(address: String, connecting: Bool, notAnswered: Bool, completed: Bool = false) {
+        self.address = address
+        self.connecting = connecting
+        self.notAnswered = notAnswered
+        self.completed = completed
     }
 }
 

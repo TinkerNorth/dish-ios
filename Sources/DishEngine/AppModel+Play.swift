@@ -165,6 +165,7 @@ package extension AppModel {
         playTarget = onScreenSlotId
         cancelPlayGrace()
         pushSlotFlags()
+        syncContinuousDiscovery()
     }
 
     func setPlayRumble(_ on: Bool) {
@@ -350,6 +351,7 @@ package extension AppModel {
         syncPlayMotion()
         pushSlotFlags()
         evaluatePlayLinkGuard()
+        syncContinuousDiscovery()
     }
 
     /// The phone's motion runs while the gamepad is on screen, its Motion

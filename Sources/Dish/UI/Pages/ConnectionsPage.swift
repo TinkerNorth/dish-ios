@@ -12,11 +12,21 @@ struct ConnectionsActions {
     let open: @MainActor (Page) -> Void
     let act: @MainActor (ConnectionRowAction) -> Void
     let add: @MainActor () -> Void
+    let primeLocalNetwork: @MainActor () -> Void
     let refresh: @MainActor () async -> Void
-    /// A scan without the wait, for the split layout's Scan.
+    /// Scan again, available on both compact stack and split toolbars as well as the empty card.
     let rescan: @MainActor () -> Void
+    let openExternal: @MainActor (URL?) -> Void
 
-    @MainActor static let preview = ConnectionsActions(open: { _ in }, act: { _ in }, add: {}, refresh: {}, rescan: {})
+    @MainActor static let preview = ConnectionsActions(
+        open: { _ in },
+        act: { _ in },
+        add: {},
+        primeLocalNetwork: {},
+        refresh: {},
+        rescan: {},
+        openExternal: { _ in }
+    )
 }
 
 /// The Connections tab (D-62, D-63): fluid `PcCardView` cards for paired PCs
@@ -37,7 +47,15 @@ struct ConnectionsPage: View {
             pageInset: tabPageInset(layout: layout, window: window),
             titleDisplayMode: rootTitleDisplayMode(compactHeight: window.isCompactHeight),
             selection: listSelection(navigation.listSelection(of: .connections), layout: layout),
-            actions: ConnectionsActions(open: open, act: act, add: addByAddress, refresh: refresh, rescan: model.startScan)
+            actions: ConnectionsActions(
+                open: open,
+                act: act,
+                add: addByAddress,
+                primeLocalNetwork: model.primeLocalNetwork,
+                refresh: refresh,
+                rescan: model.startScan,
+                openExternal: openExternal
+            )
         )
         .onAppear { model.pageAppeared(.connections) }
         .onDisappear { model.pageDisappeared(.connections) }
@@ -45,6 +63,11 @@ struct ConnectionsPage: View {
 
     private func open(_ page: Page) {
         navigation.send(.show(page, in: .connections))
+    }
+
+    private func openExternal(_ url: URL?) {
+        guard let url else { return }
+        openURL(url)
     }
 
     private func act(_ action: ConnectionRowAction) {
@@ -84,15 +107,14 @@ struct ConnectionsPageBody: View {
 
     var body: some View {
         content
-            .refreshable { await actions.refresh() }
+            .modifier(RefreshableWhenPrimed(enabled: state.scanEnabled, action: actions.refresh))
             .background(DishTheme.background)
             .navigationTitle(state.title)
             .navigationBarTitleDisplayMode(titleDisplayMode)
             .toolbar {
-                if layout == .split {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button(state.scan, systemImage: DishSymbol.rescan, action: actions.rescan)
-                    }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button(state.scan, systemImage: DishSymbol.rescan, action: actions.rescan)
+                        .disabled(!state.scanEnabled)
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button(state.add, systemImage: DishSymbol.add, action: actions.add)
@@ -102,18 +124,6 @@ struct ConnectionsPageBody: View {
 
     @ViewBuilder private var content: some View {
         switch state.content {
-        case let .denied(denied):
-            PullableEmptyState { NetworkDeniedView(state: denied) }
-        case let .empty(title, body):
-            PullableEmptyState {
-                VStack(spacing: DishSpace.s8) {
-                    if let banner = state.networkBanner {
-                        ErrorBanner(tone: banner.tone, title: banner.title, detail: banner.detail)
-                            .padding(.horizontal, pageInset)
-                    }
-                    ContentUnavailableView(title, systemImage: satelliteSymbol, description: Text(body))
-                }
-            }
         case let .list(list):
             ConnectionsCardList(
                 state: list,
@@ -126,17 +136,20 @@ struct ConnectionsPageBody: View {
     }
 }
 
-private struct PullableEmptyState<Content: View>: View {
-    @ViewBuilder let content: Content
+private struct RefreshableWhenPrimed: ViewModifier {
+    let enabled: Bool
+    let action: @MainActor () async -> Void
 
-    var body: some View {
-        ScrollView {
-            content.containerRelativeFrame([.horizontal, .vertical])
+    func body(content: Content) -> some View {
+        if enabled {
+            content.refreshable { await action() }
+        } else {
+            content
         }
     }
 }
 
-/// Fluid card list for PAIRED, FOUND ON, Moonlight hosts, and footnote.
+/// Fluid card list for denied/primer cards, empty card, PAIRED, FOUND ON, Moonlight hosts, and footnote.
 private struct ConnectionsCardList: View {
     let state: ConnectionsListState
     let networkBanner: NetworkBannerState?
@@ -149,6 +162,28 @@ private struct ConnectionsCardList: View {
             LazyVStack(alignment: .leading, spacing: DishSpace.s8) {
                 if let banner = networkBanner {
                     ErrorBanner(tone: banner.tone, title: banner.title, detail: banner.detail)
+                }
+                if let denied = state.denied {
+                    BlockerCard(
+                        symbol: "wifi.slash",
+                        title: denied.title,
+                        bodyText: denied.body,
+                        actionTitle: denied.openSettings,
+                        caption: denied.caption,
+                        action: settingsAction(for: denied.settingsURL),
+                        secondaryTitle: state.customConnection,
+                        secondaryAction: actions.add
+                    )
+                }
+                if let primer = state.primer {
+                    ConnectionsPrimerCard(
+                        state: primer,
+                        continueAction: actions.primeLocalNetwork,
+                        customAction: actions.add
+                    )
+                }
+                if let empty = state.empty {
+                    ConnectionsEmptyCard(state: empty, actions: actions)
                 }
                 if let paired = state.paired {
                     LazyVStack(alignment: .leading, spacing: DishSpace.cardGap) {
@@ -172,9 +207,17 @@ private struct ConnectionsCardList: View {
                     }
                 }
                 moonlightCard
-                Text(state.footnote)
-                    .font(DishFont.detail)
-                    .foregroundStyle(DishTheme.muted)
+                VStack(alignment: .leading, spacing: DishSpace.s4) {
+                    Text(state.footnote)
+                        .font(DishFont.detail)
+                        .foregroundStyle(DishTheme.muted)
+                    Button {
+                        actions.openExternal(state.getSatellite.url)
+                    } label: {
+                        Label(state.getSatellite.title, systemImage: DishSymbol.external)
+                    }
+                    .buttonStyle(DishFixButtonStyle(tint: DishTheme.primary))
+                }
             }
             .padding(pageInset)
             .frame(maxWidth: DishSize.contentMaxReading)
@@ -202,6 +245,11 @@ private struct ConnectionsCardList: View {
         }
         .buttonStyle(.card)
     }
+
+    private func settingsAction(for url: URL?) -> (@MainActor () -> Void)? {
+        guard let url else { return nil }
+        return { actions.openExternal(url) }
+    }
 }
 
 /// FOUND ON <network>, with the spinner while discovery looks.
@@ -214,32 +262,98 @@ struct FoundHeader: View {
             Spacer()
             if let searching = state.searching {
                 ProgressView()
+                    .controlSize(.small)
                 Text(searching).font(DishFont.detail).foregroundStyle(DishTheme.muted)
             }
         }
     }
 }
 
-/// D3: Local Network is off. Open Settings goes to Dish's page in the
-/// Settings app, and the caption says where the switch is.
-struct NetworkDeniedView: View {
-    let state: NetworkDeniedState
-
-    @Environment(\.openURL) private var openURL
+/// D-83 0-PC empty card on Connections with indeterminate loader and direct CTAs.
+private struct ConnectionsEmptyCard: View {
+    let state: ConnectionsEmptyState
+    let actions: ConnectionsActions
 
     var body: some View {
-        ContentUnavailableView {
-            Label(state.title, systemImage: "wifi.slash")
-        } description: {
-            Text(state.body)
-        } actions: {
-            if let url = state.settingsURL {
-                Button(state.openSettings) { openURL(url) }
-                    .buttonStyle(.borderedProminent)
-                    .buttonBorderShape(.capsule)
+        VStack(alignment: .leading, spacing: DishSpace.s6) {
+            HStack(spacing: DishSpace.s6) {
+                RowGlyph(symbol: satelliteSymbol)
+                VStack(alignment: .leading, spacing: DishSpace.s1) {
+                    Text(state.title)
+                        .font(DishFont.headline)
+                        .foregroundStyle(DishTheme.onSurface)
+                    Text(state.body)
+                        .font(DishFont.detail)
+                        .foregroundStyle(DishTheme.muted)
+                }
             }
-            Text(state.caption).font(DishFont.monoDetail).foregroundStyle(DishTheme.muted)
+            if let searchingText = state.searchingText {
+                HStack(spacing: DishSpace.s3) {
+                    ProgressView()
+                        .controlSize(.small)
+                    Text(searchingText)
+                        .font(DishFont.detail)
+                        .foregroundStyle(DishTheme.muted)
+                }
+            }
+            VStack(spacing: DishSpace.s4) {
+                Button(state.customConnection, action: actions.add)
+                    .buttonStyle(DishCardActionStyle(emphasis: .prominent))
+                Button(state.scanAgain, action: actions.rescan)
+                    .buttonStyle(DishCardActionStyle(emphasis: .tonal))
+            }
+            Button(action: openSatelliteLink) {
+                Label(state.getSatellite.title, systemImage: DishSymbol.external)
+            }
+            .buttonStyle(DishFixButtonStyle(tint: DishTheme.primary))
         }
+        .padding(DishSpace.cardInset)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: DishSize.cardCorner, style: .continuous).fill(DishTheme.surface))
+        .overlay(
+            RoundedRectangle(cornerRadius: DishSize.cardCorner, style: .continuous)
+                .strokeBorder(DishTheme.cardStroke, lineWidth: DishSize.cardHairline)
+        )
+    }
+
+    private func openSatelliteLink() {
+        actions.openExternal(state.getSatellite.url)
+    }
+}
+
+/// Inline explain-then-ask Local Network primer card on Connections before priming.
+private struct ConnectionsPrimerCard: View {
+    let state: ConnectionsPrimerState
+    let continueAction: @MainActor () -> Void
+    let customAction: @MainActor () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DishSpace.s6) {
+            HStack(spacing: DishSpace.s6) {
+                RowGlyph(symbol: state.symbol)
+                VStack(alignment: .leading, spacing: DishSpace.s1) {
+                    Text(state.title)
+                        .font(DishFont.headline)
+                        .foregroundStyle(DishTheme.onSurface)
+                    Text(state.body)
+                        .font(DishFont.detail)
+                        .foregroundStyle(DishTheme.muted)
+                }
+            }
+            VStack(spacing: DishSpace.s4) {
+                Button(state.continueTitle, action: continueAction)
+                    .buttonStyle(DishCardActionStyle(emphasis: .prominent))
+                Button(state.customConnectionTitle, action: customAction)
+                    .buttonStyle(DishCardActionStyle(emphasis: .tonal))
+            }
+        }
+        .padding(DishSpace.cardInset)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: DishSize.cardCorner, style: .continuous).fill(DishTheme.surface))
+        .overlay(
+            RoundedRectangle(cornerRadius: DishSize.cardCorner, style: .continuous)
+                .strokeBorder(DishTheme.cardStroke, lineWidth: DishSize.cardHairline)
+        )
     }
 }
 

@@ -126,7 +126,15 @@ private struct MoonlightHostsSection: View {
         Section {
             switch state.list {
             case let .looking(title, body):
-                ContentUnavailableView(title, systemImage: DishSymbol.pc, description: Text(body))
+                ContentUnavailableView {
+                    HStack(spacing: DishSpace.s3) {
+                        ProgressView()
+                            .controlSize(.small)
+                        Text(title)
+                    }
+                } description: {
+                    Text(body)
+                }
             case let .nothing(nothing):
                 NothingFoundView(state: nothing, open: actions.open)
             case let .rows(rows):

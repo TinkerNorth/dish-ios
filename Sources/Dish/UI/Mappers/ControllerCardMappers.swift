@@ -239,7 +239,7 @@ private func controllerPrimaryAction(
         )
     }
     return ControllerCardButton(
-        title: words.findAPC,
+        title: words.addAConnection,
         symbol: RowActionSymbol.pair,
         emphasis: .tonal,
         action: .perform(.findPC)

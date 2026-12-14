@@ -125,10 +125,10 @@ struct MoonlightAddHostState: Equatable {
 func moonlightHostsPageState(_ facts: MoonlightFacts, draft: String, words: L10n = .app) -> MoonlightHostsPageState {
     MoonlightHostsPageState(
         title: words.moonlightHosts,
-        scan: words.moonlightScan,
+        scan: words.scanAgain,
         notice: facts.lastEvent.flatMap { moonlightNoticeState($0, words: words) },
         hosts: MoonlightHostsSectionState(
-            title: words.foundOnYourWiFi,
+            title: words.foundOnNetwork,
             searching: facts.scanning ? words.searching : nil,
             list: moonlightList(facts, words: words)
         ),
@@ -138,10 +138,10 @@ func moonlightHostsPageState(_ facts: MoonlightFacts, draft: String, words: L10n
 
 func moonlightAddHostState(draft: String, words: L10n = .app) -> MoonlightAddHostState {
     MoonlightAddHostState(
-        heading: words.addAHostByAddress,
+        heading: words.customConnection,
         message: words.enterTheHostAddressOrName,
         placeholder: words.moonlightAddressPlaceholder,
-        add: words.moonlightAdd,
+        add: words.connect,
         canAdd: moonlightAddress(from: draft) != nil
     )
 }
@@ -150,7 +150,7 @@ func moonlightAddHostState(draft: String, words: L10n = .app) -> MoonlightAddHos
 func moonlightList(_ facts: MoonlightFacts, words: L10n = .app) -> MoonlightListState {
     let rows = moonlightRows(known: facts.hosts, discovered: facts.discovered)
     guard rows.isEmpty else { return .rows(rows.map { moonlightHostRow($0, facts, words: words) }) }
-    guard !facts.scanning else { return .looking(title: words.lookingForMoonlightHosts, body: words.scanningForGameStreamHosts) }
+    guard !facts.scanning else { return .looking(title: words.lookingForPCsOnYourNetwork, body: words.scanningForGameStreamHosts) }
     return .nothing(MoonlightNothingFoundState(
         title: words.noMoonlightHostsFound,
         body: words.moonlightHostAppearsHere,
@@ -200,10 +200,10 @@ func moonlightActions(
     }
 }
 
-/// A host only a scan knows: not paired, and Pair now is its one action.
+/// A host only a scan knows: not paired, and Pair is its one action.
 func discoveredHostRow(_ host: MoonlightHost, _ facts: MoonlightFacts, words: L10n = .app) -> MoonlightHostRowState {
     let pairing = facts.pairingInFlight.contains(host.id)
-    let pair = MoonlightActionState(kind: .pair, title: pairing ? words.moonlightPairing : words.moonlightPairNow, enabled: !pairing)
+    let pair = MoonlightActionState(kind: .pair, title: pairing ? words.moonlightPairing : words.pair, enabled: !pairing)
     return MoonlightHostRowState(
         id: host.id,
         symbol: connectionSymbol(.moonlight),

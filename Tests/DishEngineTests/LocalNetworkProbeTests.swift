@@ -57,4 +57,13 @@ final class LocalNetworkProbeTests: XCTestCase {
         browser.cancel()
         XCTAssertEqual(seen.get().first, "ready", "the states seen: \(seen.get())")
     }
+
+    func testLocalNetworkWatchStopsImmediately() {
+        let watch = LocalNetworkWatch()
+        XCTAssertFalse(watch.isRunning)
+        watch.start {}
+        XCTAssertTrue(watch.isRunning)
+        watch.stop()
+        XCTAssertFalse(watch.isRunning)
+    }
 }

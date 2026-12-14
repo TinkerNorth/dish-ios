@@ -192,10 +192,6 @@ extension L10n {
         catalog.text("Settings › Privacy & Security › Local Network")
     }
 
-    var addMyPCByAddressInstead: String {
-        catalog.text("Add my PC by address instead")
-    }
-
     // MARK: - Destination · 2 of 3: Pick your PC
 
     var pickYourPC: String {
@@ -219,7 +215,11 @@ extension L10n {
     }
 
     var setupSearching: String {
-        catalog.text("Searching")
+        catalog.text("Searching…")
+    }
+
+    var rescan: String {
+        catalog.text("Rescan")
     }
 
     var setupNeedsPairing: String {
@@ -240,10 +240,6 @@ extension L10n {
 
     var useAMoonlightHostBody: String {
         paragraph(catalog.text("Sunshine, Apollo or Wolf."), catalog.text("No Satellite needed."))
-    }
-
-    var addAPCByAddress: String {
-        catalog.text("Add a PC by address")
     }
 
     var dontSeeYourPC: String {

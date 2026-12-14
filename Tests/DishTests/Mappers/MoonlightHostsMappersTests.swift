@@ -30,10 +30,11 @@ final class MoonlightHostsMappersTests: XCTestCase {
     func testAnEmptyListLooksWhileTheSweepRuns() {
         let facts = MoonlightFacts(scanning: true)
         XCTAssertEqual(moonlightList(facts), .looking(
-            title: "Looking for Moonlight hosts",
+            title: "Looking for PCs on your network…",
             body: "Scanning your network for hosts advertising GameStream. They appear here as they answer."
         ))
-        XCTAssertEqual(moonlightHostsPageState(facts, draft: "").hosts.searching, "Searching")
+        XCTAssertEqual(moonlightHostsPageState(facts, draft: "").hosts.searching, "Searching…")
+        XCTAssertEqual(moonlightHostsPageState(facts, draft: "").scan, "Scan again")
     }
 
     func testAnEmptyListAfterTheSweepOffersSunshine() {
@@ -89,9 +90,9 @@ final class MoonlightHostsMappersTests: XCTestCase {
         XCTAssertEqual(try onlyRow(facts).actions.map(\.enabled), [false, false], "nothing runs while a pairing is in flight")
     }
 
-    func testANeverPairedHostOffersPairNow() throws {
+    func testANeverPairedHostOffersPair() throws {
         let row = try onlyRow(MoonlightFacts(hosts: [summary(.stale)]))
-        XCTAssertEqual(row.actions, [MoonlightActionState(kind: .pair, title: "Pair now", enabled: true)])
+        XCTAssertEqual(row.actions, [MoonlightActionState(kind: .pair, title: "Pair", enabled: true)])
         XCTAssertEqual(row.statusLine, "Not paired yet")
         XCTAssertEqual(row.line, "Not paired · 10.0.0.5")
     }
@@ -130,7 +131,7 @@ final class MoonlightHostsMappersTests: XCTestCase {
         let row = try onlyRow(facts)
         XCTAssertEqual(row.line, "Not paired · 10.0.0.5")
         XCTAssertEqual(row.dot, DishTheme.muted)
-        XCTAssertEqual(row.actions, [MoonlightActionState(kind: .pair, title: "Pair now", enabled: true)])
+        XCTAssertEqual(row.actions, [MoonlightActionState(kind: .pair, title: "Pair", enabled: true)])
         XCTAssertNil(row.menu)
         facts.pairingInFlight = [pc.id]
         XCTAssertEqual(try onlyRow(facts).actions, [MoonlightActionState(kind: .pair, title: "Pairing", enabled: false)])
@@ -158,8 +159,8 @@ final class MoonlightHostsMappersTests: XCTestCase {
     func testThePageIsTitledScansAndListsUnderFound() {
         let state = moonlightHostsPageState(MoonlightFacts(), draft: "")
         XCTAssertEqual(state.title, "Moonlight hosts")
-        XCTAssertEqual(state.scan, "Scan")
-        XCTAssertEqual(state.hosts.title, "Found on your Wi‑Fi")
+        XCTAssertEqual(state.scan, "Scan again")
+        XCTAssertEqual(state.hosts.title, "Found on network")
         XCTAssertNil(state.notice, "nothing said since the page opened")
     }
 
@@ -189,10 +190,10 @@ final class MoonlightHostsMappersTests: XCTestCase {
     func testTheAddFormTakesAnAddressOnceSomethingIsTyped() {
         let empty = moonlightHostsPageState(MoonlightFacts(), draft: "").add
         XCTAssertEqual(empty, MoonlightAddHostState(
-            heading: "Add a host by address",
+            heading: "Custom connection",
             message: "Enter the host IP address or hostname. Dish uses the standard Moonlight ports.",
             placeholder: "Host IP or name",
-            add: "Add",
+            add: "Connect",
             canAdd: false
         ))
         XCTAssertFalse(moonlightAddHostState(draft: "   ").canAdd, "blank once trimmed")

@@ -207,7 +207,12 @@ private func unboundActions(
 ) -> RowActionsState<ControllerAction> {
     let active = bindableConnections(paired)
     guard !active.isEmpty else {
-        let find = RowActionItem(action: ControllerAction.findPC, title: words.findAPC, symbol: RowActionSymbol.pair, destructive: false)
+        let find = RowActionItem(
+            action: ControllerAction.findPC,
+            title: words.manageConnections,
+            symbol: RowActionSymbol.pair,
+            destructive: false
+        )
         return RowActionsState(menu: (open + [find]).map(RowMenuEntry.item), leading: open, trailing: [find])
     }
     let choices = active.map { pc in

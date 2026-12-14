@@ -46,6 +46,28 @@ struct BlockerCard: View {
     let actionTitle: String?
     let caption: String?
     let action: (@MainActor () -> Void)?
+    let secondaryTitle: String?
+    let secondaryAction: (@MainActor () -> Void)?
+
+    init(
+        symbol: String,
+        title: String,
+        bodyText: String,
+        actionTitle: String?,
+        caption: String?,
+        action: (@MainActor () -> Void)?,
+        secondaryTitle: String? = nil,
+        secondaryAction: (@MainActor () -> Void)? = nil
+    ) {
+        self.symbol = symbol
+        self.title = title
+        self.bodyText = bodyText
+        self.actionTitle = actionTitle
+        self.caption = caption
+        self.action = action
+        self.secondaryTitle = secondaryTitle
+        self.secondaryAction = secondaryAction
+    }
 
     var body: some View {
         VStack(spacing: DishSpace.s6) {
@@ -58,9 +80,17 @@ struct BlockerCard: View {
                 .font(DishFont.body)
                 .foregroundStyle(DishTheme.muted)
                 .multilineTextAlignment(.center)
-            if let actionTitle, let action {
-                Button(actionTitle, action: action)
-                    .buttonStyle(DishCardActionStyle(emphasis: .prominent))
+            if actionTitle != nil || secondaryTitle != nil {
+                VStack(spacing: DishSpace.s4) {
+                    if let actionTitle, let action {
+                        Button(actionTitle, action: action)
+                            .buttonStyle(DishCardActionStyle(emphasis: .prominent))
+                    }
+                    if let secondaryTitle, let secondaryAction {
+                        Button(secondaryTitle, action: secondaryAction)
+                            .buttonStyle(DishCardActionStyle(emphasis: .tonal))
+                    }
+                }
             }
             if let caption {
                 Text(caption)

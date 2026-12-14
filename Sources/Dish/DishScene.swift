@@ -74,7 +74,7 @@ public struct DishScene: Scene {
                 ) { holdScreenOn($1) }
                 .onChange(of: screenOrientation(for: navigation.state.cover, idiom: idiom), initial: true) { turn(to: $1) }
                 .onChange(of: navigation.state.dimmed) { _, dimmed in dim(dimmed) }
-                .onChange(of: scenePhase) { scenePhaseChanged($1) }
+                .onChange(of: scenePhase, initial: true) { scenePhaseChanged($1) }
         }
     }
 
@@ -89,7 +89,8 @@ public struct DishScene: Scene {
             model.enteredForeground()
             watchTouches()
             dim(navigation.state.dimmed)
-        case .inactive: break
+        case .inactive:
+            model.enteredInactive()
         @unknown default: break
         }
     }

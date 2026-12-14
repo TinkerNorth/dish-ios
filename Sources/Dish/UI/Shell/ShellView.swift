@@ -66,9 +66,11 @@ private struct ShellObserversLayer: View {
         EmptyView()
             .sheet(item: navigation.tabsSheet) { ShellSheet(sheet: $0) }
             .fullScreenCover(item: navigation.cover) { ShellCover(cover: $0) }
-            .onChange(of: pairingSheetId(model.openPairing)) { _, serverId in pairingChanged(serverId) }
+            .onChange(of: model.activePairingSheetId) { _, serverId in pairingChanged(serverId) }
             .onChange(of: model.lowPowerDue) { _, due in lowPowerMoved(due) }
             .onChange(of: dimAllowed(navigation.state), initial: true) { _, allowed in model.setDimAllowed(allowed) }
+            .onChange(of: navigation.state.dimmed, initial: true) { _, dimmed in model.setDimCoverActive(dimmed) }
+            .onChange(of: isPlayCover(navigation.state.cover), initial: true) { _, active in model.setPlayCoverActive(active) }
     }
 
     private func lowPowerMoved(_ due: Bool) {

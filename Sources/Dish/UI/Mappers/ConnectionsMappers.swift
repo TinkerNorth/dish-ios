@@ -79,18 +79,48 @@ struct FoundSectionState: Equatable {
     let cards: [PcCardState]
 }
 
-/// The sections, the Moonlight hosts row and the footnote.
+/// Inline explain-then-ask Local Network primer shown on Connections before priming (D-83).
+struct ConnectionsPrimerState: Equatable {
+    let symbol: String
+    let title: String
+    let body: String
+    let continueTitle: String
+    let customConnectionTitle: String
+}
+
+/// 0-PC card inside `ConnectionsPage` when neither paired nor found PCs exist (D-83).
+struct ConnectionsEmptyState: Equatable {
+    let title: String
+    let body: String
+    /// Non-nil while continuous foreground discovery is active on an empty state.
+    let searchingText: String?
+    let customConnection: String
+    let scanAgain: String
+    let getSatellite: PageLink
+}
+
+/// The calm denied recovery banner (when denied), inline primer (when unprimed),
+/// empty card (when 0 PCs), sections, Moonlight hosts row, and footnote.
 struct ConnectionsListState: Equatable {
+    /// Calm recovery banner at the top when Local Network is denied, keeping paired PCs and Moonlight hosts visible below.
+    let denied: NetworkDeniedState?
+    /// Inline explain-then-ask Local Network primer when status is unknown and not yet primed.
+    let primer: ConnectionsPrimerState?
+    /// Non-nil when primed, not denied, and paired and found are both empty; always keeps Moonlight hosts,
+    /// Custom connection, Scan again, and Get Satellite reachable.
+    let empty: ConnectionsEmptyState?
     /// Nil while nothing is paired.
     let paired: PairedSectionState?
-    /// Nil while nothing is found and discovery is not looking.
+    /// Shown when PCs are found, or alongside paired PCs while scanning.
     let found: FoundSectionState?
+    let customConnection: String
     let moonlightTitle: String
     let moonlightHint: String
+    let getSatellite: PageLink
     let footnote: String
 }
 
-/// D3: Local Network is off, so nothing else on the page can work.
+/// D3: Local Network is off; recovery card stays at top while paired PCs and Moonlight hosts remain visible.
 struct NetworkDeniedState: Equatable {
     let title: String
     let body: String
@@ -102,18 +132,17 @@ struct NetworkDeniedState: Equatable {
 
 /// What the Connections tab shows under its title.
 enum ConnectionsContent: Equatable {
-    case denied(NetworkDeniedState)
-    case empty(title: String, body: String)
     case list(ConnectionsListState)
 }
 
-/// The Connections tab: its title, the toolbar's Add a PC by address, optional
-/// NWPathMonitor network banner, and the content.
+/// The Connections tab: its title, the toolbar's Custom connection & Scan again,
+/// optional NWPathMonitor network banner, and the content.
 struct ConnectionsPageState: Equatable {
     let title: String
     let add: String
-    /// Scan, which the split layout's toolbar offers.
+    /// Scan again, available on both compact stack and split toolbars.
     let scan: String
+    let scanEnabled: Bool
     let networkBanner: NetworkBannerState?
     let content: ConnectionsContent
 }
@@ -123,28 +152,15 @@ struct ConnectionsPageState: Equatable {
 func connectionsPageState(facts: ConnectionsFacts, settingsURL: URL?, words: L10n = .app) -> ConnectionsPageState {
     ConnectionsPageState(
         title: tabTitle(.connections, words: words),
-        add: words.addAPCByAddress,
-        scan: words.scan,
+        add: words.customConnection,
+        scan: words.scanAgain,
+        scanEnabled: facts.localNetworkPrimed && facts.localNetwork != .denied,
         networkBanner: networkBannerState(facts.networkPath, words: words),
-        content: connectionsContent(facts, settingsURL: settingsURL, words: words)
+        content: .list(connectionsList(facts, settingsURL: settingsURL, now: facts.now, words: words))
     )
 }
 
-private func connectionsContent(_ facts: ConnectionsFacts, settingsURL: URL?, words: L10n) -> ConnectionsContent {
-    switch facts.localNetwork {
-    case .denied: .denied(networkDenied(settingsURL: settingsURL, words: words))
-    case .unknown, .allowed: reachablePage(facts, words: words)
-    }
-}
-
-/// With nothing paired, found or being looked for, a short empty state.
-private func reachablePage(_ facts: ConnectionsFacts, words: L10n) -> ConnectionsContent {
-    let nothingYet = facts.paired.isEmpty && facts.found.isEmpty && !facts.scanning
-    guard !nothingYet else { return .empty(title: words.noPCsYet, body: words.noPCsYetBody) }
-    return .list(connectionsList(facts, now: facts.now, words: words))
-}
-
-private func networkDenied(settingsURL: URL?, words: L10n) -> NetworkDeniedState {
+func networkDenied(settingsURL: URL?, words: L10n) -> NetworkDeniedState {
     NetworkDeniedState(
         title: words.cantSeeYourNetwork,
         body: words.cantSeeYourNetworkBody,
@@ -154,12 +170,51 @@ private func networkDenied(settingsURL: URL?, words: L10n) -> NetworkDeniedState
     )
 }
 
-private func connectionsList(_ facts: ConnectionsFacts, now: Date, words: L10n) -> ConnectionsListState {
-    ConnectionsListState(
+private func connectionsList(
+    _ facts: ConnectionsFacts,
+    settingsURL: URL?,
+    now: Date,
+    words: L10n
+) -> ConnectionsListState {
+    let denied = facts.localNetwork == .denied ? networkDenied(settingsURL: settingsURL, words: words) : nil
+    let needsPrimer = facts.localNetwork == .unknown && !facts.localNetworkPrimed
+    let primer: ConnectionsPrimerState? = if needsPrimer {
+        ConnectionsPrimerState(
+            symbol: DishSymbol.wifi,
+            title: words.letDishFindYourPC,
+            body: words.homePrimerBody,
+            continueTitle: words.setupContinue,
+            customConnectionTitle: words.customConnection
+        )
+    } else {
+        nil
+    }
+    let canScan = facts.localNetworkPrimed && facts.localNetwork != .denied
+    let isZeroPCs = facts.paired.isEmpty && facts.found.isEmpty
+    let isLookingZeroPCs = isZeroPCs && facts.scanning && canScan
+    let satelliteLink = PageLink(title: words.getSatellite, url: DishLinks.satellite)
+    let empty: ConnectionsEmptyState? = if isZeroPCs, denied == nil, primer == nil {
+        ConnectionsEmptyState(
+            title: words.noPCsYet,
+            body: words.installSatelliteOrMoonlight,
+            searchingText: isLookingZeroPCs ? words.lookingForPCsOnYourNetwork : nil,
+            customConnection: words.customConnection,
+            scanAgain: words.scanAgain,
+            getSatellite: satelliteLink
+        )
+    } else {
+        nil
+    }
+    return ConnectionsListState(
+        denied: denied,
+        primer: primer,
+        empty: empty,
         paired: pairedSection(facts.paired, now: now, words: words),
-        found: foundSection(facts, now: now, words: words),
+        found: foundSection(facts, canScan: canScan, now: now, words: words),
+        customConnection: words.customConnection,
         moonlightTitle: words.moonlightHosts,
         moonlightHint: words.moonlightHostsHint,
+        getSatellite: satelliteLink,
         footnote: words.connectionsFootnote
     )
 }
@@ -173,13 +228,14 @@ private func pairedSection(_ paired: [ConnectionFact], now: Date, words: L10n) -
     )
 }
 
-/// The network's name is not readable yet, so the title says "your Wi-Fi".
-private func foundSection(_ facts: ConnectionsFacts, now: Date, words: L10n) -> FoundSectionState? {
-    let nothingToShow = facts.found.isEmpty && !facts.scanning
-    guard !nothingToShow else { return nil }
+/// Shown when found PCs exist, or while scanning with 1+ paired PCs so 0-PC empty card holds its own loader.
+private func foundSection(_ facts: ConnectionsFacts, canScan: Bool, now: Date, words: L10n) -> FoundSectionState? {
+    let hasPairedAndScanning = !facts.paired.isEmpty && facts.scanning && canScan
+    let shouldShow = !facts.found.isEmpty || hasPairedAndScanning
+    guard shouldShow else { return nil }
     return FoundSectionState(
-        title: words.foundOnYourWiFi,
-        searching: facts.scanning ? words.searching : nil,
+        title: words.foundOnNetwork,
+        searching: facts.scanning && canScan ? words.searching : nil,
         rows: facts.found.map { connectionRow($0, now: now, words: words) },
         cards: facts.found.map { pcCardState($0, now: now, paired: false, words: words) }
     )

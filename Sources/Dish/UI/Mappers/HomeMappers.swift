@@ -21,6 +21,11 @@ struct HomePageState: Equatable {
     let pcsTitle: String
     let pcCards: [PcCardState]
     let emptyPCs: EmptyPcCardState?
+    let scanning: Bool
+    let needsLocalNetworkPrimer: Bool
+    let localNetworkDenied: Bool
+    let manageConnectionsTitle: String
+    let customConnectionTitle: String
     let addControllerTitle: String
     let addPCTitle: String
 }
@@ -64,17 +69,17 @@ func homePageState(
     let pairedCards = connections.paired.map { pcCardState($0, now: connections.now, paired: true, words: words) }
     let foundCards = connections.found.map { pcCardState($0, now: connections.now, paired: false, words: words) }
     let allPCs = pairedCards + foundCards
-    let denied: NetworkDeniedState? = if case .denied = connections.localNetwork {
-        NetworkDeniedState(
-            title: words.cantSeeYourNetwork,
-            body: words.cantSeeYourNetworkBody,
-            openSettings: words.openSettings,
-            settingsURL: settingsURL,
-            caption: words.localNetworkSettingsPath
-        )
-    } else {
-        nil
-    }
+    let localNetworkDenied = connections.localNetwork == .denied
+    let needsLocalNetworkPrimer = !connections.localNetworkPrimed && !localNetworkDenied
+    let scanning = allPCs.isEmpty && connections.scanning && connections.localNetworkPrimed && !localNetworkDenied
+    let denied = localNetworkDenied && !allPCs.isEmpty ? networkDenied(settingsURL: settingsURL, words: words) : nil
+    let emptyPCs = allPCs.isEmpty ? emptyPcCardState(
+        scanning: scanning,
+        needsLocalNetworkPrimer: needsLocalNetworkPrimer,
+        localNetworkDenied: localNetworkDenied,
+        settingsURL: settingsURL,
+        words: words
+    ) : nil
     let pageInset = window.pageInset
     return HomePageState(
         title: tabTitle(.home, words: words),
@@ -89,8 +94,13 @@ func homePageState(
         adapter: padListed ? nil : adapterNote(port: controllers.port, words: words),
         pcsTitle: words.connections,
         pcCards: allPCs,
-        emptyPCs: allPCs.isEmpty ? emptyPcCardState(words: words) : nil,
+        emptyPCs: emptyPCs,
+        scanning: scanning,
+        needsLocalNetworkPrimer: needsLocalNetworkPrimer,
+        localNetworkDenied: localNetworkDenied,
+        manageConnectionsTitle: words.manageConnections,
+        customConnectionTitle: words.customConnection,
         addControllerTitle: words.addAController,
-        addPCTitle: words.addAPCByAddress
+        addPCTitle: words.addAConnection
     )
 }

@@ -92,6 +92,10 @@ package final class AppModel {
     @ObservationIgnored var lastDesired: [String: [MoonlightPadRequest]] = [:]
     /// The satellite whose pairing card is open.
     package internal(set) var pairingTarget: DiscoveredServer?
+    /// The Moonlight host whose pairing sheet is open.
+    package internal(set) var moonlightPairingTargetId: String?
+    /// Why the open Moonlight pairing sheet failed, cleared on retry or cancel.
+    package internal(set) var moonlightPairingFailure: MoonlightPairingFailure?
     /// The Moonlight host that minted a PIN for the person to type into it;
     /// the hosts page shows the card in its row.
     package internal(set) var moonlightPin: MoonlightPinPrompt?
@@ -110,6 +114,18 @@ package final class AppModel {
     @ObservationIgnored var applyWatch: ApplyWatch?
     /// The PC the person typed by its address this run.
     package internal(set) var addedByAddress: DiscoveredServer?
+    var pendingCustomSatelliteId: String?
+    package internal(set) var customSatelliteCompleted = false
+    /// The Moonlight host address submitted from the Custom connection sheet.
+    package internal(set) var customMoonlightAddress: String?
+    package internal(set) var addingCustomMoonlight = false
+    package internal(set) var customMoonlightErrorAddress: String?
+    package internal(set) var customMoonlightCompleted = false
+    /// Foreground lifecycle + visible discovery screens and active covers for D-83 continuous discovery.
+    package internal(set) var isSceneActive = false
+    package internal(set) var isPlayCoverActive = false
+    package internal(set) var isDimCoverActive = false
+    var visiblePages: Set<ShownPage> = []
 
     package init(
         onboarding: OnboardingPreferenceStore,
@@ -179,6 +195,7 @@ package final class AppModel {
         followReaching()
         wireDiagnostics()
         wireMoonlight()
+        observeDiscoveryGate()
         observeBindingMemory()
         restoreStandingBindings()
         observeLowPower()

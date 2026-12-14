@@ -5,10 +5,34 @@ import DishCore
 import DishEngine
 import Foundation
 
-/// The Add a PC by address sheet: unified host[:port] field (IPv4, DNS/mDNS,
-/// bracketed IPv6) with bare-IPv6 guidance and collapsed Advanced UDP port.
+/// Transport chosen inside the unified `Custom connection` sheet (D-83).
+enum CustomConnectionTransport: String, Equatable, CaseIterable, Identifiable {
+    case satellite
+    case moonlight
+
+    var id: Self {
+        self
+    }
+}
+
+struct CustomTransportOption: Equatable, Identifiable {
+    let transport: CustomConnectionTransport
+    let title: String
+
+    var id: CustomConnectionTransport {
+        transport
+    }
+}
+
+/// The unified `Custom connection` sheet supporting both Satellite and Moonlight host
+/// over single `host[:port]` input (IPv4, DNS/mDNS, bracketed IPv6), with collapsed
+/// Advanced UDP port for Satellite.
 struct AddByAddressSheetState: Equatable {
     let title: String
+    let transportLabel: String
+    let transport: CustomConnectionTransport
+    let transportOptions: [CustomTransportOption]
+    let showsUdpAdvanced: Bool
     let prompt: String
     let placeholder: String
     let footnote: String
@@ -19,46 +43,96 @@ struct AddByAddressSheetState: Equatable {
     let connectEnabled: Bool
     /// The spinner while the PC is being reached for.
     let connecting: Bool
+    /// True once an already-paired or PIN-free custom connection completed and the sheet should dismiss.
+    let completed: Bool
     /// The address Dish could not read, or the attempt's failure.
     let error: String?
     let cancel: String
     let done: String
 }
 
-/// `rejected` says the model refused the text as an address; `added` is
-/// the PC the sheet sent for, whether the pool reaches for it now and why
-/// its attempt failed when it did.
+/// `rejected` says the model refused the text as an address; `added` / `addedMoonlight`
+/// reflect the live probe state and any attempt failure.
 func addByAddressSheetState(
+    transport: CustomConnectionTransport = .satellite,
     draft: String,
     udpPortDraft: String = "",
     rejected: Bool,
     added: AddedByAddressFact?,
+    addedMoonlight: AddedMoonlightByAddressFact? = nil,
     words: L10n = .app
 ) -> AddByAddressSheetState {
     let typed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-    let validationError: String? = if rejected {
-        addressValidationText(draft: typed, udpPortDraft: udpPortDraft, words: words)
-    } else {
-        nil
-    }
-    let failure = validationError ?? added?.failure.map { connectionFailureText($0, name: typed, words: words) }
-    let reaching = added?.reaching ?? false
-    let waiting = reaching && failure == nil
+    let outcome = addressAttemptOutcome(
+        transport: transport,
+        typed: typed,
+        udpPortDraft: udpPortDraft,
+        rejected: rejected,
+        added: added,
+        addedMoonlight: addedMoonlight,
+        words: words
+    )
+    let defaultPort = transport == .satellite ? String(defaultSatelliteUdpPort) : String(MoonlightProtocol.httpPort)
     return AddByAddressSheetState(
-        title: words.addAPCByAddress,
+        title: words.customConnection,
+        transportLabel: words.connectionType,
+        transport: transport,
+        transportOptions: [
+            CustomTransportOption(transport: .satellite, title: words.setupSatellite),
+            CustomTransportOption(transport: .moonlight, title: words.moonlightHost)
+        ],
+        showsUdpAdvanced: transport == .satellite,
         prompt: words.enterHostAddressPrompt,
         placeholder: words.addressExample,
-        footnote: words.dishUsesPort(String(defaultSatelliteUdpPort)),
+        footnote: words.dishUsesPort(defaultPort),
         advancedTitle: words.advanced,
         udpPortTitle: words.udpPort,
         udpPortPlaceholder: words.defaultPortPlaceholder,
         connect: words.connect,
-        connectEnabled: !typed.isEmpty && !waiting,
-        connecting: waiting,
-        error: failure,
+        connectEnabled: !typed.isEmpty && !outcome.waiting,
+        connecting: outcome.waiting,
+        completed: outcome.completed,
+        error: outcome.error,
         cancel: words.cancel,
         done: words.done
     )
+}
+
+private struct AddressAttemptOutcome {
+    let waiting: Bool
+    let completed: Bool
+    let error: String?
+}
+
+private func addressAttemptOutcome(
+    transport: CustomConnectionTransport,
+    typed: String,
+    udpPortDraft: String,
+    rejected: Bool,
+    added: AddedByAddressFact?,
+    addedMoonlight: AddedMoonlightByAddressFact?,
+    words: L10n
+) -> AddressAttemptOutcome {
+    let validationError: String? = rejected
+        ? addressValidationText(draft: typed, udpPortDraft: transport == .satellite ? udpPortDraft : "", words: words)
+        : nil
+    let failure: String?
+    let reaching: Bool
+    let rawCompleted: Bool
+    switch transport {
+    case .satellite:
+        failure = validationError ?? added?.failure.map { connectionFailureText($0, name: typed, words: words) }
+        reaching = added?.reaching ?? false
+        rawCompleted = added?.completed ?? false
+    case .moonlight:
+        let hostError = addedMoonlight?.notAnswered == true ? words.noMoonlightHostAnsweredAt(addedMoonlight?.address ?? typed) : nil
+        failure = validationError ?? hostError
+        reaching = addedMoonlight?.connecting ?? false
+        rawCompleted = addedMoonlight?.completed ?? false
+    }
+    let waiting = reaching && failure == nil
+    let completed = !rejected && failure == nil && !waiting && rawCompleted
+    return AddressAttemptOutcome(waiting: waiting, completed: completed, error: failure)
 }
 
 private func addressValidationText(draft: String, udpPortDraft: String, words: L10n) -> String {

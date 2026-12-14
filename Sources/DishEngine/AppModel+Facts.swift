@@ -23,10 +23,12 @@ package extension AppModel {
         ConnectionsFacts(
             paired: pairedFacts,
             found: foundFacts,
-            scanning: network.wifi.isScanning,
+            scanning: isScanningOrDiscovering,
             localNetwork: localNetwork.status,
+            localNetworkPrimed: onboarding.state.localNetworkPrimed,
             now: clock.state,
             addedByAddress: addedByAddressFact,
+            addedMoonlightByAddress: addedMoonlightByAddressFact,
             networkPath: reachability.status
         )
     }

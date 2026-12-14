@@ -38,7 +38,7 @@ private enum RowItems {
     )
     static let find = RowActionItem(
         action: ControllerAction.findPC,
-        title: "Find a PC",
+        title: "Manage connections",
         symbol: RowActionSymbol.pair,
         destructive: false
     )

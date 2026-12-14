@@ -21,9 +21,16 @@ package extension AppModel {
         wifi.onSlotRegistrationFailed = { [weak self] slotId in self?.slotRefused(slotId) }
         wifi.onSlotApplied = { [weak self] connectionId, slotId in self?.slotConfirmed(connectionId: connectionId, slotId: slotId) }
         wifi.onClientChanged = { [weak self] in self?.clientChanged() }
-        wifi.onPoolChanged = { [weak self] in self?.refreshRouting() }
+        wifi.onPoolChanged = { [weak self] in self?.wifiPoolChanged() }
         followAttachedPads()
-        wifi.autoReconnectAll()
+        if onboarding.state.localNetworkPrimed {
+            wifi.autoReconnectAll()
+        }
+    }
+
+    private func wifiPoolChanged() {
+        refreshRouting()
+        syncContinuousDiscovery()
     }
 
     /// Every remembered satellite and paired Moonlight host, in name order.
@@ -34,9 +41,8 @@ package extension AppModel {
         return network.hub.connections.filter { allowed.contains($0.id) }.map(pairedFact)
     }
 
-    /// What the last scan heard that is not paired, then the PCs typed by
-    /// their address that the pool holds: each wants a PIN, or is being
-    /// reached for.
+    /// What discovery heard that is not paired (both Satellite and Moonlight),
+    /// plus PCs typed by address that the pool holds.
     internal var foundFacts: [ConnectionFact] {
         let remembered = Set(network.wifi.remembered().map(\.id))
         let heard = network.wifi.discoveredServers
@@ -44,7 +50,28 @@ package extension AppModel {
         let typed = network.wifi.connections.values.map(\.server)
             .filter { $0.source == .manual && !heardIds.contains($0.id) }
             .sorted { $0.id < $1.id }
-        return (heard + typed).filter { !remembered.contains($0.id) }.map(foundFact)
+        let satelliteRows = (heard + typed).filter { !remembered.contains($0.id) }.map(foundFact)
+
+        let pairedMoonlight = Set(network.moonlight.rememberedHosts.filter(\.paired).map(\.id))
+        let heardMoonlight = network.moonlight.discoveredHosts
+        let heardMoonlightIds = Set(heardMoonlight.map(\.id))
+        let manualMoonlight = network.moonlight.rememberedHosts
+            .filter { !$0.paired && !heardMoonlightIds.contains($0.id) }
+            .map(\.host)
+        let moonlightRows = (heardMoonlight + manualMoonlight)
+            .filter { !pairedMoonlight.contains($0.id) }
+            .map(foundMoonlightFact)
+
+        return (satelliteRows + moonlightRows).sorted {
+            let order = $0.name.localizedCaseInsensitiveCompare($1.name)
+            if order != .orderedSame {
+                return order == .orderedAscending
+            }
+            if $0.kind != $1.kind {
+                return $0.kind == .satellite
+            }
+            return $0.id < $1.id
+        }
     }
 
     private func foundFact(_ server: DiscoveredServer) -> ConnectionFact {
@@ -56,6 +83,17 @@ package extension AppModel {
             kind: .satellite,
             state: foundState(live),
             notice: attemptNotice(attemptNotices.state[server.id], live: live)
+        )
+    }
+
+    private func foundMoonlightFact(_ host: MoonlightHost) -> ConnectionFact {
+        ConnectionFact(
+            id: host.id,
+            name: host.name.isEmpty ? host.address : host.name,
+            address: host.address,
+            kind: .moonlight,
+            state: .needsPairing,
+            notice: nil
         )
     }
 
@@ -134,7 +172,18 @@ package extension AppModel {
         return AddedByAddressFact(
             id: server.id,
             reaching: live == .connecting,
-            failure: attemptNotice(attemptNotices.state[server.id], live: live)
+            failure: attemptNotice(attemptNotices.state[server.id], live: live),
+            completed: customSatelliteCompleted
+        )
+    }
+
+    internal var addedMoonlightByAddressFact: AddedMoonlightByAddressFact? {
+        guard let address = customMoonlightAddress else { return nil }
+        return AddedMoonlightByAddressFact(
+            address: address,
+            connecting: addingCustomMoonlight,
+            notAnswered: customMoonlightErrorAddress == address,
+            completed: customMoonlightCompleted
         )
     }
 
@@ -158,8 +207,16 @@ package extension AppModel {
 
     /// The address sheet appearing: the last attempt's failure is not this one's.
     internal func clearAddedByAddressNotice() {
+        customMoonlightErrorAddress = nil
+        clearCustomConnectionCompletion()
         guard let id = addedByAddress?.id else { return }
         clearNotice(id)
+    }
+
+    internal func clearCustomConnectionCompletion() {
+        pendingCustomSatelliteId = nil
+        customSatelliteCompleted = false
+        customMoonlightCompleted = false
     }
 
     private func startReaching(_ id: String) {
@@ -185,49 +242,30 @@ package extension AppModel {
         let pool = network.wifi.connections
         reaching.updateState { ids in ids.filter { pool[$0]?.state == .linking } }
         clearNoticesOfLiveRows()
+        resolvePendingCustomSatellite()
+        syncContinuousDiscovery()
         followReaching()
     }
 
-    // MARK: - Intents
-
-    /// The person's own scan: it may raise iOS's Local Network question,
-    /// which they asked for, so it needs no more explaining.
-    func startScan() {
-        onboarding.markLocalNetworkPrimed()
-        localNetwork.scan()
+    internal func resolvePendingCustomSatellite() {
+        guard let pendingId = pendingCustomSatelliteId,
+              let conn = network.wifi.get(pendingId),
+              conn.state == .live else { return }
+        pendingCustomSatelliteId = nil
+        customSatelliteCompleted = true
     }
 
-    /// The tab's opening scan, held back until the primer has explained the
-    /// question it makes iOS ask.
-    internal func scanIfPrimed() {
-        guard onboarding.state.localNetworkPrimed else { return }
-        localNetwork.scan()
-    }
-
-    /// Pull to refresh on Connections: the person's own scan, and the wait
-    /// until discovery has adopted it, so the spinner stays while it looks.
-    func refreshConnections() async {
-        startScan()
-        while network.wifi.isScanning {
-            await nextScanningChange()
-        }
-    }
-
-    /// Returns once the manager's scanning flag next changes. Observation
-    /// calls before the change lands; the caller reads the flag again.
-    private func nextScanningChange() async {
-        let wifi = network.wifi
-        await withCheckedContinuation { continuation in
-            // The read registers the observation; the loop reads the flag itself.
-            _ = withObservationTracking { wifi.isScanning } onChange: { continuation.resume() }
-        }
-    }
+    // MARK: - Connection Intents
 
     /// Connect a paired or found satellite at its freshest known address; a
     /// satellite with no key answers with its pairing card. The attempt is
     /// the person's: its row reads connecting, the last attempt's failure
     /// goes, and a failure of this one is kept for the row.
     func connect(_ id: String) {
+        if ConnectionHub.isMoonlight(id) {
+            network.moonlight.retrySessions()
+            return
+        }
         guard let server = network.wifi.knownServer(id) else { return }
         clearNotice(id)
         dismissFailedApply(on: id)
@@ -238,6 +276,10 @@ package extension AppModel {
     /// A row's Reconnect: a session that stopped answering closes and opens
     /// again; one that is down is reached for.
     func reconnect(_ id: String) {
+        if ConnectionHub.isMoonlight(id) {
+            network.moonlight.retrySessions()
+            return
+        }
         if network.hub.summary(id)?.live == .unstable {
             network.wifi.disconnect(id: id)
         }
@@ -247,6 +289,10 @@ package extension AppModel {
     /// Close the session the graceful way, or stop reaching for the PC; the
     /// row and the key stay.
     func disconnect(_ id: String) {
+        if ConnectionHub.isMoonlight(id) {
+            disconnectMoonlightHost(id)
+            return
+        }
         stopReaching(id)
         network.wifi.disconnect(id: id)
     }
@@ -254,6 +300,10 @@ package extension AppModel {
     /// The satellite is told this iPhone unpaired itself, then every pad
     /// bound there lets go and the row, the key and the pin go.
     func forget(_ id: String) {
+        if ConnectionHub.isMoonlight(id) {
+            forgetMoonlightHost(id)
+            return
+        }
         stopReaching(id)
         clearNotice(id)
         network.hub.forgetBindings(of: id)
@@ -265,11 +315,63 @@ package extension AppModel {
     /// plus an optional custom UDP port (D-68). False when the text is invalid.
     @discardableResult
     func addByAddress(_ text: String, udpPort: String = "") -> Bool {
-        guard let server = DiscoveredServer.manual(from: text, udpPortText: udpPort) else { return false }
+        guard let manual = DiscoveredServer.manual(from: text, udpPortText: udpPort) else { return false }
+        let server = existingRememberedServer(matching: manual) ?? manual
         clearNotice(server.id)
         addedByAddress = server
+        customSatelliteCompleted = false
+        if network.wifi.get(server.id)?.state == .live {
+            pendingCustomSatelliteId = nil
+            stopReaching(server.id)
+            network.wifi.connect(to: server)
+            customSatelliteCompleted = true
+            return true
+        }
+        pendingCustomSatelliteId = server.id
         startReaching(server.id)
         network.wifi.connect(to: server)
+        return true
+    }
+
+    private func existingRememberedServer(matching manual: DiscoveredServer) -> DiscoveredServer? {
+        if let pooled = network.wifi.connections.values.first(where: { conn in
+            conn.server.ip == manual.ip
+                && conn.server.httpPort == manual.httpPort
+                && conn.server.udpPort == manual.udpPort
+                && network.wifi.remembered().contains(where: { $0.id == conn.id })
+        }) {
+            return pooled.server
+        }
+        return network.wifi.remembered().first {
+            $0.ip == manual.ip && $0.httpPort == manual.httpPort && $0.udpPort == manual.udpPort
+        }?.toDiscovered()
+    }
+
+    /// Connects a Moonlight host by `host[:port]` from the unified `Custom connection`
+    /// sheet. Probes `/serverinfo`; opens pairing when unpaired, dismisses when paired,
+    /// or surfaces reach error.
+    @discardableResult
+    func connectCustomMoonlight(_ text: String) -> Bool {
+        guard let address = moonlightAddress(from: text), case .valid = parseHostAddress(address) else { return false }
+        customMoonlightAddress = address
+        customMoonlightErrorAddress = nil
+        customMoonlightCompleted = false
+        addingCustomMoonlight = true
+        let moonlight = network.moonlight
+        Task { @MainActor [weak self] in
+            let host = await moonlight.addManualHostOutcome(address)
+            guard let self else { return }
+            addingCustomMoonlight = false
+            guard let host else {
+                customMoonlightErrorAddress = address
+                return
+            }
+            if network.moonlight.rememberedHosts.contains(where: { $0.id == host.id && $0.paired }) {
+                customMoonlightCompleted = true
+            } else {
+                beginPairing(serverId: host.id)
+            }
+        }
         return true
     }
 
@@ -286,6 +388,10 @@ package extension AppModel {
     }
 
     private func attemptFailed(_ id: String, _ failure: ConnectionFailure, _ attempt: AttemptKind) {
+        if pendingCustomSatelliteId == id {
+            pendingCustomSatelliteId = nil
+            customSatelliteCompleted = false
+        }
         if isRowNotice(failure, attempt: attempt) {
             recordNotice(failure, for: id)
         }

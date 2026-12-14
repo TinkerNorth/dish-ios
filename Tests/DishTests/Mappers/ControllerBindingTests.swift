@@ -62,7 +62,8 @@ final class ControllerBindingTests: XCTestCase {
         let state = controllerPageState(controllers: [samplePad], paired: [living, full, needsPair], id: "ds")
         guard case let .pad(page) = state.content else { return XCTFail("pad state") }
         XCTAssertNil(page.unbind)
-        XCTAssertEqual(page.addPCTitle, "Add a PC")
+        XCTAssertEqual(page.manageConnectionsTitle, "Manage connections")
+        XCTAssertNil(page.customConnectionTitle, "Custom connection secondary button only shown when no paired destinations exist")
         XCTAssertEqual(page.destinations.map(\.slotsText), ["3 of 16", "4 of 4", "0 of 16"])
         XCTAssertEqual(page.destinations.map(\.selectable), [true, false, false])
         XCTAssertEqual(page.destinations.map(\.blocker), [nil, "No free slots", "Pair this PC before binding."])
@@ -70,7 +71,8 @@ final class ControllerBindingTests: XCTestCase {
 
         let aloneState = controllerPageState(controllers: [samplePad], paired: [], id: "ds")
         guard case let .pad(alone) = aloneState.content else { return XCTFail("pad state") }
-        XCTAssertEqual(alone.findPCTitle, "Find a PC")
+        XCTAssertEqual(alone.manageConnectionsTitle, "Manage connections")
+        XCTAssertEqual(alone.customConnectionTitle, "Custom connection")
         XCTAssertEqual(alone.bindingHint, "Pair a PC on the Connections tab to bind this controller.")
         XCTAssertEqual(alone.footer?.applyTitle, "Bind")
         XCTAssertEqual(alone.footer?.canApply, false)

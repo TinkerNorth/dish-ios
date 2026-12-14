@@ -190,22 +190,42 @@ package extension AppModel {
         }
     }
 
+    /// The app left active focus (app switcher, lock screen, system sheet):
+    /// continuous discovery and Local Network watch pause immediately without closing live sessions yet.
+    func enteredInactive() {
+        isSceneActive = false
+        localNetwork.pauseWatch()
+        syncContinuousDiscovery()
+    }
+
     /// The app is leaving the foreground: iOS will suspend it, so every
     /// session closes the graceful way; a Moonlight host keeps its app
-    /// running for the return to resume; no controller check is armed.
+    /// running for the return to resume; continuous discovery and Local
+    /// Network watch stop and no controller check is armed.
     func enteredBackground() {
+        isSceneActive = false
+        localNetwork.pauseWatch()
+        syncContinuousDiscovery()
         network.wifi.closeSessionsForBackground()
         network.moonlight.stopSessionsForBackground()
         controllerDb.pause()
     }
 
-    /// Back in the foreground: the resting satellites are reached for now,
-    /// the hosts the bindings ask for open again, and the controller check
-    /// is armed for when it is due.
+    /// Back in the foreground: continuous discovery resumes when permitted,
+    /// resting satellites are reached for now, host sessions reopen, and
+    /// controller check is armed for when it is due.
     func enteredForeground() {
+        isSceneActive = true
         network.wifi.resumeInForeground()
         network.moonlight.retrySessions()
         controllerDb.resume()
+        if localNetwork.status == .denied {
+            localNetwork.resumeWatchIfDenied()
+            if onboarding.state.localNetworkPrimed {
+                localNetwork.scan()
+            }
+        }
+        syncContinuousDiscovery()
     }
 
     private var sessionConnection: ConnectionSummary? {

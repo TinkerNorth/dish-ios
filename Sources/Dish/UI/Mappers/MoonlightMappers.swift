@@ -98,7 +98,7 @@ func moonlightRowActions(_ summary: ConnectionSummary, phase: MoonlightSessionPh
 
 func moonlightActionText(_ action: MoonlightRowAction, host: String, words: L10n = .app) -> String {
     switch action {
-    case .pair: words.moonlightPairNow
+    case .pair: words.pair
     case .rePair: words.moonlightRePair
     case .disconnect: words.moonlightDisconnect
     case .reconnect: words.reconnect

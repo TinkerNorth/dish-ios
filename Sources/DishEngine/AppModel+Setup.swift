@@ -13,10 +13,12 @@ package extension AppModel {
     func startSetup(_ start: SetupStart) {
         let opened = setup ?? SetupState(start: start)
         apply(.begin(at: start), to: opened)
+        syncContinuousDiscovery()
     }
 
     func endSetup() {
         setupSource.setState(nil)
+        syncContinuousDiscovery()
     }
 
     func setupNext() {
@@ -64,6 +66,7 @@ package extension AppModel {
         let step = reduceSetup(walk, event, localNetwork: localNetwork.status)
         setupSource.setState(step.state)
         step.effects.forEach(run)
+        syncContinuousDiscovery()
     }
 
     private func run(_ effect: SetupEffect) {
@@ -82,13 +85,17 @@ package extension AppModel {
     private func askLocalNetwork() {
         onboarding.markLocalNetworkPrimed()
         localNetwork.ask()
+        network.wifi.autoReconnectAll()
         awaitLocalNetworkAnswer()
+        syncContinuousDiscovery()
     }
 
     /// The walk's own scan comes after the question was asked or answered.
     private func scanAfterThePrimer() {
         onboarding.markLocalNetworkPrimed()
         localNetwork.scan()
+        network.moonlight.startDiscovery()
+        syncContinuousDiscovery()
     }
 
     private func awaitLocalNetworkAnswer() {

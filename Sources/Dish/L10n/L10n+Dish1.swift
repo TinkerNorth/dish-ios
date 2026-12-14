@@ -94,10 +94,6 @@ extension L10n {
         catalog.text("Pair this PC before binding.")
     }
 
-    var addAPC: String {
-        catalog.text("Add a PC")
-    }
-
     var capabilityActive: String {
         catalog.text("Active")
     }

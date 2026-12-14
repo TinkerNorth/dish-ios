@@ -42,11 +42,15 @@ package struct ConnectionsFacts: Equatable {
     /// Whether discovery is looking right now.
     package let scanning: Bool
     package let localNetwork: LocalNetworkStatus
+    /// Whether the user has primed Local Network discovery (D-67 / D-83).
+    package let localNetworkPrimed: Bool
     /// The wall clock, moving once a minute while a page that words a time
     /// is on screen.
     package let now: Date
     /// The PC added by its address this run; nil until one is.
     package let addedByAddress: AddedByAddressFact?
+    /// The Moonlight host typed in the Custom connection sheet; nil until one is.
+    package let addedMoonlightByAddress: AddedMoonlightByAddressFact?
     /// Current device network path (Wi-Fi/wired, cellular, or offline).
     package let networkPath: NetworkPathStatus
 
@@ -55,16 +59,20 @@ package struct ConnectionsFacts: Equatable {
         found: [ConnectionFact] = [],
         scanning: Bool = false,
         localNetwork: LocalNetworkStatus = .unknown,
+        localNetworkPrimed: Bool = true,
         now: Date,
         addedByAddress: AddedByAddressFact? = nil,
+        addedMoonlightByAddress: AddedMoonlightByAddressFact? = nil,
         networkPath: NetworkPathStatus = .wifi
     ) {
         self.paired = paired
         self.found = found
         self.scanning = scanning
         self.localNetwork = localNetwork
+        self.localNetworkPrimed = localNetworkPrimed
         self.now = now
         self.addedByAddress = addedByAddress
+        self.addedMoonlightByAddress = addedMoonlightByAddress
         self.networkPath = networkPath
     }
 }
@@ -122,6 +130,7 @@ package struct ShellFacts: Equatable {
     /// Every live, reconnecting or bound-failed PC (S2–S8, M-7 union).
     package let sessions: [SessionFact]
     package let localNetwork: LocalNetworkStatus
+    package let localNetworkPrimed: Bool
     package let networkPath: NetworkPathStatus
     package let preferences: PreferencesFacts
     /// The wall clock, moving once a minute while a page that words a time
@@ -141,6 +150,7 @@ package struct ShellFacts: Equatable {
     package let apply: ApplyFact?
     /// The PC added by its address this run; nil until one is.
     package let addedByAddress: AddedByAddressFact?
+    package let addedMoonlightByAddress: AddedMoonlightByAddressFact?
     /// The dead zones of each pad tuned; a pad with no entry reads the defaults.
     package let deadzones: [String: DeadzoneSetting]
     /// The global switches above every pad's own.
@@ -164,6 +174,7 @@ package struct ShellFacts: Equatable {
         session: SessionFact?,
         sessions: [SessionFact]? = nil,
         localNetwork: LocalNetworkStatus,
+        localNetworkPrimed: Bool = true,
         networkPath: NetworkPathStatus = .wifi,
         preferences: PreferencesFacts,
         now: Date,
@@ -174,6 +185,7 @@ package struct ShellFacts: Equatable {
         diagnosticsEvents: [DiagnosticsEvent] = [],
         apply: ApplyFact? = nil,
         addedByAddress: AddedByAddressFact? = nil,
+        addedMoonlightByAddress: AddedMoonlightByAddressFact? = nil,
         deadzones: [String: DeadzoneSetting] = [:],
         forwarding: ForwardingFlags = ForwardingFlags(),
         port: DevicePort = .usbC,
@@ -191,6 +203,7 @@ package struct ShellFacts: Equatable {
         self.sessions = resolvedSessions
         self.session = session ?? resolvedSessions.first
         self.localNetwork = localNetwork
+        self.localNetworkPrimed = localNetworkPrimed
         self.networkPath = networkPath
         self.preferences = preferences
         self.now = now
@@ -201,6 +214,7 @@ package struct ShellFacts: Equatable {
         self.diagnosticsEvents = diagnosticsEvents
         self.apply = apply
         self.addedByAddress = addedByAddress
+        self.addedMoonlightByAddress = addedMoonlightByAddress
         self.deadzones = deadzones
         self.forwarding = forwarding
         self.steamBluetooth = steamBluetooth
@@ -233,6 +247,7 @@ package struct ShellFacts: Equatable {
             session: session.session,
             sessions: session.sessions,
             localNetwork: connections.localNetwork,
+            localNetworkPrimed: connections.localNetworkPrimed,
             networkPath: connections.networkPath,
             preferences: preferences,
             now: connections.now,
@@ -243,6 +258,7 @@ package struct ShellFacts: Equatable {
             diagnosticsEvents: diagnostics.events,
             apply: controllers.apply,
             addedByAddress: connections.addedByAddress,
+            addedMoonlightByAddress: connections.addedMoonlightByAddress,
             deadzones: controllers.deadzones,
             forwarding: forwarding,
             port: controllers.port,
@@ -263,8 +279,10 @@ package struct ShellFacts: Equatable {
             found: found,
             scanning: scanning,
             localNetwork: localNetwork,
+            localNetworkPrimed: localNetworkPrimed,
             now: now,
             addedByAddress: addedByAddress,
+            addedMoonlightByAddress: addedMoonlightByAddress,
             networkPath: networkPath
         )
     }

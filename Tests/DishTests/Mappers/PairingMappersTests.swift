@@ -209,4 +209,40 @@ final class PairingMappersTests: XCTestCase {
         XCTAssertTrue(pairAutoFocusesPin(WindowFacts.phone))
         XCTAssertTrue(pairAutoFocusesPin(iPadLandscape))
     }
+
+    func testMoonlightPairSheetShowsPinWaitingAndFailureRetry() {
+        let host = MoonlightHost(name: "Stream Rig", address: "192.168.1.40")
+        let pairing = OpenMoonlightPairing(host: host, pin: "0451", inFlight: true, failure: nil)
+        guard case let .moonlight(card) = pairSheetState(
+            pairing: nil,
+            moonlightPairing: pairing,
+            serverId: host.id,
+            deviceName: "",
+            typed: ""
+        ) else {
+            return XCTFail("expected moonlight card")
+        }
+        XCTAssertEqual(card.title, "Pair with Stream Rig")
+        XCTAssertEqual(card.cells, ["0", "4", "5", "1"])
+        XCTAssertEqual(card.waiting, "Waiting for the host to accept the PIN")
+        XCTAssertEqual(card.retry, "New code")
+
+        let failed = OpenMoonlightPairing(
+            host: host,
+            pin: nil,
+            inFlight: false,
+            failure: MoonlightPairingFailure(phase: 3, kind: .hostNotAuthentic, httpStatus: 200, hostSaid: "")
+        )
+        guard case let .moonlight(failedCard) = pairSheetState(
+            pairing: nil,
+            moonlightPairing: failed,
+            serverId: host.id,
+            deviceName: "",
+            typed: ""
+        ) else {
+            return XCTFail("expected failed moonlight card")
+        }
+        XCTAssertEqual(failedCard.retry, "Try again")
+        XCTAssertNotNil(failedCard.errorTitle)
+    }
 }

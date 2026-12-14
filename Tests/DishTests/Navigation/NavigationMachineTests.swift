@@ -369,3 +369,16 @@ final class NavigationMachineTests: XCTestCase {
         XCTAssertNil(presentedSheet(setup, by: .tabs))
     }
 }
+
+final class NavigationCustomConnectionTests: XCTestCase {
+
+    func testAddByAddressCompletedDismissesOnlyAddByAddressSheet() {
+        let dismissed = reduceNavigation(reduceNavigation(NavigationState(), .openSheet(.addByAddress)).state, .addByAddressCompleted)
+        XCTAssertNil(dismissed.state.sheet)
+        XCTAssertEqual(dismissed.effects, [])
+
+        let pairingState = reduceNavigation(NavigationState(), .openSheet(.pair(serverId: "den"))).state
+        let keepsPair = reduceNavigation(pairingState, .addByAddressCompleted)
+        XCTAssertEqual(keepsPair.state.sheet, .pair(serverId: "den"))
+    }
+}

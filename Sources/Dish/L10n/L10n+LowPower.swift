@@ -12,11 +12,6 @@ extension L10n {
         catalog.format("Low power in %lld s", seconds)
     }
 
-    /// A pad with no PC to bind to: the way to the Connections tab.
-    var findAPC: String {
-        catalog.text("Find a PC")
-    }
-
     var openTouchpad: String {
         catalog.text("Open touchpad")
     }

@@ -229,6 +229,7 @@ package extension AppModel {
         pushSlotFlags()
         pushTrackpadPicks()
         refreshMoonlightDesire()
+        syncContinuousDiscovery()
     }
 
     private func currentRoutingSnapshot() -> RoutingSnapshot {
@@ -298,6 +299,7 @@ package extension AppModel {
 
     internal func clientChanged() {
         clearNoticesOfLiveRows()
+        resolvePendingCustomSatellite()
         refreshRouting()
         syncPlaySessionPointer()
         evaluatePlayLinkGuard()

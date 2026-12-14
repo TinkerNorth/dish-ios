@@ -43,20 +43,64 @@ struct PcCardState: Equatable, Identifiable {
     let forget: ForgetPcState?
 }
 
-/// Empty PC card (P0).
+enum EmptyPcPrimaryAction: Equatable {
+    case addConnection
+    case continuePrimer
+    case openSettings
+}
+
+/// Empty PC card (P0) and D-83 continuous discovery / primer / denial states.
 struct EmptyPcCardState: Equatable {
     let symbol: String
     let title: String
     let body: String
-    let addTitle: String
+    let scanningText: String?
+    let primaryTitle: String
+    let primaryAction: EmptyPcPrimaryAction
+    let customTitle: String
+    let settingsURL: URL?
 }
 
-func emptyPcCardState(words: L10n = .app) -> EmptyPcCardState {
-    EmptyPcCardState(
+func emptyPcCardState(
+    scanning: Bool = false,
+    needsLocalNetworkPrimer: Bool = false,
+    localNetworkDenied: Bool = false,
+    settingsURL: URL? = nil,
+    words: L10n = .app
+) -> EmptyPcCardState {
+    if localNetworkDenied {
+        return EmptyPcCardState(
+            symbol: "wifi.slash",
+            title: words.cantSeeYourNetwork,
+            body: words.cantSeeYourNetworkBody,
+            scanningText: nil,
+            primaryTitle: words.openSettings,
+            primaryAction: .openSettings,
+            customTitle: words.customConnection,
+            settingsURL: settingsURL
+        )
+    }
+    if needsLocalNetworkPrimer {
+        return EmptyPcCardState(
+            symbol: DishSymbol.wifi,
+            title: words.letDishFindYourPC,
+            body: words.homePrimerBody,
+            scanningText: nil,
+            primaryTitle: words.setupContinue,
+            primaryAction: .continuePrimer,
+            customTitle: words.customConnection,
+            settingsURL: nil
+        )
+    }
+    return EmptyPcCardState(
         symbol: satelliteSymbol,
         title: words.noPCsYet,
-        body: words.noPCsYetBody,
-        addTitle: words.addAPCByAddress
+        body: words.installSatelliteOrMoonlight,
+        scanningText: scanning ? words.lookingForPCsOnYourNetwork : nil,
+        primaryTitle: words.addAConnection,
+        primaryAction: .addConnection,
+        customTitle: words.customConnection,
+        settingsURL: nil
     )
 }
 
@@ -157,7 +201,7 @@ func pcCardStatus(
     case .needsPairing:
         return PcStatusSummary(
             mark: .dot(DishTheme.warning),
-            text: words.setupNeedsPairing,
+            text: paired ? words.setupNeedsPairing : words.foundStatus,
             color: DishTheme.warning,
             fix: PcCardFix(title: words.pair, tint: DishTheme.warning, action: .pair(serverId: connection.id))
         )
@@ -182,7 +226,7 @@ private func pcNoticeFix(_ failure: ConnectionFailure, connectionId: String, wor
 }
 
 private func pcCardDetail(_ connection: ConnectionFact, words: L10n) -> String {
-    let kindLabel = connection.kind == .moonlight ? words.moonlightHosts : (connection.satelliteVersion.map(words.satelliteVersion) ?? "")
+    let kindLabel = connection.kind == .moonlight ? words.moonlightHost : (connection.satelliteVersion.map(words.satelliteVersion) ?? "")
     return [kindLabel, connection.address].filter { !$0.isEmpty }.joined(separator: lineSeparator)
 }
 

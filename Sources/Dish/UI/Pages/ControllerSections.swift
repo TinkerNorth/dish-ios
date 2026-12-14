@@ -27,19 +27,19 @@ struct ControllerStatusCard: View {
 }
 
 /// Unified `Sends to` selectable destination cards + inline Moonlight controls
-/// + `+ Add a PC` action (D-82).
+/// + `Manage connections` & empty `Custom connection` actions (D-82, D-83).
 struct ControllerDestinationsSection: View {
     let bindingTitle: String
     let destinationTitle: String
     let destinations: [DraftDestinationOption]
     let updating: String?
-    let addPCTitle: String
-    let findPCTitle: String?
+    let manageConnectionsTitle: String
+    let customConnectionTitle: String?
     let bindingHint: String?
     let moonlight: MoonlightDestinationDraftState?
     let selectDestination: @MainActor (String) -> Void
-    let addPC: @MainActor () -> Void
-    let findPC: @MainActor () -> Void
+    let manageConnections: @MainActor () -> Void
+    let customConnection: @MainActor () -> Void
     let pickMoonlightApp: @MainActor (String, String) -> Void
     let performMoonlight: @MainActor (MoonlightRowAction, String) -> Void
     let cancelMoonlightPairing: @MainActor (String) -> Void
@@ -67,20 +67,20 @@ struct ControllerDestinationsSection: View {
                 BusyRow(text: updating)
                     .listRowBackground(DishTheme.surface)
             }
-            if let findPCTitle {
-                RowButton(action: findPC) {
-                    Label(findPCTitle, systemImage: RowActionSymbol.pair)
+            RowButton(action: manageConnections) {
+                Label(manageConnectionsTitle, systemImage: RowActionSymbol.pair)
+                    .font(DishFont.body)
+                    .foregroundStyle(DishTheme.primary)
+            }
+            .listRowBackground(DishTheme.surface)
+            if let customConnectionTitle {
+                RowButton(action: customConnection) {
+                    Label(customConnectionTitle, systemImage: DishSymbol.add)
                         .font(DishFont.body)
                         .foregroundStyle(DishTheme.primary)
                 }
                 .listRowBackground(DishTheme.surface)
             }
-            RowButton(action: addPC) {
-                Label(addPCTitle, systemImage: DishSymbol.add)
-                    .font(DishFont.body)
-                    .foregroundStyle(DishTheme.primary)
-            }
-            .listRowBackground(DishTheme.surface)
         } header: {
             VStack(alignment: .leading, spacing: DishSpace.s1) {
                 SectionEyebrow(title: bindingTitle, color: DishTheme.muted)

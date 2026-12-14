@@ -4,25 +4,29 @@
 import DishEngine
 import SwiftUI
 
-/// Add a PC by address (D-68, D-80): single unified `host[:port]` field (IPv4,
-/// DNS/mDNS, bracketed IPv6), collapsed Advanced UDP port, toolbar Connect
-/// always reachable above the keyboard, interactive keyboard dismiss, and
-/// explicit `.numberPad` Done button.
+/// Unified Custom connection sheet (D-83, D-68, D-80): Satellite + Moonlight host
+/// transport picker, unified `host[:port]` field (IPv4, DNS/mDNS, bracketed IPv6),
+/// collapsed Advanced UDP port for Satellite, and Connect above the keyboard.
 struct AddByAddressSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(NavigationStore.self) private var navigation
+    @State private var transport: CustomConnectionTransport = .satellite
     @State private var draft = ""
     @State private var udpPortDraft = ""
     @State private var rejected = false
 
     var body: some View {
+        let state = addByAddressSheetState(
+            transport: transport,
+            draft: draft,
+            udpPortDraft: udpPortDraft,
+            rejected: rejected,
+            added: model.connectionsFacts.addedByAddress,
+            addedMoonlight: model.connectionsFacts.addedMoonlightByAddress
+        )
         AddByAddressSheetBody(
-            state: addByAddressSheetState(
-                draft: draft,
-                udpPortDraft: udpPortDraft,
-                rejected: rejected,
-                added: model.connectionsFacts.addedByAddress
-            ),
+            state: state,
+            transport: $transport,
             draft: $draft,
             udpPortDraft: $udpPortDraft,
             connect: connect,
@@ -30,11 +34,28 @@ struct AddByAddressSheet: View {
         )
         .onAppear { model.pageAppeared(.addByAddress) }
         .onDisappear { model.pageDisappeared(.addByAddress) }
+        .onChange(of: transport) { _, _ in clearRejection() }
+        .onChange(of: draft) { _, _ in clearRejection() }
+        .onChange(of: udpPortDraft) { _, _ in clearRejection() }
+        .onChange(of: state.completed) { _, completed in dismissIfCompleted(completed) }
     }
 
     private func connect() {
-        let accepted = model.addByAddress(draft, udpPort: udpPortDraft)
+        let accepted = switch transport {
+        case .satellite: model.addByAddress(draft, udpPort: udpPortDraft)
+        case .moonlight: model.connectCustomMoonlight(draft)
+        }
         rejected = !accepted
+    }
+
+    private func clearRejection() {
+        rejected = false
+    }
+
+    private func dismissIfCompleted(_ completed: Bool) {
+        if completed {
+            navigation.send(.addByAddressCompleted)
+        }
     }
 
     private func cancel() {
@@ -49,6 +70,7 @@ struct AddByAddressSheetBody: View {
     }
 
     let state: AddByAddressSheetState
+    @Binding var transport: CustomConnectionTransport
     @Binding var draft: String
     @Binding var udpPortDraft: String
     let connect: @MainActor () -> Void
@@ -61,6 +83,17 @@ struct AddByAddressSheetBody: View {
         NavigationStack {
             List {
                 Section {
+                    Picker(state.transportLabel, selection: $transport) {
+                        ForEach(state.transportOptions) { option in
+                            Text(option.title).tag(option.transport)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                }
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets())
+
+                Section {
                     TextField(state.placeholder, text: $draft)
                         .font(DishFont.mono)
                         .foregroundStyle(DishTheme.onSurface)
@@ -70,16 +103,18 @@ struct AddByAddressSheetBody: View {
                         .submitLabel(.go)
                         .focused($focusedField, equals: .host)
                         .onSubmit(connect)
-                    DisclosureGroup(state.advancedTitle, isExpanded: $advancedExpanded) {
-                        LabeledContent(state.udpPortTitle) {
-                            TextField(state.udpPortPlaceholder, text: $udpPortDraft)
-                                .font(DishFont.mono)
-                                .multilineTextAlignment(.trailing)
-                                .keyboardType(.numberPad)
-                                .focused($focusedField, equals: .udpPort)
+                    if state.showsUdpAdvanced {
+                        DisclosureGroup(state.advancedTitle, isExpanded: $advancedExpanded) {
+                            LabeledContent(state.udpPortTitle) {
+                                TextField(state.udpPortPlaceholder, text: $udpPortDraft)
+                                    .font(DishFont.mono)
+                                    .multilineTextAlignment(.trailing)
+                                    .keyboardType(.numberPad)
+                                    .focused($focusedField, equals: .udpPort)
+                            }
                         }
+                        .foregroundStyle(DishTheme.onSurface)
                     }
-                    .foregroundStyle(DishTheme.onSurface)
                 } header: {
                     Text(state.prompt).font(DishFont.detail).textCase(nil)
                 } footer: {
@@ -138,10 +173,12 @@ private struct AddressNotes: View {
 }
 
 #Preview("Empty") {
+    @Previewable @State var transport = CustomConnectionTransport.satellite
     @Previewable @State var draft = ""
     @Previewable @State var udpPort = ""
     AddByAddressSheetBody(
-        state: addByAddressSheetState(draft: draft, udpPortDraft: udpPort, rejected: false, added: nil),
+        state: addByAddressSheetState(transport: transport, draft: draft, udpPortDraft: udpPort, rejected: false, added: nil),
+        transport: $transport,
         draft: $draft,
         udpPortDraft: $udpPort,
         connect: {},

@@ -85,7 +85,7 @@ package extension AppModel {
         return MoonlightFacts(
             hosts: network.hub.connections.filter { $0.kind == .moonlight },
             discovered: moonlight.discoveredHosts,
-            scanning: moonlight.isScanning,
+            scanning: moonlight.isScanning || moonlight.isContinuousDiscoveryActive,
             pairingInFlight: moonlight.pairingInFlight,
             phases: moonlight.connections.mapValues(\.phase),
             apps: moonlight.hostApps,
@@ -98,6 +98,7 @@ package extension AppModel {
     private func moonlightChanged() {
         moonlightFeedback.wire(network.moonlight.connections)
         refreshRouting()
+        syncContinuousDiscovery()
     }
 
     /// The desire follows the bindings, the pads present, the picks, the
@@ -134,9 +135,21 @@ package extension AppModel {
         switch event {
         case let .pairingPinReady(host, pin):
             moonlightPin = MoonlightPinPrompt(host: host, pin: pin)
-        case let .paired(host), let .pairingFailed(host, _):
+            moonlightPairingFailure = nil
+        case let .paired(host):
             if moonlightPin?.host.id == host.id {
                 moonlightPin = nil
+            }
+            if moonlightPairingTargetId == host.id {
+                moonlightPairingTargetId = nil
+                moonlightPairingFailure = nil
+            }
+        case let .pairingFailed(host, reason):
+            if moonlightPin?.host.id == host.id {
+                moonlightPin = nil
+            }
+            if moonlightPairingTargetId == host.id {
+                moonlightPairingFailure = reason
             }
         case .hostReplaced, .appAlreadyRunning, .rejoinRefused, .launchRefused, .setupFailed, .hostFull, .endedByHost,
              .appCloseRequested, .noHostAnswered, .noAppsAvailable, .appRemoved:

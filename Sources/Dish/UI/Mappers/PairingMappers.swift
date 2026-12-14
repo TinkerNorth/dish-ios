@@ -70,14 +70,39 @@ func pairAutoFocusesPin(_ window: WindowFacts) -> Bool {
     !window.isCompactHeight
 }
 
-/// The pair sheet for one PC: its card, or nothing once the attempt ended
-/// and the sheet is lowering.
+/// Moonlight PIN pairing card shown inside `PairSheet` when pairing a discovered
+/// or custom Moonlight host from Home or Connections.
+struct MoonlightPairSheetCardState: Equatable {
+    let title: String
+    let prompt: String
+    let pin: String?
+    let cells: [String]
+    let waiting: String?
+    let errorTitle: String?
+    let errorBody: String?
+    let retry: String?
+    let cancel: String
+}
+
+/// The pair sheet for one PC: Satellite PIN/approval card, Moonlight PIN card,
+/// or nothing once the attempt ended and the sheet is lowering.
 enum PairSheetState: Equatable {
     case card(PairCardState)
+    case moonlight(MoonlightPairSheetCardState)
     case ended
 }
 
-func pairSheetState(pairing: OpenPairing?, serverId: String, deviceName: String, typed: String, words: L10n = .app) -> PairSheetState {
+func pairSheetState(
+    pairing: OpenPairing?,
+    moonlightPairing: OpenMoonlightPairing? = nil,
+    serverId: String,
+    deviceName: String,
+    typed: String,
+    words: L10n = .app
+) -> PairSheetState {
+    if let moonlightPairing, moonlightPairing.host.id == serverId {
+        return .moonlight(moonlightPairSheetCardState(moonlightPairing, words: words))
+    }
     guard let pairing, pairing.server.id == serverId else { return .ended }
     let name = serverTitle(pairing.server)
     let attempt = pairing.attempt
@@ -101,6 +126,26 @@ func pairSheetState(pairing: OpenPairing?, serverId: String, deviceName: String,
         done: words.done,
         cancel: words.cancel
     ))
+}
+
+private func moonlightPairSheetCardState(_ pairing: OpenMoonlightPairing, words: L10n) -> MoonlightPairSheetCardState {
+    let name = moonlightHostTitle(pairing.host)
+    let error = pairing.failure.flatMap { moonlightNotice(for: .pairingFailed(host: pairing.host, reason: $0), words: words) }
+    let prompt = pairing.pin.map { words.typePinInto($0, name) } ?? words.connecting
+    let cells = pairing.pin.map { $0.map(String.init) } ?? []
+    let waiting = pairing.inFlight && error == nil ? words.waitingForTheHostToAcceptThePin : nil
+    let retry: String? = error != nil ? words.tryAgain : (pairing.pin != nil ? words.moonlightNewCode : nil)
+    return MoonlightPairSheetCardState(
+        title: words.pairWithHost(name),
+        prompt: prompt,
+        pin: pairing.pin,
+        cells: cells,
+        waiting: waiting,
+        errorTitle: error?.title,
+        errorBody: error?.body,
+        retry: retry,
+        cancel: words.cancel
+    )
 }
 
 /// A satellite's name, or its address when it never advertised one.

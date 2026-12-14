@@ -32,6 +32,8 @@ struct PlayCover: View {
             onMeasure: { playSize = $0 }
         )
         .dimLayer()
+        .onAppear { model.pageAppeared(.play) }
+        .onDisappear { model.pageDisappeared(.play) }
         .statusBarHidden()
         .persistentSystemOverlays(.hidden)
         .defersSystemGestures(on: .all)

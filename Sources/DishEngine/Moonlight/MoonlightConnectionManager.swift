@@ -118,6 +118,8 @@ package final class MoonlightConnectionManager {
     var connections: [String: MoonlightConnection] = [:]
     package internal(set) var discoveredHosts: [MoonlightHost] = []
     package private(set) var isScanning = false
+    /// True while continuous foreground Bonjour browsing is running.
+    package private(set) var isContinuousDiscoveryActive = false
     /// Hosts that answered a mutual-TLS call in this process: the only proof
     /// a pairing stands, so a row can say Paired and not merely Remembered.
     package internal(set) var verifiedHostIds: Set<String> = []
@@ -145,6 +147,12 @@ package final class MoonlightConnectionManager {
     @ObservationIgnored private(set) var identity: (any MoonlightPairingIdentity)?
     @ObservationIgnored let edges: any MoonlightSessionEdges
     @ObservationIgnored let discover: @Sendable () async -> [MoonlightHost]
+    @ObservationIgnored let continuousDiscover: (@Sendable (@escaping @MainActor @Sendable ([MoonlightHost]) -> Void)
+        -> WifiConnectionManager.ContinuousDiscoveryHandle)?
+    @ObservationIgnored private var continuousHandle: WifiConnectionManager.ContinuousDiscoveryHandle?
+    @ObservationIgnored private var continuousGeneration = 0
+    @ObservationIgnored private var scanTask: Task<Void, Never>?
+    @ObservationIgnored private var scanGeneration = 0
     @ObservationIgnored let random: (Int) -> Data
     @ObservationIgnored let nonce: () -> String
     @ObservationIgnored lazy var uniqueId: String = store.uniqueId()
@@ -162,6 +170,8 @@ package final class MoonlightConnectionManager {
         identity: (any MoonlightPairingIdentity)?,
         edges: any MoonlightSessionEdges = LiveMoonlightSessionEdges(),
         discover: @escaping @Sendable () async -> [MoonlightHost] = { await MoonlightDiscovery.discover() },
+        continuousDiscover: (@Sendable (@escaping @MainActor @Sendable ([MoonlightHost]) -> Void) -> WifiConnectionManager
+            .ContinuousDiscoveryHandle)? = nil,
         random: @escaping (Int) -> Data = { count in Data((0 ..< count).map { _ in UInt8.random(in: .min ... .max) }) },
         nonce: @escaping () -> String = { UUID().uuidString }
     ) {
@@ -170,6 +180,7 @@ package final class MoonlightConnectionManager {
         self.identity = identity
         self.edges = edges
         self.discover = discover
+        self.continuousDiscover = continuousDiscover
         self.random = random
         self.nonce = nonce
         rememberedHosts = store.hosts()
@@ -212,40 +223,137 @@ package final class MoonlightConnectionManager {
 
     // MARK: - Discovery
 
+    /// Starts continuous foreground Bonjour browsing for `_nvstream._tcp.` when configured.
+    package func startContinuousDiscovery() {
+        guard !isContinuousDiscoveryActive, let continuousDiscover else { return }
+        isContinuousDiscoveryActive = true
+        beginContinuousBrowse(using: continuousDiscover)
+    }
+
+    /// Stops continuous foreground Bonjour browsing immediately.
+    package func stopContinuousDiscovery() {
+        continuousGeneration += 1
+        continuousHandle?.cancel()
+        continuousHandle = nil
+        if isContinuousDiscoveryActive {
+            isContinuousDiscoveryActive = false
+        }
+    }
+
+    /// Restarts continuous browsing without dropping `isContinuousDiscoveryActive`
+    /// so explicit `Scan again` / `Rescan` forces fresh mDNS queries without flicker.
+    package func restartContinuousDiscoveryIfActive() {
+        guard isContinuousDiscoveryActive, let continuousDiscover else { return }
+        continuousGeneration += 1
+        continuousHandle?.cancel()
+        beginContinuousBrowse(using: continuousDiscover)
+    }
+
+    private func beginContinuousBrowse(
+        using start: @Sendable (@escaping @MainActor @Sendable ([MoonlightHost]) -> Void) -> WifiConnectionManager.ContinuousDiscoveryHandle
+    ) {
+        let generation = continuousGeneration
+        continuousHandle = start { [weak self] found in
+            self?.adoptContinuousDiscovery(found, generation: generation)
+        }
+    }
+
+    private func adoptContinuousDiscovery(_ found: [MoonlightHost], generation: Int) {
+        guard generation == continuousGeneration, isContinuousDiscoveryActive else { return }
+        let manualOnly = discoveredHosts.filter { old in
+            old.manual && !found.contains { $0.id == old.id }
+        }
+        let refreshed = found.map { incoming -> MoonlightHost in
+            var copy = incoming
+            if let existing = discoveredHosts.first(where: { $0.id == incoming.id }), existing.manual {
+                copy.manual = true
+            }
+            return copy
+        }
+        publishDiscoveredDiff(manualOnly + refreshed)
+    }
+
     /// Browse for hosts and MERGE the answer into what is already known: one
     /// mDNS miss must not erase every host that was only ever discovered,
     /// and a binding pointing at one with it.
     package func startDiscovery() {
+        if isContinuousDiscoveryActive {
+            restartContinuousDiscoveryIfActive()
+        }
         guard !isScanning else { return }
         isScanning = true
+        scanGeneration += 1
+        let generation = scanGeneration
         let discover = discover
-        Task { @MainActor [weak self] in
+        scanTask = Task { @MainActor [weak self] in
             let found = await discover()
-            self?.finishScan(found)
+            guard let self, scanGeneration == generation else { return }
+            scanTask = nil
+            finishScan(found)
+        }
+    }
+
+    /// Cancels an in-flight manual/opening Moonlight discovery scan immediately.
+    package func cancelScan() {
+        scanGeneration += 1
+        scanTask?.cancel()
+        scanTask = nil
+        if isScanning {
+            isScanning = false
         }
     }
 
     private func finishScan(_ found: [MoonlightHost]) {
-        discoveredHosts = discoveredHosts.filter { old in !found.contains { $0.id == old.id } } + found
+        let merged = discoveredHosts.filter { old in !found.contains { $0.id == old.id } } + found
+        publishDiscoveredDiff(merged)
         isScanning = false
     }
 
-    /// Probe a typed address on the default port and add the host when it
-    /// answers; typing an address is durable interest, so it is remembered.
-    func addManualHost(_ address: String) {
-        Task { @MainActor [weak self] in await self?.addManual(address) }
+    private func publishDiscoveredDiff(_ hosts: [MoonlightHost]) {
+        var byId: [String: MoonlightHost] = [:]
+        for host in hosts {
+            byId[host.id] = host
+        }
+        let sorted = byId.values.sorted { ($0.name, $0.address, $0.id) < ($1.name, $1.address, $1.id) }
+        if moonlightDiffKeys(sorted) != moonlightDiffKeys(discoveredHosts) {
+            discoveredHosts = sorted
+        }
     }
 
-    private func addManual(_ address: String) async {
+    /// Probe a typed address on `host[:port]` and add the host when it answers;
+    /// typing an address is durable interest, so it is remembered.
+    func addManualHost(_ address: String) {
+        Task { @MainActor [weak self] in _ = await self?.addManual(address) }
+    }
+
+    /// Async variant used by the unified `Custom connection` sheet to report
+    /// immediate connection/pairing progress and errors.
+    func addManualHostOutcome(_ address: String) async -> MoonlightHost? {
+        await addManual(address)
+    }
+
+    private func addManual(_ address: String) async -> MoonlightHost? {
         let trimmed = address.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let info = await plainServerInfo(MoonlightEndpoint(address: trimmed)) else {
+        let parsed = parseHostAddress(trimmed)
+        let targetHost: String
+        let targetPort: UInt16
+        switch parsed {
+        case let .valid(resolved):
+            targetHost = resolved.host
+            targetPort = resolved.httpPort.map { UInt16(truncatingIfNeeded: $0) } ?? MoonlightProtocol.httpPort
+        case .invalid:
+            targetHost = trimmed
+            targetPort = MoonlightProtocol.httpPort
+        }
+        let endpoint = MoonlightEndpoint(address: targetHost, httpPort: targetPort)
+        guard let info = await plainServerInfo(endpoint) else {
             emit(.noHostAnswered(address: trimmed))
-            return
+            return nil
         }
         let host = MoonlightHost(
-            name: info.hostname.isEmpty ? trimmed : info.hostname,
-            address: trimmed,
-            httpPort: info.externalPort ?? MoonlightProtocol.httpPort,
+            name: info.hostname.isEmpty ? targetHost : info.hostname,
+            address: targetHost,
+            httpPort: info.externalPort ?? targetPort,
             httpsPort: info.httpsPort ?? MoonlightProtocol.httpsPort,
             uniqueId: info.uniqueId,
             manual: true
@@ -253,10 +361,11 @@ package final class MoonlightConnectionManager {
         mergeDiscovered(host)
         rememberInterest(host)
         keepFirstUniqueId(host.id, info)
+        return host
     }
 
     func mergeDiscovered(_ host: MoonlightHost) {
-        discoveredHosts = discoveredHosts.filter { $0.id != host.id } + [host]
+        publishDiscoveredDiff(discoveredHosts.filter { $0.id != host.id } + [host])
     }
 
     // MARK: - The pool
@@ -282,7 +391,11 @@ package final class MoonlightConnectionManager {
     }
 
     func publishSessionHosts() {
-        sessionHostIds = Set(connections.values.filter { $0.padCount > 0 && $0.phase != .idle }.map(\.id))
+        let next = Set(connections.values.filter { $0.padCount > 0 && $0.phase != .idle }.map(\.id))
+        if next != sessionHostIds {
+            sessionHostIds = next
+            onPoolChanged?()
+        }
     }
 
     func epochOf(_ hostId: String) -> Int {
@@ -301,5 +414,29 @@ package final class MoonlightConnectionManager {
 
     func noteFacts(_ hostId: String, _ info: MoonlightServerInfo) {
         hostFacts[hostId] = info
+    }
+}
+
+private struct MoonlightDiffKey: Equatable {
+    let id: String
+    let name: String
+    let address: String
+    let httpPort: UInt16
+    let httpsPort: UInt16
+    let uniqueId: String
+    let manual: Bool
+}
+
+private func moonlightDiffKeys(_ hosts: [MoonlightHost]) -> [MoonlightDiffKey] {
+    hosts.map {
+        MoonlightDiffKey(
+            id: $0.id,
+            name: $0.name,
+            address: $0.address,
+            httpPort: $0.httpPort,
+            httpsPort: $0.httpsPort,
+            uniqueId: $0.uniqueId,
+            manual: $0.manual
+        )
     }
 }

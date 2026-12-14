@@ -27,6 +27,21 @@ enum MdnsBrowser {
         }
     }
 
+    /// Starts continuous foreground Bonjour browsing for `_satellite._udp.`.
+    static func startContinuous(
+        onUpdate: @escaping @Sendable (BonjourScan.ContinuousUpdate<DiscoveredServer>) -> Void
+    ) -> BonjourScan.ContinuousBrowse {
+        BonjourScan.startContinuous(
+            serviceType: serviceType,
+            txtKeys: txtKeys,
+            make: { name, host, txt in
+                let server = makeServer(name: name, host: host, txt: txt)
+                return (server.id, server)
+            },
+            onUpdate: onUpdate
+        )
+    }
+
     static func makeServer(name: String, host: String, txt: [String: String]) -> DiscoveredServer {
         DiscoveredServer(
             name: name.isEmpty ? host : name,

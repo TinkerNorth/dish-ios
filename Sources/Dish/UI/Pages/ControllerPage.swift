@@ -18,7 +18,7 @@ struct ControllerActions {
     let requestLeave: @MainActor () -> Void
     let cancelApply: @MainActor () -> Void
     let onApplyDone: @MainActor (String) -> Void
-    let addPC: @MainActor () -> Void
+    let customConnection: @MainActor () -> Void
     let pickMoonlightApp: @MainActor (String, String) -> Void
     let performMoonlight: @MainActor (MoonlightRowAction, String) -> Void
     let cancelMoonlightPairing: @MainActor (String) -> Void
@@ -41,7 +41,7 @@ struct ControllerActions {
         requestLeave: {},
         cancelApply: {},
         onApplyDone: { _ in },
-        addPC: {},
+        customConnection: {},
         pickMoonlightApp: { _, _ in },
         performMoonlight: { _, _ in },
         cancelMoonlightPairing: { _ in },
@@ -116,7 +116,7 @@ struct ControllerPage: View {
             requestLeave: requestLeave,
             cancelApply: cancelApply,
             onApplyDone: onApplyDone,
-            addPC: addPC,
+            customConnection: customConnection,
             pickMoonlightApp: pickMoonlightApp,
             performMoonlight: performMoonlight,
             cancelMoonlightPairing: cancelMoonlightPairing,
@@ -200,7 +200,7 @@ struct ControllerPage: View {
         navigation.showToast(ToastMessage(message: toast))
     }
 
-    private func addPC() {
+    private func customConnection() {
         navigation.send(.openSheet(.addByAddress))
     }
 
@@ -401,13 +401,13 @@ private struct ControllerPadSections<LiveTelemetry: View>: View {
             destinationTitle: state.destinationTitle,
             destinations: state.destinations,
             updating: state.updating,
-            addPCTitle: state.addPCTitle,
-            findPCTitle: state.findPCTitle,
+            manageConnectionsTitle: state.manageConnectionsTitle,
+            customConnectionTitle: state.customConnectionTitle,
             bindingHint: state.bindingHint,
             moonlight: state.moonlightDestination,
             selectDestination: actions.selectDestination,
-            addPC: actions.addPC,
-            findPC: findPC,
+            manageConnections: manageConnections,
+            customConnection: actions.customConnection,
             pickMoonlightApp: actions.pickMoonlightApp,
             performMoonlight: actions.performMoonlight,
             cancelMoonlightPairing: actions.cancelMoonlightPairing,
@@ -476,7 +476,7 @@ private struct ControllerPadSections<LiveTelemetry: View>: View {
         actions.applyDraft()
     }
 
-    private func findPC() {
+    private func manageConnections() {
         actions.act(.findPC)
     }
 }

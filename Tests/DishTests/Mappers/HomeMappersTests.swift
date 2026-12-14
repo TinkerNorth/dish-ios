@@ -172,8 +172,104 @@ final class HomeMappersTests: XCTestCase {
         XCTAssertNil(card.configure, "no duplicate second configure button when Bind opens ControllerPage")
 
         let noPcCard = controllerCardState(pad, paired: [])
+        XCTAssertEqual(noPcCard.primaryAction?.title, "Add a connection")
         XCTAssertEqual(noPcCard.primaryAction?.action, .perform(.findPC))
         XCTAssertEqual(noPcCard.configure?.page, .controller(id: "ds"))
+    }
+
+    func testHomeSurfacesLiveDiscoveredSatellitesAndMoonlightHostsBelowPairedAndCalmWhenSettled() {
+        let pairedSat = sampleSatellite(id: "sat-paired", name: "Office PC", protocolVersion: 5, mouseControlGranted: true)
+        let foundSat = ConnectionFact(id: "sat-found", name: "Den PC", address: "192.168.1.40", kind: .satellite, state: .needsPairing)
+        let foundMoonlight = ConnectionFact(
+            id: "moonlight:192.168.1.50",
+            name: "Stream Rig",
+            address: "192.168.1.50",
+            kind: .moonlight,
+            state: .needsPairing
+        )
+        let state = homePageState(
+            controllers: ControllersFacts(controllers: [], apply: nil, port: .usbC),
+            connections: ConnectionsFacts(
+                paired: [pairedSat],
+                found: [foundSat, foundMoonlight],
+                scanning: true,
+                localNetwork: .allowed,
+                localNetworkPrimed: true,
+                now: .distantPast
+            )
+        )
+        XCTAssertFalse(state.scanning, "settled non-empty Home keeps scanning loader quiet")
+        XCTAssertNil(state.emptyPCs)
+        XCTAssertEqual(state.manageConnectionsTitle, "Manage connections")
+        XCTAssertEqual(state.customConnectionTitle, "Custom connection")
+        XCTAssertEqual(state.pcCards.map(\.id), ["sat-paired", "sat-found", "moonlight:192.168.1.50"])
+        XCTAssertEqual(state.pcCards[1].statusText, "Found")
+        XCTAssertEqual(state.pcCards[1].actionsBar.first?.action, .pair(serverId: "sat-found"))
+        XCTAssertEqual(state.pcCards[2].detail, "Moonlight host · 192.168.1.50")
+        XCTAssertEqual(state.pcCards[2].statusText, "Found")
+        XCTAssertEqual(state.pcCards[2].actionsBar.first?.action, .pair(serverId: "moonlight:192.168.1.50"))
+    }
+
+    func testHomeEmptyStatesDifferentiateScanningAndPrimer() {
+        let scanningEmpty = homePageState(
+            controllers: ControllersFacts(controllers: [], apply: nil, port: .usbC),
+            connections: ConnectionsFacts(
+                paired: [],
+                found: [],
+                scanning: true,
+                localNetwork: .allowed,
+                localNetworkPrimed: true,
+                now: .distantPast
+            )
+        )
+        XCTAssertTrue(scanningEmpty.scanning)
+        XCTAssertFalse(scanningEmpty.needsLocalNetworkPrimer)
+        XCTAssertFalse(scanningEmpty.localNetworkDenied)
+        XCTAssertEqual(scanningEmpty.emptyPCs?.scanningText, "Looking for PCs on your network…")
+        XCTAssertEqual(scanningEmpty.emptyPCs?.primaryAction, .addConnection)
+        XCTAssertEqual(scanningEmpty.emptyPCs?.primaryTitle, "Add a connection")
+        XCTAssertEqual(scanningEmpty.emptyPCs?.customTitle, "Custom connection")
+
+        let unprimed = homePageState(
+            controllers: ControllersFacts(controllers: [], apply: nil, port: .usbC),
+            connections: ConnectionsFacts(
+                paired: [],
+                found: [],
+                scanning: true,
+                localNetwork: .unknown,
+                localNetworkPrimed: false,
+                now: .distantPast
+            )
+        )
+        XCTAssertFalse(unprimed.scanning, "unprimed Home must not fake an active scanning loader")
+        XCTAssertTrue(unprimed.needsLocalNetworkPrimer)
+        XCTAssertNil(unprimed.emptyPCs?.scanningText)
+        XCTAssertEqual(unprimed.emptyPCs?.primaryAction, .continuePrimer)
+        XCTAssertEqual(unprimed.emptyPCs?.primaryTitle, "Continue")
+        XCTAssertEqual(unprimed.emptyPCs?.customTitle, "Custom connection")
+    }
+
+    func testHomeEmptyStateSurfacesLocalNetworkDeniedWithCustomConnection() {
+        let settingsURL = URL(string: "app-settings:")
+        let denied = homePageState(
+            controllers: ControllersFacts(controllers: [], apply: nil, port: .usbC),
+            connections: ConnectionsFacts(
+                paired: [],
+                found: [],
+                scanning: false,
+                localNetwork: .denied,
+                localNetworkPrimed: true,
+                now: .distantPast
+            ),
+            settingsURL: settingsURL
+        )
+        XCTAssertFalse(denied.scanning)
+        XCTAssertFalse(denied.needsLocalNetworkPrimer)
+        XCTAssertTrue(denied.localNetworkDenied)
+        XCTAssertNil(denied.denied, "empty Home surfaces denial inline inside emptyPCs without duplicate blocker")
+        XCTAssertEqual(denied.emptyPCs?.primaryAction, .openSettings)
+        XCTAssertEqual(denied.emptyPCs?.primaryTitle, "Open Settings")
+        XCTAssertEqual(denied.emptyPCs?.customTitle, "Custom connection")
     }
 
     func testPlaySurfaceCardsKeepOneTapPlayActionPlusUnifiedTuneDestination() {

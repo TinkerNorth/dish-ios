@@ -10,7 +10,9 @@ struct HomeActions {
     let actController: @MainActor (ControllerAction) -> Void
     let actPC: @MainActor (ConnectionRowAction) -> Void
     let addController: @MainActor () -> Void
-    let addPC: @MainActor () -> Void
+    let manageConnections: @MainActor () -> Void
+    let customConnection: @MainActor () -> Void
+    let primeLocalNetwork: @MainActor () -> Void
     let openSettings: @MainActor (URL) -> Void
     let openAdapter: @MainActor () -> Void
     let refresh: @MainActor () async -> Void
@@ -20,7 +22,9 @@ struct HomeActions {
         actController: { _ in },
         actPC: { _ in },
         addController: {},
-        addPC: {},
+        manageConnections: {},
+        customConnection: {},
+        primeLocalNetwork: {},
         openSettings: { _ in },
         openAdapter: {},
         refresh: {}
@@ -49,14 +53,16 @@ struct HomePage: View {
                 actController: actController,
                 actPC: actPC,
                 addController: addController,
-                addPC: addPC,
+                manageConnections: manageConnections,
+                customConnection: customConnection,
+                primeLocalNetwork: model.primeLocalNetwork,
                 openSettings: { openURL($0) },
                 openAdapter: openAdapter,
                 refresh: refresh
             )
         )
-        .onAppear { model.pageAppeared(.connections) }
-        .onDisappear { model.pageDisappeared(.connections) }
+        .onAppear { model.pageAppeared(.home) }
+        .onDisappear { model.pageDisappeared(.home) }
     }
 
     private func open(_ page: Page) {
@@ -89,7 +95,11 @@ struct HomePage: View {
         navigation.send(.openSetup(.addController))
     }
 
-    private func addPC() {
+    private func manageConnections() {
+        navigation.send(.select(.connections))
+    }
+
+    private func customConnection() {
         navigation.send(.openSheet(.addByAddress))
     }
 
@@ -130,7 +140,7 @@ struct HomePageBody: View {
                 } else {
                     SectionEyebrow(title: state.controllersTitle, color: DishTheme.muted)
                     controllerSectionItems
-                    SectionEyebrow(title: state.pcsTitle, color: DishTheme.muted)
+                    connectionsHeader
                         .padding(.top, DishSpace.s8)
                     pcSectionItems
                 }
@@ -149,8 +159,23 @@ struct HomePageBody: View {
                 Button(state.addControllerTitle, systemImage: "gamecontroller", action: actions.addController)
             }
             ToolbarItem(placement: .topBarTrailing) {
-                Button(state.addPCTitle, systemImage: DishSymbol.add, action: actions.addPC)
+                Menu {
+                    Button(state.manageConnectionsTitle, systemImage: DishSymbol.pc, action: actions.manageConnections)
+                    Button(state.customConnectionTitle, systemImage: DishSymbol.add, action: actions.customConnection)
+                } label: {
+                    Image(systemName: DishSymbol.add)
+                }
+                .accessibilityLabel(state.pcsTitle)
             }
+        }
+    }
+
+    private var connectionsHeader: some View {
+        HStack {
+            SectionEyebrow(title: state.pcsTitle, color: DishTheme.muted)
+            Spacer()
+            Button(state.manageConnectionsTitle, action: actions.manageConnections)
+                .buttonStyle(DishFixButtonStyle(tint: DishTheme.primary))
         }
     }
 
@@ -182,7 +207,7 @@ struct HomePageBody: View {
 
     private var pcsColumn: some View {
         LazyVStack(alignment: .leading, spacing: DishSpace.cardGap) {
-            SectionEyebrow(title: state.pcsTitle, color: DishTheme.muted)
+            connectionsHeader
             pcSectionItems
         }
     }
@@ -208,10 +233,23 @@ struct HomePageBody: View {
 
     @ViewBuilder private var pcSectionItems: some View {
         if let empty = state.emptyPCs {
-            EmptyPcCardView(state: empty, add: actions.addPC)
+            EmptyPcCardView(state: empty, primary: { performEmptyPrimary(empty) }, custom: actions.customConnection)
         } else {
             ForEach(state.pcCards) { card in
                 PcCardView(state: card, open: actions.open, act: actions.actPC)
+            }
+        }
+    }
+
+    private func performEmptyPrimary(_ empty: EmptyPcCardState) {
+        switch empty.primaryAction {
+        case .addConnection:
+            actions.manageConnections()
+        case .continuePrimer:
+            actions.primeLocalNetwork()
+        case .openSettings:
+            if let url = empty.settingsURL {
+                actions.openSettings(url)
             }
         }
     }
