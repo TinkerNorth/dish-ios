@@ -32,4 +32,8 @@ extension L10n {
     var dim: String {
         catalog.text("Dim")
     }
+
+    var openSessionControls: String {
+        catalog.text("Open session controls")
+    }
 }

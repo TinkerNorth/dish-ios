@@ -11,8 +11,8 @@ import XCTest
 
 final class ProtocolConstantsTests: XCTestCase {
 
-    func testTheClientOffersFourAndStillSpeaksOne() {
-        XCTAssertEqual(ProtocolConstants.protocolVersion, 4)
+    func testTheClientOffersFiveAndStillSpeaksOne() {
+        XCTAssertEqual(ProtocolConstants.protocolVersion, 5)
         XCTAssertEqual(ProtocolConstants.protocolVersionMin, 1)
     }
 
@@ -79,6 +79,8 @@ final class ProtocolConstantsTests: XCTestCase {
         XCTAssertEqual(ProtocolConstants.msgSpeakerAudio, 0x0013)
         XCTAssertEqual(ProtocolConstants.msgMicLed, 0x0014)
         XCTAssertEqual(ProtocolConstants.msgHapticAudio, 0x0015)
+        XCTAssertEqual(ProtocolConstants.msgPointer, 0x0016)
+        XCTAssertEqual(ProtocolConstants.msgPointerRefused, 0x0017)
     }
 
     func testVersionTwoFrameAndPayloadSizesMatchContract() {

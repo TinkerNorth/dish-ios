@@ -51,7 +51,7 @@ struct BenchPageBody: View {
         }
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
-        .background(DishTheme.background)
+        .readingColumn()
         .navigationTitle(state.title)
         .navigationSubtitle(state.subtitle)
         .navigationBarTitleDisplayMode(.inline)

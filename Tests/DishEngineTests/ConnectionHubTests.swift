@@ -119,20 +119,31 @@ final class ConnectionHubTests: XCTestCase {
         hub.bind(slotId: slotId, connectionId: sat.id, capabilities: .none, emulateAs: .xboxWireless)
     }
 
-    func testASatelliteCarriesFourPadsOnTheLowestFreeIndicesAndRefusesAFifth() {
-        let sat = server("20")
-        let conn = pooled(sat)
+    func testASatelliteRespectsReportedSlotCapAndSupportsUpToSixteenDynamicSlots() {
+        let sat4 = server("20")
+        let conn4 = pooled(sat4)
+        conn4.setMaxControllers(4)
         for slotId in ["a", "b", "c", "d"] {
-            XCTAssertTrue(bind(slotId, to: sat))
+            XCTAssertTrue(bind(slotId, to: sat4))
         }
-        XCTAssertEqual(["a", "b", "c", "d"].map(conn.controllerIndex(of:)), [0, 1, 2, 3])
-        XCTAssertEqual(hub.summary(sat.id)?.boundSlotIds, ["a", "b", "c", "d"])
-        XCTAssertEqual(hub.summary(sat.id)?.hasRoomForAnotherSlot, false)
+        XCTAssertEqual(["a", "b", "c", "d"].map(conn4.controllerIndex(of:)), [0, 1, 2, 3])
+        XCTAssertEqual(hub.summary(sat4.id)?.boundSlotIds, ["a", "b", "c", "d"])
+        XCTAssertEqual(hub.summary(sat4.id)?.hasRoomForAnotherSlot, false)
 
-        XCTAssertFalse(bind("e", to: sat), "a fifth pad is refused")
+        XCTAssertFalse(bind("e", to: sat4), "a fifth pad is refused when server cap is 4")
         XCTAssertNil(hub.bindings["e"])
-        XCTAssertNil(conn.controllerIndex(of: "e"))
-        XCTAssertEqual(conn.boundSlotIds.count, 4, "nobody was evicted")
+        XCTAssertNil(conn4.controllerIndex(of: "e"))
+        XCTAssertEqual(conn4.boundSlotIds.count, 4, "nobody was evicted")
+
+        let sat16 = server("20b")
+        let conn16 = pooled(sat16)
+        let sixteen = (0 ..< 16).map { "s\($0)" }
+        for slotId in sixteen {
+            XCTAssertTrue(bind(slotId, to: sat16))
+        }
+        XCTAssertEqual(sixteen.map(conn16.controllerIndex(of:)), Array(0 ..< 16))
+        XCTAssertEqual(hub.summary(sat16.id)?.hasRoomForAnotherSlot, false)
+        XCTAssertFalse(bind("s16", to: sat16), "a 17th pad is refused at the 16-slot dynamic cap")
     }
 
     func testUnbindingFreesTheIndexAndTheNextPadTakesTheLowestFreeOne() {

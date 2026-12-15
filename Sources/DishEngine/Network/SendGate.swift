@@ -106,11 +106,23 @@ struct SendTarget: Equatable {
         return addr
     }
 
-    /// `host` as an IPv4 literal and `udpPort`, both in network order; nil
-    /// for a host that is not one.
+    /// `host` as an IPv4 literal or resolved IPv4 hostname and `udpPort`, both
+    /// in network order; nil when resolution fails. Called off the hot path.
     static func resolve(host: String, udpPort: UInt16) -> SendTarget? {
         var address = in_addr()
-        guard host.withCString({ inet_pton(AF_INET, $0, &address) }) == 1 else { return nil }
-        return SendTarget(address: address.s_addr, port: udpPort.bigEndian)
+        if host.withCString({ inet_pton(AF_INET, $0, &address) }) == 1 {
+            return SendTarget(address: address.s_addr, port: udpPort.bigEndian)
+        }
+        var hints = addrinfo()
+        hints.ai_family = AF_INET
+        hints.ai_socktype = SOCK_DGRAM
+        var result: UnsafeMutablePointer<addrinfo>?
+        guard host.withCString({ getaddrinfo($0, nil, &hints, &result) }) == 0, let first = result else {
+            return nil
+        }
+        defer { freeaddrinfo(result) }
+        guard let addr = first.pointee.ai_addr else { return nil }
+        let ipv4 = addr.withMemoryRebound(to: sockaddr_in.self, capacity: 1) { $0.pointee.sin_addr }
+        return SendTarget(address: ipv4.s_addr, port: udpPort.bigEndian)
     }
 }

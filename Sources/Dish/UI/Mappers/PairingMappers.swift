@@ -44,6 +44,8 @@ struct PairCardState: Equatable {
     /// The spinner while a typed PIN is on its way.
     let submitting: Bool
     let pinError: String?
+    /// Shown in an inline Callout once 3 wrong PINs have been rejected.
+    let pinRotationCallout: String?
     let pinHint: String
     let orWord: String
     /// Nil while no operator request is filed.
@@ -56,14 +58,51 @@ struct PairCardState: Equatable {
     let cancel: String
 }
 
-/// The pair sheet for one PC: its card, or nothing once the attempt ended
-/// and the sheet is lowering.
+/// D-80 Law 4: side-by-side 2-column (`Path A | Path B`) in phone landscape
+/// (`CompactHeight && WidthClass >= MediumWidth`).
+func pairUsesSideBySide(_ window: WindowFacts) -> Bool {
+    window.isCompactHeight && window.widthClass >= .medium
+}
+
+/// Auto-focuses the PIN `.numberPad` in portrait / tablet heights, while leaving
+/// both paths unobstructed on initial open in `CompactHeight` landscape.
+func pairAutoFocusesPin(_ window: WindowFacts) -> Bool {
+    !window.isCompactHeight
+}
+
+/// Moonlight PIN pairing card shown inside `PairSheet` when pairing a discovered
+/// or custom Moonlight host from Home or Connections.
+struct MoonlightPairSheetCardState: Equatable {
+    let title: String
+    let prompt: String
+    let pin: String?
+    let cells: [String]
+    let waiting: String?
+    let errorTitle: String?
+    let errorBody: String?
+    let retry: String?
+    let cancel: String
+}
+
+/// The pair sheet for one PC: Satellite PIN/approval card, Moonlight PIN card,
+/// or nothing once the attempt ended and the sheet is lowering.
 enum PairSheetState: Equatable {
     case card(PairCardState)
+    case moonlight(MoonlightPairSheetCardState)
     case ended
 }
 
-func pairSheetState(pairing: OpenPairing?, serverId: String, deviceName: String, typed: String, words: L10n = .app) -> PairSheetState {
+func pairSheetState(
+    pairing: OpenPairing?,
+    moonlightPairing: OpenMoonlightPairing? = nil,
+    serverId: String,
+    deviceName: String,
+    typed: String,
+    words: L10n = .app
+) -> PairSheetState {
+    if let moonlightPairing, moonlightPairing.host.id == serverId {
+        return .moonlight(moonlightPairSheetCardState(moonlightPairing, words: words))
+    }
     guard let pairing, pairing.server.id == serverId else { return .ended }
     let name = serverTitle(pairing.server)
     let attempt = pairing.attempt
@@ -73,10 +112,11 @@ func pairSheetState(pairing: OpenPairing?, serverId: String, deviceName: String,
         title: words.pairWith(name),
         prompt: words.enterThePinSatelliteShows,
         cells: pinCells(typed),
-        cellStroke: pinError == nil ? DishTheme.outline : DishTheme.error,
+        cellStroke: pinError == nil ? DishTheme.outlineStrong : DishTheme.error,
         fieldEnabled: typingOpen,
         submitting: attempt.submittingPin,
         pinError: pinError,
+        pinRotationCallout: attempt.rejections >= refreshHintRejections ? words.codeChangesOnRefresh : nil,
         pinHint: words.currentPinPath,
         orWord: words.orWord,
         request: pairRequestState(attempt, name: name, deviceName: deviceName, timeoutMs: pairing.requestTimeoutMs, words: words),
@@ -86,6 +126,26 @@ func pairSheetState(pairing: OpenPairing?, serverId: String, deviceName: String,
         done: words.done,
         cancel: words.cancel
     ))
+}
+
+private func moonlightPairSheetCardState(_ pairing: OpenMoonlightPairing, words: L10n) -> MoonlightPairSheetCardState {
+    let name = moonlightHostTitle(pairing.host)
+    let error = pairing.failure.flatMap { moonlightNotice(for: .pairingFailed(host: pairing.host, reason: $0), words: words) }
+    let prompt = pairing.pin.map { words.typePinInto($0, name) } ?? words.connecting
+    let cells = pairing.pin.map { $0.map(String.init) } ?? []
+    let waiting = pairing.inFlight && error == nil ? words.waitingForTheHostToAcceptThePin : nil
+    let retry: String? = error != nil ? words.tryAgain : (pairing.pin != nil ? words.moonlightNewCode : nil)
+    return MoonlightPairSheetCardState(
+        title: words.pairWithHost(name),
+        prompt: prompt,
+        pin: pairing.pin,
+        cells: cells,
+        waiting: waiting,
+        errorTitle: error?.title,
+        errorBody: error?.body,
+        retry: retry,
+        cancel: words.cancel
+    )
 }
 
 /// A satellite's name, or its address when it never advertised one.
@@ -193,7 +253,7 @@ private func isASCIIDigit(_ character: Character) -> Bool {
 /// time is out), and never below nothing.
 func remainingText(_ milliseconds: Int) -> String {
     let seconds = (max(milliseconds, 0) + 999) / 1000
-    let digits = String(format: "%02d", seconds % secondsPerMinute)
+    let digits = String(format: "%02d", locale: ProtocolConstants.posixLocale, seconds % secondsPerMinute)
     return "\(seconds / secondsPerMinute):\(digits)"
 }
 

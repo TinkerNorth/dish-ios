@@ -128,16 +128,28 @@ enum ShellUI {
         XCTAssertTrue(element("How do you want to play?", in: app).waitForExistence(timeout: patience))
         let onScreen = scrolled(to: app.staticTexts["On-screen gamepad"].firstMatch, in: app)
         onScreen.tap()
-        let primer = app.buttons["Continue"].firstMatch
-        if primer.waitForExistence(timeout: patience) {
+        if element("Let Dish find your PC", in: app).waitForExistence(timeout: 3),
+           let primer = hittableButton("Continue", in: app)
+        {
             primer.tap()
         }
-        let pc = element(startingWith: rememberedName, in: app)
+        XCTAssertTrue(element("Pick your PC", in: app).waitForExistence(timeout: patience))
+        let pc = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "\(rememberedName), Paired")).firstMatch
         XCTAssertTrue(pc.waitForExistence(timeout: patience), "the remembered PC is on the pick step")
         pc.tap()
-        let bind = app.buttons["Bind"].firstMatch
-        XCTAssertTrue(bind.waitForExistence(timeout: patience))
+        XCTAssertTrue(element("Binding · 3 of 3", in: app).waitForExistence(timeout: patience))
+        guard let bind = hittableButton("Bind", in: app) else {
+            return XCTFail("hittable Bind button not found on setup review step")
+        }
         bind.tap()
+        XCTAssertTrue(app.navigationBars["Set up Dish"].waitForNonExistence(timeout: patience), "Setup dismissed after Bind")
+    }
+
+    private static func hittableButton(_ label: String, in app: XCUIApplication) -> XCUIElement? {
+        let predicate = NSPredicate(format: "label == %@", label)
+        let matches = app.buttons.matching(predicate)
+        _ = matches.firstMatch.waitForExistence(timeout: patience)
+        return matches.allElementsBoundByIndex.last(where: \.isHittable) ?? matches.allElementsBoundByIndex.last
     }
 
     /// `element` once a few swipes have brought it on screen: a list draws

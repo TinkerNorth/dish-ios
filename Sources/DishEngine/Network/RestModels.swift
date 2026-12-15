@@ -62,8 +62,8 @@ struct ControllerApplyDto: Decodable, Equatable {
 /// Host-feature grant (server policy, returned in the PUT/GET response).
 struct HostFeatureGrant: Decodable, Equatable {
     var granted = false
-    /// `notSupported` | `backendUnavailable` | `denied`, when `!granted`
-    /// (protocol constants, never localized).
+    /// `disabledByHost` | `notSupported` | `backendUnavailable` | `denied`,
+    /// when `!granted` (protocol constants, never localized).
     var reason: String?
 
     init(granted: Bool = false, reason: String? = nil) {
@@ -143,7 +143,7 @@ struct SessionResponse: Decodable {
         controllers = try container.decodeIfPresent([ControllerApplyDto].self, forKey: .controllers) ?? []
         let hostFeatures = try container.decodeIfPresent(HostFeaturesDto.self, forKey: .hostFeatures)
         mouseControl = hostFeatures?.mouseControl ?? HostFeatureGrant()
-        self.error = try nonEmpty(container.decodeIfPresent(String.self, forKey: .error))
+        error = try nonEmpty(container.decodeIfPresent(String.self, forKey: .error))
         code = try nonEmpty(container.decodeIfPresent(String.self, forKey: .code))
     }
 }
@@ -171,7 +171,7 @@ struct ControllerPutResponse: Decodable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         epoch = try container.decodeIfPresent(Int.self, forKey: .epoch) ?? 0
         controller = try container.decodeIfPresent(ControllerApplyDto.self, forKey: .controller)
-        self.error = try nonEmpty(container.decodeIfPresent(String.self, forKey: .error))
+        error = try nonEmpty(container.decodeIfPresent(String.self, forKey: .error))
         code = try nonEmpty(container.decodeIfPresent(String.self, forKey: .code))
     }
 }
@@ -227,7 +227,7 @@ struct SessionViewDto: Decodable {
         ) ?? []
         let hostFeatures = try container.decodeIfPresent(HostFeaturesDto.self, forKey: .hostFeatures)
         mouseControl = hostFeatures?.mouseControl ?? HostFeatureGrant()
-        self.error = try nonEmpty(container.decodeIfPresent(String.self, forKey: .error))
+        error = try nonEmpty(container.decodeIfPresent(String.self, forKey: .error))
         code = try nonEmpty(container.decodeIfPresent(String.self, forKey: .code))
     }
 }
@@ -365,7 +365,7 @@ struct PairResponse: Codable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         ok = try container.decodeIfPresent(Bool.self, forKey: .ok) ?? false
         pending = try container.decodeIfPresent(Bool.self, forKey: .pending) ?? false
-        self.error = try container.decodeIfPresent(String.self, forKey: .error)
+        error = try container.decodeIfPresent(String.self, forKey: .error)
         sharedKey = try container.decodeIfPresent(String.self, forKey: .sharedKey)
         protocolVersion = try container.decodeIfPresent(Int.self, forKey: .protocolVersion)
             ?? ProtocolConstants.protocolVersionWhenAbsent

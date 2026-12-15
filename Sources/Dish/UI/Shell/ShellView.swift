@@ -4,18 +4,29 @@
 import DishEngine
 import SwiftUI
 
-/// The three tabs, each its own stack, the session accessory on every tab
-/// while a session is up, the sheets over the tabs, and the covers over all
-/// of it. On an iPad the tabs open into a sidebar, and Controllers and
-/// Connections draw their list beside the page it opens. The model's
-/// pairing card opening or closing moves the pair sheet.
+/// The four tabs (Home, Controllers, Connections, Settings), each its own stack,
+/// the multi-PC session accessory on every tab while a session is up, the sheets
+/// over the tabs, modal-aware notification toasts, and the covers over all of it.
+/// On an iPad the tabs open into a sidebar, Home lays out a 2-column fluid grid,
+/// and Controllers and Connections draw their list beside the page it opens.
 struct ShellView: View {
+    var body: some View {
+        ShellTabsHost()
+            .overlay(alignment: .top) { ToastHostLayer() }
+            .background { ShellObserversLayer() }
+            .dimLayer()
+    }
+}
+
+/// Isolates `TabView` root observation to structural session presence and badge counts,
+/// preventing 1 Hz heartbeat latency ticks from invalidating active tabs while scrolling (D-82).
+private struct ShellTabsHost: View {
     @Environment(AppModel.self) private var model
     @Environment(NavigationStore.self) private var navigation
 
     var body: some View {
         TabView(selection: navigation.tab) {
-            ForEach(tabItems(session: model.sessionFacts.session, paired: model.connectionsFacts.paired)) { item in
+            ForEach(shellTabItems(connectionsBadge: model.connectionsBadgeCount)) { item in
                 SwiftUI.Tab(item.title, systemImage: item.symbol, value: item.tab) {
                     TabStack(tab: item.tab)
                 }
@@ -23,25 +34,45 @@ struct ShellView: View {
             }
         }
         .tabViewStyle(.sidebarAdaptable)
-        .modifier(SessionAccessory(
-            state: sessionBarState(model.sessionFacts.session, lowPower: model.sessionFacts.lowPower),
-            dim: dim,
-            reconnect: model.reconnect
-        ))
+        .modifier(SessionAccessoryHost(hasLiveSession: model.hasLiveSession))
+        .modifier(DirtyLeaveGuardModifier())
         .tabBarMinimizeBehavior(.onScrollDown)
-        .sheet(item: navigation.tabsSheet) { ShellSheet(sheet: $0) }
-        .fullScreenCover(item: navigation.cover) { ShellCover(cover: $0) }
-        .dimLayer()
-        .onChange(of: pairingSheetId(model.openPairing)) { _, serverId in pairingChanged(serverId) }
-        .onChange(of: model.sessionFacts.lowPower.due) { _, due in lowPowerMoved(due) }
-        .onChange(of: dimAllowed(navigation.state), initial: true) { _, allowed in model.setDimAllowed(allowed) }
+    }
+}
+
+/// Leaf observer for transient D-71 notification toasts.
+private struct ToastHostLayer: View {
+    @Environment(AppModel.self) private var model
+    @Environment(NavigationStore.self) private var navigation
+
+    var body: some View {
+        NotificationToastHost(toast: navigation.activeToast, onUndo: undoToast, onDismiss: navigation.dismissToast)
     }
 
-    private func dim() {
-        navigation.send(.dim)
+    private func undoToast(_ toast: ToastMessage) {
+        navigation.dismissToast()
+        if let slotId = toast.undoSlotId, let connectionId = toast.undoConnectionId {
+            model.bind(slotId: slotId, to: connectionId)
+        }
+    }
+}
+
+/// Leaf observer for sheets, covers, pairing prompts, and low-power dim trigger.
+private struct ShellObserversLayer: View {
+    @Environment(AppModel.self) private var model
+    @Environment(NavigationStore.self) private var navigation
+
+    var body: some View {
+        EmptyView()
+            .sheet(item: navigation.tabsSheet) { ShellSheet(sheet: $0) }
+            .fullScreenCover(item: navigation.cover) { ShellCover(cover: $0) }
+            .onChange(of: model.activePairingSheetId) { _, serverId in pairingChanged(serverId) }
+            .onChange(of: model.lowPowerDue) { _, due in lowPowerMoved(due) }
+            .onChange(of: dimAllowed(navigation.state), initial: true) { _, allowed in model.setDimAllowed(allowed) }
+            .onChange(of: navigation.state.dimmed, initial: true) { _, dimmed in model.setDimCoverActive(dimmed) }
+            .onChange(of: isPlayCover(navigation.state.cover), initial: true) { _, active in model.setPlayCoverActive(active) }
     }
 
-    /// The countdown ended: the dim rises and the model hears it.
     private func lowPowerMoved(_ due: Bool) {
         guard due else { return }
         navigation.send(.dim)
@@ -62,7 +93,7 @@ private struct TabStack: View {
     @Environment(\.windowFacts) private var window
 
     var body: some View {
-        switch tabLayout(tab, width: window.width) {
+        switch tabLayout(tab, window: window) {
         case .stack:
             NavigationStack(path: navigation.path(of: tab)) {
                 root.navigationDestination(for: Page.self) { PageView(page: $0) }
@@ -79,6 +110,7 @@ private struct TabStack: View {
 
     @ViewBuilder private var root: some View {
         switch tab {
+        case .home: HomePage()
         case .controllers: ControllersPage()
         case .connections: ConnectionsPage()
         case .settings: SettingsPage()
@@ -142,7 +174,6 @@ private struct PageView: View {
         case .licenses: LicensesPage()
         case .support: SupportPage()
         case .diagnostics: DiagnosticsPage()
-        case .moonlightHosts: MoonlightHostsPage()
         case let .deadZones(id): DeadZonesPage(id: id)
         case let .report(start): ReportPage(start: start)
         case let .bench(id): BenchPage(id: id)
@@ -152,20 +183,98 @@ private struct PageView: View {
 
 /// The accessory, attached only while there is a session to show: iOS 26.0
 /// has no `isEnabled:` form, and an empty accessory still draws its glass.
-/// Reconnect brings a stopped PC back.
-private struct SessionAccessory: ViewModifier {
-    let state: SessionBarState?
-    let dim: () -> Void
-    let reconnect: () -> Void
+private struct SessionAccessoryHost: ViewModifier {
+    let hasLiveSession: Bool
 
     func body(content: Content) -> some View {
-        if let state {
+        if hasLiveSession {
             content.tabViewBottomAccessory {
-                SessionBar(state: state, dim: dim, reconnect: reconnect, dimHint: hintState(.dim))
+                SessionAccessoryContent()
             }
         } else {
             content
         }
+    }
+}
+
+/// Leaf observer reading volatile `sessionFacts` solely inside the accessory glass.
+private struct SessionAccessoryContent: View {
+    @Environment(AppModel.self) private var model
+    @Environment(NavigationStore.self) private var navigation
+    @Environment(\.windowFacts) private var window
+
+    var body: some View {
+        let state = sessionBarState(sessions: model.sessionFacts.sessions, lowPower: model.sessionFacts.lowPower)
+        if let state {
+            SessionBar(
+                state: state,
+                dim: dim,
+                reconnect: model.reconnectAllFailed,
+                reconnectSession: model.reconnectSession,
+                openMouse: openMouse,
+                dimHint: hintState(.dim),
+                isCompactHeight: window.isCompactHeight
+            )
+        }
+    }
+
+    private func dim() {
+        navigation.send(.dim)
+    }
+
+    private func openMouse(_ connectionId: String) {
+        model.openMouse(for: connectionId)
+        navigation.send(.openPlay(.mouse))
+    }
+}
+
+/// Presents `N-14` discard confirmation for any blocked navigation leaving a dirty `ControllerPage`
+/// across Back, same-tab tap, or iPad split-view switching.
+private struct DirtyLeaveGuardModifier: ViewModifier {
+    @Environment(NavigationStore.self) private var navigation
+    @State private var activeEvent: NavigationEvent?
+    @State private var presenting = false
+
+    func body(content: Content) -> some View {
+        let dialog = discardChangesDialogState()
+        content
+            .onChange(of: navigation.pendingNavigation) { _, pending in syncPending(pending) }
+            .confirmationDialog(
+                dialog.title,
+                isPresented: $presenting,
+                titleVisibility: .visible,
+                presenting: activeEvent
+            ) { event in
+                Button(dialog.discard, role: .destructive) { confirmDiscard(event) }
+                Button(dialog.keepEditing, role: .cancel) { keepEditing() }
+            } message: { _ in
+                Text(dialog.message)
+            }
+            .onChange(of: presenting) { _, shown in syncDismissed(shown) }
+    }
+
+    private func syncPending(_ pending: NavigationEvent?) {
+        guard let pending else { return }
+        activeEvent = pending
+        presenting = true
+    }
+
+    private func confirmDiscard(_ event: NavigationEvent) {
+        activeEvent = nil
+        presenting = false
+        navigation.confirmDiscardAndProceed(event)
+    }
+
+    private func keepEditing() {
+        activeEvent = nil
+        presenting = false
+        navigation.keepEditing()
+    }
+
+    private func syncDismissed(_ shown: Bool) {
+        guard !shown else { return }
+        activeEvent = nil
+        navigation.keepEditing()
     }
 }
 

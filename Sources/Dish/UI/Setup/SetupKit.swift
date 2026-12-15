@@ -63,20 +63,25 @@ struct SetupBottomBar<Secondary: View>: View {
     @ViewBuilder let secondary: () -> Secondary
 
     var body: some View {
-        VStack(spacing: DishSpace.s6) {
-            Button(action: action) {
-                Text(title)
-                    .font(DishFont.headline)
-                    .foregroundStyle(DishTheme.onPrimary)
-                    .frame(maxWidth: .infinity)
+        VStack(spacing: 0) {
+            Divider().overlay(DishTheme.outline)
+            VStack(spacing: DishSpace.s6) {
+                Button(action: action) {
+                    Text(title)
+                        .font(DishFont.headline)
+                        .foregroundStyle(DishTheme.onPrimary)
+                        .frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.glassProminent)
+                .tint(DishTheme.primary)
+                .controlSize(.large)
+                secondary()
             }
-            .buttonStyle(.glassProminent)
-            .tint(DishTheme.primary)
-            .controlSize(.large)
-            secondary()
+            .padding(.horizontal, DishSpace.page)
+            .padding(.top, DishSpace.s6)
+            .padding(.bottom, DishSpace.s4)
         }
-        .padding(.horizontal, DishSpace.page)
-        .padding(.bottom, DishSpace.s4)
+        .background(DishTheme.background)
     }
 }
 

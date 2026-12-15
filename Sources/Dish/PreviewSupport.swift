@@ -80,17 +80,22 @@ enum PreviewSetup {
     private static func start(for step: SetupStep) -> SetupStart {
         switch step {
         case .welcome: .welcome
-        case .input, .localNetworkPrimer, .pickPC, .review: .input
+        case .input, .bluetoothPairing, .localNetworkPrimer, .pickPC, .review: .input
         }
     }
 
     private static func events(to step: SetupStep) -> [(AppModel) -> Void] {
         switch step {
         case .welcome, .input: []
+        case .bluetoothPairing: [pickBluetooth]
         case .localNetworkPrimer: [pickWired]
         case .pickPC: [pickWired, allow]
         case .review: [pickWired, addByAddress]
         }
+    }
+
+    private static func pickBluetooth(_ model: AppModel) {
+        model.pickSetupInput(.bluetooth)
     }
 
     private static func pickWired(_ model: AppModel) {
@@ -102,6 +107,6 @@ enum PreviewSetup {
     }
 
     private static func addByAddress(_ model: AppModel) {
-        model.pickSetupDestination(.byAddress)
+        model.pickSetupDestination(.satellite(id: "lr"))
     }
 }

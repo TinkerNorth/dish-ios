@@ -22,4 +22,21 @@ enum MoonlightDiscovery {
         }
         return outcome.found
     }
+
+    /// Starts continuous foreground Bonjour browsing for `_nvstream._tcp.`.
+    static func startContinuous(
+        onUpdate: @escaping @Sendable ([MoonlightHost]) -> Void
+    ) -> BonjourScan.ContinuousBrowse {
+        BonjourScan.startContinuous(
+            serviceType: serviceType,
+            txtKeys: [],
+            make: { name, host, _ in
+                let found = MoonlightHost(name: name.isEmpty ? host : name, address: host)
+                return (found.id, found)
+            },
+            onUpdate: { update in
+                onUpdate(update.found)
+            }
+        )
+    }
 }

@@ -196,4 +196,26 @@ final class LocalizationTests: XCTestCase {
             XCTAssertEqual(offenders, [], "a view reads its words from L10n")
         }
     }
+
+    // MARK: - Dish 1.0 device variations & en-XA test fixture isolation (D-77)
+
+    func testDish1DeviceVariationsCoverThisPhoneAndUnsupported() {
+        let byKey = Dictionary(uniqueKeysWithValues: entries.map { ($0.key, $0) })
+        XCTAssertEqual(byKey["This phone"]?.device["en"]?["ipad"], "This iPad")
+        XCTAssertEqual(byKey["This phone"]?.device["en"]?["other"], "This phone")
+        XCTAssertEqual(byKey["Can’t be read on iPhone"]?.device["en"]?["ipad"], "Can’t be read on iPad")
+        XCTAssertEqual(byKey["Can’t be read on iPhone"]?.device["en"]?["other"], "Can’t be read on iPhone")
+    }
+
+    func testPseudolocaleFixtureExistsAndNeverShipsInAppCatalog() throws {
+        let appCatalog = try RepoFiles.read(Self.catalogPath)
+        XCTAssertFalse(appCatalog.contains("\"en-XA\""), "en-XA pseudolocale must NEVER ship in Localizable.xcstrings")
+        let fixturePath = "Tests/Fixtures/Dish_iOS_en_XA.xcstrings"
+        let fixtureData = try Data(contentsOf: RepoFiles.url(fixturePath))
+        let json = try XCTUnwrap(JSONSerialization.jsonObject(with: fixtureData) as? [String: Any])
+        let strings = try XCTUnwrap(json["strings"] as? [String: Any])
+        XCTAssertGreaterThan(strings.count, 50, "en-XA pseudolocale test fixture must hold strings")
+        let raw = try RepoFiles.read(fixturePath)
+        XCTAssertTrue(raw.contains("\"en-XA\""), "en-XA fixture must contain en-XA pseudolocalizations")
+    }
 }

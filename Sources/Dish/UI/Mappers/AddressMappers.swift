@@ -1,49 +1,146 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // Copyright (C) 2026 Dish contributors.
 
+import DishCore
 import DishEngine
 import Foundation
 
-/// The Add a PC by address sheet: the field, the default port under it,
-/// Connect, and what went wrong with the last attempt.
+/// Transport chosen inside the unified `Custom connection` sheet (D-83).
+enum CustomConnectionTransport: String, Equatable, CaseIterable, Identifiable {
+    case satellite
+    case moonlight
+
+    var id: Self {
+        self
+    }
+}
+
+struct CustomTransportOption: Equatable, Identifiable {
+    let transport: CustomConnectionTransport
+    let title: String
+
+    var id: CustomConnectionTransport {
+        transport
+    }
+}
+
+/// The unified `Custom connection` sheet supporting both Satellite and Moonlight host
+/// over single `host[:port]` input (IPv4, DNS/mDNS, bracketed IPv6), with collapsed
+/// Advanced UDP port for Satellite.
 struct AddByAddressSheetState: Equatable {
     let title: String
+    let transportLabel: String
+    let transport: CustomConnectionTransport
+    let transportOptions: [CustomTransportOption]
+    let showsUdpAdvanced: Bool
     let prompt: String
     let placeholder: String
     let footnote: String
+    let advancedTitle: String
+    let udpPortTitle: String
+    let udpPortPlaceholder: String
     let connect: String
     let connectEnabled: Bool
     /// The spinner while the PC is being reached for.
     let connecting: Bool
+    /// True once an already-paired or PIN-free custom connection completed and the sheet should dismiss.
+    let completed: Bool
     /// The address Dish could not read, or the attempt's failure.
     let error: String?
     let cancel: String
+    let done: String
 }
 
-/// `rejected` says the model refused the text as an address; `added` is
-/// the PC the sheet sent for, whether the pool reaches for it now and why
-/// its attempt failed when it did.
+/// `rejected` says the model refused the text as an address; `added` / `addedMoonlight`
+/// reflect the live probe state and any attempt failure.
 func addByAddressSheetState(
+    transport: CustomConnectionTransport = .satellite,
     draft: String,
+    udpPortDraft: String = "",
     rejected: Bool,
     added: AddedByAddressFact?,
+    addedMoonlight: AddedMoonlightByAddressFact? = nil,
     words: L10n = .app
 ) -> AddByAddressSheetState {
     let typed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-    let failure = rejected ? words.invalidAddress : added?.failure.map { connectionFailureText($0, name: typed, words: words) }
-    let reaching = added?.reaching ?? false
-    let waiting = reaching && failure == nil
-    return AddByAddressSheetState(
-        title: words.addAPCByAddress,
-        prompt: words.enterThePCsAddress,
-        placeholder: words.addressExample,
-        footnote: words.dishUsesPort(String(defaultSatelliteUdpPort)),
-        connect: words.connect,
-        connectEnabled: !typed.isEmpty && !waiting,
-        connecting: waiting,
-        error: failure,
-        cancel: words.cancel
+    let outcome = addressAttemptOutcome(
+        transport: transport,
+        typed: typed,
+        udpPortDraft: udpPortDraft,
+        rejected: rejected,
+        added: added,
+        addedMoonlight: addedMoonlight,
+        words: words
     )
+    let defaultPort = transport == .satellite ? String(defaultSatelliteUdpPort) : String(MoonlightProtocol.httpPort)
+    return AddByAddressSheetState(
+        title: words.customConnection,
+        transportLabel: words.connectionType,
+        transport: transport,
+        transportOptions: [
+            CustomTransportOption(transport: .satellite, title: words.setupSatellite),
+            CustomTransportOption(transport: .moonlight, title: words.moonlightHost)
+        ],
+        showsUdpAdvanced: transport == .satellite,
+        prompt: words.enterHostAddressPrompt,
+        placeholder: words.addressExample,
+        footnote: words.dishUsesPort(defaultPort),
+        advancedTitle: words.advanced,
+        udpPortTitle: words.udpPort,
+        udpPortPlaceholder: words.defaultPortPlaceholder,
+        connect: words.connect,
+        connectEnabled: !typed.isEmpty && !outcome.waiting,
+        connecting: outcome.waiting,
+        completed: outcome.completed,
+        error: outcome.error,
+        cancel: words.cancel,
+        done: words.done
+    )
+}
+
+private struct AddressAttemptOutcome {
+    let waiting: Bool
+    let completed: Bool
+    let error: String?
+}
+
+private func addressAttemptOutcome(
+    transport: CustomConnectionTransport,
+    typed: String,
+    udpPortDraft: String,
+    rejected: Bool,
+    added: AddedByAddressFact?,
+    addedMoonlight: AddedMoonlightByAddressFact?,
+    words: L10n
+) -> AddressAttemptOutcome {
+    let validationError: String? = rejected
+        ? addressValidationText(draft: typed, udpPortDraft: transport == .satellite ? udpPortDraft : "", words: words)
+        : nil
+    let failure: String?
+    let reaching: Bool
+    let rawCompleted: Bool
+    switch transport {
+    case .satellite:
+        failure = validationError ?? added?.failure.map { connectionFailureText($0, name: typed, words: words) }
+        reaching = added?.reaching ?? false
+        rawCompleted = added?.completed ?? false
+    case .moonlight:
+        let hostError = addedMoonlight?.notAnswered == true ? words.noMoonlightHostAnsweredAt(addedMoonlight?.address ?? typed) : nil
+        failure = validationError ?? hostError
+        reaching = addedMoonlight?.connecting ?? false
+        rawCompleted = addedMoonlight?.completed ?? false
+    }
+    let waiting = reaching && failure == nil
+    let completed = !rejected && failure == nil && !waiting && rawCompleted
+    return AddressAttemptOutcome(waiting: waiting, completed: completed, error: failure)
+}
+
+private func addressValidationText(draft: String, udpPortDraft: String, words: L10n) -> String {
+    switch parseHostAddress(draft, udpPortText: udpPortDraft) {
+    case .invalid(.unbracketedIPv6): words.ipv6BracketsRequired
+    case .invalid(.invalidPort), .invalid(.invalidUdpPort): words.invalidPort
+    case .invalid(.empty), .invalid(.invalidHost), .valid: words.invalidAddress
+    }
 }
 
 /// Every failure the pool can report, worded for the person; `name` is the
@@ -66,5 +163,8 @@ func connectionFailureText(_ failure: ConnectionFailure, name: String, words: L1
     case .pairingRejected: words.pinNotAccepted(name)
     case .dataPathBlocked: words.noDataGetsThrough(name)
     case .sessionReplaced: words.anotherDeviceTookOver(name)
+    case .serverBusy: words.pcIsBusy
+    case .satelliteStopped: words.satelliteStopped
+    case .disconnectedOnPC: words.disconnectedOnPC
     }
 }

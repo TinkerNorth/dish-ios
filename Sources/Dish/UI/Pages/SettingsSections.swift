@@ -82,6 +82,7 @@ struct ForwardedFeaturesSection: View {
 struct SteamControllersSection: View {
     let state: SteamControllersSectionState
     let set: @MainActor (Bool) -> Void
+    let open: @MainActor (URL?) -> Void
 
     var body: some View {
         Section {
@@ -91,6 +92,13 @@ struct SteamControllersSection: View {
                     Text(state.line.text).font(DishFont.detail).foregroundStyle(state.line.color)
                 }
             }
+            if let recoveryTitle = state.recoveryTitle {
+                RowButton(action: openRecovery) {
+                    Text(recoveryTitle)
+                        .font(DishFont.body)
+                        .foregroundStyle(DishTheme.primary)
+                }
+            }
         } header: {
             SectionEyebrow(title: state.title, color: DishTheme.muted)
         } footer: {
@@ -98,6 +106,10 @@ struct SteamControllersSection: View {
         }
         .foregroundStyle(DishTheme.onSurface)
         .listRowBackground(DishTheme.surface)
+    }
+
+    private func openRecovery() {
+        open(state.settingsURL)
     }
 }
 
@@ -130,7 +142,7 @@ struct ControllerDbSection: View {
     }
 }
 
-/// SETUP & HELP › Setup guide, Help & FAQ, Diagnostics.
+/// Section 7: SETUP AND HELP › Setup guide, Help & FAQ.
 struct SetupHelpSection: View {
     let state: SetupHelpSectionState
     let actions: SettingsActions
@@ -149,14 +161,36 @@ struct SetupHelpSection: View {
                     SettingsLinkRow(title: state.help, value: nil)
                 }
             }
-            RowButton(action: actions.openDiagnostics) {
+        } header: {
+            SectionEyebrow(title: state.title, color: DishTheme.muted)
+        }
+        .listRowBackground(DishTheme.surface)
+    }
+}
+
+/// Section 8: DIAGNOSTICS AND SUPPORT › Diagnostics, Crash reports (opt-in, default OFF).
+struct DiagnosticsSupportSection: View {
+    let state: DiagnosticsSupportSectionState
+    let openDiagnostics: @MainActor () -> Void
+    let setCrashReports: @MainActor (Bool) -> Void
+
+    var body: some View {
+        Section {
+            RowButton(action: openDiagnostics) {
                 HStack(spacing: DishSpace.s6) {
                     RowGlyph(symbol: state.diagnosticsSymbol)
                     SettingsLinkRow(title: state.diagnostics, value: nil)
                 }
             }
+            Toggle(
+                state.crashReportsTitle,
+                isOn: Binding(get: { state.crashReportsEnabled }, set: { setCrashReports($0) })
+            )
+            .foregroundStyle(DishTheme.onSurface)
         } header: {
             SectionEyebrow(title: state.title, color: DishTheme.muted)
+        } footer: {
+            SettingsFooter(text: state.crashReportsDisclosure)
         }
         .listRowBackground(DishTheme.surface)
     }
@@ -181,20 +215,13 @@ struct AppearanceSection: View {
     }
 }
 
-/// ABOUT › Support Dish, Version, Website, Source code, Privacy policy,
-/// Open source licenses.
+/// Section 9: ABOUT AND SUPPORT DISH › Version, links, licenses, and Support Dish LAST.
 struct AboutSection: View {
     let state: AboutSectionState
     let actions: SettingsActions
 
     var body: some View {
         Section {
-            RowButton(action: actions.openSupport) {
-                HStack(spacing: DishSpace.s6) {
-                    RowGlyph(symbol: state.supportSymbol, tint: DishTheme.pulse)
-                    SettingsLinkRow(title: state.support, value: state.supportValue)
-                }
-            }
             LabeledContent(state.versionTitle, value: state.version)
                 .foregroundStyle(DishTheme.onSurface)
             ForEach(state.links) { link in
@@ -202,6 +229,12 @@ struct AboutSection: View {
             }
             RowButton(action: actions.openLicenses) {
                 SettingsLinkRow(title: state.licenses, value: nil)
+            }
+            RowButton(action: actions.openSupport) {
+                HStack(spacing: DishSpace.s6) {
+                    RowGlyph(symbol: state.supportSymbol, tint: DishTheme.pulse)
+                    SettingsLinkRow(title: state.support, value: state.supportValue)
+                }
             }
         } header: {
             SectionEyebrow(title: state.title, color: DishTheme.muted)
@@ -222,7 +255,7 @@ private struct SettingsLinkRow: View {
             if let value {
                 Text(value).font(DishFont.body).foregroundStyle(DishTheme.muted)
             }
-            Image(systemName: "chevron.right").font(DishFont.detail).foregroundStyle(DishTheme.muted)
+            Image(systemName: DishSymbol.disclosure).font(DishFont.detail).foregroundStyle(DishTheme.muted)
         }
         .contentShape(Rectangle())
     }

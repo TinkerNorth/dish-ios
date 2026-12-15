@@ -5,9 +5,10 @@ import DishCore
 import DishEngine
 import SwiftUI
 
-/// C4, the mouse, its glyph at the top: Left, the Scroll strip and Right
-/// down the left, the move pad filling the rest. The pad reports touches
-/// and clicks; the pointer's shape on the wire is the sender's business.
+/// C4, the mouse (Protocol v5 slot-less MSG_POINTER 0x0016 + UIPI persistent
+/// ErrorBanner on MSG_POINTER_REFUSED 0x0017): proportional side-by-side column
+/// in landscape, or stacked buttons beneath `MovePad` on portrait and narrow
+/// Split View (`width < height || width < 480`, D-80).
 struct MouseCover: View {
     let state: PlayCoverState
     let actions: PlayActions
@@ -17,25 +18,61 @@ struct MouseCover: View {
     }
 
     var body: some View {
-        VStack(spacing: DishSpace.s8) {
-            PlayTopBar(state: state, actions: actions) {
+        VStack(spacing: DishSpace.s6) {
+            PlayTopBar(state: state, actions: actions, buttonSize: state.pad.metrics.roundButton) {
                 PlayEyebrow(symbol: words.symbol, title: words.eyebrow)
             } trailing: {
                 EmptyView()
             }
-            HStack(spacing: DishSpace.s12) {
-                VStack(spacing: DishSpace.s8) {
-                    HoldPanel(title: words.left) { actions.touch(.leftButton(held: $0)) }
-                    ScrollStrip(title: words.scroll, upSymbol: PlaySymbol.scrollUp, downSymbol: PlaySymbol.scrollDown) {
-                        actions.touch(.scroll(points: Float($0)))
-                    }
-                    HoldPanel(title: words.right) { actions.touch(.rightButton(held: $0)) }
-                }
-                .frame(width: DishSize.mouseColumn)
-                MovePad(hint: words.hint) { actions.touch(fingerMove(0, $0)) }
+            if let refusedTitle = words.pointerRefusedTitle {
+                ErrorBanner(tone: .warning, title: refusedTitle, detail: words.pointerRefusedDetail)
             }
+            controlsArea
         }
         .padding(.vertical, DishSpace.s6)
+    }
+
+    @ViewBuilder private var controlsArea: some View {
+        switch state.mouseLayout {
+        case let .sideBySide(columnWidth):
+            HStack(spacing: DishSpace.s8) {
+                VStack(spacing: DishSpace.s6) {
+                    leftButton
+                    scrollStrip
+                    rightButton
+                }
+                .frame(width: columnWidth)
+                movePad
+            }
+        case let .stacked(buttonHeight):
+            VStack(spacing: DishSpace.s6) {
+                movePad
+                HStack(spacing: DishSpace.s4) {
+                    leftButton
+                    scrollStrip
+                    rightButton
+                }
+                .frame(height: buttonHeight)
+            }
+        }
+    }
+
+    private var leftButton: some View {
+        HoldPanel(title: words.left) { actions.touch(.leftButton(held: $0)) }
+    }
+
+    private var scrollStrip: some View {
+        ScrollStrip(title: words.scroll, upSymbol: PlaySymbol.scrollUp, downSymbol: PlaySymbol.scrollDown) {
+            actions.touch(.scroll(points: Float($0)))
+        }
+    }
+
+    private var rightButton: some View {
+        HoldPanel(title: words.right) { actions.touch(.rightButton(held: $0)) }
+    }
+
+    private var movePad: some View {
+        MovePad(hint: words.hint) { actions.touch(fingerMove(0, $0)) }
     }
 }
 
@@ -47,10 +84,4 @@ struct MouseCover: View {
     .padding(.horizontal, DishSpace.page)
     .background(DishTheme.background)
     .environment(\.colorScheme, .dark)
-}
-
-#Preview("Mouse, iPad on its side", traits: .landscapeLeft) {
-    let state = playCoverState(facts: FactsPreview.playing(.mouse), screen: .mouse, window: PreviewWindow.iPadOnItsSide)
-    PlayCoverBody(state: state, actions: .preview)
-        .environment(\.colorScheme, .dark)
 }

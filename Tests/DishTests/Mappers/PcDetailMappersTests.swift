@@ -87,19 +87,22 @@ final class PcDetailMappersTests: XCTestCase {
 
     func testCarryingListsEachBoundControllerOnItsSlot() throws {
         let detail = try XCTUnwrap(PcFixture.detail(PcFixture.pc()))
-        XCTAssertEqual(detail.carrying, CarryingState(
-            title: "Carrying · 2 of 4",
-            rows: [
-                CarriedControllerState(id: "pad", name: "DualSense", slot: "Slot 1"),
-                CarriedControllerState(id: onScreenSlotId, name: "On-screen gamepad", slot: "Slot 2")
-            ],
-            empty: nil
-        ))
+        XCTAssertEqual(detail.carrying.title, "Carrying · 2 of 16")
+        XCTAssertEqual(detail.carrying.rows, [
+            CarriedControllerState(id: "pad", name: "DualSense", slot: "Slot 1"),
+            CarriedControllerState(id: onScreenSlotId, name: "On-screen gamepad", slot: "Slot 2")
+        ])
+        XCTAssertNil(detail.carrying.empty)
+        XCTAssertEqual(detail.carrying.slotMeter?.maxSlots, 16)
+        XCTAssertEqual(detail.carrying.slotMeter?.usedByYou, 2)
+        XCTAssertEqual(detail.carrying.slotMeter?.usedElsewhere, 0)
     }
 
     func testCarryingNothingSaysSoAndAControllerDishNoLongerListsIsAPlainController() throws {
         let empty = try XCTUnwrap(PcFixture.detail(PcFixture.pc(bound: [])))
-        XCTAssertEqual(empty.carrying, CarryingState(title: "Carrying · 0 of 4", rows: [], empty: "Nothing bound yet"))
+        XCTAssertEqual(empty.carrying.title, "Carrying · 0 of 16")
+        XCTAssertEqual(empty.carrying.rows, [])
+        XCTAssertEqual(empty.carrying.empty, "Nothing bound yet")
         let gone = try XCTUnwrap(PcFixture.detail(PcFixture.pc(bound: ["ghost"]), controllers: []))
         XCTAssertEqual(gone.carrying.rows, [CarriedControllerState(id: "ghost", name: "Controller", slot: "Slot 1")])
     }
@@ -187,5 +190,25 @@ final class PcDetailMappersTests: XCTestCase {
         let page = pcDetailPageState(facts: FactsFixture.shell(), id: "lr")
         XCTAssertEqual(page.title, "PC")
         XCTAssertEqual(page.content, .gone(message: "This PC is no longer remembered."))
+    }
+
+    func testAMoonlightHostUsesSingularMoonlightHostDetailAndFourSlotCapacity() throws {
+        let host = ConnectionFact(
+            id: "moonlight:192.168.1.40",
+            name: "Apollo PC",
+            address: "192.168.1.40",
+            kind: .moonlight,
+            state: .online(latencyMs: 6, controllers: 1),
+            boundControllerIds: ["pad"]
+        )
+        let page = PcFixture.page(host)
+        XCTAssertEqual(page.title, "Apollo PC")
+        let detail = try XCTUnwrap(PcFixture.detail(host))
+        XCTAssertEqual(detail.status.symbol, "desktopcomputer")
+        XCTAssertEqual(detail.status.detail, "Moonlight host · 192.168.1.40")
+        XCTAssertEqual(detail.carrying.title, "Carrying · 1 of 4")
+        XCTAssertEqual(detail.carrying.slotMeter?.maxSlots, 4)
+        XCTAssertNil(detail.carries)
+        XCTAssertEqual(detail.actions.map(\.action), [.repair, .disconnect])
     }
 }

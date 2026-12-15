@@ -9,6 +9,7 @@ import Foundation
 public enum SetupStep: Equatable, Sendable {
     case welcome
     case input
+    case bluetoothPairing
     case localNetworkPrimer
     case pickPC
     case review
@@ -147,7 +148,7 @@ public struct SetupState: Equatable, Sendable {
     public var stepNumber: Int? {
         switch step {
         case .welcome: nil
-        case .input: 1
+        case .input, .bluetoothPairing: 1
         case .localNetworkPrimer, .pickPC: 2
         case .review: 3
         }
@@ -159,7 +160,7 @@ public struct SetupState: Equatable, Sendable {
         switch step {
         case .welcome: false
         case .input: start == .welcome
-        case .localNetworkPrimer, .pickPC, .review: true
+        case .bluetoothPairing, .localNetworkPrimer, .pickPC, .review: true
         }
     }
 }

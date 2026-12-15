@@ -23,15 +23,19 @@ package extension AppModel {
         ConnectionsFacts(
             paired: pairedFacts,
             found: foundFacts,
-            scanning: network.wifi.isScanning,
+            scanning: isScanningOrDiscovering,
             localNetwork: localNetwork.status,
+            localNetworkPrimed: onboarding.state.localNetworkPrimed,
             now: clock.state,
-            addedByAddress: addedByAddressFact
+            addedByAddress: addedByAddressFact,
+            addedMoonlightByAddress: addedMoonlightByAddressFact,
+            networkPath: reachability.status
         )
     }
 
     var sessionFacts: SessionFacts {
-        SessionFacts(session: sessionFact, lowPower: lowPower.state)
+        let all = liveSessions
+        return SessionFacts(session: sessionFact, sessions: all, lowPower: lowPower.state, dimDrift: dimDrift.state)
     }
 
     var preferencesFacts: PreferencesFacts {
@@ -40,7 +44,8 @@ package extension AppModel {
             deviceName: device.state,
             keepScreenOn: streaming.keepScreenOn,
             dimAfter: streaming.dimAfter,
-            appearance: appearance.state
+            appearance: appearance.state,
+            crashReportingEnabled: streaming.crashReportingEnabled
         )
     }
 

@@ -4,15 +4,102 @@
 import DishCore
 import Foundation
 
-/// The session the accessory shows on every tab: the live PC, a satellite
-/// or a Moonlight host, carrying the most pads, its pads, its latency, and
-/// whether it stopped answering; Reconnect brings a faltering one back,
-/// and while the person's reach for a PC with pads bound is under way, the
-/// accessory shows it coming back.
+/// The sessions the accessory shows on every tab (S0–S8) and the M-7 union
+/// wake-lock source: every live PC (satellite or Moonlight host), every PC
+/// with pads bound being reached for, and every bound PC carrying a failure.
 package extension AppModel {
 
-    /// Nil while no PC has a session up, none is being brought back, and
-    /// none with pads bound carries a failure.
+    /// True whenever at least one live, reconnecting, or bound-failed session
+    /// exists; reads structural connection state without observing 1 Hz RTT ticks
+    /// so `ShellView`'s `TabView` root does not re-evaluate while scrolling.
+    var hasLiveSession: Bool {
+        let reachedFor = reaching.state
+        return network.hub.connectionsWithoutLatency.contains { row in
+            if sessionIsUp(row.live) {
+                return true
+            }
+            if reachedFor.contains(row.id), row.live == .connecting, !row.boundSlotIds.isEmpty {
+                return true
+            }
+            return noticeOf(row) != nil && !row.boundSlotIds.isEmpty
+        }
+    }
+
+    /// Number of paired PCs or active sessions needing attention; omits RTT and
+    /// clock reads so 1 Hz ticks never re-render tabs while scrolling.
+    var connectionsBadgeCount: Int {
+        let rememberedWifi = Set(network.wifi.remembered().map(\.id))
+        let rememberedMoonlight = Set(network.moonlight.rememberedHosts.filter(\.paired).map(\.id))
+        let allowed = rememberedWifi.union(rememberedMoonlight)
+        var attentionIds: Set<String> = []
+        for row in network.hub.connectionsWithoutLatency {
+            let notice = noticeOf(row)
+            if allowed.contains(row.id), row.live == .stale || row.live == .unstable || notice != nil {
+                attentionIds.insert(row.id)
+            }
+            if sessionIsUp(row.live) || (notice != nil && !row.boundSlotIds.isEmpty) {
+                switch sessionPhase(row.live, notice: notice) {
+                case .stoppedResponding, .failed:
+                    attentionIds.insert(row.id)
+                case .streaming, .reconnecting:
+                    break
+                }
+            }
+        }
+        return attentionIds.count
+    }
+
+    /// True once the low-power idle countdown completes; avoids observing per-second countdown ticks at root.
+    var lowPowerDue: Bool {
+        lowPower.state.due
+    }
+
+    /// All live, reconnecting, and bound-failed sessions across every PC,
+    /// sorted worst-first (problems before healthy), then highest active pads,
+    /// then by name. Drives multi-PC `SessionBar` (`S2`–`S8`) AND the `M-7`
+    /// cross-PC union wake lock.
+    internal var liveSessions: [SessionFact] {
+        let reachedFor = reaching.state
+        var items: [SessionFact] = []
+        for row in network.hub.connections {
+            if sessionIsUp(row.live) {
+                items.append(SessionFact(
+                    id: row.id,
+                    pcName: row.name,
+                    pads: row.boundSlotIds.count,
+                    active: activeBindings(row.boundSlotIds),
+                    latencyMs: row.latencyMs.map(wholeMilliseconds),
+                    phase: sessionPhase(row.live, notice: noticeOf(row)),
+                    canOpenMouse: canOpenMouseOn(row)
+                ))
+            } else if reachedFor.contains(row.id), row.live == .connecting, !row.boundSlotIds.isEmpty {
+                items.append(SessionFact(
+                    id: row.id,
+                    pcName: row.name,
+                    pads: row.boundSlotIds.count,
+                    active: activeBindings(row.boundSlotIds),
+                    latencyMs: nil,
+                    phase: .reconnecting,
+                    canOpenMouse: false
+                ))
+            } else if let failure = noticeOf(row), !row.boundSlotIds.isEmpty {
+                items.append(SessionFact(
+                    id: row.id,
+                    pcName: row.name,
+                    pads: row.boundSlotIds.count,
+                    active: activeBindings(row.boundSlotIds),
+                    latencyMs: nil,
+                    phase: .failed(failure),
+                    canOpenMouse: false
+                ))
+            }
+        }
+        return items.sorted(by: sessionSortOrder)
+    }
+
+    /// Primary session summary: prefers a live session (most pads), else
+    /// reconnecting, else failed. Note: `screenHeld` evaluates `liveSessions`
+    /// (the union across ALL PCs), never this single summary alone (M-7).
     internal var sessionFact: SessionFact? {
         if let row = sessionConnection {
             return SessionFact(
@@ -21,7 +108,8 @@ package extension AppModel {
                 pads: row.boundSlotIds.count,
                 active: activeBindings(row.boundSlotIds),
                 latencyMs: row.latencyMs.map(wholeMilliseconds),
-                phase: sessionPhase(row.live, notice: noticeOf(row))
+                phase: sessionPhase(row.live, notice: noticeOf(row)),
+                canOpenMouse: canOpenMouseOn(row)
             )
         }
         if let row = reconnectingConnection {
@@ -31,7 +119,8 @@ package extension AppModel {
                 pads: row.boundSlotIds.count,
                 active: activeBindings(row.boundSlotIds),
                 latencyMs: nil,
-                phase: .reconnecting
+                phase: .reconnecting,
+                canOpenMouse: false
             )
         }
         guard let failed = failedLink else { return nil }
@@ -41,8 +130,21 @@ package extension AppModel {
             pads: failed.row.boundSlotIds.count,
             active: activeBindings(failed.row.boundSlotIds),
             latencyMs: nil,
-            phase: .failed(failed.failure)
+            phase: .failed(failed.failure),
+            canOpenMouse: false
         )
+    }
+
+    /// Whether `Open mouse` is enabled right now for this live connection:
+    /// on Satellite v5 whenever mouse control is supported/available (even with
+    /// 0 bound pads, P5); on v1–v4 only with at least 1 bound pad and mouse available.
+    internal func canOpenMouseOn(_ row: ConnectionSummary) -> Bool {
+        guard row.kind == .satellite, row.live == .connected, let conn = network.wifi.get(row.id),
+              conn.hostMouseControl || conn.mouseControlGranted else { return false }
+        if ProtocolConstants.settledSpeaksV5(conn.settledProtocolVersion) {
+            return true
+        }
+        return !row.boundSlotIds.isEmpty
     }
 
     /// The bound slots whose controller is present: a pad iOS lists, or the
@@ -51,7 +153,7 @@ package extension AppModel {
     private func activeBindings(_ boundSlotIds: [String]) -> Int {
         let present = Set(pads.slots.map(\.id))
         let onScreenActive = playSource.state != nil
-        return boundSlotIds.filter { present.contains($0) || ($0 == onScreenSlotId && onScreenActive) }.count
+        return boundSlotIds.count(where: { present.contains($0) || ($0 == onScreenSlotId && onScreenActive) })
     }
 
     private func noticeOf(_ row: ConnectionSummary) -> ConnectionFailure? {
@@ -63,26 +165,67 @@ package extension AppModel {
     /// session is reopened by its manager, which resumes the app it left.
     func reconnect() {
         guard let row = sessionConnection ?? failedLink?.row else { return }
-        guard !ConnectionHub.isMoonlight(row.id) else { return network.moonlight.retrySessions() }
-        reconnect(row.id)
+        reconnectSession(row.id)
+    }
+
+    /// Per-PC Reconnect from the expanded multi-PC session accessory or play guard.
+    func reconnectSession(_ id: String) {
+        guard !ConnectionHub.isMoonlight(id) else { return network.moonlight.retrySessions() }
+        reconnect(id)
+    }
+
+    /// Grouped Reconnect from the multi-PC session accessory (S4/S5/S8):
+    /// reconnects every troubled or failed live PC in one tap.
+    func reconnectAllFailed() {
+        var retriedMoonlight = false
+        for item in liveSessions where isSessionTroubled(item.phase) {
+            if ConnectionHub.isMoonlight(item.id) {
+                if !retriedMoonlight {
+                    network.moonlight.retrySessions()
+                    retriedMoonlight = true
+                }
+            } else {
+                reconnect(item.id)
+            }
+        }
+    }
+
+    /// The app left active focus (app switcher, lock screen, system sheet):
+    /// continuous discovery and Local Network watch pause immediately without closing live sessions yet.
+    func enteredInactive() {
+        isSceneActive = false
+        localNetwork.pauseWatch()
+        syncContinuousDiscovery()
     }
 
     /// The app is leaving the foreground: iOS will suspend it, so every
     /// session closes the graceful way; a Moonlight host keeps its app
-    /// running for the return to resume; no controller check is armed.
+    /// running for the return to resume; continuous discovery and Local
+    /// Network watch stop and no controller check is armed.
     func enteredBackground() {
+        isSceneActive = false
+        localNetwork.pauseWatch()
+        syncContinuousDiscovery()
         network.wifi.closeSessionsForBackground()
         network.moonlight.stopSessionsForBackground()
         controllerDb.pause()
     }
 
-    /// Back in the foreground: the resting satellites are reached for now,
-    /// the hosts the bindings ask for open again, and the controller check
-    /// is armed for when it is due.
+    /// Back in the foreground: continuous discovery resumes when permitted,
+    /// resting satellites are reached for now, host sessions reopen, and
+    /// controller check is armed for when it is due.
     func enteredForeground() {
+        isSceneActive = true
         network.wifi.resumeInForeground()
         network.moonlight.retrySessions()
         controllerDb.resume()
+        if localNetwork.status == .denied {
+            localNetwork.resumeWatchIfDenied()
+            if onboarding.state.localNetworkPrimed {
+                localNetwork.scan()
+            }
+        }
+        syncContinuousDiscovery()
     }
 
     private var sessionConnection: ConnectionSummary? {
@@ -111,6 +254,34 @@ package extension AppModel {
         let carrying = failed.filter { !$0.row.boundSlotIds.isEmpty }
         return carrying.max { $0.row.boundSlotIds.count < $1.row.boundSlotIds.count }
     }
+}
+
+private func isSessionTroubled(_ phase: SessionPhase) -> Bool {
+    switch phase {
+    case .stoppedResponding, .failed: true
+    case .streaming, .reconnecting: false
+    }
+}
+
+private func sessionSortRank(_ phase: SessionPhase) -> Int {
+    switch phase {
+    case .failed: 0
+    case .stoppedResponding: 1
+    case .reconnecting: 2
+    case .streaming: 3
+    }
+}
+
+private func sessionSortOrder(_ lhs: SessionFact, _ rhs: SessionFact) -> Bool {
+    let leftRank = sessionSortRank(lhs.phase)
+    let rightRank = sessionSortRank(rhs.phase)
+    if leftRank != rightRank {
+        return leftRank < rightRank
+    }
+    if lhs.active != rhs.active {
+        return lhs.active > rhs.active
+    }
+    return (lhs.pcName, lhs.id) < (rhs.pcName, rhs.id)
 }
 
 /// A live link streams; one whose acks falter has stopped responding, or

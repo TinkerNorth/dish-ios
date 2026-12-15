@@ -18,7 +18,7 @@ struct TouchpadCover: View {
 
     var body: some View {
         VStack(spacing: DishSpace.s8) {
-            PlayTopBar(state: state, actions: actions) {
+            PlayTopBar(state: state, actions: actions, buttonSize: state.pad.metrics.roundButton) {
                 PlayEyebrow(symbol: words.symbol, title: words.eyebrow)
             } trailing: {
                 EmptyView()

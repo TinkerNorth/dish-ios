@@ -7,10 +7,6 @@ extension L10n {
 
     // MARK: - The Moonlight hosts page
 
-    var lookingForMoonlightHosts: String {
-        catalog.text("Looking for Moonlight hosts")
-    }
-
     var scanningForGameStreamHosts: String {
         catalog.text("Scanning your network for hosts advertising GameStream. They appear here as they answer.")
     }
@@ -32,24 +28,12 @@ extension L10n {
         catalog.text("Moonlight host (Sunshine, Apollo or Wolf)")
     }
 
-    var addAHostByAddress: String {
-        catalog.text("Add a host by address")
-    }
-
     var enterTheHostAddressOrName: String {
         catalog.text("Enter the host IP address or hostname. Dish uses the standard Moonlight ports.")
     }
 
     var moonlightAddressPlaceholder: String {
         catalog.text("Host IP or name")
-    }
-
-    var moonlightAdd: String {
-        catalog.text("Add")
-    }
-
-    var moonlightScan: String {
-        catalog.text("Scan")
     }
 
     // MARK: - A host's row
@@ -62,11 +46,7 @@ extension L10n {
         catalog.text("Not paired")
     }
 
-    var moonlightPairNow: String {
-        catalog.text("Pair now")
-    }
-
-    /// The Pair now button while the exchange runs.
+    /// The Pair button while the exchange runs.
     var moonlightPairing: String {
         catalog.text("Pairing")
     }

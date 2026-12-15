@@ -141,7 +141,7 @@ final class ScriptedMoonlightGateway: MoonlightHostGateway, @unchecked Sendable 
     }
 
     func count(_ kind: Kind, _ path: String) -> Int {
-        calls.filter { $0.kind == kind && $0.path == path }.count
+        calls.count(where: { $0.kind == kind && $0.path == path })
     }
 
     func queries(_ path: String) -> [String] {

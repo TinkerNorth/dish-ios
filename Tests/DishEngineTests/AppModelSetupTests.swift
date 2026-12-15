@@ -199,21 +199,7 @@ final class AppModelSetupTests: XCTestCase {
         XCTAssertEqual(model.bindingProgress, .running(.binding))
     }
 
-    /// A PC added by address on the primer is the one Bind binds to.
-    func testBindOfAPCAddedByAddressBindsThePadToIt() throws {
-        let model = try model(AnsweredLocalNetworkAccess(status: .unknown))
-        model.startSetup(.input)
-        model.pickSetupInput(pad)
-        model.pickSetupDestination(.byAddress)
-        XCTAssertEqual(model.setup?.step, .review)
-        XCTAssertTrue(model.addByAddress("192.0.2.77"))
-        model.bindSetup()
-        XCTAssertEqual(model.network.hub.bindings, ["pad-1": "wifi:192.0.2.77:9876"])
-        XCTAssertEqual(model.bindingProgress, .running(.binding))
-    }
-
-    /// A way in with no pad yet, a destination with no PC yet, and a
-    /// Moonlight host each bind nothing.
+    /// A way in with no pad yet, or a walk without a destination, binds nothing.
     func testBindWithoutAPadOrAPCBindsNothing() throws {
         let noPad = try model(AnsweredLocalNetworkAccess(status: .allowed))
         noPad.startSetup(.input)
@@ -228,13 +214,227 @@ final class AppModelSetupTests: XCTestCase {
         noAddress.pickSetupDestination(.byAddress)
         noAddress.bindSetup()
         XCTAssertEqual(noAddress.network.hub.bindings, [:])
+        XCTAssertEqual(noAddress.bindingProgress, .idle)
+    }
 
-        let moonlight = try model(AnsweredLocalNetworkAccess(status: .allowed))
-        moonlight.startSetup(.input)
-        moonlight.pickSetupInput(pad)
-        moonlight.pickSetupDestination(.moonlightHost(id: "den"))
-        moonlight.bindSetup()
-        XCTAssertEqual(moonlight.network.hub.bindings, [:])
-        XCTAssertEqual(moonlight.bindingProgress, .idle)
+    func testSelectingBluetoothWaitsForAttachedBluetoothControllerAndBindsWhenItArrives() async throws {
+        let defaults = try TestDefaults.fresh(self)
+        let source = FakeControllerSource(slots: [])
+        let model = AppModel(
+            onboarding: OnboardingPreferenceStore(defaults: defaults),
+            appearance: AppearancePreferenceStore(defaults: defaults),
+            device: DevicePreferenceStore(defaults: defaults),
+            streaming: StreamingPreferenceStore(defaults: defaults),
+            clock: ClockSource(ticker: ManualTicker(), now: Date.init),
+            localNetwork: AnsweredLocalNetworkAccess(status: .allowed),
+            pads: ControllerStack(source: source, defaults: defaults),
+            network: TestNetwork.stack(defaults: defaults, remembered: [TestNetwork.satellite("den")]),
+            tips: RecordedTipStore(shelf: .success([])),
+            motionSensor: FakeMotionSensor(),
+            resendTicker: ManualTicker(),
+            controllerDb: .offline(defaults: defaults)
+        )
+        model.startSetup(.input)
+        model.pickSetupInput(.bluetooth)
+        XCTAssertEqual(model.setup?.step, .bluetoothPairing, "selecting Bluetooth controller stops on guidance step instead of binding nil")
+        XCTAssertEqual(model.setup?.canGoBack, true)
+
+        source.slots = [ControllerSlot(id: "bt-1", name: "DualSense", link: .bluetooth, family: .dualSense)]
+        for _ in 0 ..< 50 where model.setup?.step == .bluetoothPairing {
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        XCTAssertEqual(model.setup?.step, .pickPC, "attaching a Bluetooth GCController advances cleanly to Destination")
+        XCTAssertEqual(model.setup?.draft.input, .detectedPad(id: "bt-1", family: .dualSense))
+
+        model.pickSetupDestination(den)
+        XCTAssertEqual(model.setup?.step, .review)
+        model.bindSetup()
+        XCTAssertEqual(model.network.hub.bindings, ["bt-1": "mid:den"])
+    }
+
+    func testSelectingBluetoothWithExistingBluetoothPadStaysOnStepUntilPickedOrNewPadConnects() async throws {
+        let defaults = try TestDefaults.fresh(self)
+        let existing = ControllerSlot(id: "bt-existing", name: "Xbox Wireless", link: .bluetooth, family: .xbox)
+        let source = FakeControllerSource(slots: [existing])
+        let model = AppModel(
+            onboarding: OnboardingPreferenceStore(defaults: defaults),
+            appearance: AppearancePreferenceStore(defaults: defaults),
+            device: DevicePreferenceStore(defaults: defaults),
+            streaming: StreamingPreferenceStore(defaults: defaults),
+            clock: ClockSource(ticker: ManualTicker(), now: Date.init),
+            localNetwork: AnsweredLocalNetworkAccess(status: .allowed),
+            pads: ControllerStack(source: source, defaults: defaults),
+            network: TestNetwork.stack(defaults: defaults, remembered: [TestNetwork.satellite("den")]),
+            tips: RecordedTipStore(shelf: .success([])),
+            motionSensor: FakeMotionSensor(),
+            resendTicker: ManualTicker(),
+            controllerDb: .offline(defaults: defaults)
+        )
+        model.startSetup(.input)
+        model.pickSetupInput(.bluetooth)
+        XCTAssertEqual(model.setup?.step, .bluetoothPairing)
+
+        source.slots = [existing, ControllerSlot(id: "bt-new", name: "DualSense", link: .bluetooth, family: .dualSense)]
+        for _ in 0 ..< 50 where model.setup?.step == .bluetoothPairing {
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        XCTAssertEqual(model.setup?.step, .pickPC)
+        XCTAssertEqual(model.setup?.draft.input, .detectedPad(id: "bt-new", family: .dualSense))
+    }
+}
+
+@MainActor
+final class AppModelSetupCustomConnectionTests: XCTestCase {
+
+    private func moonlightSetupModel(
+        gateway: ScriptedMoonlightGateway,
+        pairedHost: MoonlightHost? = nil
+    ) throws -> (model: AppModel, moonlight: MoonlightConnectionManager) {
+        let defaults = try TestDefaults.fresh(self)
+        let moonlight = MoonlightConnectionManager(
+            store: MoonlightHostStore(defaults: defaults),
+            gateway: gateway,
+            identity: nil,
+            edges: FakeMoonlightEdges(),
+            discover: { [] }
+        )
+        if let pairedHost {
+            var record = RememberedMoonlightHost(host: pairedHost, paired: true)
+            record.uniqueId = pairedHost.uniqueId
+            moonlight.store.put(record)
+            moonlight.publishRemembered()
+        }
+        let model = AppModel(
+            onboarding: OnboardingPreferenceStore(defaults: defaults),
+            appearance: AppearancePreferenceStore(defaults: defaults),
+            device: DevicePreferenceStore(defaults: defaults),
+            streaming: StreamingPreferenceStore(defaults: defaults),
+            clock: ClockSource(ticker: ManualTicker(), now: Date.init),
+            localNetwork: AnsweredLocalNetworkAccess(status: .allowed),
+            pads: ControllerStack(source: FakeControllerSource(slots: [SatelliteModelFixture.pad]), defaults: defaults),
+            network: TestNetwork.stack(defaults: defaults, moonlight: moonlight),
+            tips: RecordedTipStore(shelf: .success([])),
+            motionSensor: FakeMotionSensor(),
+            resendTicker: ManualTicker(),
+            controllerDb: .offline(defaults: defaults)
+        )
+        return (model, moonlight)
+    }
+
+    func testCancellingCustomSatelliteStaysOnStepTwo() throws {
+        let fixture = try SatelliteModelFixture(self, localNetwork: .recorded)
+        defer { fixture.tearDown() }
+        fixture.model.startSetup(.input)
+        fixture.model.pickSetupInput(.detectedPad(id: "pad", family: .dualSense))
+        XCTAssertEqual(fixture.model.setup?.step, .localNetworkPrimer)
+
+        XCTAssertTrue(fixture.model.addByAddress("127.0.0.1:\(fixture.ports.rest)", udpPort: "\(fixture.ports.udp)"))
+        XCTAssertEqual(fixture.model.setup?.step, .localNetworkPrimer, "must not advance to Review while connecting")
+        XCTAssertNil(fixture.model.setup?.draft.destination)
+
+        fixture.model.cancelCustomConnection()
+        XCTAssertEqual(fixture.model.setup?.step, .localNetworkPrimer)
+        XCTAssertNil(fixture.model.setup?.draft.destination)
+    }
+
+    func testCancellingCustomMoonlightStaysOnStepTwo() async throws {
+        let gateway = ScriptedMoonlightGateway()
+        let hold = gateway.holdPlain("/serverinfo")
+        let (mlModel, _) = try moonlightSetupModel(gateway: gateway)
+        mlModel.startSetup(.input)
+        mlModel.pickSetupInput(.detectedPad(id: "pad", family: .dualSense))
+        XCTAssertEqual(mlModel.setup?.step, .pickPC)
+
+        XCTAssertTrue(mlModel.connectCustomMoonlight("10.0.0.88"))
+        XCTAssertEqual(mlModel.setup?.step, .pickPC)
+        for _ in 0 ..< 50 where !hold.asked {
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        XCTAssertTrue(hold.asked)
+
+        mlModel.cancelCustomConnection()
+        hold.answer(.init(status: 200, body: MoonlightManagerTestCase.pairedInfo))
+        await Task.yield()
+        XCTAssertEqual(mlModel.setup?.step, .pickPC)
+        XCTAssertNil(mlModel.setup?.draft.destination)
+    }
+
+    func testCustomSatelliteSuccessAdvancesToReviewAndBindBindsToIt() async throws {
+        let fixture = try SatelliteModelFixture(self, localNetwork: .recorded)
+        defer { fixture.tearDown() }
+        fixture.prePair()
+
+        fixture.model.startSetup(.input)
+        fixture.model.pickSetupInput(.detectedPad(id: "pad", family: .dualSense))
+        XCTAssertEqual(fixture.model.setup?.step, .localNetworkPrimer)
+
+        XCTAssertTrue(fixture.model.addByAddress("127.0.0.1:\(fixture.ports.rest)", udpPort: "\(fixture.ports.udp)"))
+        XCTAssertEqual(fixture.model.setup?.step, .localNetworkPrimer, "stays on Step 2 until Satellite link settles")
+
+        let advanced = await fixture.waitUntil { fixture.model.setup?.step == .review }
+        XCTAssertTrue(advanced)
+        XCTAssertEqual(fixture.model.setup?.draft.destination, .satellite(id: fixture.serverId))
+
+        fixture.model.bindSetup()
+        XCTAssertEqual(fixture.model.network.hub.bindings, ["pad": fixture.serverId])
+    }
+
+    func testCustomPairedMoonlightSuccessAdvancesToReviewAndBindBindsToIt() async throws {
+        let gateway = ScriptedMoonlightGateway()
+        let host = MoonlightHost(name: "Living Room", address: "10.0.0.5", uniqueId: "abc")
+        gateway.answerPlain("/serverinfo", .init(status: 200, body: MoonlightManagerTestCase.pairedInfo))
+        let (mlModel, moonlight) = try moonlightSetupModel(gateway: gateway, pairedHost: host)
+
+        mlModel.startSetup(.input)
+        mlModel.pickSetupInput(.detectedPad(id: "pad", family: .dualSense))
+        XCTAssertEqual(mlModel.setup?.step, .pickPC)
+
+        XCTAssertTrue(mlModel.connectCustomMoonlight("10.0.0.5"))
+        for _ in 0 ..< 50 where mlModel.setup?.step == .pickPC {
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        XCTAssertEqual(mlModel.setup?.step, .review)
+        XCTAssertEqual(mlModel.setup?.draft.destination, .moonlightHost(id: host.id))
+        XCTAssertEqual(mlModel.connectionsFacts.addedMoonlightByAddress?.hostId, host.id)
+
+        mlModel.bindSetup()
+        XCTAssertEqual(mlModel.network.hub.bindings, ["pad": host.id])
+        XCTAssertEqual(mlModel.bindingProgress, .done)
+        moonlight.applyDesired([:])
+        await moonlight.awaitQuiet()
+    }
+
+    func testCustomUnpairedMoonlightCancelAndPairSuccessLifecycle() async throws {
+        let gateway = ScriptedMoonlightGateway()
+        let host = MoonlightHost(name: "Office", address: "10.0.0.9", uniqueId: "xyz")
+        gateway.answerPlain("/serverinfo", .init(status: 200, body: MoonlightManagerTestCase.unpairedInfo))
+        let (mlModel, moonlight) = try moonlightSetupModel(gateway: gateway)
+
+        mlModel.startSetup(.input)
+        mlModel.pickSetupInput(.detectedPad(id: "pad", family: .dualSense))
+        XCTAssertTrue(mlModel.connectCustomMoonlight("10.0.0.9"))
+        for _ in 0 ..< 50 where mlModel.moonlightPairingTargetId == nil {
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        XCTAssertEqual(mlModel.moonlightPairingTargetId, host.id)
+        XCTAssertEqual(mlModel.setup?.step, .pickPC, "PairSheet opening keeps Setup on Step 2")
+
+        mlModel.cancelPairing(host.id)
+        XCTAssertEqual(mlModel.setup?.step, .pickPC, "cancelling PairSheet stays on Step 2")
+        XCTAssertNil(mlModel.setup?.draft.destination)
+
+        XCTAssertTrue(mlModel.connectCustomMoonlight("10.0.0.9"))
+        for _ in 0 ..< 50 where mlModel.moonlightPairingTargetId == nil {
+            try await Task.sleep(nanoseconds: 10_000_000)
+        }
+        moonlight.store.put(RememberedMoonlightHost(host: host, paired: true))
+        moonlight.publishRemembered()
+        moonlight.emit(.paired(host))
+        XCTAssertEqual(mlModel.setup?.step, .review)
+        XCTAssertEqual(mlModel.setup?.draft.destination, .moonlightHost(id: host.id))
+        mlModel.bindSetup()
+        XCTAssertEqual(mlModel.network.hub.bindings, ["pad": host.id])
+        moonlight.applyDesired([:])
+        await moonlight.awaitQuiet()
     }
 }

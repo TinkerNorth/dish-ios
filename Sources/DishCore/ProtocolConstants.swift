@@ -17,8 +17,9 @@ package enum ProtocolConstants {
     /// 0x000C into the POINTER frame and added the feedback return paths;
     /// version 3 added HAPTIC_AUDIO with no frame change; version 4 put the
     /// extended-buttons word behind the INPUT report and added the
-    /// `extendedButtons` cap.
-    package static let protocolVersion = 4
+    /// `extendedButtons` cap; version 5 adds session-scoped MSG_POINTER
+    /// (0x0016), MSG_POINTER_REFUSED (0x0017) and `disabledByHost`.
+    package static let protocolVersion = 5
 
     /// The oldest version this client still speaks end to end. A session
     /// settled on 1 streams the 16-byte TOUCHPAD frame and gets no feedback
@@ -43,6 +44,12 @@ package enum ProtocolConstants {
     /// the INPUT report (contract §Extended buttons).
     package static func settledSpeaksV4(_ settledVersion: Int) -> Bool {
         settledVersion >= 4
+    }
+
+    /// Whether a settled session speaks protocol 5: session-scoped
+    /// MSG_POINTER (0x0016) and MSG_POINTER_REFUSED (0x0017).
+    package static func settledSpeaksV5(_ settledVersion: Int) -> Bool {
+        settledVersion >= 5
     }
 
     /// The MSG_INPUT payload a settled session sends: 13 bytes before
@@ -101,6 +108,11 @@ package enum ProtocolConstants {
     /// s→c (version 3): ctrlIdx(1) + seq(u16 BE) + one 20 ms Opus packet of
     /// the DualSense haptics lanes. Gated on `hapticAudio`.
     package static let msgHapticAudio: UInt16 = 0x0015
+    /// c→s (version 5): session-scoped pointer report (no ctrlIdx), strictly
+    /// the 18-byte TouchpadReportV2 payload, gated on `mouseControlGranted`.
+    package static let msgPointer: UInt16 = 0x0016
+    /// s→c (version 5): state(1: 1 = UIPI refused active, 0 = cleared).
+    package static let msgPointerRefused: UInt16 = 0x0017
 
     // MARK: - Wire sizes (contract §Crypto / §UDP messages)
 
@@ -161,6 +173,8 @@ package enum ProtocolConstants {
     package static let playerLedsPayloadBytes = 2
     /// MSG_MIC_LED payload: ctrlIdx(1) + state(1).
     package static let micLedPayloadBytes = 2
+    /// MSG_POINTER_REFUSED payload: state(1).
+    package static let pointerRefusedPayloadBytes = 1
 
     // MARK: - Datagram ceiling (contract §Crypto)
 
@@ -269,8 +283,13 @@ package enum ProtocolConstants {
     // MARK: - Host-feature deny reasons (protocol constants, never localized)
 
     package static let hostDenyNotSupported = "notSupported"
+    package static let hostDenyDisabledByHost = "disabledByHost"
     package static let hostDenyBackendUnavailable = "backendUnavailable"
     package static let hostDenyDenied = "denied"
+
+    /// Fixed POSIX locale for wire, hex, PIN and JSON formatting so regional
+    /// numeral or decimal conventions never corrupt protocol text.
+    package static let posixLocale = Locale(identifier: "en_US_POSIX")
 }
 
 /// Battery status byte on the wire — must match `satellite/src/core/types.h`

@@ -16,12 +16,12 @@ final class SetupFlowUITests: XCTestCase {
     private static let inputTitle = "How do you want to play?"
     private static let addController = "Add a controller"
 
-    func testAFirstRunOpensOnTheWelcomeAndSkipLandsOnControllers() {
+    func testAFirstRunOpensOnTheWelcomeAndSkipLandsOnHome() {
         let app = ShellUI.launch(welcomeCompleted: false)
         XCTAssertTrue(ShellUI.element(Self.welcomeTitle, in: app).waitForExistence(timeout: ShellUI.patience))
         app.buttons["Skip"].firstMatch.tap()
         XCTAssertTrue(ShellUI.element(Self.addController, in: app).waitForExistence(timeout: ShellUI.patience))
-        XCTAssertTrue(ShellUI.tab("Controllers", in: app).isSelected)
+        XCTAssertTrue(ShellUI.tab("Home", in: app).isSelected)
     }
 
     func testACompletedWelcomeOpensOnTheTabs() {
@@ -48,7 +48,7 @@ final class SetupFlowUITests: XCTestCase {
         guide.tap()
         XCTAssertTrue(ShellUI.element(Self.welcomeTitle, in: app).waitForExistence(timeout: ShellUI.patience))
         app.buttons["Skip"].firstMatch.tap()
-        XCTAssertTrue(ShellUI.tab("Controllers", in: app).waitForExistence(timeout: ShellUI.patience))
-        XCTAssertTrue(ShellUI.tab("Controllers", in: app).isSelected, "Skip lands on Controllers from anywhere")
+        XCTAssertTrue(ShellUI.tab("Home", in: app).waitForExistence(timeout: ShellUI.patience))
+        XCTAssertTrue(ShellUI.tab("Home", in: app).isSelected, "Skip lands on Home from anywhere")
     }
 }

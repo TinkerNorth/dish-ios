@@ -94,11 +94,24 @@ package extension AppModel {
         refreshRouting()
     }
 
+    /// Custom user-assigned name for a controller; empty restores hardware name.
+    func setControllerName(_ name: String, for slotId: String) {
+        pads.names.setName(name, for: slotId)
+    }
+
+    /// Last `EmulatedPad` remembered for `(slotId, connectionId)` (D-5).
+    func rememberedEmulation(slotId: String, connectionId: String) -> EmulatedPad? {
+        pads.perPcEmulation.remembered(slotId: slotId, connectionId: connectionId)
+    }
+
     /// The family's own pick is no pick: the stored entry goes, so a pad
     /// follows its family again. A pad on a Moonlight host is re-announced
     /// by the converge the routing refresh asks for.
     func setEmulatedType(slotId: String, _ pad: EmulatedPad) {
         network.hub.setEmulatedType(slotId: slotId, pad)
+        if let connectionId = network.hub.bindings[slotId] {
+            pads.perPcEmulation.remember(pad, slotId: slotId, connectionId: connectionId)
+        }
         let family = pads.slots.first { $0.id == slotId }?.family.emulatedPad
         if pad == family {
             pads.types.clear(slotId)
@@ -164,7 +177,7 @@ package extension AppModel {
         let carried = offeredSwitches(slot)
         return ControllerFact(
             id: slot.id,
-            name: slot.name,
+            name: pads.names.name(for: slot.id) ?? slot.name,
             link: controllerLink(slot.link),
             batteryPercent: slot.battery?.level,
             destination: destination(slotId: slot.id),

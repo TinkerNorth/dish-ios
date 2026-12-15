@@ -60,12 +60,28 @@ package final class WifiConnection: Identifiable, FeedbackRouteTarget {
     /// The version the next pairing or session PUT offers. A 409 whose range
     /// still overlaps ours lowers it, and the lowered offer sticks.
     private(set) var offeredProtocolVersion = ProtocolConstants.protocolVersion
+    /// Privacy-isolated count of slots held by other clients (`elsewhere`),
+    /// computed from `HeartbeatAck` (`totalActive - popcount(activeBitmap)`).
+    package private(set) var otherSlots = 0
+    /// Protocol 5 Windows UIPI pointer refusal active state (`0x0017`).
+    package private(set) var pointerRefused = false
+    /// What the last session PUT/capabilities probe said of mouse control.
+    package var mouseControlGranted = false {
+        didSet {
+            client?.mouseControlGranted.set(mouseControlGranted)
+        }
+    }
+
+    /// Protocol deny reason (`disabledByHost`, `notSupported`, `backendUnavailable`, `denied`).
+    package var mouseControlDenyReason: String?
+    /// True while a Protocol 5 session-scoped mouse cover is open for this PC.
+    package var sessionPointerActive = false
+    /// Last authenticated close-notify reason, if the session was closed remotely.
+    package private(set) var lastCloseReason: CloseReason?
 
     @ObservationIgnored private(set) var lastHeartbeatAck: HeartbeatAck?
     /// The epoch of the topology last applied; -1 while no session.
     @ObservationIgnored private(set) var lastAppliedEpoch = -1
-    /// What the last session PUT said of mouse control.
-    @ObservationIgnored var mouseControlGranted = false
     /// Set when the manager's reconcile GET launches, cleared when it lands.
     @ObservationIgnored private(set) var reconcileInFlight = false
     /// The controller indices whose descriptor changed while live and wait
@@ -180,6 +196,9 @@ package final class WifiConnection: Identifiable, FeedbackRouteTarget {
         self.hooks = hooks
         state = .live
         lastHeartbeatAck = nil
+        otherSlots = 0
+        pointerRefused = false
+        lastCloseReason = nil
         lastAppliedEpoch = epoch
         reconcileInFlight = false
         rekeyRequested = false
@@ -194,9 +213,20 @@ package final class WifiConnection: Identifiable, FeedbackRouteTarget {
     }
 
     private func installClientHandlers(_ client: SatelliteClient) {
+        client.mouseControlGranted.set(mouseControlGranted)
         client.setFeedbackRoutes(feedbackRoutes)
         client.setSessionCloseHandler { [weak self] reason in
-            Task { @MainActor [weak self] in self?.onSessionClose?(reason) }
+            Task { @MainActor [weak self] in
+                self?.lastCloseReason = reason
+                self?.onSessionClose?(reason)
+            }
+        }
+        client.setPointerRefusedHandler { [weak self] refused in
+            Task { @MainActor [weak self] in
+                if self?.pointerRefused != refused {
+                    self?.pointerRefused = refused
+                }
+            }
         }
     }
 
@@ -278,6 +308,16 @@ package final class WifiConnection: Identifiable, FeedbackRouteTarget {
 
     private func tickSnapshotsAndRekey(_ live: SatelliteClient) {
         lastHeartbeatAck = live.heartbeatAckSnapshot()
+        let nextOther = lastHeartbeatAck.map {
+            SatelliteSlots.elsewhereSlots(totalActive: $0.activeCount, activeBitmap: $0.bitmap)
+        } ?? 0
+        if nextOther != otherSlots {
+            otherSlots = nextOther
+        }
+        let refused = live.pointerRefused.get()
+        if refused != pointerRefused {
+            pointerRefused = refused
+        }
         let needsRekey = counterNeedsRepush(live.sendCounter)
         if needsRekey, !rekeyRequested {
             rekeyRequested = true
@@ -311,6 +351,9 @@ package final class WifiConnection: Identifiable, FeedbackRouteTarget {
         client = nil
         connectionId = nil
         lastHeartbeatAck = nil
+        otherSlots = 0
+        pointerRefused = false
+        mouseControlGranted = false
         lastAppliedEpoch = -1
         reconcileInFlight = false
         pendingIndices = []

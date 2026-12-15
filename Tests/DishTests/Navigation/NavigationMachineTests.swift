@@ -9,17 +9,10 @@ import XCTest
 /// (docs/UI_CONTRACT.md, "The shell").
 final class NavigationMachineTests: XCTestCase {
 
-    private func after(_ events: NavigationEvent..., from start: NavigationState = NavigationState()) -> NavigationStep {
-        events.reduce(NavigationStep(state: start, effects: [])) { step, event in
-            let next = reduceNavigation(step.state, event)
-            return NavigationStep(state: next.state, effects: step.effects + next.effects)
-        }
-    }
-
-    func testTheAppOpensOnControllersWithEmptyStacksAndNoCover() {
+    func testTheAppOpensOnHomeWithFourEmptyStacksAndNoCover() {
         let state = NavigationState()
-        XCTAssertEqual(state.tab, .controllers)
-        XCTAssertEqual(Tab.allCases.map(state.path(of:)), [[], [], []])
+        XCTAssertEqual(state.tab, .home)
+        XCTAssertEqual(Tab.allCases.map(state.path(of:)), [[], [], [], []])
         XCTAssertNil(state.cover)
     }
 
@@ -37,20 +30,10 @@ final class NavigationMachineTests: XCTestCase {
         XCTAssertEqual(step.state.path(of: .settings), [])
     }
 
-    func testSupportDishOpensFromTheControllersHeartAndFromSettings() {
-        let fromHeart = after(.push(.support))
-        XCTAssertEqual(fromHeart.state.path(of: .controllers), [.support])
+    func testSupportDishOpensFromSettings() {
         let fromSettings = after(.select(.settings), .push(.support))
         XCTAssertEqual(fromSettings.state.path(of: .settings), [.support])
         XCTAssertEqual(fromSettings.state.path(of: .controllers), [])
-    }
-
-    func testTheMoonlightHostsPushOntoConnectionsAndBackComesOff() {
-        let pushed = after(.select(.connections), .pathChanged(.connections, [.moonlightHosts]))
-        XCTAssertEqual(pushed.state.path(of: .connections), [.moonlightHosts], "the row's link moves the stack")
-        let back = after(.pathChanged(.connections, []), from: pushed.state)
-        XCTAssertEqual(back.state.path(of: .connections), [])
-        XCTAssertEqual(back.effects, [])
     }
 
     func testHelpAndTheLicensesPushOntoSettings() {
@@ -85,17 +68,17 @@ final class NavigationMachineTests: XCTestCase {
         XCTAssertEqual(after(.dim, .openSetup(.guide)).state.cover, .setup(.guide), "setup rises under the dim")
     }
 
-    func testSkippingSetupLandsOnControllersAndCompletesTheWelcome() {
+    func testSkippingSetupLandsOnHomeAndCompletesTheWelcome() {
         let step = after(.select(.settings), .openSetup(.guide), .setupEnded(.skipped))
         XCTAssertNil(step.state.cover)
-        XCTAssertEqual(step.state.tab, .controllers)
+        XCTAssertEqual(step.state.tab, .home)
         XCTAssertEqual(step.effects, [.startSetup(.guide), .endSetup, .markWelcomeComplete])
     }
 
-    func testBindingLandsOnControllersAndCompletesTheWelcome() {
+    func testBindingLandsOnHomeAndCompletesTheWelcome() {
         let step = after(.openSetup(.firstRun), .setupEnded(.bound))
         XCTAssertNil(step.state.cover)
-        XCTAssertEqual(step.state.tab, .controllers)
+        XCTAssertEqual(step.state.tab, .home)
         XCTAssertEqual(step.effects, [.startSetup(.firstRun), .endSetup, .markWelcomeComplete])
     }
 
@@ -137,7 +120,7 @@ final class NavigationMachineTests: XCTestCase {
     func testADismissedCoverEndsWhatItShowed() {
         let skipped = after(.openSetup(.firstRun), .coverDismissed)
         XCTAssertNil(skipped.state.cover)
-        XCTAssertEqual(skipped.state.tab, .controllers)
+        XCTAssertEqual(skipped.state.tab, .home)
         XCTAssertEqual(skipped.effects, [.startSetup(.firstRun), .endSetup, .markWelcomeComplete])
         XCTAssertEqual(after(.dim, .coverDismissed).state, after(.dim).state, "the dim is no cover to lower")
         XCTAssertEqual(after(.coverDismissed).state, NavigationState(), "nothing to lower")
@@ -294,7 +277,11 @@ final class NavigationMachineTests: XCTestCase {
         let step = after(.openSheet(.pair(serverId: "den")), .closeSheet)
         XCTAssertNil(step.state.sheet)
         XCTAssertEqual(step.effects, [.beginPairing(serverId: "den"), .cancelPairing(serverId: "den")])
-        XCTAssertEqual(after(.openSheet(.addByAddress), .closeSheet).effects, [], "an address sheet has nothing to cancel")
+        XCTAssertEqual(
+            after(.openSheet(.addByAddress), .closeSheet).effects,
+            [.cancelCustomConnection],
+            "closing or swiping down Custom connection cancels any in-flight probe"
+        )
         XCTAssertEqual(after(.closeSheet).state, NavigationState(), "nothing to close")
     }
 
@@ -323,7 +310,7 @@ final class NavigationMachineTests: XCTestCase {
         )
         let playOverSheet = after(.openSheet(.addByAddress), .openPlay(.gamepad))
         XCTAssertNil(playOverSheet.state.sheet)
-        XCTAssertEqual(playOverSheet.effects, [.startPlay(.gamepad)])
+        XCTAssertEqual(playOverSheet.effects, [.cancelCustomConnection, .startPlay(.gamepad)])
     }
 
     // MARK: - App Intents
@@ -358,7 +345,7 @@ final class NavigationMachineTests: XCTestCase {
         let underSetup = after(.openSetup(.firstRun), .openSheet(.addByAddress), .connectTo(id: "lr"))
         XCTAssertEqual(underSetup.state.cover, .setup(.firstRun))
         XCTAssertEqual(underSetup.state.sheet, .addByAddress, "the walk's sheet stays")
-        XCTAssertEqual(underSetup.state.tab, .controllers)
+        XCTAssertEqual(underSetup.state.tab, .home)
         XCTAssertEqual(underSetup.effects, [.startSetup(.firstRun), .connect(id: "lr")])
     }
 
@@ -369,5 +356,27 @@ final class NavigationMachineTests: XCTestCase {
         let setup = after(.openSetup(.guide), .openSheet(.pair(serverId: "den"))).state
         XCTAssertEqual(presentedSheet(setup, by: .setup), .pair(serverId: "den"))
         XCTAssertNil(presentedSheet(setup, by: .tabs))
+    }
+}
+
+private extension NavigationMachineTests {
+    func after(_ events: NavigationEvent..., from start: NavigationState = NavigationState()) -> NavigationStep {
+        events.reduce(NavigationStep(state: start, effects: [])) { step, event in
+            let next = reduceNavigation(step.state, event)
+            return NavigationStep(state: next.state, effects: step.effects + next.effects)
+        }
+    }
+}
+
+final class NavigationCustomConnectionTests: XCTestCase {
+
+    func testAddByAddressCompletedDismissesOnlyAddByAddressSheet() {
+        let dismissed = reduceNavigation(reduceNavigation(NavigationState(), .openSheet(.addByAddress)).state, .addByAddressCompleted)
+        XCTAssertNil(dismissed.state.sheet)
+        XCTAssertEqual(dismissed.effects, [])
+
+        let pairingState = reduceNavigation(NavigationState(), .openSheet(.pair(serverId: "den"))).state
+        let keepsPair = reduceNavigation(pairingState, .addByAddressCompleted)
+        XCTAssertEqual(keepsPair.state.sheet, .pair(serverId: "den"))
     }
 }

@@ -16,7 +16,7 @@ final class SettingsMappersTests: XCTestCase {
     func testWithNoNameOfItsOwnThisIPhoneIsCalledIPhone() {
         let device = page().device
         XCTAssertEqual(device, DeviceSectionState(
-            title: "This iPhone",
+            title: "This phone",
             nameTitle: "Name on your PC",
             name: "iPhone",
             footer: "iOS only tells apps “iPhone”. Name it so Satellite can tell your devices apart."
@@ -30,7 +30,7 @@ final class SettingsMappersTests: XCTestCase {
 
     func testWhileStreamingShowsTheSwitchTheDelayAndEveryOption() {
         let streaming = page().streaming
-        XCTAssertEqual(streaming.title, "While streaming")
+        XCTAssertEqual(streaming.title, "Power and screen")
         XCTAssertEqual(streaming.keepScreenOnTitle, "Keep screen on")
         XCTAssertTrue(streaming.keepScreenOn)
         XCTAssertEqual(streaming.dimTitle, "Dim screen after")
@@ -46,15 +46,21 @@ final class SettingsMappersTests: XCTestCase {
         XCTAssertEqual(page(chosen).streaming.dimAfter, .never)
     }
 
-    func testSetupAndHelpOffersTheGuideHelpAndDiagnostics() {
+    func testSetupAndHelpOffersTheGuideAndHelpAndDiagnosticsSupportDefaultsCrashReportsOff() {
         XCTAssertEqual(page().help, SetupHelpSectionState(
             title: "Setup & help",
             guide: "Setup guide",
             guideSymbol: "sparkles",
             help: "Help & FAQ",
-            helpSymbol: "questionmark.circle",
+            helpSymbol: "questionmark.circle"
+        ))
+        XCTAssertEqual(page().diagnosticsSupport, DiagnosticsSupportSectionState(
+            title: "Diagnostics and support",
             diagnostics: "Diagnostics",
-            diagnosticsSymbol: DishSymbol.diagnostics
+            diagnosticsSymbol: DishSymbol.diagnostics,
+            crashReportsTitle: "Crash reports",
+            crashReportsEnabled: false,
+            crashReportsDisclosure: "Off by default. Sends anonymous crash logs only if you turn this on."
         ))
         XCTAssertEqual(DishSymbol.diagnostics, "waveform.path.ecg")
     }
@@ -68,12 +74,9 @@ final class SettingsMappersTests: XCTestCase {
         XCTAssertEqual(appearance.options.map(\.title), ["System", "Light", "Dark"])
     }
 
-    func testAboutOffersTipsTheVersionTheLinksAndTheLicenses() {
+    func testAboutOffersVersionLinksLicensesAndSupportDishLast() {
         XCTAssertEqual(page().about, AboutSectionState(
-            title: "About",
-            support: "Support Dish",
-            supportValue: "Tips",
-            supportSymbol: "heart.fill",
+            title: "About and Support Dish",
             versionTitle: "Version",
             version: "0.1.0",
             links: [
@@ -81,7 +84,10 @@ final class SettingsMappersTests: XCTestCase {
                 PageLink(title: "Source code", url: DishLinks.source),
                 PageLink(title: "Privacy policy", url: DishLinks.privacy)
             ],
-            licenses: "Open source licenses"
+            licenses: "Open source licenses",
+            support: "Support Dish",
+            supportValue: "Tips",
+            supportSymbol: "heart.fill"
         ))
     }
 
@@ -108,8 +114,13 @@ final class SettingsMappersTests: XCTestCase {
 
     // MARK: - Steam Controllers
 
-    private func steam(_ status: SteamBluetoothStatus) -> SteamControllersSectionState {
-        settingsPageState(preferences: FactsFixture.preferences, steamBluetooth: status, appVersion: "0.1.0").steamControllers
+    private func steam(_ status: SteamBluetoothStatus, settingsURL: URL? = nil) -> SteamControllersSectionState {
+        settingsPageState(
+            preferences: FactsFixture.preferences,
+            steamBluetooth: status,
+            settingsURL: settingsURL,
+            appVersion: "0.1.0"
+        ).steamControllers
     }
 
     func testTheControllerDatabaseSectionFollowsItsStatus() {
@@ -121,13 +132,29 @@ final class SettingsMappersTests: XCTestCase {
 
     func testSteamControllersOverBluetoothStandOffUntilThePersonOptsIn() {
         XCTAssertEqual(page().steamControllers, SteamControllersSectionState(
-            title: "Steam Controllers",
+            title: "Platform and input",
             toggleTitle: "Read over Bluetooth",
             isOn: false,
             line: SteamBluetoothLine(text: "Dish doesn’t use Bluetooth until you turn this on.", warns: false),
+            recoveryTitle: nil,
+            settingsURL: nil,
             footer: "iOS doesn’t offer Steam Controllers to games, so Dish reads them over Bluetooth itself."
                 + " Turning this on asks for Bluetooth."
         ))
+    }
+
+    func testSteamBluetoothRefusedAndPoweredOffExposeOpenSettingsRecoveryAndOthersDoNot() {
+        let settingsURL = URL(string: "app-settings:")
+        for status in [SteamBluetoothStatus.refused, .bluetoothOff] {
+            let section = steam(status, settingsURL: settingsURL)
+            XCTAssertEqual(section.recoveryTitle, "Open Settings", "\(status)")
+            XCTAssertEqual(section.settingsURL, settingsURL, "\(status)")
+        }
+        for status in [SteamBluetoothStatus.off, .waiting, .on, .restricted, .unsupported] {
+            let section = steam(status, settingsURL: settingsURL)
+            XCTAssertNil(section.recoveryTitle, "\(status)")
+            XCTAssertNil(section.settingsURL, "\(status)")
+        }
     }
 
     func testEachStateOfBluetoothShowsItsOwnLineOnTheRow() {

@@ -42,39 +42,62 @@ package struct ConnectionsFacts: Equatable {
     /// Whether discovery is looking right now.
     package let scanning: Bool
     package let localNetwork: LocalNetworkStatus
+    /// Whether the user has primed Local Network discovery (D-67 / D-83).
+    package let localNetworkPrimed: Bool
     /// The wall clock, moving once a minute while a page that words a time
     /// is on screen.
     package let now: Date
     /// The PC added by its address this run; nil until one is.
     package let addedByAddress: AddedByAddressFact?
+    /// The Moonlight host typed in the Custom connection sheet; nil until one is.
+    package let addedMoonlightByAddress: AddedMoonlightByAddressFact?
+    /// Current device network path (Wi-Fi/wired, cellular, or offline).
+    package let networkPath: NetworkPathStatus
 
     package init(
         paired: [ConnectionFact] = [],
         found: [ConnectionFact] = [],
         scanning: Bool = false,
         localNetwork: LocalNetworkStatus = .unknown,
+        localNetworkPrimed: Bool = true,
         now: Date,
-        addedByAddress: AddedByAddressFact? = nil
+        addedByAddress: AddedByAddressFact? = nil,
+        addedMoonlightByAddress: AddedMoonlightByAddressFact? = nil,
+        networkPath: NetworkPathStatus = .wifi
     ) {
         self.paired = paired
         self.found = found
         self.scanning = scanning
         self.localNetwork = localNetwork
+        self.localNetworkPrimed = localNetworkPrimed
         self.now = now
         self.addedByAddress = addedByAddress
+        self.addedMoonlightByAddress = addedMoonlightByAddress
+        self.networkPath = networkPath
     }
 }
 
-/// The session accessory's facts: the link on every tab and the low-power
-/// countdown.
+/// The session accessory's facts: all live sessions (`S0`–`S8`), primary
+/// session summary, the low-power countdown, and OLED dim drift state.
 package struct SessionFacts: Equatable {
-    /// Nil while nothing streams and nothing is being brought back.
+    /// Primary session summary (nil while nothing streams and nothing is being brought back).
     package let session: SessionFact?
+    /// Every live, reconnecting, or bound-failed PC (drives S2–S8 and M-7 union wake lock).
+    package let sessions: [SessionFact]
     package let lowPower: LowPowerFact
+    package let dimDrift: DimDriftFact
 
-    package init(session: SessionFact? = nil, lowPower: LowPowerFact = .idle) {
-        self.session = session
+    package init(
+        session: SessionFact? = nil,
+        sessions: [SessionFact]? = nil,
+        lowPower: LowPowerFact = .idle,
+        dimDrift: DimDriftFact = .initial
+    ) {
+        let resolvedSessions = sessions ?? session.map { [$0] } ?? []
+        self.sessions = resolvedSessions
+        self.session = session ?? resolvedSessions.first
         self.lowPower = lowPower
+        self.dimDrift = dimDrift
     }
 }
 
@@ -104,7 +127,11 @@ package struct ShellFacts: Equatable {
     package let scanning: Bool
     /// Nil while nothing streams.
     package let session: SessionFact?
+    /// Every live, reconnecting or bound-failed PC (S2–S8, M-7 union).
+    package let sessions: [SessionFact]
     package let localNetwork: LocalNetworkStatus
+    package let localNetworkPrimed: Bool
+    package let networkPath: NetworkPathStatus
     package let preferences: PreferencesFacts
     /// The wall clock, moving once a minute while a page that words a time
     /// is on screen.
@@ -123,6 +150,7 @@ package struct ShellFacts: Equatable {
     package let apply: ApplyFact?
     /// The PC added by its address this run; nil until one is.
     package let addedByAddress: AddedByAddressFact?
+    package let addedMoonlightByAddress: AddedMoonlightByAddressFact?
     /// The dead zones of each pad tuned; a pad with no entry reads the defaults.
     package let deadzones: [String: DeadzoneSetting]
     /// The global switches above every pad's own.
@@ -131,6 +159,8 @@ package struct ShellFacts: Equatable {
     package let port: DevicePort
     /// The low-power countdown while a session streams.
     package let lowPower: LowPowerFact
+    /// Burn-in-safe OLED dim drift position and wake-hint opacity.
+    package let dimDrift: DimDriftFact
     /// Where Steam Controllers over Bluetooth stand.
     package let steamBluetooth: SteamBluetoothStatus
     package let controllerDb: ControllerDbFacts
@@ -142,7 +172,10 @@ package struct ShellFacts: Equatable {
         found: [ConnectionFact],
         scanning: Bool,
         session: SessionFact?,
+        sessions: [SessionFact]? = nil,
         localNetwork: LocalNetworkStatus,
+        localNetworkPrimed: Bool = true,
+        networkPath: NetworkPathStatus = .wifi,
         preferences: PreferencesFacts,
         now: Date,
         setup: SetupState?,
@@ -152,10 +185,12 @@ package struct ShellFacts: Equatable {
         diagnosticsEvents: [DiagnosticsEvent] = [],
         apply: ApplyFact? = nil,
         addedByAddress: AddedByAddressFact? = nil,
+        addedMoonlightByAddress: AddedMoonlightByAddressFact? = nil,
         deadzones: [String: DeadzoneSetting] = [:],
         forwarding: ForwardingFlags = ForwardingFlags(),
         port: DevicePort = .usbC,
         lowPower: LowPowerFact = .idle,
+        dimDrift: DimDriftFact = .initial,
         steamBluetooth: SteamBluetoothStatus = .off,
         controllerDb: ControllerDbFacts = .none
     ) {
@@ -164,8 +199,12 @@ package struct ShellFacts: Equatable {
         self.paired = paired
         self.found = found
         self.scanning = scanning
-        self.session = session
+        let resolvedSessions = sessions ?? session.map { [$0] } ?? []
+        self.sessions = resolvedSessions
+        self.session = session ?? resolvedSessions.first
         self.localNetwork = localNetwork
+        self.localNetworkPrimed = localNetworkPrimed
+        self.networkPath = networkPath
         self.preferences = preferences
         self.now = now
         self.setup = setup
@@ -175,11 +214,13 @@ package struct ShellFacts: Equatable {
         self.diagnosticsEvents = diagnosticsEvents
         self.apply = apply
         self.addedByAddress = addedByAddress
+        self.addedMoonlightByAddress = addedMoonlightByAddress
         self.deadzones = deadzones
         self.forwarding = forwarding
         self.steamBluetooth = steamBluetooth
         self.port = port
         self.lowPower = lowPower
+        self.dimDrift = dimDrift
         self.controllerDb = controllerDb
     }
 
@@ -204,7 +245,10 @@ package struct ShellFacts: Equatable {
             found: connections.found,
             scanning: connections.scanning,
             session: session.session,
+            sessions: session.sessions,
             localNetwork: connections.localNetwork,
+            localNetworkPrimed: connections.localNetworkPrimed,
+            networkPath: connections.networkPath,
             preferences: preferences,
             now: connections.now,
             setup: setup,
@@ -214,10 +258,12 @@ package struct ShellFacts: Equatable {
             diagnosticsEvents: diagnostics.events,
             apply: controllers.apply,
             addedByAddress: connections.addedByAddress,
+            addedMoonlightByAddress: connections.addedMoonlightByAddress,
             deadzones: controllers.deadzones,
             forwarding: forwarding,
             port: controllers.port,
             lowPower: session.lowPower,
+            dimDrift: session.dimDrift,
             steamBluetooth: steamBluetooth,
             controllerDb: controllerDb
         )
@@ -233,13 +279,16 @@ package struct ShellFacts: Equatable {
             found: found,
             scanning: scanning,
             localNetwork: localNetwork,
+            localNetworkPrimed: localNetworkPrimed,
             now: now,
-            addedByAddress: addedByAddress
+            addedByAddress: addedByAddress,
+            addedMoonlightByAddress: addedMoonlightByAddress,
+            networkPath: networkPath
         )
     }
 
     package var sessionFacts: SessionFacts {
-        SessionFacts(session: session, lowPower: lowPower)
+        SessionFacts(session: session, sessions: sessions, lowPower: lowPower, dimDrift: dimDrift)
     }
 
     package var diagnosticsFacts: DiagnosticsFacts {

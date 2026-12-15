@@ -156,16 +156,56 @@ package enum Encoders {
         into out: UnsafeMutableRawBufferPointer
     ) {
         out[0] = controllerIndex
-        out[1] = pointerFingerFlags(sample)
-        out[2] = pointerButtons(sample)
-        out[3] = sample.finger0.id
-        storeLE16(sample.finger0.x, into: out, at: 4)
-        storeLE16(sample.finger0.y, into: out, at: 6)
-        out[8] = sample.finger1.id
-        storeLE16(sample.finger1.x, into: out, at: 9)
-        storeLE16(sample.finger1.y, into: out, at: 11)
-        storeLE32(eventTimeMs, into: out, at: 13)
-        storeLE16(scrollV ?? sample.scrollV, into: out, at: 17)
+        writeTouchpadReportV2(
+            sample: sample,
+            eventTimeMs: eventTimeMs,
+            scrollV: scrollV,
+            into: UnsafeMutableRawBufferPointer(rebasing: out[1...])
+        )
+    }
+
+    /// MSG_POINTER (0x0016, protocol 5): session-scoped 18-byte TouchpadReportV2
+    /// directly, with no `ctrlIdx` prefix, byte-identical to `pointerPayload`
+    /// after byte 0.
+    package static func sessionPointerPayload(
+        sample: TouchpadSample,
+        eventTimeMs: UInt32,
+        scrollV: Int16? = nil
+    ) -> Data {
+        payload(ProtocolConstants.pointerPayloadBytes) {
+            writeSessionPointerPayload(sample: sample, eventTimeMs: eventTimeMs, scrollV: scrollV, into: $0)
+        }
+    }
+
+    /// `sessionPointerPayload` written into the first 18 bytes of `out`.
+    package static func writeSessionPointerPayload(
+        sample: TouchpadSample,
+        eventTimeMs: UInt32,
+        scrollV: Int16? = nil,
+        into out: UnsafeMutableRawBufferPointer
+    ) {
+        writeTouchpadReportV2(sample: sample, eventTimeMs: eventTimeMs, scrollV: scrollV, into: out)
+    }
+
+    /// The shared 18-byte TouchpadReportV2 layout written at offset 0 of `out`:
+    /// `fingerFlags(1) + buttons(1) + f0(id1 + x2 + y2) + f1(id1 + x2 + y2) +
+    /// eventTimeMs(u32 LE @ 12) + scrollV(i16 LE @ 16)`.
+    private static func writeTouchpadReportV2(
+        sample: TouchpadSample,
+        eventTimeMs: UInt32,
+        scrollV: Int16?,
+        into out: UnsafeMutableRawBufferPointer
+    ) {
+        out[0] = pointerFingerFlags(sample)
+        out[1] = pointerButtons(sample)
+        out[2] = sample.finger0.id
+        storeLE16(sample.finger0.x, into: out, at: 3)
+        storeLE16(sample.finger0.y, into: out, at: 5)
+        out[7] = sample.finger1.id
+        storeLE16(sample.finger1.x, into: out, at: 8)
+        storeLE16(sample.finger1.y, into: out, at: 10)
+        storeLE32(eventTimeMs, into: out, at: 12)
+        storeLE16(scrollV ?? sample.scrollV, into: out, at: 16)
     }
 
     /// The left button is the click, the right one the mouse's second button.

@@ -64,8 +64,20 @@ package final class AppModel {
     /// The slot the phone's touchpad or mouse screen serves: the on-screen
     /// controller, or a pad the phone was aimed at before the screen opened.
     var playTarget = onScreenSlotId
+    /// Protocol 5 session-scoped pointer connection id (non-nil when Mouse is
+    /// aimed directly at a PC with zero bound controllers).
+    var playPointerConnectionId: String?
+    /// True once the 5 s disconnect grace expires while a play cover is active.
+    let playLinkLost = StateSource<Bool>(initial: false)
+    @ObservationIgnored var playGraceTask: Task<Void, Never>?
+    /// On-screen PadArrange layouts and skin override (D-73).
+    package let padArrange: PadArrangeStore
+    /// Device network path monitor (Wi-Fi / cellular / offline).
+    package let reachability: any NetworkReachability
     /// The low-power countdown while a session streams.
     package let lowPower: LowPowerWatch
+    /// Burn-in-safe OLED dim Halton(2, 3) drift and 10 s wake-hint fade watch.
+    package let dimDrift: DimDriftWatch
     /// Whether the shell could raise the dim now: the tabs are on screen,
     /// with no cover or sheet over them.
     let dimAllowed = StateSource<Bool>(initial: false)
@@ -80,6 +92,10 @@ package final class AppModel {
     @ObservationIgnored var lastDesired: [String: [MoonlightPadRequest]] = [:]
     /// The satellite whose pairing card is open.
     package internal(set) var pairingTarget: DiscoveredServer?
+    /// The Moonlight host whose pairing sheet is open.
+    package internal(set) var moonlightPairingTargetId: String?
+    /// Why the open Moonlight pairing sheet failed, cleared on retry or cancel.
+    package internal(set) var moonlightPairingFailure: MoonlightPairingFailure?
     /// The Moonlight host that minted a PIN for the person to type into it;
     /// the hosts page shows the card in its row.
     package internal(set) var moonlightPin: MoonlightPinPrompt?
@@ -96,8 +112,27 @@ package final class AppModel {
     /// The pad and the PC of the last bind asked for; the apply fact names them.
     var applyTarget: ApplyTarget?
     @ObservationIgnored var applyWatch: ApplyWatch?
+    @ObservationIgnored var applyRollback: ApplyRollback?
+    @ObservationIgnored var pendingApplyRollback: ApplyRollback?
     /// The PC the person typed by its address this run.
     package internal(set) var addedByAddress: DiscoveredServer?
+    var pendingCustomSatelliteId: String?
+    package internal(set) var customSatelliteCompleted = false
+    /// The Moonlight host address submitted from the Custom connection sheet.
+    package internal(set) var customMoonlightAddress: String?
+    package internal(set) var customMoonlightHostId: String?
+    package internal(set) var addingCustomMoonlight = false
+    package internal(set) var customMoonlightErrorAddress: String?
+    package internal(set) var customMoonlightCompleted = false
+    @ObservationIgnored var customMoonlightTask: Task<Void, Never>?
+    var pendingSetupCustomConnectionId: String?
+    var pendingSetupCustomMoonlight = false
+    var setupBluetoothBaselineIds: Set<String>?
+    /// Foreground lifecycle + visible discovery screens and active covers for D-83 continuous discovery.
+    package internal(set) var isSceneActive = false
+    package internal(set) var isPlayCoverActive = false
+    package internal(set) var isDimCoverActive = false
+    var visiblePages: Set<ShownPage> = []
 
     package init(
         onboarding: OnboardingPreferenceStore,
@@ -115,6 +150,9 @@ package final class AppModel {
         pasteboard: any Pasteboard = InertPasteboard(),
         devicePort: DevicePort = .usbC,
         lowPowerTicker: any Ticker = TimerTicker(),
+        dimDriftTicker: any Ticker = TimerTicker(),
+        reachability: any NetworkReachability = InertNetworkReachability(),
+        padArrange: PadArrangeStore = PadArrangeStore(),
         deviceBattery: any DeviceBattery = InertDeviceBattery(),
         batteryTicker: any Ticker = TimerTicker(),
         controllerDb: ControllerDbStore,
@@ -147,6 +185,10 @@ package final class AppModel {
         self.phoneHaptics = phoneHaptics
         bench = BenchStore(feedback: pads.source.feedback, processor: pads.source.processor, ticker: benchTicker, clock: benchClock)
         lowPower = LowPowerWatch(ticker: lowPowerTicker)
+        dimDrift = DimDriftWatch(ticker: dimDriftTicker)
+        self.reachability = reachability
+        self.padArrange = padArrange
+        reachability.start()
         let log = DiagnosticsLogStore()
         diagnosticsLog = log
         recorder = DiagnosticsRecorder(store: log)
@@ -160,6 +202,7 @@ package final class AppModel {
         followReaching()
         wireDiagnostics()
         wireMoonlight()
+        observeDiscoveryGate()
         observeBindingMemory()
         restoreStandingBindings()
         observeLowPower()
@@ -193,6 +236,8 @@ package final class AppModel {
         deviceKind: DeviceKind = .phone,
         devicePort: DevicePort = .usbC,
         lowPowerTicker: any Ticker = TimerTicker(),
+        dimDriftTicker: any Ticker = TimerTicker(),
+        reachability: any NetworkReachability = InertNetworkReachability(),
         steamRadio: @escaping SteamRadioFactory = { CoreBluetoothRadio(events: $0, queue: $1) },
         steamClock: (any SteamClock)? = nil,
         controllerDbGateway: any ControllerDbGateway = OfflineControllerDbGateway(),
@@ -208,18 +253,11 @@ package final class AppModel {
         let device = DevicePreferenceStore(defaults: defaults)
         let network = NetworkStack(defaults: defaults, keyStore: keyStore, pins: pins) { wireDeviceName(device.state, on: deviceKind) }
         let source = controllerSource ?? GameControllerInput(deviceBattery: deviceBattery)
-        let steam = SteamBluetoothPads(
-            processor: source.processor,
-            feedback: source.feedback,
-            makeRadio: steamRadio,
-            clock: steamClock,
-            deviceBattery: deviceBattery
-        )
-        let controllerDb = ControllerDbStore(
-            bundled: BundledControllerDb.load() ?? .empty,
-            cache: controllerDbCache ?? ControllerDbCache(directory: privateControllerDbFolder()),
+        let steam = Self.makeSteamPads(source: source, radio: steamRadio, clock: steamClock, deviceBattery: deviceBattery)
+        let controllerDb = Self.makeControllerDb(
+            defaults: defaults,
+            cache: controllerDbCache,
             gateway: controllerDbGateway,
-            preferences: ControllerDbPreferenceStore(defaults: defaults),
             ticker: controllerDbTicker
         )
         self.init(
@@ -238,6 +276,9 @@ package final class AppModel {
             pasteboard: pasteboard,
             devicePort: devicePort,
             lowPowerTicker: lowPowerTicker,
+            dimDriftTicker: dimDriftTicker,
+            reachability: reachability,
+            padArrange: PadArrangeStore(defaults: defaults),
             deviceBattery: deviceBattery,
             batteryTicker: batteryTicker,
             controllerDb: controllerDb,
@@ -249,6 +290,36 @@ package final class AppModel {
             phoneHaptics: phoneHaptics
         )
         Self.mintMoonlightIdentity(into: network)
+    }
+
+    private static func makeSteamPads(
+        source: any ControllerSource,
+        radio: @escaping SteamRadioFactory,
+        clock: (any SteamClock)?,
+        deviceBattery: any DeviceBattery
+    ) -> SteamBluetoothPads {
+        SteamBluetoothPads(
+            processor: source.processor,
+            feedback: source.feedback,
+            makeRadio: radio,
+            clock: clock,
+            deviceBattery: deviceBattery
+        )
+    }
+
+    private static func makeControllerDb(
+        defaults: UserDefaults,
+        cache: ControllerDbCache?,
+        gateway: any ControllerDbGateway,
+        ticker: any Ticker
+    ) -> ControllerDbStore {
+        ControllerDbStore(
+            bundled: BundledControllerDb.load() ?? .empty,
+            cache: cache ?? ControllerDbCache(directory: privateControllerDbFolder()),
+            gateway: gateway,
+            preferences: ControllerDbPreferenceStore(defaults: defaults),
+            ticker: ticker
+        )
     }
 
     /// The dish's Moonlight identity, RSA-2048 born in the keychain: minted

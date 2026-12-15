@@ -193,7 +193,8 @@ final class OperatorApprovalTests: XCTestCase {
     }
 
     func testAVersionTheSatelliteCannotSpeakEndsTheRequest() async {
-        satellite.protocolRange = 5 ... 6
+        let floor = ProtocolConstants.protocolVersion + 1
+        satellite.protocolRange = floor ... (floor + 1)
         manager.pairWithClientPin(server, clientPin: "8642")
         let ended = await waitUntil { self.attempt?.phase == .versionMismatch }
         XCTAssertTrue(ended)
@@ -311,7 +312,8 @@ extension OperatorApprovalTests {
     }
 
     func testAVersionMismatchRejectsThePin() async {
-        satellite.protocolRange = 5 ... 6
+        let floor = ProtocolConstants.protocolVersion + 1
+        satellite.protocolRange = floor ... (floor + 1)
         manager.pairWithPin(server, pin: satellite.operatorPin)
         let rejected = await waitUntil { self.attempt?.rejection == .versionMismatch }
         XCTAssertTrue(rejected)

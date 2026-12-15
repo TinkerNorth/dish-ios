@@ -194,7 +194,7 @@ private final class FingerSurfaceView: UIView {
             ledger = lifted.ledger
             return lifted.lift
         }
-        report(lifts: lifts.compactMap { $0 })
+        report(lifts: lifts.compactMap(\.self))
     }
 
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {

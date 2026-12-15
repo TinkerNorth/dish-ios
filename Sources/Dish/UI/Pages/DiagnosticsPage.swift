@@ -78,7 +78,7 @@ struct DiagnosticsPageBody: View {
         }
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
-        .background(DishTheme.background)
+        .readingColumn()
         .navigationTitle(state.title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

@@ -21,7 +21,7 @@ struct PinCells: View {
                     .monospacedDigit()
                     .foregroundStyle(ink)
                     .frame(width: DishSize.pinCell, height: DishSize.pinCell)
-                    .background(RoundedRectangle(cornerRadius: DishSize.pinCellCorner, style: .continuous).fill(DishTheme.surface))
+                    .background(RoundedRectangle(cornerRadius: DishSize.pinCellCorner, style: .continuous).fill(DishTheme.surfaceDim))
                     .overlay(
                         RoundedRectangle(cornerRadius: DishSize.pinCellCorner, style: .continuous)
                             .stroke(
@@ -36,7 +36,7 @@ struct PinCells: View {
 }
 
 #Preview {
-    PinCells(cells: pinCells("73"), stroke: DishTheme.outline, focusStroke: DishTheme.primary, ink: DishTheme.onSurface)
+    PinCells(cells: pinCells("73"), stroke: DishTheme.outlineStrong, focusStroke: DishTheme.primary, ink: DishTheme.onSurface)
         .padding()
         .background(DishTheme.background)
 }

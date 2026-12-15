@@ -34,14 +34,14 @@ Satellite and the other Dish apps are released too:
 
 ## What it does
 
-Dish reads each controller iOS gives it and sends it to the PC you bound it to, where Satellite turns it into a virtual controller. Input travels over UDP on your own network, encrypted with a key the two devices agree on when they pair. Up to four controllers can go to one PC.
+Dish reads each controller iOS gives it and sends it to the PC you bound it to, where Satellite turns it into a virtual controller. Input travels over UDP on your own network, encrypted with a key the two devices agree on when they pair. Up to 16 controllers can go to one PC (depending on the PC's slot cap; Moonlight hosts support up to 4).
 
 Most controllers reach Dish through iOS's own game controller support, over Bluetooth or a cable: DualSense, DualShock 4, Xbox Wireless and Switch Pro controllers and the other pads iOS supports. What goes to the PC: buttons, sticks and triggers, motion and the touchpad from a PlayStation controller, and the battery (the lower of the controller's and the phone's). What comes back from the game: rumble, and on a DualSense the adaptive triggers, the light bar and the player lights.
 
 | Controller | How Dish reads it | Notes |
 |---|---|---|
 | Pads iOS supports | iOS's game controller support | A pad iOS lists without the full gamepad layout shows as Not supported |
-| Xbox Elite Series 2 | iOS's game controller support | Its four paddles reach a Satellite that speaks protocol 4, only while the pad is on its default profile; a virtual DualSense Edge has the back buttons to put them on |
+| Xbox Elite Series 2 | iOS's game controller support | Its four paddles reach a Satellite that speaks protocol 5, only while the pad is on its default profile; a virtual DualSense Edge has the back buttons to put them on |
 | Steam Controller (2015 on its Bluetooth firmware, and 2026) | Bluetooth, once you turn on Settings › Steam Controllers › Read over Bluetooth | Back buttons, grips, gyro and trackpads; the 2026 one also rumbles |
 | The phone's screen | Open gamepad, Open touchpad, Open mouse | Motion from the phone's sensors, rumble on its Taptic Engine |
 

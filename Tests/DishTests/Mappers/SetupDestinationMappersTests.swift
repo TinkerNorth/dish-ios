@@ -19,7 +19,7 @@ final class SetupDestinationMappersTests: XCTestCase {
 
     func testWhileLookingTheSectionSaysSearching() {
         let state = pickPCStepState(SetupFixture.inputs(scanning: true))
-        XCTAssertEqual(state.satellite.searching, "Searching")
+        XCTAssertEqual(state.satellite.searching, "Searching…")
         XCTAssertEqual(state.satellite.list, .nothingYet("No PCs found yet."))
     }
 
@@ -109,7 +109,8 @@ final class SetupDestinationMappersTests: XCTestCase {
 
     func testTheOtherWaysToAPCAndTheFootnote() {
         let state = pickPCStepState(SetupFixture.inputs())
-        XCTAssertEqual(state.byAddress, "Add a PC by address")
+        XCTAssertEqual(state.rescan, "Rescan")
+        XCTAssertEqual(state.byAddress, "Custom connection")
         XCTAssertEqual(state.getSatellite.title, "Get Satellite for your PC")
         XCTAssertEqual(state.getSatellite.url, DishLinks.satellite)
         XCTAssertEqual(state.footnote, "Don’t see your PC? Start Satellite on it and check that both are on the same Wi‑Fi.")

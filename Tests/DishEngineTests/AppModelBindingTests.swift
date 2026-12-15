@@ -277,4 +277,140 @@ final class AppModelBindingTests: XCTestCase {
         model.unbind(slotId: "pad")
         XCTAssertEqual(model.shellFacts.controllers.first?.motion, MotionFact(carries: false, status: nil))
     }
+
+    func testUnifiedDraftSeedPreSelectsSinglePairedPCAndRememberedEmulation() async {
+        let live = await fixture.connectPaired()
+        XCTAssertTrue(live)
+        model.pads.perPcEmulation.remember(.dualShock4, slotId: "pad", connectionId: fixture.serverId)
+
+        let seed = model.unifiedBindingDraftSeed(slotId: "pad")
+        XCTAssertEqual(seed, BindingDraftSeed(
+            destinationId: fixture.serverId,
+            emulateAs: .dualShock4,
+            hostEmulateType: nil,
+            autoPreselected: true
+        ))
+        XCTAssertEqual(model.rememberedEmulations(slotId: "pad")[fixture.serverId], .dualShock4)
+        XCTAssertTrue(model.hasLiveSession)
+        XCTAssertEqual(model.connectionsBadgeCount, 0)
+
+        model.applyBindingDraft(slotId: "pad", connectionId: fixture.serverId, emulateAs: .switchPro)
+        let applied = await fixture.waitUntil { self.model.bindingProgress == .done }
+        XCTAssertTrue(applied)
+        let boundSeed = model.unifiedBindingDraftSeed(slotId: "pad")
+        XCTAssertEqual(boundSeed.destinationId, fixture.serverId)
+        XCTAssertEqual(boundSeed.emulateAs, .switchPro)
+        XCTAssertFalse(boundSeed.autoPreselected)
+    }
+
+    func testDismissApplyWhileWaitingForLinkCancelsPendingBindAndDisconnects() {
+        fixture.prePair()
+        model.bind(slotId: "pad", to: fixture.serverId)
+        XCTAssertEqual(model.bindingProgress, .running(.binding))
+        XCTAssertNotNil(model.applyWatch)
+        XCTAssertEqual(model.network.hub.summary(fixture.serverId)?.live, .connecting)
+
+        model.dismissApply()
+        XCTAssertEqual(model.bindingProgress, .failed(.cancelled))
+        XCTAssertNil(model.applyWatch)
+        XCTAssertNotEqual(model.network.hub.summary(fixture.serverId)?.live, .connecting)
+        XCTAssertTrue(fixture.network.wifi.connectTasks.isEmpty)
+        XCTAssertEqual(model.network.hub.bindings, [:])
+    }
+}
+
+@MainActor
+final class AppModelApplyCancelTests: XCTestCase {
+
+    private var fixture: SatelliteModelFixture!
+
+    override func setUp() async throws {
+        fixture = try SatelliteModelFixture(self)
+    }
+
+    override func tearDown() async throws {
+        fixture?.tearDown()
+        fixture = nil
+    }
+
+    private var model: AppModel {
+        fixture.model
+    }
+
+    func testDismissApplyDuringApplyingOnHostCancelsAndUnbindsNewBinding() async {
+        let live = await fixture.connectPaired()
+        XCTAssertTrue(live)
+
+        model.applyBindingDraft(slotId: "pad", connectionId: fixture.serverId, emulateAs: .xboxWireless)
+        XCTAssertEqual(model.bindingProgress, .running(.applyingOnHost))
+        XCTAssertNotNil(model.applyWatch)
+
+        model.dismissApply()
+        XCTAssertEqual(model.bindingProgress, .failed(.cancelled))
+        XCTAssertNil(model.applyWatch)
+        XCTAssertEqual(model.network.hub.bindings, [:])
+        XCTAssertNil(model.routing.table.get("pad"))
+        XCTAssertNil(model.shellFacts.controllers.first?.destination)
+        XCTAssertNil(model.pads.types.typeFor("pad"))
+        XCTAssertNil(model.pads.perPcEmulation.remembered(slotId: "pad", connectionId: fixture.serverId))
+
+        try? await Task.sleep(nanoseconds: 100_000_000)
+        XCTAssertEqual(model.bindingProgress, .failed(.cancelled), "late PUT response never overwrites cancellation")
+        XCTAssertEqual(model.network.hub.bindings, [:])
+    }
+
+    func testDismissApplyDuringApplyingOnHostRestoresPriorBinding() async {
+        let hostId = "moonlight:10.0.0.5"
+        let host = MoonlightHost(name: "Study PC", address: "10.0.0.5", uniqueId: "abc")
+        fixture.network.moonlight.store.put(RememberedMoonlightHost(host: host, paired: true))
+        fixture.network.moonlight.publishRemembered()
+
+        model.applyBindingDraft(
+            slotId: "pad",
+            connectionId: hostId,
+            emulateAs: .dualShock4,
+            hostEmulateType: Int(MoonlightControllerType.nintendo)
+        )
+        XCTAssertEqual(model.network.hub.bindings, ["pad": hostId])
+        XCTAssertEqual(model.bindingProgress, .done)
+        model.dismissApply()
+
+        let live = await fixture.connectPaired()
+        XCTAssertTrue(live)
+
+        model.applyBindingDraft(slotId: "pad", connectionId: fixture.serverId, emulateAs: .xboxWireless)
+        XCTAssertEqual(model.bindingProgress, .running(.applyingOnHost))
+
+        model.dismissApply()
+        XCTAssertEqual(model.bindingProgress, .failed(.cancelled))
+        XCTAssertNil(model.applyWatch)
+        XCTAssertEqual(model.network.hub.bindings, ["pad": hostId], "cancelling restores the prior destination binding")
+        XCTAssertEqual(model.pads.types.typeFor("pad"), .dualShock4)
+        XCTAssertEqual(model.network.hub.hostEmulation(slotId: "pad")?.type, Int(MoonlightControllerType.nintendo))
+        XCTAssertNil(model.pads.perPcEmulation.remembered(slotId: "pad", connectionId: fixture.serverId))
+
+        fixture.network.moonlight.applyDesired([:])
+        await fixture.network.moonlight.awaitQuiet()
+    }
+
+    func testDismissApplyDuringSameHostEmulateEditRestoresPriorEmulation() async {
+        let live = await fixture.connectPaired()
+        XCTAssertTrue(live)
+
+        model.applyBindingDraft(slotId: "pad", connectionId: fixture.serverId, emulateAs: .dualSense)
+        let applied = await fixture.waitUntil { self.model.bindingProgress == .done }
+        XCTAssertTrue(applied)
+        model.dismissApply()
+
+        model.applyBindingDraft(slotId: "pad", connectionId: fixture.serverId, emulateAs: .xboxWireless)
+        XCTAssertEqual(model.bindingProgress, .running(.applyingOnHost))
+
+        model.dismissApply()
+        XCTAssertEqual(model.bindingProgress, .failed(.cancelled))
+        XCTAssertEqual(model.network.hub.bindings, ["pad": fixture.serverId])
+        XCTAssertNil(model.pads.types.typeFor("pad"), "reverted back to family DualSense")
+        XCTAssertEqual(model.pads.perPcEmulation.remembered(slotId: "pad", connectionId: fixture.serverId), .dualSense)
+        let reverted = await fixture.waitUntil { self.fixture.satellite.appliedControllers.first?["type"] as? Int == 2 }
+        XCTAssertTrue(reverted, "re-PUT restores DualSense descriptor on satellite")
+    }
 }

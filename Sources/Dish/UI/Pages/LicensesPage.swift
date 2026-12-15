@@ -20,7 +20,7 @@ struct LicensesPageBody: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: DishSpace.s5) {
+            LazyVStack(alignment: .leading, spacing: DishSpace.s5) {
                 switch state.content {
                 case let .missing(title, body):
                     ContentUnavailableView(title, systemImage: "doc.text", description: Text(body))
@@ -28,12 +28,18 @@ struct LicensesPageBody: View {
                     ForEach(blocks) { LicenseBlockView(block: $0.block) }
                 }
                 Divider()
-                Text(state.licence).font(DishFont.detail).foregroundStyle(DishTheme.onSurface)
-                Text(state.versionLine).font(DishFont.monoDetail).foregroundStyle(DishTheme.muted)
+                Text(state.licence)
+                    .font(DishFont.detail)
+                    .foregroundStyle(DishTheme.onSurface)
+                    .textSelection(.enabled)
+                Text(state.versionLine)
+                    .font(DishFont.monoDetail)
+                    .foregroundStyle(DishTheme.muted)
+                    .textSelection(.enabled)
             }
-            .textSelection(.enabled)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: DishSize.contentMaxReading, alignment: .leading)
             .padding(DishSpace.page)
+            .frame(maxWidth: .infinity)
         }
         .background(DishTheme.background)
         .navigationTitle(state.title)
@@ -51,11 +57,13 @@ private struct LicenseBlockView: View {
                 .font(licenseHeadingFont(level))
                 .foregroundStyle(DishTheme.onSurface)
                 .padding(.top, DishSpace.s4)
+                .textSelection(.enabled)
         case let .paragraph(text):
             Text(text)
                 .font(DishFont.detail)
                 .foregroundStyle(DishTheme.onSurface)
                 .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
         case let .code(text):
             Text(text)
                 .font(DishFont.monoDetail)
@@ -63,6 +71,7 @@ private struct LicenseBlockView: View {
                 .padding(DishSpace.s5)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(DishTheme.surface, in: RoundedRectangle(cornerRadius: DishSize.codeCorner, style: .continuous))
+                .textSelection(.enabled)
         case let .row(cells, header):
             LicenseRow(cells: cells, header: header)
         case .rule:
@@ -84,6 +93,7 @@ private struct LicenseRow: View {
                     .foregroundStyle(licenseCellColor(header: header))
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
             }
         }
     }

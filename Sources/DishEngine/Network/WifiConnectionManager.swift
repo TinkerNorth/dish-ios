@@ -75,6 +75,8 @@ package final class WifiConnectionManager {
     package private(set) var connections: [String: WifiConnection] = [:]
     package private(set) var discoveredServers: [DiscoveredServer] = []
     package private(set) var isScanning = false
+    /// True while continuous foreground Bonjour browsing is running.
+    package private(set) var isContinuousDiscoveryActive = false
     /// Whether iOS held the last scan on the Local Network policy; nil
     /// before any scan finished.
     package private(set) var localNetworkDenied: Bool?
@@ -100,6 +102,10 @@ package final class WifiConnectionManager {
     @ObservationIgnored var onClientChanged: (@MainActor () -> Void)?
     /// A connection joined or left the pool: the return paths follow.
     @ObservationIgnored var onPoolChanged: (@MainActor () -> Void)?
+    /// Continuous discovery observed OS Local Network policy denial.
+    @ObservationIgnored var onLocalNetworkDenied: (@MainActor () -> Void)?
+    @ObservationIgnored var continuousHandle: ContinuousDiscoveryHandle?
+    @ObservationIgnored var continuousGeneration = 0
 
     nonisolated static let discoveryLog = Logger(subsystem: "com.tinkernorth.dish.ios", category: "discovery")
 
@@ -116,6 +122,10 @@ package final class WifiConnectionManager {
     @ObservationIgnored let pinMismatches = PinMismatchLog()
     @ObservationIgnored lazy var pairing = PairingClient(pinVerifier: makePinVerifier())
     @ObservationIgnored lazy var http = HTTPClient(pinVerifier: makePinVerifier())
+    /// In-flight connection setup tasks keyed by connection id so disconnect or
+    /// custom-sheet dismissal cancels an outstanding probe cleanly.
+    @ObservationIgnored var connectTasks: [String: Task<Void, Never>] = [:]
+    @ObservationIgnored var connectGenerations: [String: Int] = [:]
     /// In-flight path-B approval polls by connection id, so a re-issued
     /// request supersedes the prior poll and forget or disconnect cancels it.
     @ObservationIgnored var approvalPolls: [String: Task<Void, Never>] = [:]
@@ -271,13 +281,34 @@ package final class WifiConnectionManager {
     }
 
     func publishScan(_ servers: [DiscoveredServer], localNetworkDenied denied: Bool) {
-        if servers != discoveredServers {
+        if satelliteDiffKeys(servers) != satelliteDiffKeys(discoveredServers) {
             discoveredServers = servers
         }
         if localNetworkDenied != denied {
             localNetworkDenied = denied
         }
         isScanning = false
+    }
+
+    func applyDiscoveredDiff(_ servers: [DiscoveredServer], localNetworkDenied denied: Bool) {
+        if satelliteDiffKeys(servers) != satelliteDiffKeys(discoveredServers) {
+            discoveredServers = servers
+        }
+        if localNetworkDenied != denied {
+            localNetworkDenied = denied
+        }
+    }
+
+    func clearContinuousStateIfActive() {
+        if isContinuousDiscoveryActive {
+            isContinuousDiscoveryActive = false
+        }
+    }
+
+    func markContinuousActive() {
+        if !isContinuousDiscoveryActive {
+            isContinuousDiscoveryActive = true
+        }
     }
 
     // MARK: - Stale markers
@@ -311,7 +342,7 @@ package final class WifiConnectionManager {
         let conn = pooledConnection(for: server)
         conn.updateServer(server)
         conn.markConnecting()
-        Task { await pairAndConnect(conn: conn, server: server, intent: intent) }
+        startConnectTask(for: conn, server: server, intent: intent)
     }
 
     /// Every attempt's failure is told, marked by whose it was: the model
@@ -323,8 +354,9 @@ package final class WifiConnectionManager {
     /// Graceful close: `DELETE /api/connections/{id}`. The row and the key
     /// survive, and no scheduled retry resurrects a session the user closed.
     func disconnect(id: String) {
-        guard let conn = connections[id] else { return }
+        cancelConnectTask(id)
         dropPairing(id)
+        guard let conn = connections[id] else { return }
         let server = conn.server
         let connectionId = conn.connectionId
         let did = deviceId

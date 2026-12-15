@@ -119,4 +119,30 @@ final class ThemeTokenTests: XCTestCase {
             XCTAssertNotNil(sources.range(of: pattern, options: .regularExpression), "\(token.reference) is declared but never drawn")
         }
     }
+
+    /// Dish 1.0 exact token hex & geometry parity across DishTokens.swift,
+    /// Theme.swift, and DESIGN.md (D-2, D-60, D-73, D-76).
+    func testDish1TokensMatchGeneratedDishTokensAndDesignDoc() throws {
+        let generated = try RepoFiles.read("Sources/DishTokens/DishTokens.swift")
+        let theme = try RepoFiles.read(Self.theme)
+        let design = try RepoFiles.read("DESIGN.md")
+
+        XCTAssertTrue(theme.contains("import DishTokens"), "Theme.swift must back tokens from generated DishTokens")
+        let expectedHexes: [(token: String, hex: String)] = [
+            ("primary", "0x0D748E"),
+            ("success", "0x197B39"),
+            ("warning", "0x916019"),
+            ("error", "0xC0392B"),
+            ("pulse", "0xB83B77"),
+            ("dimText", "0x8F8A80")
+        ]
+        for item in expectedHexes {
+            XCTAssertTrue(generated.contains(item.hex), "DishTokens.swift missing \(item.token) \(item.hex)")
+            XCTAssertTrue(design.contains("`\(item.hex)`"), "DESIGN.md missing \(item.token) \(item.hex)")
+        }
+        XCTAssertTrue(generated.contains("public static let card: CGFloat = 26"), "DishTokens iOS card radius must be 26 pt")
+        XCTAssertTrue(theme.contains("static let cardCorner: CGFloat = DishTokens.DishRadius.card"))
+        XCTAssertTrue(design.contains("| `DishSize.cardCorner` | 26 |"))
+        XCTAssertTrue(generated.contains("increasedDark: DishHexColor(0xA4AFD3)"), "DishTokens must include D-60 Increase Contrast")
+    }
 }

@@ -24,13 +24,6 @@ struct PressStyle<Surface: Shape>: ButtonStyle {
     }
 }
 
-extension ButtonStyle where Self == PressStyle<RoundedRectangle> {
-    /// A tile that stands on its own: the action strip's.
-    static var tile: PressStyle<RoundedRectangle> {
-        PressStyle(surface: RoundedRectangle(cornerRadius: DishSize.actionTileCorner))
-    }
-}
-
 extension ButtonStyle where Self == PressStyle<Capsule> {
     /// A capsule that stands on its own: Add a controller.
     static var capsule: PressStyle<Capsule> {
@@ -42,6 +35,116 @@ extension ButtonStyle where Self == PressStyle<Circle> {
     /// A round button: the session accessory's Dim.
     static var round: PressStyle<Circle> {
         PressStyle(surface: Circle())
+    }
+}
+
+extension ButtonStyle where Self == PressStyle<RoundedRectangle> {
+    /// A tappable card surface with press wash and continuous 26 pt corners.
+    static var card: PressStyle<RoundedRectangle> {
+        PressStyle(surface: RoundedRectangle(cornerRadius: DishSize.cardCorner, style: .continuous))
+    }
+}
+
+/// Inline fix action on a card (D-62, D-76): tinted text with a 44 pt hit
+/// area and capsule press wash, avoiding SwiftUI's silent `.borderless` style.
+struct DishFixButtonStyle: ButtonStyle {
+    let tint: Color
+
+    @Environment(\.isEnabled) private var isEnabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(DishFont.fix)
+            .foregroundStyle(isEnabled ? tint : DishTheme.disabled)
+            .padding(.horizontal, DishSpace.s4)
+            .frame(minHeight: DishSize.cardActionHeight)
+            .background(Capsule().fill(DishTheme.pressWash).opacity(layerOpacity(shown: configuration.isPressed)))
+            .scaleEffect(pressedScale(pressed: configuration.isPressed))
+            .opacity(controlOpacity(enabled: isEnabled))
+            .animation(pressAnimation(pressed: configuration.isPressed), value: configuration.isPressed)
+            .hoverEffect(.highlight)
+            .contentShape(Capsule())
+    }
+}
+
+/// Emphasis rung for a Dish 1.0 card action button (D-31, D-60, D-62).
+enum CardActionEmphasis: Equatable {
+    case prominent
+    case tonal
+    case circle
+}
+
+/// Card action capsule or icon circle: prominent filled (`primary`/`onPrimary`)
+/// or tonal (`primaryFill`/`onPrimaryFill`), disabled (`disabledFill`/`disabled`),
+/// with a 1 pt inner border under Increase Contrast (`outlineStrong` or `disabled`).
+struct DishCardActionStyle: ButtonStyle {
+    let emphasis: CardActionEmphasis
+
+    @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.colorSchemeContrast) private var contrast
+
+    func makeBody(configuration: Configuration) -> some View {
+        switch emphasis {
+        case .prominent:
+            capsuleBody(
+                configuration,
+                fill: isEnabled ? DishTheme.primary : DishTheme.disabledFill,
+                ink: isEnabled ? DishTheme.onPrimary : DishTheme.disabled,
+                stroke: nil
+            )
+        case .tonal:
+            capsuleBody(
+                configuration,
+                fill: isEnabled ? DishTheme.primaryFill : DishTheme.disabledFill,
+                ink: isEnabled ? DishTheme.onPrimaryFill : DishTheme.disabled,
+                stroke: contrast == .increased ? (isEnabled ? DishTheme.outlineStrong : DishTheme.disabled) : nil
+            )
+        case .circle:
+            circleBody(
+                configuration,
+                fill: isEnabled ? DishTheme.primaryFill : DishTheme.disabledFill,
+                ink: isEnabled ? DishTheme.onPrimaryFill : DishTheme.disabled,
+                stroke: contrast == .increased ? (isEnabled ? DishTheme.outlineStrong : DishTheme.disabled) : nil
+            )
+        }
+    }
+
+    private func capsuleBody(_ configuration: Configuration, fill: Color, ink: Color, stroke: Color?) -> some View {
+        configuration.label
+            .font(DishFont.headline)
+            .foregroundStyle(ink)
+            .padding(.horizontal, DishSpace.s8)
+            .padding(.vertical, DishSpace.s4)
+            .frame(maxWidth: .infinity, minHeight: DishSize.cardActionHeight)
+            .background(Capsule().fill(fill))
+            .overlay(Capsule().fill(DishTheme.pressWash).opacity(layerOpacity(shown: configuration.isPressed)))
+            .overlay {
+                if let stroke {
+                    Capsule().strokeBorder(stroke, lineWidth: DishSize.contrastStroke)
+                }
+            }
+            .scaleEffect(pressedScale(pressed: configuration.isPressed))
+            .animation(pressAnimation(pressed: configuration.isPressed), value: configuration.isPressed)
+            .hoverEffect(.highlight)
+            .contentShape(Capsule())
+    }
+
+    private func circleBody(_ configuration: Configuration, fill: Color, ink: Color, stroke: Color?) -> some View {
+        configuration.label
+            .font(DishFont.headline)
+            .foregroundStyle(ink)
+            .frame(width: DishSize.cardActionHeight, height: DishSize.cardActionHeight)
+            .background(Circle().fill(fill))
+            .overlay(Circle().fill(DishTheme.pressWash).opacity(layerOpacity(shown: configuration.isPressed)))
+            .overlay {
+                if let stroke {
+                    Circle().strokeBorder(stroke, lineWidth: DishSize.contrastStroke)
+                }
+            }
+            .scaleEffect(pressedScale(pressed: configuration.isPressed))
+            .animation(pressAnimation(pressed: configuration.isPressed), value: configuration.isPressed)
+            .hoverEffect(.highlight)
+            .contentShape(Circle())
     }
 }
 

@@ -22,8 +22,8 @@ public struct DishScene: Scene {
     /// THIRD_PARTY.md from the package's resource bundle, for the licenses page.
     private let notice = thirdPartyNotice(in: L10n.app.catalog.bundle)
     private let orientation: OrientationLock
-    /// The device, read once: an iPhone turns for play alone, an iPad with
-    /// the device.
+    /// The device, read once: an iPhone turns all ways except upside down, an
+    /// iPad all four ways.
     private let idiom: DeviceIdiom
     @Environment(\.scenePhase) private var scenePhase
 
@@ -34,6 +34,7 @@ public struct DishScene: Scene {
         self.orientation = orientation
         let idiom = deviceIdiom(UIDevice.current.userInterfaceIdiom)
         self.idiom = idiom
+        orientation.follow(screenOrientation(for: nil, idiom: idiom))
         _root = State(initialValue: OnFirstUse { SceneRoot(orientation: orientation, idiom: idiom) })
     }
 
@@ -67,12 +68,13 @@ public struct DishScene: Scene {
                 .environment(\.thirdPartyNotice, notice)
                 .modifier(WindowReader())
                 .preferredColorScheme(colorScheme(for: model.preferencesFacts.appearance))
-                .onChange(of: idleTimerDisabled(session: model.sessionFacts.session, preferences: model.preferencesFacts), initial: true) {
-                    holdScreenOn($1)
-                }
+                .onChange(
+                    of: idleTimerDisabled(sessions: model.sessionFacts.sessions, preferences: model.preferencesFacts),
+                    initial: true
+                ) { holdScreenOn($1) }
                 .onChange(of: screenOrientation(for: navigation.state.cover, idiom: idiom), initial: true) { turn(to: $1) }
                 .onChange(of: navigation.state.dimmed) { _, dimmed in dim(dimmed) }
-                .onChange(of: scenePhase) { scenePhaseChanged($1) }
+                .onChange(of: scenePhase, initial: true) { scenePhaseChanged($1) }
         }
     }
 
@@ -87,7 +89,8 @@ public struct DishScene: Scene {
             model.enteredForeground()
             watchTouches()
             dim(navigation.state.dimmed)
-        case .inactive: break
+        case .inactive:
+            model.enteredInactive()
         @unknown default: break
         }
     }
@@ -108,6 +111,7 @@ public struct DishScene: Scene {
         let navigation = navigation
         for window in windowScenes.flatMap(\.windows) where !(window.gestureRecognizers ?? []).contains(where: { $0 is TouchWatcher }) {
             let watcher = TouchWatcher(target: nil, action: nil)
+            watcher.shouldBypassDebounce = { navigation.state.dimmed }
             watcher.onTouch = { touched(model, navigation) }
             window.addGestureRecognizer(watcher)
         }
@@ -118,15 +122,19 @@ public struct DishScene: Scene {
         UIApplication.shared.isIdleTimerDisabled = disabled
     }
 
-    /// The delegate answers with the new mask from now on, and every window
-    /// turns to it: UIKit only rereads the mask when asked to.
+    /// The delegate answers with the new mask from now on. Root controllers
+    /// refresh supported orientations BEFORE any geometry request so UIKit
+    /// accepts the new mask, and iPad skips `requestGeometryUpdate` because
+    /// iPadOS rotates multitasking windows with the device.
     private func turn(to screenOrientation: ScreenOrientation) {
         orientation.follow(screenOrientation)
         let mask = interfaceMask(screenOrientation)
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
         for scene in scenes {
-            scene.requestGeometryUpdate(UIWindowScene.GeometryPreferences.iOS(interfaceOrientations: mask))
             scene.windows.compactMap(\.rootViewController).forEach(refreshOrientations)
+            if idiom != .pad {
+                scene.requestGeometryUpdate(UIWindowScene.GeometryPreferences.iOS(interfaceOrientations: mask))
+            }
         }
     }
 }
@@ -159,6 +167,7 @@ private struct SceneRoot {
             deviceBattery: SystemDeviceBattery(),
             deviceKind: deviceKind(idiom),
             devicePort: devicePort(modelIdentifier: hardware),
+            reachability: LiveNetworkReachability(),
             controllerDbGateway: liveControllerDbGateway(),
             controllerDbCache: ControllerDbCache(directory: ControllerDbCache.defaultDirectory()),
             identity: identity,
@@ -173,6 +182,7 @@ private struct SceneRoot {
             endPlay: model.closePlay,
             beginPairing: { model.beginPairing(serverId: $0) },
             cancelPairing: model.cancelPairing,
+            cancelCustomConnection: model.cancelCustomConnection,
             connect: model.connect,
             learned: TipKitTips.learned
         )

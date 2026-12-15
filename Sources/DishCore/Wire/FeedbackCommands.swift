@@ -63,3 +63,27 @@ package struct PlayerLedsCommand: Equatable {
         min(ledMask.nonzeroBitCount, 4)
     }
 }
+
+/// Decoded MSG_POINTER_REFUSED (0x0017, protocol 5): Windows UIPI paused
+/// non-elevated pointer injection over an elevated or UAC foreground window
+/// (`state == 1`) or cleared (`state == 0`).
+package struct PointerRefusedCommand: Equatable {
+    package let state: UInt8
+
+    package var isRefused: Bool {
+        state != 0
+    }
+
+    package init(state: UInt8) {
+        self.state = state
+    }
+
+    /// Parse strict 1-byte `state(1)` (`0` = cleared, `1` = refused); nil for
+    /// any other length or undefined state byte.
+    package static func parse(_ payload: Data) -> PointerRefusedCommand? {
+        guard payload.count == ProtocolConstants.pointerRefusedPayloadBytes,
+              let first = payload.first,
+              first == 0 || first == 1 else { return nil }
+        return PointerRefusedCommand(state: first)
+    }
+}

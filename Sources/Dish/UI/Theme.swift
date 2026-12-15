@@ -1,84 +1,81 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // Copyright (C) 2026 Dish contributors.
 
+import DishTokens
 import SwiftUI
-import UIKit
 
-/// The palette, shared with every Dish client (the cross-repo token schema
-/// in DESIGN.md). Every colour a view draws is one of these names, and each
-/// resolves to its dark or light value with the trait collection, which the
-/// Appearance setting drives through `preferredColorScheme`.
+/// The palette, backed directly by generated `DishTokens.DishColor` (D-2, D-60,
+/// D-73, D-76). Every colour resolves dynamically with Dark/Light appearance
+/// and Increase Contrast (`muted`, `outlineSubtle` / `cardStroke`).
 enum DishTheme {
-    static let background = Color(dark: 0x060818, light: 0xF2F4F8)
-    static let surface = Color(dark: 0x0C1027, light: 0xFFFFFF)
-    static let surfaceDim = Color(dark: 0x131A3A, light: 0xE7ECF6)
-    static let primary = Color(dark: 0x4FE3FF, light: 0x0E7C97)
-    static let primaryDark = Color(dark: 0x2C93AD, light: 0x0A5E73)
-    static let onPrimary = Color(dark: 0x060818, light: 0xFFFFFF)
-    static let onSurface = Color(dark: 0xE6ECFF, light: 0x0C1430)
-    static let muted = Color(dark: 0x93A0C8, light: 0x5A6680)
-    static let outline = Color(dark: 0x4FE3FF, light: 0x0E7C97, alpha: 0.18)
-    static let success = Color(dark: 0x22C55E, light: 0x1B873F)
-    static let error = Color(dark: 0xFF6B5C, light: 0xC0392B)
-    static let warning = Color(dark: 0xF59E0B, light: 0xB7791F)
-    static let cardStroke = Color(dark: 0x4FE3FF, light: 0x0E7C97, alpha: 0.12)
+    static let background = DishColor.background
+    static let surface = DishColor.surface
+    static let surfaceDim = DishColor.surfaceDim
+    static let surfaceFloating = DishColor.surfaceFloating
+    static let floatingShadow = DishTokens.DishShadow.floating
+    static let primary = DishColor.primary
+    static let primaryDark = DishColor.primaryStrong
+    static let onPrimary = DishColor.onPrimary
+    static let onSurface = DishColor.onSurface
+    static let muted = DishColor.muted
+    static let mutedStrong = DishColor.mutedStrong
+    static let disabled = DishColor.disabled
+    static let disabledFill = DishColor.disabledFill
+    static let outline = DishColor.outline
+    static let outlineStrong = DishColor.outlineStrong
+    static let success = DishColor.success
+    static let error = DishColor.error
+    static let warning = DishColor.warning
+    static let cardStroke = DishColor.outlineSubtle
 
     /// The brand glyphs' fill, from the brand book rather than the UI accent.
-    static let brandGlyph = Color(dark: 0x8FCFE3, light: 0x2F7E96)
-    /// The tile behind a warning glyph: the session accessory's stopped PC.
-    static let errorDim = Color(dark: 0xFF6B5C, light: 0xC0392B, alpha: 0.16)
-
+    static let brandGlyph = DishColor.brandGlyph
+    /// The tile behind a warning glyph and persistent error banners.
+    static let errorDim = DishColor.errorFill
     /// A BEST or FASTEST chip's ground under its `success` word.
-    static let successFill = Color(dark: 0x22C55E, light: 0x1B873F, alpha: 0.16)
-    /// A FAST chip's ground under its `primary` word, and a glyph tile's.
-    static let primaryFill = Color(dark: 0x4FE3FF, light: 0x0E7C97, alpha: 0.14)
-    /// The tile behind the Lightning note's bolt, and an ADAPTER chip's ground
-    /// under its `warning` word.
-    static let warningFill = Color(dark: 0xF59E0B, light: 0xB7791F, alpha: 0.16)
-    /// The low-power dim: true black in either appearance, so an OLED panel is off.
-    static let dimBackground = Color(dark: 0x000000, light: 0x000000)
-    /// The dim's words, a grey low enough not to light the panel.
-    static let dimText = Color(dark: 0x8A8E9E, light: 0x8A8E9E)
-    /// The tips heart: the Controllers toolbar, Settings › Support Dish and
-    /// the Support Dish page.
-    static let pulse = Color(dark: 0xFF6FB5, light: 0xC2417F)
-    /// The dim's session card, a shade off black.
-    static let dimCard = Color(dark: 0x0A0E1C, light: 0x0A0E1C)
+    static let successFill = DishColor.successFill
+    /// Tonal action fill and active selection wash.
+    static let primaryFill = DishColor.primaryFill
+    /// Tonal action label ink (holds 4.5:1 across dark and light).
+    static let onPrimaryFill = DishColor.onPrimaryFill
+    /// Warning fill for callouts, banners and ADAPTER chips.
+    static let warningFill = DishColor.warningFill
+    /// The low-power dim: true black (`#000000`) in either appearance (D-73).
+    static let dimBackground = DishColor.dimBackground
+    /// Warm OLED dim foreground (`#8F8A80`, B <= R && B <= G, 6.12:1 on black, D-73).
+    static let dimText = DishColor.dimText
+    /// Support Dish heart (`#FF6FB5` dark, `#B83B77` light, D-2).
+    static let pulse = DishColor.pulse
+    /// The dim's session card ground, a shade off black.
+    static let dimCard = DishColor.dimCard
+    /// Modal scrim behind ApplyOverlay and play link-loss guard.
+    static let scrim = DishColor.scrim
 
-    /// The on-screen gamepad's face buttons, as the pads colour them: Xbox's A,
-    /// B, X and Y, and PlayStation's cross, circle, square and triangle. The play
-    /// screens are always dark, so both appearances share them.
-    static let padGreen = Color(dark: 0x7DB82A, light: 0x7DB82A)
-    static let padRed = Color(dark: 0xE8492F, light: 0xE8492F)
-    static let padBlue = Color(dark: 0x1E9BEA, light: 0x1E9BEA)
-    static let padYellow = Color(dark: 0xF5A623, light: 0xF5A623)
-    static let padPink = Color(dark: 0xE86AA8, light: 0xE86AA8)
+    /// The on-screen gamepad's face buttons (play screens are always dark).
+    static let padGreen = DishColor.padFaceGreen
+    static let padRed = DishColor.padFaceRed
+    static let padBlue = DishColor.padFaceBlue
+    static let padYellow = DishColor.padFaceYellow
+    static let padPink = DishColor.padFacePink
     /// A stick's thumb over its base.
-    static let padThumb = Color(dark: 0x283160, light: 0x283160)
+    static let padThumb = DishColor.padThumb
     /// The glow around a held control and the pointer's trail on the mouse.
-    static let padGlow = Color(dark: 0x4FE3FF, light: 0x4FE3FF, alpha: 0.28)
-    /// The wash laid over a control's surface while the finger is down: the
-    /// surface's own ink at Material's pressed state layer.
-    static let pressWash = Color(dark: 0xE6ECFF, light: 0x0C1430, alpha: 0.12)
+    static let padGlow = DishColor.padGlow
+    /// The wash laid over a control's surface while the finger is down.
+    static let pressWash = DishColor.pressWash
 }
 
-/// How a control moves under the finger.
+/// How a control moves under the finger (D-76: `.snappy` press, `.smooth` transition).
 enum DishMotion {
-    /// The wash and the shrink come in this time.
-    static let pressIn: Animation = .easeOut(duration: 0.1)
-    /// They go in this time once the finger lifts, long enough for a tap to show.
-    static let pressOut: Animation = .easeOut(duration: 0.25)
-    /// How much a control that stands on its own shrinks while pressed.
-    static let pressScale: CGFloat = 0.97
-    /// A finger that lifts off the gamepad's touchpad within this time, having
-    /// stayed put, tapped it: a click.
+    static let pressIn: Animation = DishTokens.DishMotion.press
+    static let pressOut: Animation = DishTokens.DishMotion.transition
+    static let pressScale: CGFloat = DishTokens.DishMotion.pressScale
     static let trackpadTapWindow: TimeInterval = 0.2
 }
 
 /// The one opacity a state sets.
 enum DishOpacity {
-    /// A disabled control's content, Material's 38%.
-    static let disabled = 0.38
+    static let disabled = DishTokens.DishMotion.disabledOpacity
 }
 
 /// The SF Symbols the setup chrome draws on its own; a row's glyph comes
@@ -106,6 +103,24 @@ enum DishSymbol {
     static let diagnostics = "waveform.path.ecg"
     /// The X that closes the pair sheet.
     static let close = "xmark"
+    /// A warning glyph on banners and callouts.
+    static let warning = "exclamationmark.triangle.fill"
+    /// A critical error glyph on banners and blockers.
+    static let error = "exclamationmark.circle.fill"
+    /// An informational glyph on inline callouts.
+    static let info = "info.circle"
+    /// Rename a controller or device.
+    static let edit = "pencil"
+    /// Arrange the on-screen gamepad's controls.
+    static let arrange = "slider.horizontal.3"
+    /// Open mouse control.
+    static let mouse = "computermouse.fill"
+    /// DualSense mic-mute button on the on-screen pad.
+    static let micMute = "mic.slash"
+    /// A confirmation toast's checkmark.
+    static let check = "checkmark.circle.fill"
+    /// The skin picker on the on-screen pad.
+    static let skin = "gamecontroller.fill"
 }
 
 /// The images the views draw from the package's asset catalog.
@@ -123,28 +138,34 @@ enum DishImage {
 /// address, a rate or a latency, as the boards draw them.
 enum DishFont {
     /// A cover's headline and a tab's own large title.
-    static let largeTitle = Font.largeTitle.bold()
+    static let largeTitle = DishTokens.DishFont.display
     /// A notice's top heading on the licenses page, and Support Dish's name
     /// under its heart.
-    static let title = Font.title2.bold()
+    static let title = DishTokens.DishFont.title
     /// A row's name.
-    static let body = Font.body
+    static let body = DishTokens.DishFont.body
     /// A row's name with weight, a feature's name on the welcome.
-    static let headline = Font.headline
+    static let headline = DishTokens.DishFont.heading
+    /// A card fact value and secondary control label.
+    static let subheadline = DishTokens.DishFont.subheadline
     /// A row's second line.
-    static let detail = Font.footnote
+    static let detail = DishTokens.DishFont.detail
+    /// An inline fix action button on a card.
+    static let fix = Font.footnote.weight(.semibold)
     /// A hint under a list.
-    static let caption = Font.caption
+    static let caption = DishTokens.DishFont.caption
     /// A PC's name in a row.
-    static let mono = Font.system(.body, design: .monospaced)
+    static let mono = DishTokens.DishFont.mono
     /// A PC's address, a latency, a rate, the session line.
-    static let monoDetail = Font.system(.footnote, design: .monospaced)
+    static let monoDetail = DishTokens.DishFont.monoDetail
+    /// Tabular numeric counter.
+    static let numeric = DishTokens.DishFont.numeric
     /// The glyph in a Local Network primer tile, and a welcome feature's symbol.
     static let feature = Font.title2
     /// A column's title over its rows: Sends to PC, Gets back.
     static let columnTitle = Font.footnote.weight(.semibold)
     /// A section's eyebrow, drawn upper-cased and tracked.
-    static let eyebrow = Font.system(.caption, design: .monospaced).weight(.semibold)
+    static let eyebrow = DishTokens.DishFont.eyebrow
     /// A shoulder, a rail or a session pill's name on the play screens.
     static let padLabel = Font.system(.headline, design: .monospaced).weight(.bold)
     /// A face button's letter or glyph.
@@ -162,17 +183,17 @@ enum DishFont {
 /// The measures. Every size a kit component sets is one of these names.
 enum DishSize {
     /// The glyph tile at the head of a row.
-    static let rowGlyph: CGFloat = 40
+    static let rowGlyph: CGFloat = DishTokens.DishSize.glyphXl
     /// The tile's corner.
-    static let rowGlyphCorner: CGFloat = 10
+    static let rowGlyphCorner: CGFloat = DishTokens.DishRadius.tile
     /// The glyph inside the tile.
-    static let rowGlyphSymbol: CGFloat = 20
+    static let rowGlyphSymbol: CGFloat = DishTokens.DishSize.glyphMd
     /// The session accessory's round Dim button.
-    static let sessionButton: CGFloat = 44
+    static let sessionButton: CGFloat = DishTokens.DishSize.target
     /// The glyph inside a session accessory button.
-    static let sessionButtonSymbol: CGFloat = 16
+    static let sessionButtonSymbol: CGFloat = DishTokens.DishSize.glyphSm
     /// The small coloured status dot.
-    static let statusDot: CGFloat = 8
+    static let statusDot: CGFloat = DishTokens.DishSize.statusDot
     /// The brand mark on the welcome.
     static let welcomeMark: CGFloat = 112
     /// A welcome feature's symbol column.
@@ -186,9 +207,9 @@ enum DishSize {
     /// this iPhone sheet.
     static let adapterArt: CGFloat = 48
     /// The tracking of a section eyebrow.
-    static let eyebrowTracking: CGFloat = 1.4
+    static let eyebrowTracking: CGFloat = DishTokens.DishFont.eyebrowTracking
     /// The corner of a licence text's block on the licenses page.
-    static let codeCorner: CGFloat = 10
+    static let codeCorner: CGFloat = DishTokens.DishRadius.tile
     /// A stick's base on the on-screen gamepad, and its thumb.
     static let padStick: CGFloat = 128
     static let padStickThumb: CGFloat = 60
@@ -199,7 +220,7 @@ enum DishSize {
     /// A face button.
     static let padFace: CGFloat = 52
     /// The back button and the centre buttons.
-    static let padRound: CGFloat = 44
+    static let padRound: CGFloat = DishTokens.DishSize.target
     /// The gamepad's touchpad when the emulated pad carries one, two wide by
     /// one high as a DualShock's and a DualSense's are.
     static let padTrackpadWidth: CGFloat = 200
@@ -207,14 +228,14 @@ enum DishSize {
     /// How far a finger may drift on the gamepad's touchpad and still tap it.
     static let trackpadTapSlop: CGFloat = 12
     /// One arm of the d-pad.
-    static let padDpadKey: CGFloat = 44
+    static let padDpadKey: CGFloat = DishTokens.DishSize.target
     /// The d-pad's and a mouse button's corners.
     static let padCorner: CGFloat = 12
     /// The share of its major axis a finger's minor axis needs before the d-pad
     /// lights a diagonal: the reducer's own `dpadDiagonalThreshold`.
     static let dpadDiagonal: CGFloat = 0.3
     /// A trigger rail's width.
-    static let padRail: CGFloat = 44
+    static let padRail: CGFloat = DishTokens.DishSize.target
     /// A shoulder button.
     static let padShoulderWidth: CGFloat = 112
     static let padShoulderHeight: CGFloat = 36
@@ -223,25 +244,63 @@ enum DishSize {
     static let padHeldStroke: CGFloat = 2.5
     /// The glow around a held face button.
     static let padGlow: CGFloat = 12
+    /// The DualShock / DualSense lightbar strip above the touchpad.
+    static let lightbarWidth: CGFloat = 80
+    static let lightbarHeight: CGFloat = 4
+    /// The DualSense mic-mute indicator below the touchpad.
+    static let micMuteSize: CGFloat = 28
     /// The mouse's Left, Scroll and Right column.
     static let mouseColumn: CGFloat = 180
     /// The mouse pad's and its buttons' corners.
     static let mouseCorner: CGFloat = 28
     /// The ring under the finger on the mouse pad.
     static let pointerRing: CGFloat = 40
-    /// The dim's session card's corner.
+    /// The dim's session card's corner and max width (`440 pt`).
     static let dimCardCorner: CGFloat = 20
+    static let dimCardMaxWidth: CGFloat = 440
     /// A PIN cell, and its corner.
     static let pinCell: CGFloat = 56
     static let pinCellCorner: CGFloat = 12
     /// The tracking of this iPhone's code on the pair sheet.
     static let clientPinTracking: CGFloat = 4
-    /// The corner of a card inside a sheet: the pair sheet's request.
-    static let cardCorner: CGFloat = 16
-    /// The corner of a tile on a row's action strip, and the glyph's height,
-    /// which holds the words of every tile on one line.
-    static let actionTileCorner: CGFloat = 12
-    static let actionTileSymbol: CGFloat = 28
+    /// The corner of a card (`DishTokens.DishRadius.card` = 26 pt on iOS 26).
+    static let cardCorner: CGFloat = DishTokens.DishRadius.card
+    /// A card's hairline border (`0.5 pt`, lifted to `contrastStroke` under Increase Contrast).
+    static let cardHairline: CGFloat = 0.5
+    /// 1 pt border for Increase Contrast controls, banners and callouts.
+    static let contrastStroke: CGFloat = 1
+    /// Minimum height of a card's action bar button (`44 pt` tap target).
+    static let cardActionHeight: CGFloat = DishTokens.DishSize.target
+    /// Trailing battery column width on a controller card (`68 pt`).
+    static let cardBatteryColumn: CGFloat = 68
+    /// Adaptive slot meter bar height and corner (`6 pt` height, `2 pt` corner).
+    static let slotMeterHeight: CGFloat = 6
+    static let slotMeterCorner: CGFloat = DishTokens.DishRadius.bar
+    /// Minimum column width for centered modal overlay cards (`360 pt`).
+    static let iPadHomeColumn: CGFloat = 360
+    /// D-80 Law 1: content-space fluid card column floor (`328 pt`).
+    static let cardMinWidth: CGFloat = DishTokens.DishLayout.cardMinWidth
+    /// D-80 Law 5: single-column reading and form cap (`680 pt`).
+    static let contentMaxReading: CGFloat = DishTokens.DishLayout.contentMaxReading
+    /// D-80 Law 5: multi-column grid cap (`1440 pt`).
+    static let contentMaxGrid: CGFloat = DishTokens.DishLayout.contentMaxGrid
+    /// D-80 Law 4: modal sheet and toast width cap (`560 pt`).
+    static let sheetMaxWidth: CGFloat = DishTokens.DishLayout.sheetMaxWidth
+    /// D-80 Law 2: bounded height cap for expanded multi-PC session lists.
+    static let sessionMultiMaxHeightCompact: CGFloat = 110
+    static let sessionMultiMaxHeight: CGFloat = 240
+    /// Corner radius for banners, callouts and toasts.
+    static let bannerCorner: CGFloat = DishTokens.DishRadius.tile
+    /// Corner radius for floating bottom chrome (`DishRadius.floating` = 24 pt, D-82).
+    static let floatingCorner: CGFloat = DishTokens.DishRadius.floating
+    /// Maximum width for centered floating bottom chrome (`DishLayout.floatingBarMaxWidth` = 520 pt, D-82).
+    static let floatingBarMaxWidth: CGFloat = DishTokens.DishLayout.floatingBarMaxWidth
+    /// Corner radius for full-width clickable selection cards (`12 pt`, D-82).
+    static let selectionCorner: CGFloat = 12
+    /// Accent border width for a selected destination or emulation row (`1.5 pt`, D-82).
+    static let selectionStroke: CGFloat = 1.5
+    /// Corner radius for flat capability preview chips (`DishRadius.chip` = 6 pt, D-82).
+    static let chipCorner: CGFloat = DishTokens.DishRadius.chip
     /// The gamepad on an iPad on its side: a stick's base and thumb, a face
     /// button, a d-pad arm and a trigger rail.
     static let padStickRegular: CGFloat = 200
@@ -256,43 +315,26 @@ enum DishSize {
     /// The band along the bottom the gamepad stands in on an upright iPad.
     static let padUprightHeight: CGFloat = 440
     /// The readable column setup stands in on a regular width.
-    static let setupColumn: CGFloat = 600
+    static let setupColumn: CGFloat = DishTokens.DishLayout.setupColumn
 }
 
-/// The spacing scale.
+/// The spacing scale, backed directly by `DishTokens.DishSpace`.
 enum DishSpace {
-    static let s1: CGFloat = 2
-    static let s2: CGFloat = 4
-    static let s3: CGFloat = 6
-    static let s4: CGFloat = 8
-    static let s5: CGFloat = 10
-    static let s6: CGFloat = 12
-    static let s8: CGFloat = 16
-    static let s12: CGFloat = 24
-    /// A page's inset from the screen's edges.
-    static let page: CGFloat = 16
-}
-
-extension Color {
-    /// A colour that follows the trait collection: `dark` under a dark
-    /// appearance, `light` otherwise, both sRGB hex with one alpha.
-    init(dark: UInt32, light: UInt32, alpha: Double = 1.0) {
-        self.init(uiColor: UIColor { traits in
-            let isDark = traits.userInterfaceStyle == .dark
-            return UIColor(hex: isDark ? dark : light, alpha: alpha)
-        })
-    }
-}
-
-extension UIColor {
-    convenience init(hex: UInt32, alpha: Double) {
-        self.init(
-            red: CGFloat((hex >> 16) & 0xFF) / 255,
-            green: CGFloat((hex >> 8) & 0xFF) / 255,
-            blue: CGFloat(hex & 0xFF) / 255,
-            alpha: CGFloat(alpha)
-        )
-    }
+    static let s1: CGFloat = DishTokens.DishSpace.s1
+    static let s2: CGFloat = DishTokens.DishSpace.s2
+    static let s3: CGFloat = DishTokens.DishSpace.s3
+    static let s4: CGFloat = DishTokens.DishSpace.s4
+    static let s5: CGFloat = DishTokens.DishSpace.s5
+    static let s6: CGFloat = DishTokens.DishSpace.s6
+    static let s8: CGFloat = DishTokens.DishSpace.s8
+    static let s12: CGFloat = DishTokens.DishSpace.s12
+    /// A page's inset from the screen's edges (`16 pt` compact, `24 pt` medium+).
+    static let page: CGFloat = DishTokens.DishSpace.pageInset
+    static let pageMedium: CGFloat = DishTokens.DishSpace.pageInsetMedium
+    /// A card's inner padding.
+    static let cardInset: CGFloat = DishTokens.DishSpace.cardInset
+    /// Spacing between stacked cards.
+    static let cardGap: CGFloat = DishTokens.DishSpace.cardGap
 }
 
 /// A tracked, monospaced, upper-cased section eyebrow in the colour its
@@ -318,5 +360,15 @@ struct StatusDot: View {
         Circle()
             .fill(color)
             .frame(width: DishSize.statusDot, height: DishSize.statusDot)
+    }
+}
+
+extension View {
+    /// D-80 Law 5: caps single-column reading and form screens at
+    /// `DishSize.contentMaxReading` (`680 pt`), centered on wider viewports.
+    func readingColumn() -> some View {
+        frame(maxWidth: DishSize.contentMaxReading)
+            .frame(maxWidth: .infinity)
+            .background(DishTheme.background)
     }
 }

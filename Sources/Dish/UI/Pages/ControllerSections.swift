@@ -26,118 +26,237 @@ struct ControllerStatusCard: View {
     }
 }
 
-/// BINDING › Destination: the PC the pad sends to beside its mark, or Not
-/// bound, which opens the menu of the active PCs to bind to, or Find a PC
-/// when none is up; the apply inline while one runs or just ended;
-/// Updating while the PC applies the pad's settings; the footer that says
-/// what to do on the Connections tab when nothing can be picked.
-struct ControllerBindingSection: View {
-    let state: ControllerBindingState
-    let apply: ApplyRowState?
+/// Unified `Sends to` selectable destination cards + inline Moonlight controls
+/// + `Manage connections` & empty `Custom connection` actions (D-82, D-83).
+struct ControllerDestinationsSection: View {
+    let bindingTitle: String
+    let destinationTitle: String
+    let destinations: [DraftDestinationOption]
     let updating: String?
-    /// Bind to the PC, by its connection id; Try again binds to the same one.
-    let bind: @MainActor (String) -> Void
-    /// Nothing to bind to: the Connections tab.
-    let findPC: @MainActor () -> Void
+    let manageConnectionsTitle: String
+    let customConnectionTitle: String?
+    let bindingHint: String?
+    let moonlight: MoonlightDestinationDraftState?
+    let selectDestination: @MainActor (String) -> Void
+    let manageConnections: @MainActor () -> Void
+    let customConnection: @MainActor () -> Void
+    let pickMoonlightApp: @MainActor (String, String) -> Void
+    let performMoonlight: @MainActor (MoonlightRowAction, String) -> Void
+    let cancelMoonlightPairing: @MainActor (String) -> Void
+    let newMoonlightCode: @MainActor (String) -> Void
 
     var body: some View {
         Section {
-            picker
-            if let apply {
-                ApplyRow(state: apply, retry: bind)
+            ForEach(destinations) { pc in
+                destinationRow(pc)
+                    .listRowInsets(EdgeInsets(top: DishSpace.s2, leading: 0, bottom: DishSpace.s2, trailing: 0))
+                    .listRowBackground(EmptyView())
+                    .listRowSeparator(.hidden)
+            }
+            if let moonlight {
+                MoonlightInlineDraftView(
+                    state: moonlight,
+                    pickApp: pickMoonlightApp,
+                    perform: performMoonlight,
+                    cancelPairing: cancelMoonlightPairing,
+                    newCode: newMoonlightCode
+                )
+                .listRowBackground(DishTheme.surface)
             }
             if let updating {
                 BusyRow(text: updating)
+                    .listRowBackground(DishTheme.surface)
+            }
+            RowButton(action: manageConnections) {
+                Label(manageConnectionsTitle, systemImage: RowActionSymbol.pair)
+                    .font(DishFont.body)
+                    .foregroundStyle(DishTheme.primary)
+            }
+            .listRowBackground(DishTheme.surface)
+            if let customConnectionTitle {
+                RowButton(action: customConnection) {
+                    Label(customConnectionTitle, systemImage: DishSymbol.add)
+                        .font(DishFont.body)
+                        .foregroundStyle(DishTheme.primary)
+                }
+                .listRowBackground(DishTheme.surface)
+            }
+        } header: {
+            VStack(alignment: .leading, spacing: DishSpace.s1) {
+                SectionEyebrow(title: bindingTitle, color: DishTheme.muted)
+                Text(destinationTitle).font(DishFont.subheadline).foregroundStyle(DishTheme.onSurface)
+            }
+        } footer: {
+            if let bindingHint {
+                Text(bindingHint).font(DishFont.detail).foregroundStyle(DishTheme.muted)
+            }
+        }
+    }
+
+    private func destinationRow(_ pc: DraftDestinationOption) -> some View {
+        SelectableOptionRow(selected: pc.selected, disabled: !pc.selectable) {
+            selectDestination(pc.id)
+        } content: {
+            VStack(alignment: .leading, spacing: DishSpace.s2) {
+                HStack(spacing: DishSpace.s3) {
+                    StatusMarkView(mark: pc.mark)
+                    Text(pc.name)
+                        .font(DishFont.mono)
+                        .foregroundStyle(DishTheme.onSurface)
+                        .lineLimit(1)
+                    Spacer(minLength: DishSpace.s2)
+                    Text(pc.slotsText)
+                        .font(DishFont.monoDetail)
+                        .monospacedDigit()
+                        .foregroundStyle(DishTheme.muted)
+                }
+                HStack(spacing: DishSpace.s3) {
+                    Text(pc.kindLabel)
+                        .font(DishFont.caption)
+                        .foregroundStyle(DishTheme.muted)
+                    Text(pc.statusText)
+                        .font(DishFont.detail)
+                        .foregroundStyle(pc.statusColor)
+                        .lineLimit(1)
+                }
+                if let blocker = pc.blocker {
+                    Text(blocker)
+                        .font(DishFont.caption)
+                        .foregroundStyle(DishTheme.warning)
+                }
+            }
+        }
+    }
+}
+
+/// Inline Moonlight app picker, status, actions, and PIN prompt when a Moonlight PC
+/// is selected as the destination on `ControllerPage` (D-82).
+private struct MoonlightInlineDraftView: View {
+    let state: MoonlightDestinationDraftState
+    let pickApp: @MainActor (String, String) -> Void
+    let perform: @MainActor (MoonlightRowAction, String) -> Void
+    let cancelPairing: @MainActor (String) -> Void
+    let newCode: @MainActor (String) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DishSpace.s4) {
+            if let line = state.statusLine {
+                Text(line).font(DishFont.detail).foregroundStyle(DishTheme.muted)
+            }
+            if let app = state.app {
+                MoonlightAppPicker(state: app, pick: pickHostApp)
+            }
+            if let pin = state.pin {
+                MoonlightPinCard(state: pin, cancel: cancelHostPairing, newCode: newHostCode)
+            }
+            if !state.actions.isEmpty {
+                HStack(spacing: DishSpace.s4) {
+                    ForEach(state.actions) { action in
+                        Button(action.title) { perform(action.kind, state.hostId) }
+                            .buttonStyle(.bordered)
+                            .font(DishFont.detail)
+                            .disabled(!action.enabled)
+                    }
+                }
+            }
+        }
+        .padding(.vertical, DishSpace.s2)
+    }
+
+    private func pickHostApp(_ appId: String) {
+        pickApp(state.hostId, appId)
+    }
+
+    private func cancelHostPairing() {
+        cancelPairing(state.hostId)
+    }
+
+    private func newHostCode() {
+        newCode(state.hostId)
+    }
+}
+
+/// Selectable checkmark cards for `Emulate as` (Satellite or Moonlight, D-82, D-5).
+struct ControllerEmulateSection: View {
+    let state: ControllerEmulateState
+    let selectEmulateAs: @MainActor (EmulatedPad) -> Void
+    let selectHostEmulateAs: @MainActor (Int?) -> Void
+
+    var body: some View {
+        Section {
+            if let hostOptions = state.hostSelectableOptions {
+                ForEach(hostOptions) { option in
+                    moonlightOptionRow(option)
+                        .listRowInsets(EdgeInsets(top: DishSpace.s2, leading: 0, bottom: DishSpace.s2, trailing: 0))
+                        .listRowBackground(EmptyView())
+                        .listRowSeparator(.hidden)
+                }
+            } else {
+                ForEach(state.selectableOptions) { option in
+                    padOptionRow(option)
+                        .listRowInsets(EdgeInsets(top: DishSpace.s2, leading: 0, bottom: DishSpace.s2, trailing: 0))
+                        .listRowBackground(EmptyView())
+                        .listRowSeparator(.hidden)
+                }
             }
         } header: {
             SectionEyebrow(title: state.title, color: DishTheme.muted)
         } footer: {
-            if let hint = state.hint {
-                Text(hint).font(DishFont.detail).foregroundStyle(DishTheme.muted)
-            }
-        }
-        .listRowBackground(DishTheme.surface)
-    }
-
-    /// The destination row opens the active PCs as a menu, the current one
-    /// checked; with none up, the row stands alone over Find a PC.
-    @ViewBuilder private var picker: some View {
-        switch state.picker {
-        case let .choices(choices):
-            Menu {
-                ForEach(choices) { choice in
-                    BindChoiceButton(choice: choice, bind: bind)
-                }
-            } label: {
-                LabeledContent(state.destinationTitle) {
-                    HStack(spacing: DishSpace.s3) {
-                        destination
-                        Image(systemName: PlaySymbol.emulate).font(DishFont.detail).foregroundStyle(DishTheme.muted)
-                    }
-                }
-                .foregroundStyle(DishTheme.onSurface)
-                .contentShape(Rectangle())
-            }
-        case let .findPC(title):
-            LabeledContent(state.destinationTitle) {
-                destination
-            }
-            .foregroundStyle(DishTheme.onSurface)
-            RowButton(action: findPC) {
-                Label(title, systemImage: RowActionSymbol.pair).font(DishFont.body).foregroundStyle(DishTheme.primary)
+            if let host = state.host {
+                Text(host.detail).font(DishFont.detail).foregroundStyle(DishTheme.muted)
             }
         }
     }
 
-    @ViewBuilder private var destination: some View {
-        switch state.destination {
-        case let .bound(pcName, mark):
+    private func padOptionRow(_ option: DraftEmulateOption) -> some View {
+        SelectableOptionRow(selected: option.selected) {
+            selectEmulateAs(option.pad)
+        } content: {
             HStack(spacing: DishSpace.s3) {
-                StatusMarkView(mark: mark)
-                Text(pcName).font(DishFont.mono)
+                Text(option.name)
+                    .font(DishFont.body)
+                    .foregroundStyle(DishTheme.onSurface)
+                if let badge = option.lastUsedBadge {
+                    Chip(text: badge, tone: .primary)
+                }
             }
-        case let .unbound(note):
-            Text(note).foregroundStyle(DishTheme.muted)
+        }
+    }
+
+    private func moonlightOptionRow(_ option: DraftMoonlightEmulateOption) -> some View {
+        SelectableOptionRow(selected: option.selected) {
+            selectHostEmulateAs(option.id)
+        } content: {
+            Text(option.label)
+                .font(DishFont.body)
+                .foregroundStyle(DishTheme.onSurface)
         }
     }
 }
 
-/// One PC of the menu; the one the pad sends to wears the check.
-private struct BindChoiceButton: View {
-    let choice: BindChoice
-    let bind: @MainActor (String) -> Void
+/// Read-only `What reaches your game` flat capability chip flow (D-82):
+/// visually distinct from interactive `SelectableOptionRow` cards above.
+struct ControllerCapabilitiesSection: View {
+    let title: String
+    let rows: [CapabilityMatrixRow]
 
     var body: some View {
-        Button {
-            bind(choice.id)
-        } label: {
-            if choice.current {
-                Label(choice.name, systemImage: "checkmark")
-            } else {
-                Text(choice.name)
+        Section {
+            DishFlowLayout(horizontalSpacing: DishSpace.s3, verticalSpacing: DishSpace.s3) {
+                ForEach(rows) { row in
+                    CapabilityChipBadge(
+                        title: row.title,
+                        statusText: row.statusText,
+                        detailText: row.detailText,
+                        statusColor: row.statusColor,
+                        fillColor: row.fillColor
+                    )
+                }
             }
-        }
-    }
-}
-
-/// Where the bind stands, with Try again once it failed.
-private struct ApplyRow: View {
-    let state: ApplyRowState
-    let retry: @MainActor (String) -> Void
-
-    var body: some View {
-        HStack(spacing: DishSpace.s4) {
-            if state.spinner {
-                ProgressView().controlSize(.small)
-            }
-            Text(state.text).font(DishFont.detail).foregroundStyle(state.color)
-            Spacer(minLength: DishSpace.s4)
-            if let title = state.retry {
-                Button(title) { retry(state.connectionId) }
-                    .buttonStyle(.bordered)
-                    .buttonBorderShape(.capsule)
-                    .font(DishFont.detail)
-            }
+            .padding(.vertical, DishSpace.s2)
+            .listRowBackground(DishTheme.surface)
+        } header: {
+            SectionEyebrow(title: title, color: DishTheme.muted)
         }
     }
 }
@@ -154,19 +273,101 @@ struct BusyRow: View {
     }
 }
 
-/// Unbind, alone at the foot of the page, where iOS keeps what takes
-/// something away.
-struct ControllerUnbindSection: View {
-    let item: RowActionItem<ControllerAction>
-    let perform: @MainActor (ControllerAction) -> Void
+/// FUNCTIONS: one switch per feature the pad has, disabled when off in Settings,
+/// a Steam Controller's trackpads, and why mic/speaker are absent on iOS.
+struct ControllerFunctionsSection: View {
+    let sectionTitle: String
+    let state: ControllerFunctionsState
+    let footnote: String
+    let setFeature: @MainActor (SlotSwitch, Bool) -> Void
+    let setTrackpads: @MainActor (TouchpadPick) -> Void
 
     var body: some View {
         Section {
-            RowButton { perform(item.action) } label: {
-                Text(item.title).font(DishFont.body).foregroundStyle(DishTheme.error)
+            ForEach(state.rows) { row in
+                Toggle(isOn: Binding(get: { row.isOn }, set: { setFeature(row.feature, $0) })) {
+                    Label {
+                        VStack(alignment: .leading, spacing: DishSpace.s1) {
+                            Text(row.title).foregroundStyle(DishTheme.onSurface)
+                            if let status = row.status {
+                                Text(status.text)
+                                    .font(DishFont.detail)
+                                    .foregroundStyle(status.color)
+                            }
+                        }
+                    } icon: {
+                        Image(systemName: row.symbol).foregroundStyle(DishTheme.primary)
+                    }
+                }
+                .tint(DishTheme.success)
+                .disabled(row.disabledBySettings)
+            }
+            if let trackpads = state.trackpads {
+                VStack(alignment: .leading, spacing: DishSpace.s1) {
+                    Picker(selection: Binding(get: { trackpads.selection }, set: { setTrackpads($0) })) {
+                        ForEach(trackpads.options) { Text($0.title).tag($0.pick) }
+                    } label: {
+                        Label {
+                            Text(trackpads.title).foregroundStyle(DishTheme.onSurface)
+                        } icon: {
+                            Image(systemName: trackpads.symbol).foregroundStyle(DishTheme.primary)
+                        }
+                    }
+                    .pickerStyle(.menu)
+                    .disabled(trackpads.disabledBySettings)
+                    if let reason = trackpads.disabledReason {
+                        Text(reason)
+                            .font(DishFont.detail)
+                            .foregroundStyle(DishTheme.muted)
+                    }
+                }
+            }
+        } header: {
+            VStack(alignment: .leading, spacing: DishSpace.s1) {
+                SectionEyebrow(title: sectionTitle, color: DishTheme.primary)
+                Text(state.title).font(DishFont.subheadline).foregroundStyle(DishTheme.muted)
+            }
+            .padding(.top, DishSpace.s4)
+        } footer: {
+            Text(footnote).font(DishFont.detail).foregroundStyle(DishTheme.muted)
+        }
+        .listRowBackground(DishTheme.surface)
+    }
+}
+
+/// Dead zones › and Controller tests › tuning rows.
+struct ControllerTuningSection: View {
+    let sectionHeader: String?
+    let deadZones: String?
+    let benchTitle: String?
+    let openDeadZones: @MainActor () -> Void
+    let openBench: @MainActor () -> Void
+
+    var body: some View {
+        Section {
+            if let deadZones {
+                navigationRow(title: deadZones, action: openDeadZones)
+            }
+            if let benchTitle {
+                navigationRow(title: benchTitle, action: openBench)
+            }
+        } header: {
+            if let sectionHeader {
+                SectionEyebrow(title: sectionHeader, color: DishTheme.primary)
+                    .padding(.top, DishSpace.s4)
             }
         }
         .listRowBackground(DishTheme.surface)
+    }
+
+    private func navigationRow(title: String, action: @escaping @MainActor () -> Void) -> some View {
+        RowButton(action: action) {
+            HStack(spacing: DishSpace.s4) {
+                Text(title).foregroundStyle(DishTheme.onSurface)
+                Spacer()
+                Image(systemName: DishSymbol.disclosure).font(DishFont.detail).foregroundStyle(DishTheme.muted)
+            }
+        }
     }
 }
 
@@ -220,105 +421,35 @@ struct ControllerRecordSection: View {
     }
 }
 
-/// Emulate as: Dish's four pads, or the protocol's four while the pad is
-/// bound to a Moonlight host, with the footer saying what Auto sends.
-struct ControllerEmulateSection: View {
-    let state: ControllerEmulateState
-    let setEmulateAs: @MainActor (EmulatedPad) -> Void
-    /// A pad on a Moonlight host: the protocol's type, nil for Auto.
-    let setHostEmulateAs: @MainActor (Int?) -> Void
+/// Unbind, alone at the foot of the page (D-71: streaming confirmation dialog vs
+/// idle immediate unbind + Undo toast).
+struct ControllerUnbindSection: View {
+    let control: UnbindControlState
+    let unbindStreamingConfirmed: @MainActor () -> Void
+    let unbindIdleWithUndo: @MainActor () -> Void
+
+    @State private var confirmAsked = false
 
     var body: some View {
         Section {
-            picker
-        } footer: {
-            if let host = state.host {
-                Text(host.detail).font(DishFont.detail).foregroundStyle(DishTheme.muted)
+            RowButton(action: handleTap) {
+                Text(control.title).font(DishFont.body).foregroundStyle(DishTheme.error)
+            }
+            .confirmationDialog(control.confirmTitle, isPresented: $confirmAsked, titleVisibility: .visible) {
+                Button(control.confirmButton, role: .destructive, action: unbindStreamingConfirmed)
+                Button(control.cancelButton, role: .cancel) {}
+            } message: {
+                Text(control.confirmMessage)
             }
         }
         .listRowBackground(DishTheme.surface)
     }
 
-    @ViewBuilder private var picker: some View {
-        if let host = state.host {
-            Picker(state.title, selection: Binding(get: { host.selection }, set: { setHostEmulateAs($0) })) {
-                ForEach(host.options) { Text($0.label).tag($0.id) }
-            }
-            .pickerStyle(.menu)
-            .foregroundStyle(DishTheme.onSurface)
+    private func handleTap() {
+        if control.isStreaming {
+            confirmAsked = true
         } else {
-            Picker(state.title, selection: Binding(get: { state.emulateAs }, set: { setEmulateAs($0) })) {
-                ForEach(state.options) { Text($0.name).tag($0.pad) }
-            }
-            .pickerStyle(.menu)
-            .foregroundStyle(DishTheme.onSurface)
+            unbindIdleWithUndo()
         }
-    }
-}
-
-/// FUNCTIONS: one switch per feature the pad has, a Steam Controller's
-/// trackpads, and why two are missing.
-struct ControllerFunctionsSection: View {
-    let state: ControllerFunctionsState
-    let footnote: String
-    let setFeature: @MainActor (SlotSwitch, Bool) -> Void
-    let setTrackpads: @MainActor (TouchpadPick) -> Void
-
-    var body: some View {
-        Section {
-            ForEach(state.rows) { row in
-                Toggle(isOn: Binding(get: { row.isOn }, set: { setFeature(row.feature, $0) })) {
-                    Label {
-                        VStack(alignment: .leading, spacing: DishSpace.s1) {
-                            Text(row.title).foregroundStyle(DishTheme.onSurface)
-                            if let status = row.status {
-                                Text(status.text)
-                                    .font(DishFont.detail)
-                                    .foregroundStyle(status.color)
-                            }
-                        }
-                    } icon: {
-                        Image(systemName: row.symbol).foregroundStyle(DishTheme.primary)
-                    }
-                }
-                .tint(DishTheme.success)
-            }
-            if let trackpads = state.trackpads {
-                Picker(selection: Binding(get: { trackpads.selection }, set: { setTrackpads($0) })) {
-                    ForEach(trackpads.options) { Text($0.title).tag($0.pick) }
-                } label: {
-                    Label {
-                        Text(trackpads.title).foregroundStyle(DishTheme.onSurface)
-                    } icon: {
-                        Image(systemName: trackpads.symbol).foregroundStyle(DishTheme.primary)
-                    }
-                }
-                .pickerStyle(.menu)
-            }
-        } header: {
-            SectionEyebrow(title: state.title, color: DishTheme.muted)
-        } footer: {
-            Text(footnote).font(DishFont.detail).foregroundStyle(DishTheme.muted)
-        }
-        .listRowBackground(DishTheme.surface)
-    }
-}
-
-/// Dead zones ›: the row that pushes the page.
-struct ControllerDeadZonesSection: View {
-    let title: String
-    let open: @MainActor () -> Void
-
-    var body: some View {
-        Section {
-            RowButton(action: open) {
-                HStack(spacing: DishSpace.s4) {
-                    Text(title).foregroundStyle(DishTheme.onSurface)
-                    Spacer()
-                    Image(systemName: DishSymbol.disclosure).font(DishFont.detail).foregroundStyle(DishTheme.muted)
-                }
-            }
-        }
-        .listRowBackground(DishTheme.surface)
     }
 }

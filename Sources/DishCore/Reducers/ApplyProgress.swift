@@ -21,7 +21,7 @@ public enum ApplyFailure: Equatable, Sendable {
     case rejected
     /// The pad left before the run ended.
     case padGone
-    /// The user cancelled while the binding waited for its link.
+    /// The user cancelled while the binding was in flight.
     case cancelled
 }
 
@@ -87,16 +87,8 @@ private func runningApply(_ step: ApplyStep, _ event: ApplyEvent) -> ApplyProgre
     case .hostRejected: .failed(.rejected)
     case .budgetSpent, .linkFailed: .failed(.hostUnreachable)
     case .padGone: .failed(.padGone)
-    case .cancelled: cancelledApply(step)
+    case .cancelled: .failed(.cancelled)
     case .started, .dismissed: .running(step)
-    }
-}
-
-/// Cancel ends a run that waits for its link; the PUT, once out, runs on.
-private func cancelledApply(_ step: ApplyStep) -> ApplyProgress {
-    switch step {
-    case .binding: .failed(.cancelled)
-    case .applyingOnHost: .running(.applyingOnHost)
     }
 }
 
@@ -108,10 +100,10 @@ private func endedApply(_ progress: ApplyProgress, _ event: ApplyEvent) -> Apply
     }
 }
 
-/// Cancel is honoured only before the PUT: the REST round trip cannot be
-/// half applied.
+/// Cancel is honoured throughout the entire in-flight apply lifecycle,
+/// including while waiting for the host to confirm (D-84.1).
 public func applyCancellable(_ progress: ApplyProgress) -> Bool {
-    progress == .running(.binding)
+    applyInFlight(progress)
 }
 
 public func applyInFlight(_ progress: ApplyProgress) -> Bool {

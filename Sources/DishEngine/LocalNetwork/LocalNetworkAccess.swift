@@ -13,6 +13,13 @@ package protocol LocalNetworkAccess: AnyObject {
     var status: LocalNetworkStatus { get }
     func ask()
     func scan()
+    func pauseWatch()
+    func resumeWatchIfDenied()
+}
+
+package extension LocalNetworkAccess {
+    func pauseWatch() {}
+    func resumeWatchIfDenied() {}
 }
 
 /// The production access: the Bonjour scan. iOS has no call that asks for
@@ -26,10 +33,19 @@ package protocol LocalNetworkAccess: AnyObject {
 @Observable
 package final class BonjourLocalNetworkAccess: LocalNetworkAccess {
     @ObservationIgnored private let wifi: WifiConnectionManager
-    @ObservationIgnored private let watch = LocalNetworkWatch()
+    @ObservationIgnored private let watch: any LocalNetworkWatching
+    @ObservationIgnored private var watchAllowed = true
 
-    package init(wifi: WifiConnectionManager) {
+    package var isWatchRunning: Bool {
+        watch.isRunning
+    }
+
+    package init(wifi: WifiConnectionManager, watch: any LocalNetworkWatching = LocalNetworkWatch()) {
         self.wifi = wifi
+        self.watch = watch
+        wifi.onLocalNetworkDenied = { [weak self] in
+            self?.armWatchForGrant()
+        }
     }
 
     package var status: LocalNetworkStatus {
@@ -41,7 +57,19 @@ package final class BonjourLocalNetworkAccess: LocalNetworkAccess {
     }
 
     package func scan() {
+        watchAllowed = true
         wifi.startDiscovery(trigger: .user) { [weak self] in self?.scanFinished(watching: true) }
+    }
+
+    package func pauseWatch() {
+        watchAllowed = false
+        watch.stop()
+    }
+
+    package func resumeWatchIfDenied() {
+        watchAllowed = true
+        guard status == .denied else { return }
+        armWatchForGrant()
     }
 
     /// The scan the watch runs when the browser left the policy wait. It
@@ -54,6 +82,11 @@ package final class BonjourLocalNetworkAccess: LocalNetworkAccess {
     private func scanFinished(watching: Bool) {
         guard wifi.localNetworkDenied == true else { return watch.stop() }
         guard watching else { return }
+        armWatchForGrant()
+    }
+
+    private func armWatchForGrant() {
+        guard watchAllowed else { return }
         watch.start { [weak self] in
             Task { @MainActor [weak self] in self?.rescanAfterTheWatch() }
         }

@@ -59,7 +59,7 @@ final class PairingMappersTests: XCTestCase {
             PinCellState(index: 2, digit: "", focused: true),
             PinCellState(index: 3, digit: "", focused: false)
         ])
-        XCTAssertEqual(card.cellStroke, DishTheme.outline)
+        XCTAssertEqual(card.cellStroke, DishTheme.outlineStrong)
         XCTAssertTrue(card.fieldEnabled)
         XCTAssertFalse(card.submitting)
         XCTAssertNil(card.pinError)
@@ -190,5 +190,59 @@ final class PairingMappersTests: XCTestCase {
         XCTAssertEqual(pairSheetState(pairing: nil, serverId: "mid:den", deviceName: "", typed: ""), .ended)
         let open = OpenPairing(server: PairFixture.den, attempt: PairFixture.attempt())
         XCTAssertEqual(pairSheetState(pairing: open, serverId: "mid:other", deviceName: "", typed: ""), .ended)
+    }
+
+    func testLandscapePhoneActivatesSideBySidePairingAndDefersNumberPadAutoFocus() {
+        let seLandscape = WindowFacts(width: .compact, height: .compact, shape: .landscape, widthPoints: 667, heightPoints: 375)
+        let proMaxLandscape = WindowFacts(width: .regular, height: .compact, shape: .landscape, widthPoints: 932, heightPoints: 430)
+        let splitTiny = WindowFacts(width: .compact, height: .compact, shape: .portrait, widthPoints: 320, heightPoints: 400)
+        let iPadLandscape = WindowFacts(width: .regular, height: .regular, shape: .landscape, widthPoints: 1194, heightPoints: 834)
+
+        XCTAssertTrue(pairUsesSideBySide(seLandscape))
+        XCTAssertTrue(pairUsesSideBySide(proMaxLandscape))
+        XCTAssertFalse(pairUsesSideBySide(splitTiny), "CompactWidth stays single column")
+        XCTAssertFalse(pairUsesSideBySide(WindowFacts.phone))
+        XCTAssertFalse(pairUsesSideBySide(iPadLandscape))
+
+        XCTAssertFalse(pairAutoFocusesPin(seLandscape))
+        XCTAssertFalse(pairAutoFocusesPin(proMaxLandscape))
+        XCTAssertTrue(pairAutoFocusesPin(WindowFacts.phone))
+        XCTAssertTrue(pairAutoFocusesPin(iPadLandscape))
+    }
+
+    func testMoonlightPairSheetShowsPinWaitingAndFailureRetry() {
+        let host = MoonlightHost(name: "Stream Rig", address: "192.168.1.40")
+        let pairing = OpenMoonlightPairing(host: host, pin: "0451", inFlight: true, failure: nil)
+        guard case let .moonlight(card) = pairSheetState(
+            pairing: nil,
+            moonlightPairing: pairing,
+            serverId: host.id,
+            deviceName: "",
+            typed: ""
+        ) else {
+            return XCTFail("expected moonlight card")
+        }
+        XCTAssertEqual(card.title, "Pair with Stream Rig")
+        XCTAssertEqual(card.cells, ["0", "4", "5", "1"])
+        XCTAssertEqual(card.waiting, "Waiting for the host to accept the PIN")
+        XCTAssertEqual(card.retry, "New code")
+
+        let failed = OpenMoonlightPairing(
+            host: host,
+            pin: nil,
+            inFlight: false,
+            failure: MoonlightPairingFailure(phase: 3, kind: .hostNotAuthentic, httpStatus: 200, hostSaid: "")
+        )
+        guard case let .moonlight(failedCard) = pairSheetState(
+            pairing: nil,
+            moonlightPairing: failed,
+            serverId: host.id,
+            deviceName: "",
+            typed: ""
+        ) else {
+            return XCTFail("expected failed moonlight card")
+        }
+        XCTAssertEqual(failedCard.retry, "Try again")
+        XCTAssertNotNil(failedCard.errorTitle)
     }
 }

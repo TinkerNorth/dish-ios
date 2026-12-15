@@ -69,13 +69,14 @@ struct ScrollStrip: View {
     }
 
     private var label: some View {
-        HStack(spacing: DishSpace.s6) {
+        HStack(spacing: DishSpace.s3) {
             Image(systemName: upSymbol)
-            Text(title)
+            Text(title).lineLimit(1).minimumScaleFactor(0.7)
             Image(systemName: downSymbol)
         }
         .font(DishFont.body)
         .foregroundStyle(DishTheme.muted)
+        .padding(.horizontal, DishSpace.s2)
     }
 
     /// The lead finger's travel since the last report; a finger that only
@@ -160,21 +161,31 @@ private func report(_ step: SlotStep, in size: CGSize, to onFinger: (Int, CGPoin
 }
 
 /// The PC the play screens send to: the Satellite glyph, its name in mono,
-/// a dot and the round trip.
+/// a dot and the round trip. Shrinks and truncates cleanly on narrow widths
+/// without forcing `.fixedSize()`.
 struct PlayPill: View {
     let state: PlayPillState
     let symbol: String
+    var height: CGFloat = DishSize.padRound
 
     var body: some View {
-        HStack(spacing: DishSpace.s4) {
+        HStack(spacing: DishSpace.s3) {
             Image(systemName: symbol).foregroundStyle(DishTheme.brandGlyph)
-            Text(state.pcName).font(DishFont.padLabel).foregroundStyle(DishTheme.onSurface)
+            Text(state.pcName)
+                .font(DishFont.padLabel)
+                .foregroundStyle(DishTheme.onSurface)
+                .truncationMode(.tail)
             StatusMarkView(mark: state.mark)
-            Text(state.detail).font(DishFont.monoDetail).foregroundStyle(state.detailColor)
+            Text(state.detail)
+                .font(DishFont.monoDetail)
+                .foregroundStyle(state.detailColor)
+                .truncationMode(.tail)
+                .layoutPriority(1)
         }
         .lineLimit(1)
-        .padding(.horizontal, DishSpace.s8)
-        .frame(height: DishSize.padRound)
+        .minimumScaleFactor(0.8)
+        .padding(.horizontal, DishSpace.s5)
+        .frame(minWidth: 0, minHeight: height, maxHeight: height)
         .background(Capsule().fill(DishTheme.surface))
         .overlay(Capsule().stroke(DishTheme.outline, lineWidth: DishSize.padStroke))
         .accessibilityElement(children: .combine)

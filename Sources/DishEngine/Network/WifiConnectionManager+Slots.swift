@@ -59,6 +59,8 @@ extension WifiConnectionManager {
             handleTerminalAuth(conn.id, loud: false)
             return
         }
+        let current = conn.slotId(at: descriptor.ctrlIdx).flatMap { conn.descriptor(for: $0) }
+        guard current == descriptor else { return }
         let landed = resp.controller.map(\.slotIsLive) ?? false
         if landed {
             conn.setLastAppliedEpoch(resp.epoch)

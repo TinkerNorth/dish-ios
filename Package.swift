@@ -16,6 +16,7 @@ let package = Package(
         // everything below; the lower modules are products too, so a future
         // extension or bench can link just the layer it needs.
         .library(name: "Dish", targets: ["Dish"]),
+        .library(name: "DishTokens", targets: ["DishTokens"]),
         .library(name: "DishEngine", targets: ["DishEngine"]),
         .library(name: "DishCore", targets: ["DishCore"]),
         .library(name: "DishKernel", targets: ["DishKernel"])
@@ -47,12 +48,18 @@ let package = Package(
             path: "Sources/DishEngine",
             swiftSettings: warningsAreErrors
         ),
+        // Generated Dish 1.0 design tokens (copied verbatim from dish-design).
+        .target(
+            name: "DishTokens",
+            path: "Sources/DishTokens",
+            swiftSettings: warningsAreErrors
+        ),
         // The SwiftUI projection: the scene, the shell, the pages, the theme
         // and the localized words. Its resources are the String Catalog and
         // the brand mark.
         .target(
             name: "Dish",
-            dependencies: ["DishEngine", "DishCore", "DishKernel"],
+            dependencies: ["DishEngine", "DishCore", "DishKernel", "DishTokens"],
             path: "Sources/Dish",
             resources: [.process("Resources")],
             swiftSettings: warningsAreErrors
@@ -79,7 +86,7 @@ let package = Package(
         ),
         .testTarget(
             name: "DishTests",
-            dependencies: ["Dish", "DishCore", "DishEngine"],
+            dependencies: ["Dish", "DishCore", "DishEngine", "DishTokens"],
             path: "Tests/DishTests",
             swiftSettings: warningsAreErrors
         ),

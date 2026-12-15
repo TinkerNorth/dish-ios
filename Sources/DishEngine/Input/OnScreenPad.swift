@@ -33,6 +33,8 @@ package final class OnScreenPad {
     private let feed: PadFeed
     /// Where the touches go: its own feed, or a pad's.
     private var touchFeed: PadFeed
+    /// Protocol 5 session-scoped pointer client (MSG_POINTER 0x0016, no slot).
+    private var sessionPointerClient: SatelliteClient?
     private let ticker: any Ticker
     private let sensor: any MotionSensor
     private let now: @MainActor () -> UInt64
@@ -61,9 +63,16 @@ package final class OnScreenPad {
         self.now = now
     }
 
-    /// Aim the touches at a slot's feed from now on.
+    /// Aim the touches at a slot's feed from now on (clears session pointer).
     package func aimTouch(at target: PadFeed) {
+        sessionPointerClient = nil
         touchFeed = target
+    }
+
+    /// Aim the mouse touches directly at a Protocol 5 session-scoped pointer
+    /// client (`MSG_POINTER 0x0016`), working with zero bound controllers.
+    package func aimSessionPointer(at client: SatelliteClient?) {
+        sessionPointerClient = client
     }
 
     /// Whether this iPhone has the motion sensors the Motion switch needs.
@@ -106,7 +115,7 @@ package final class OnScreenPad {
         if resentTouch == nil {
             resentTouch = .idle
         }
-        touchFeed.publishTouchpad(step.sample)
+        deliverTouch(step.sample)
     }
 
     /// A tap on the gamepad's touchpad: its click, pressed now and let go
@@ -177,7 +186,16 @@ package final class OnScreenPad {
         let current = surface.sample()
         resentTouch = current
         guard touchPacer.resendDue(changed: current != last, nowNs: nowNs) else { return }
-        touchFeed.publishTouchpad(current)
+        deliverTouch(current, nowNs: nowNs)
+    }
+
+    private func deliverTouch(_ sample: TouchpadSample, nowNs: UInt64? = nil) {
+        let stampNs = nowNs ?? now()
+        if let client = sessionPointerClient {
+            client.sendPointer(sample: sample, eventTimeMs: UInt32(truncatingIfNeeded: stampNs / 1_000_000))
+        } else {
+            touchFeed.publishTouchpad(sample, nowNs: stampNs)
+        }
     }
 
     private func read(_ reading: DeviceMotionReading) {

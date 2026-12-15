@@ -75,6 +75,27 @@ final class SetupMappersTests: XCTestCase {
         let added = AddedByAddressFact(id: "wifi:192.168.1.50:9876", reaching: true, failure: nil)
         let facts = FactsFixture.shell(addedByAddress: added)
         XCTAssertEqual(setupInputs(facts: facts).addedByAddress, "wifi:192.168.1.50:9876")
+
+        let moonlightFacts = ShellFacts(
+            controllers: [],
+            attachedPads: [],
+            paired: [],
+            found: [],
+            scanning: false,
+            session: nil,
+            localNetwork: .allowed,
+            preferences: FactsFixture.preferences,
+            now: FactsFixture.now,
+            setup: nil,
+            addedMoonlightByAddress: AddedMoonlightByAddressFact(
+                hostId: "moonlight:192.168.1.80",
+                address: "192.168.1.80",
+                connecting: false,
+                notAnswered: false,
+                completed: true
+            )
+        )
+        XCTAssertEqual(setupInputs(facts: moonlightFacts).addedByAddress, "moonlight:192.168.1.80")
     }
 
     // MARK: - The cover
@@ -112,9 +133,11 @@ final class SetupMappersTests: XCTestCase {
         XCTAssertEqual(setupStepState(welcome, inputs), .welcome(welcomeStepState()))
         let primer = SetupFixture.walk(.input, [.pickInput(.wired)], localNetwork: .unknown)
         XCTAssertEqual(setupStepState(primer, inputs), .localNetwork(localNetworkStepState()))
+        let bluetooth = SetupFixture.walk(.input, [.pickInput(.bluetooth)], localNetwork: .unknown)
+        XCTAssertEqual(setupStepState(bluetooth, inputs), .bluetoothPairing(bluetoothPairingStepState(inputs)))
         let pick = SetupFixture.walk(.input, [.pickInput(.wired)], localNetwork: .allowed)
         XCTAssertEqual(setupStepState(pick, inputs), .pickPC(pickPCStepState(inputs)))
-        let review = SetupFixture.walk(.input, [.pickInput(.wired), .pickDestination(.byAddress)], localNetwork: .allowed)
+        let review = SetupFixture.walk(.input, [.pickInput(.wired), .pickDestination(.satellite(id: "office"))], localNetwork: .allowed)
         XCTAssertEqual(setupStepState(review, inputs), .review(reviewStepState(review.draft, inputs)))
     }
 
@@ -173,7 +196,7 @@ final class SetupMappersTests: XCTestCase {
     }
 
     func testReviewCountsThreeOfThree() {
-        let review = SetupFixture.walk(.input, [.pickInput(.wired), .pickDestination(.byAddress)])
+        let review = SetupFixture.walk(.input, [.pickInput(.wired), .pickDestination(.satellite(id: "office"))])
         XCTAssertEqual(setupChromeState(review).subtitle, "Binding · 3 of 3")
     }
 
@@ -263,6 +286,24 @@ final class SetupMappersTests: XCTestCase {
         ])
     }
 
+    func testBluetoothPairingStepGuidesUserAndListsAttachedBluetoothPadsOnly() {
+        let empty = bluetoothPairingStepState(SetupFixture.inputs())
+        XCTAssertEqual(empty.title, "Bluetooth controller")
+        XCTAssertEqual(empty.body, "Pair your controller in Settings › Bluetooth, then return here.")
+        XCTAssertEqual(empty.waitingTitle, "Waiting for a Bluetooth controller…")
+        XCTAssertEqual(empty.openSettingsTitle, "Open Settings")
+        XCTAssertNil(empty.found)
+
+        let withPads = bluetoothPairingStepState(SetupFixture.inputs(pads: [SetupFixture.dualSense, SetupFixture.xbox]))
+        XCTAssertEqual(withPads.found?.title, "Found on this iPhone")
+        XCTAssertEqual(withPads.found?.pads.map(\.id), ["pad-2"], "only Bluetooth pads appear in Bluetooth guidance step")
+
+        let walk = SetupFixture.walk(.input, [.pickInput(.bluetooth)], localNetwork: .allowed)
+        let chrome = setupChromeState(walk)
+        XCTAssertEqual(chrome.subtitle, "Input · 1 of 3")
+        XCTAssertTrue(chrome.showsBack)
+    }
+
     // MARK: - The Local Network primer
 
     func testThePrimerExplainsTheQuestionBeforeIOSAsks() {
@@ -281,6 +322,6 @@ final class SetupMappersTests: XCTestCase {
         XCTAssertEqual(state.thisIPhone, "This iPhone")
         XCTAssertEqual(state.yourPC, "Your PC")
         XCTAssertEqual(state.primary, "Continue")
-        XCTAssertEqual(state.byAddress, "Add my PC by address instead")
+        XCTAssertEqual(state.byAddress, "Custom connection")
     }
 }

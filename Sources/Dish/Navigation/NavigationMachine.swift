@@ -7,6 +7,7 @@ import Foundation
 
 /// A tab: the root of its own navigation stack.
 enum Tab: CaseIterable, Hashable {
+    case home
     case controllers
     case connections
     case settings
@@ -24,12 +25,10 @@ enum Page: Hashable {
     case help
     /// Settings › About › Open source licenses.
     case licenses
-    /// Support Dish: the Controllers tab's heart, and Settings › About.
+    /// Support Dish: Settings › About and Support Dish.
     case support
-    /// Settings › Setup & help › Diagnostics.
+    /// Settings › Diagnostics and support › Diagnostics.
     case diagnostics
-    /// Connections › Moonlight hosts.
-    case moonlightHosts
     /// Controllers › a controller › Dead zones, by its slot id.
     case deadZones(id: String)
     /// Diagnostics › Report a problem, or Ask a question: one screen.
@@ -107,6 +106,8 @@ enum NavigationEvent: Equatable {
     case openSheet(Sheet)
     /// The sheet's Cancel, or a swipe down.
     case closeSheet
+    /// Custom connection completed without needing a PIN sheet: closes `.addByAddress`.
+    case addByAddressCompleted
     /// The model's pairing card opened on a satellite, or closed: the pair
     /// sheet follows it.
     case pairingChanged(serverId: String?)
@@ -128,12 +129,14 @@ enum NavigationEffect: Equatable {
     case beginPairing(serverId: String)
     /// The model closes its card: no poll and no typed PIN outlive the sheet.
     case cancelPairing(serverId: String)
+    /// The model stops an in-flight Custom connection probe when the sheet closes.
+    case cancelCustomConnection
     /// The model reaches for the PC.
     case connect(id: String)
 }
 
 struct NavigationState: Equatable {
-    var tab = Tab.controllers
+    var tab = Tab.home
     var paths: [Tab: [Page]] = [:]
     var cover: Cover?
     var sheet: Sheet?
@@ -178,8 +181,28 @@ func reduceNavigation(_ state: NavigationState, _ event: NavigationEvent) -> Nav
     case .coverDismissed: coverLowered(state)
     case let .openSheet(sheet): sheetOpened(state, sheet)
     case .closeSheet: sheetDropped(state)
+    case .addByAddressCompleted: addByAddressDismissed(state)
     case let .pairingChanged(serverId): pairingChanged(state, serverId)
     case let .connectTo(id): connectedTo(state, id)
+    }
+}
+
+/// True when `event` would unwind, pop, or replace a dirty `ControllerPage` draft (`N-14`).
+func shouldBlockNavigation(from state: NavigationState, guardedControllerId: String?, event: NavigationEvent) -> Bool {
+    guard let id = guardedControllerId else { return false }
+    let route = Page.controller(id: id)
+    switch event {
+    case let .select(tab):
+        return state.tab == tab && state.path(of: tab).contains(route)
+    case let .show(page, tab):
+        return state.opened(in: tab) == route && page != route
+    case let .pathChanged(tab, path):
+        return state.path(of: tab).contains(route) && !path.contains(route)
+    case .pop:
+        return state.path(of: state.tab).last == route
+    case .push, .openSetup, .setupEnded, .openPlay, .closePlay, .dim, .wake,
+         .coverDismissed, .openSheet, .closeSheet, .addByAddressCompleted, .pairingChanged, .connectTo:
+        return false
     }
 }
 
@@ -196,10 +219,10 @@ func sheetHost(_ state: NavigationState) -> SheetHost? {
 /// screens turn the window, and the cover's own slide fighting that turn is
 /// what the store leaves out.
 func playCoverMoves(from before: Cover?, to after: Cover?) -> Bool {
-    isPlay(before) != isPlay(after)
+    isPlayCover(before) != isPlayCover(after)
 }
 
-private func isPlay(_ cover: Cover?) -> Bool {
+func isPlayCover(_ cover: Cover?) -> Bool {
     switch cover {
     case .play: true
     case .setup, nil: false
@@ -296,14 +319,14 @@ private func ended(_ cover: Cover?, by next: Cover) -> [NavigationEffect] {
     }
 }
 
-/// Both roads out of setup land on Controllers and complete the welcome, or
+/// Both roads out of setup land on Home and complete the welcome, or
 /// it would rise again on the next launch; a sheet over the cover goes too.
 private func setupLeft(_ state: NavigationState, _ ending: SetupEnding) -> NavigationStep {
     guard case .setup = state.cover else { return NavigationStep(state: state, effects: []) }
     let lowered = sheetDropped(state)
     var next = lowered.state
     next.cover = nil
-    next.tab = .controllers
+    next.tab = .home
     switch ending {
     case .bound, .skipped: return NavigationStep(state: next, effects: lowered.effects + [.endSetup, .markWelcomeComplete])
     }
@@ -358,10 +381,19 @@ private func sheetDropped(_ state: NavigationState) -> NavigationStep {
     return NavigationStep(state: next, effects: cancelled(state.sheet))
 }
 
+/// Custom connection succeeded for an already-paired host; drops `.addByAddress` without disturbing any other sheet.
+private func addByAddressDismissed(_ state: NavigationState) -> NavigationStep {
+    guard state.sheet == .addByAddress else { return NavigationStep(state: state, effects: []) }
+    var next = state
+    next.sheet = nil
+    return NavigationStep(state: next, effects: [])
+}
+
 private func cancelled(_ sheet: Sheet?) -> [NavigationEffect] {
     switch sheet {
     case let .pair(serverId): [.cancelPairing(serverId: serverId)]
-    case .addByAddress, .lightningAdapter, nil: []
+    case .addByAddress: [.cancelCustomConnection]
+    case .lightningAdapter, nil: []
     }
 }
 

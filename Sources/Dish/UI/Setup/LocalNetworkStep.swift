@@ -39,7 +39,6 @@ struct LocalNetworkStep: View {
     }
 
     private func addByAddress() {
-        model.pickSetupDestination(.byAddress)
         navigation.send(.openSheet(.addByAddress))
     }
 }

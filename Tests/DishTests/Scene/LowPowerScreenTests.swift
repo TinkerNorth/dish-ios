@@ -21,4 +21,12 @@ final class LowPowerScreenTests: XCTestCase {
     func testTheFloorIsAndroids() {
         XCTAssertEqual(dimmedBrightness, 0.01)
     }
+
+    func testNonWakeTouchesDebounceBelowHalfSecondWhileDimmedWakesAtOnce() {
+        XCTAssertEqual(TouchWatcher.debounceInterval, 0.5, accuracy: 0.001)
+        XCTAssertTrue(shouldEmitTouchReset(now: 10.0, last: -.infinity, bypass: false))
+        XCTAssertFalse(shouldEmitTouchReset(now: 10.2, last: 10.0, bypass: false))
+        XCTAssertTrue(shouldEmitTouchReset(now: 10.5, last: 10.0, bypass: false))
+        XCTAssertTrue(shouldEmitTouchReset(now: 10.05, last: 10.0, bypass: true))
+    }
 }

@@ -6,17 +6,46 @@ import Foundation
 
 extension WifiConnectionManager {
 
+    /// Opaque handle to cancel an active continuous discovery browser.
+    package struct ContinuousDiscoveryHandle {
+        package let cancel: @Sendable () -> Void
+
+        package init(cancel: @escaping @Sendable () -> Void) {
+            self.cancel = cancel
+        }
+    }
+
     /// The LAN as one call: the Bonjour browse for `_satellite._udp`, which
     /// also says whether iOS held it on the Local Network policy. dish-mac's
     /// legacy beacon needs the multicast entitlement here (Tests/PARITY.md).
     /// The app runs the live path; tests script a LAN.
     package struct DiscoveryPaths {
         let scan: @Sendable () async -> ScanResult
+        let startContinuous: (@Sendable (@escaping @MainActor @Sendable ([DiscoveredServer], Bool) -> Void) -> ContinuousDiscoveryHandle)?
 
-        package static let live = DiscoveryPaths {
-            let mdns = await MdnsBrowser.discover()
-            return ScanResult(mdns: mdns.found, localNetworkDenied: mdns.localNetworkDenied)
+        package init(
+            scan: @escaping @Sendable () async -> ScanResult,
+            startContinuous: (@Sendable (@escaping @MainActor @Sendable ([DiscoveredServer], Bool) -> Void) -> ContinuousDiscoveryHandle)? =
+                nil
+        ) {
+            self.scan = scan
+            self.startContinuous = startContinuous
         }
+
+        package static let live = DiscoveryPaths(
+            scan: {
+                let mdns = await MdnsBrowser.discover()
+                return ScanResult(mdns: mdns.found, localNetworkDenied: mdns.localNetworkDenied)
+            },
+            startContinuous: { onUpdate in
+                let browse = MdnsBrowser.startContinuous { update in
+                    Task { @MainActor in
+                        onUpdate(update.found, update.localNetworkDenied)
+                    }
+                }
+                return ContinuousDiscoveryHandle(cancel: browse.cancel)
+            }
+        )
     }
 
     /// Who asked for a scan. Only the user's own scan says it heard nothing;
@@ -53,9 +82,58 @@ extension WifiConnectionManager {
         }
     }
 
+    /// Starts continuous foreground Bonjour browsing for Satellites when supported by `discovery`.
+    func startContinuousDiscovery() {
+        guard !isContinuousDiscoveryActive, let start = discovery.startContinuous else { return }
+        markContinuousActive()
+        beginContinuousBrowse(using: start)
+    }
+
+    /// Cancels continuous foreground Bonjour browsing immediately.
+    func stopContinuousDiscovery() {
+        continuousGeneration += 1
+        continuousHandle?.cancel()
+        continuousHandle = nil
+        clearContinuousStateIfActive()
+    }
+
+    /// Restarts continuous browsing without dropping `isContinuousDiscoveryActive`
+    /// so explicit `Scan again` / `Rescan` forces fresh mDNS queries without flicker.
+    func restartContinuousDiscoveryIfActive() {
+        guard isContinuousDiscoveryActive, let start = discovery.startContinuous else { return }
+        continuousGeneration += 1
+        continuousHandle?.cancel()
+        beginContinuousBrowse(using: start)
+    }
+
+    private func beginContinuousBrowse(
+        using start: @Sendable (@escaping @MainActor @Sendable ([DiscoveredServer], Bool) -> Void) -> ContinuousDiscoveryHandle
+    ) {
+        let generation = continuousGeneration
+        continuousHandle = start { [weak self] servers, denied in
+            self?.adoptContinuousUpdate(servers, localNetworkDenied: denied, generation: generation)
+        }
+    }
+
+    private func adoptContinuousUpdate(_ servers: [DiscoveredServer], localNetworkDenied denied: Bool, generation: Int) {
+        guard generation == continuousGeneration, isContinuousDiscoveryActive else { return }
+        let merged = mergeDiscovered(servers)
+        applyDiscoveredDiff(merged, localNetworkDenied: denied)
+        store.refreshFromDiscovery(merged)
+        refreshRemembered()
+        rehomeIdleConnections(to: merged)
+        if denied {
+            stopContinuousDiscovery()
+            onLocalNetworkDenied?()
+        }
+    }
+
     /// Run the discovery path and adopt what it heard. One scan at a time;
     /// `finished` runs on the main actor once the scan is adopted.
     func startDiscovery(trigger: ScanTrigger = .user, finished: (@MainActor () -> Void)? = nil) {
+        if isContinuousDiscoveryActive {
+            restartContinuousDiscoveryIfActive()
+        }
         guard markScanStarted() else { return }
         let paths = discovery
         Task { [weak self] in
@@ -74,6 +152,10 @@ extension WifiConnectionManager {
         store.refreshFromDiscovery(merged)
         refreshRemembered()
         rehomeIdleConnections(to: merged)
+        if scan.localNetworkDenied {
+            stopContinuousDiscovery()
+            onLocalNetworkDenied?()
+        }
         if trigger == .user, let failure = scan.failure {
             emit(.scanFailed(failure))
         }
@@ -87,12 +169,36 @@ extension WifiConnectionManager {
     }
 }
 
-/// One row per stable id, tagged as heard over Bonjour, by name.
+struct SatelliteDiffKey: Equatable {
+    let id: String
+    let name: String
+    let ip: String
+    let udpPort: Int
+    let pairPort: Int
+    let httpPort: Int
+    let machineId: String
+}
+
+func satelliteDiffKeys(_ servers: [DiscoveredServer]) -> [SatelliteDiffKey] {
+    servers.map {
+        SatelliteDiffKey(
+            id: $0.id,
+            name: $0.name,
+            ip: $0.ip,
+            udpPort: $0.udpPort,
+            pairPort: $0.pairPort,
+            httpPort: $0.httpPort,
+            machineId: $0.machineId
+        )
+    }
+}
+
+/// One row per stable id, tagged as heard over Bonjour, sorted deterministically.
 func mergeDiscovered(_ mdns: [DiscoveredServer]) -> [DiscoveredServer] {
     var byId: [String: DiscoveredServer] = [:]
     for var server in mdns {
         server.source = .mdns
         byId[server.id] = server
     }
-    return byId.values.sorted { $0.name < $1.name }
+    return byId.values.sorted { ($0.name, $0.ip, $0.udpPort, $0.id) < ($1.name, $1.ip, $1.udpPort, $1.id) }
 }

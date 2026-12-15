@@ -12,13 +12,15 @@ say, how it looks, is a `#Preview` per state.
 ## The shell
 
 [`ShellView`](../Sources/Dish/UI/Shell/ShellView.swift) is the scene's one
-content: a `TabView` of three `SwiftUI.Tab`s in the `sidebarAdaptable` style,
-each its own `NavigationStack`, with the session accessory under the tab bar
-and the covers over all of it. There is one window and no second scene. The
-tab bar, the toolbars, the sidebar and the glass are iOS 26's own and are not
-restyled. On an iPhone every screen is portrait but the play cover, which is
-landscape; on an iPad every screen, the play cover included, follows the
-device ("On an iPad" below).
+content: a `TabView` of four `SwiftUI.Tab`s (`Home`, `Controllers`,
+`Connections`, `Settings`) in the `sidebarAdaptable` style, each its own
+`NavigationStack` (or 2D-gated `NavigationSplitView` on Controllers and
+Connections), with the multi-PC session accessory under the tab bar, a
+non-colliding top notification toast overlay, and the covers over all of it.
+There is one window and no second scene. The tab bar, the toolbars, the
+sidebar and the glass are iOS 26's own and are not restyled. Both iPhone and
+iPad rotate freely across every screen (`allButUpsideDown` on iPhone, `all` on
+iPad; D-80).
 
 Navigation is data.
 [`NavigationMachine.swift`](../Sources/Dish/Navigation/NavigationMachine.swift)
@@ -60,66 +62,93 @@ when the store is built) the store starts with the setup cover up and the walk
 started, so the tabs never flash; a later launch starts on Controllers with no
 cover.
 
-The three tabs, in tab-bar order: **Controllers** (`gamecontroller`),
-**Connections** (the antenna stand-in for the Satellite glyph) and **Settings**
-(`gearshape`). The pushed pages are **Name on your PC** (`Page.deviceName`,
-pushed from Settings), a **controller's page** (`Page.controller(id:)`,
-pushed from a Controllers row), a **PC's page** (`Page.pcDetail(id:)`, pushed
-from a paired Connections row), **Help & FAQ** (`Page.help`, from Settings ›
-Setup & help), **Open source licenses** (`Page.licenses`, from Settings ›
-About), **Support Dish** (`Page.support`, from the heart on the
-Controllers toolbar and from Settings › About), **Diagnostics**
-(`Page.diagnostics`, from Settings › Setup & help), **Controller tests**
-(`Page.bench(id:)`, from a controller's card on Diagnostics) and **Dead zones**
+The four tabs, in tab-bar order: **Home** (`house`), **Controllers**
+(`gamecontroller`), **Connections** (the antenna stand-in for the Satellite
+glyph) and **Settings** (`gearshape`). The pushed pages are **Name on your PC**
+(`Page.deviceName`, pushed from Settings), a unified **controller's page**
+(`Page.controller(id:)`, pushed from a Controller card or Bind action, unifying
+controller details, binding draft, and switches per D-82), a **PC's
+page** (`Page.pcDetail(id:)`, pushed from a paired PC card), **Moonlight
+hosts** (`Page.moonlightHosts`, from Connections), **Help & FAQ** (`Page.help`,
+from Settings › Setup & help), **Open source licenses** (`Page.licenses`, from
+Settings › About and Support Dish), **Support Dish** (`Page.support`, LAST in
+Settings › About and Support Dish), **Diagnostics** (`Page.diagnostics`, from
+Settings › Diagnostics and support), **Report a problem / Ask a question**
+(`Page.report(_:)`, from Diagnostics), **Controller tests** (`Page.bench(id:)`,
+from a controller's card on Diagnostics) and **Dead zones**
 (`Page.deadZones(id:)`, from a controller's page). `NavigationCoverageTests` keeps the map whole.
 
-### On an iPad
+### 2D adaptive layout (`WidthClass × HeightClass`, D-80)
 
-The app runs on the iPhone and the iPad (`TARGETED_DEVICE_FAMILY` 1,2). The
-iPad shows the same shell, laid out from two facts the scene reads once and
-hands down, never read in a view (V13):
+The app runs on the iPhone and the iPad (`TARGETED_DEVICE_FAMILY` 1,2),
+evaluating layout continuously across both axes from two facts the scene reads
+once and hands down, never read in a view (V13):
 
 - **The device**, `DeviceIdiom`, read by `DishScene` from
   `UIDevice.current.userInterfaceIdiom` through `deviceIdiom(_:)`, for the
-  orientation lock alone. `screenOrientation(for:idiom:)` keeps an iPhone
-  upright but for play, and lets an iPad turn every way on every screen:
-  iPadOS 26 turns the window of an app that shares the screen with the
-  device, whatever the app's mask says, and refuses it a programmatic turn
-  (`UISceneErrorDomain` 101). `UIRequiresFullScreen`, deprecated in iPadOS
-  26, would only letterbox a landscape window on an upright screen, so it is
-  not used.
-- **The window**, `WindowFacts` (`\.windowFacts`): SwiftUI's size class
-  across and down, and whether the window is on its side, read by
-  `WindowReader` (`Sources/Dish/Scene/WindowReader.swift`), the modifier the
-  scene puts at the window's root.
+  orientation mask alone. `screenOrientation(for:idiom:)` unlocks iPhone
+  landscape across every screen (`.allButUpsideDown`) and lets an iPad turn
+  all four ways (`.any`). `DishScene` sets `OrientationLock`'s mask from
+  `UIDevice.current.userInterfaceIdiom` on init (and `OrientationLock` falls
+  back to the window's trait idiom or `.allButUpsideDown` before attach);
+  `DishScene` refreshes supported orientations before any geometry update and
+  skips `requestGeometryUpdate` on iPad.
+- **The window**, `WindowFacts` (`\.windowFacts`): SwiftUI's horizontal and
+  vertical size classes, orientation shape, measured size, safe-area insets,
+  and D-80 `WidthClass` (`compact < 600`, `medium 600–839`, `expanded 840–1199`,
+  `large 1200–1599`, `xlarge >= 1600`) × `HeightClass` (`compact < 480` or
+  `verticalSizeClass == .compact`, `medium 480–899`, `expanded >= 900`), read
+  by `WindowReader` (`Sources/Dish/Scene/WindowReader.swift`).
 
-What changes with them:
+What adapts with them (D-80 Laws 1 to 5):
 
-- **The tabs** are `sidebarAdaptable`: on an iPad they are a bar along the
-  top that opens into a sidebar of the three tabs ("Toggle sidebar"); on an
-  iPhone, the tab bar. The session accessory stays, along the bottom.
-- **Controllers and Connections** split on a regular width
-  (`tabLayout(_:width:)`): a `NavigationSplitView` in the balanced style,
-  the tab's page as the list, and beside it the page the list opened, in a
-  `NavigationStack` of its own for what that page pushes. The list selects
-  (`List(selection:)` over `navigation.listSelection(of:)`, the first page of
-  the tab's path); a selected row sends `show`, and the column's own pops
-  stop at the opened page (`navigation.detailPath(of:)`). A row is selected
-  rather than pushed and draws no chevron (`rowOpening(_:layout:)`); its
-  Open, Pair and Connect buttons stay buttons. Before anything is opened
-  the column invites a pick ("Pick a controller", "Pick a PC"), or stays
-  blank while the list has nothing to open (`tabDetailState`). Settings, and
-  every tab on a compact width (an iPad's narrow windows), keep their stack.
-- **The setup cover** stands in a readable column `DishSize.setupColumn`
-  wide on a regular width (`setupCoverState(facts:width:)`).
-- **The play cover** fills the window on its side, the gamepad at the iPad's
-  measures (`PadMetrics.regular`) where both size classes are regular; an
-  iPhone Pro Max on its side is regular across but compact down and keeps
-  the phone's. Upright, the gamepad keeps its landscape arrangement at the
-  phone's measures in a band `DishSize.padUprightHeight` tall along the
-  bottom, where the hands hold the iPad (`padLayout(_:)`). The touchpad and
-  the mouse fill the window either way.
-- **The sheets** are iPadOS's form sheets; the dim lies over whatever is on screen.
+- **The tabs** are `sidebarAdaptable`: on an iPad they adapt into a sidebar of
+  the four tabs; on an iPhone, the bottom tab bar. Notification toasts float
+  at the top safe area (`.overlay(alignment: .top)`, capped at `sheetMaxWidth`
+  `560 pt`) so they never collide with the Tab Bar or `SessionBar`.
+- **Strict 2D two-pane gate (`tabLayout(_:window:)`):** `Controllers` and
+  `Connections` split into `NavigationSplitView` master-detail strictly when
+  **both** `window.width == .regular` **and** `!window.isCompactHeight`.
+  Landscape phones (including iPhone Pro Max at `932 × 430`) and short split
+  views (`< 480 pt` height) stay single-pane push stacks, eliminating split
+  teardown and cramped two-pane layouts.
+- **Content-Space Grid Law on Home (`HomePage`):** Home measures its actual
+  inner `ScrollView` width via `onGeometryChange` and activates an explicit
+  2-column `LazyVGrid([.flexible(), .flexible()])` strictly when
+  `availableCanvasWidth >= 2 * cardMinWidth + cardGap` (`668 pt`), never
+  spawning a dead 3rd column on iPad 11"/13" and dropping cleanly to 1 column
+  when an open iPad sidebar leaves `< 668 pt`. Multi-column grids cap at
+  `DishSize.contentMaxGrid` (`1440 pt`) and use `DishSpace.pageMedium`
+  (`24 pt`) on medium+ widths (`16 pt` inside split sidebars).
+- **`CompactHeight (< 480 pt)` chrome budget:** all four root tabs switch to
+  `.navigationBarTitleDisplayMode(.inline)`, `SessionBar` defaults immediately
+  to its compact single-row inline form and resets `multiExpanded = false`,
+  expanded multi-PC session lists scroll inside a height-capped `ScrollView`
+  (`110 pt` compact / `240 pt` standard), `PairSheet` switches to a side-by-side
+  2-column (`Path A | Path B`) layout above the landscape keyboard (when
+  `widthClass >= .medium`), and `DimCover` switches to a compact side-by-side
+  clock + card arrangement (`maxWidth: 440 pt`).
+- **Reading widths and keyboard-safe sheets:** single-column reading and form
+  screens (Controller detail and binding, PC detail, Settings, Diagnostics,
+  Help, Report, Licenses, Support, Bench, Dead zones, Device name, Moonlight
+  hosts) cap at `DishSize.contentMaxReading` (`680 pt`) centered on iPad;
+  Setup caps at `DishSize.setupColumn` (`600 pt`); modal sheets cap at
+  `DishSize.sheetMaxWidth` (`560 pt`), dismiss keyboards interactively
+  (`.scrollDismissesKeyboard(.interactively)`), provide a keyboard `Done`
+  toolbar button for `.numberPad` and multiline inputs, and keep `Connect` in
+  `AddByAddressSheet`'s `.confirmationAction` toolbar item.
+- **Responsive play surfaces (`PlayCover`, `GamepadCover`, `MouseCover`,
+  `PadArrangeView`):** `PlayCover` measures its real inner safe-area `CGSize`
+  via `onGeometryChange` and scales every gamepad control via `PadLayoutMath`
+  (`DishCore`) for zero overflow and zero overlap across every phone, tablet,
+  and Split View viewport, switching to the stacked **upright** layout whenever
+  `width < height || width < 560` (bottom-banded at `padUprightHeight` on tall
+  upright tablets). `PadArrangeView` is hoisted above the upright band, places
+  `.onFingers` before `.position` with touch-began baseline offsets, mirrors
+  right shoulder/trigger `offsetX`, wires L3/R3 click-sticks independently, and
+  persists arrangements keyed by `(skin, orientation)`. `MouseCover` uses a
+  proportional column (`min(180, width * 0.34)`) in landscape and stacks below
+  `MovePad` when `width < height || width < 480`.
 
 ### The session accessory
 
@@ -149,10 +178,8 @@ is the live satellite carrying the most pads (`AppModel+Session.swift`).
   the reason reaches every tab. While the low-power
   countdown runs its last five seconds, the streaming line reads "Low
   power in 5 s" instead, on the full bar and the inline one.
-- **Inline**, while the tab bar is minimized (`.tabBarMinimizeBehavior(.onScrollDown)`):
-  `SessionBar` reads `tabViewBottomAccessoryPlacement` and draws the short line
-  alone, "3 pads · 4 ms", the warning alone, or the spinner beside
-  "Connecting…".
+- **Inline**, while the tab bar is minimized (`.tabBarMinimizeBehavior(.onScrollDown)`) or in compact height (`window.isCompactHeight`):
+  `SessionBar` reads `tabViewBottomAccessoryPlacement` and renders `SessionBarInline`: a tappable `44 pt` status pill (`inlineStatusPill`, opening `SessionControlsSheet`) paired via `ViewThatFits` with compact `44 pt` round quick actions (`Open mouse` / `Dim` when streaming, `Reconnect` when stopped/failed, or spinner while connecting; zero mic chip per D-66, D-82).
 - A Reconnect whose closure is nil is left out. Dim sends `navigation.send(.dim)`;
   Reconnect calls `model.reconnect`, which
   closes the faltering session and opens it again. TipKit's dim hint points
@@ -176,10 +203,10 @@ the `Cover` case and `NavigationCoverageTests` requires a
   slide (`playCoverMoves(from:to:)`, which the store applies in a
   transaction with animations disabled), so the window's turn to landscape
   and back is the one motion; a play screen replacing another keeps the
-  cover up. On an iPhone the scene locks the window to
-  landscape while it is up (`screenOrientation(for:idiom:)`, the
-  `OrientationLock` app delegate) and to portrait otherwise; an iPad's
-  window follows the device ("On an iPad"). It is dark, hides the status bar and the
+  cover up. On an iPhone the scene allows all orientations except upside down
+  (`.allButUpsideDown`, `screenOrientation(for:idiom:)`, the `OrientationLock`
+  app delegate) across both the shell and Play; an iPad's window turns all four
+  ways (`.any`). It is dark, hides the status bar and the
   system's overlays and defers the system's edge gestures. The gamepad, the
   touchpad and the mouse are drawn from `playCoverState`; each control is a
   kit component over the kit's finger surface (`Fingers.swift`: a view of
@@ -304,9 +331,10 @@ body (`AppDependencyManager.shared`, a host singleton read only here).
 
 ## Pages
 
-A page is `Sources/Dish/UI/Pages/<Name>Page.swift`, with its rows or sections
-as further `View` types in the same folder (`ControllersRows.swift`,
-`ConnectionsRows.swift`, `SettingsSections.swift`). A page that is a tab root
+A page is `Sources/Dish/UI/Pages/<Name>Page.swift`, with its sections as
+further `View` types in the same folder (`ControllerSections.swift`,
+`SettingsSections.swift`). Fluid cards (`ControllerCardView`, `PcCardView`,
+`SlotMeterView`) live in `Sources/Dish/UI/Kit/`. A page that is a tab root
 is a thin view that reads the model's fact slices (`controllersFacts`,
 `connectionsFacts`, `sessionFacts`, ...), builds its state with its mapper
 and hands it to a `<Name>PageBody` that draws the state, so a preview can draw
@@ -338,17 +366,15 @@ Today's pages and their mappers:
 
 | Page | View state | Mapper | What it draws |
 |---|---|---|---|
-| `SettingsPage` | `SettingsPageState` | `settingsPageState(preferences:forwarding:steamBluetooth:appVersion:words:)` | THIS IPHONE (Name on your PC, pushing `deviceName`), WHILE STREAMING (Keep screen on, Dim screen after), FORWARDED FEATURES (the global switches: Motion, Rumble and Touchpad as `Toggle`s through `setMotionForwarded`, `setRumbleForwarded` and `setTouchpadForwarded`, and the Light bar as a `Picker` of Follow game and Off through `setLightbarMode`, each with its line under it, over every controller's own switches), STEAM CONTROLLERS (Read over Bluetooth as a `Toggle` through `setSteamControllersOverBluetooth`, off on a fresh install, with the line under it that says where they stand, `SteamBluetoothLine`: unused while off, waiting for Bluetooth, reading the paired ones, and in the warning colour Bluetooth turned off, not allowed with where to allow it, restricted, and no Bluetooth LE; the footer says why Dish reads them itself and that turning it on asks for Bluetooth), SETUP & HELP (Setup guide, sending `openSetup(.guide)`; Help & FAQ and Diagnostics, each pushing its page), APPEARANCE (System, Light, Dark) and ABOUT (Support Dish with the heart, the version, Website, Source code and Privacy policy through `openURL`, and Open source licenses). |
-| `DiagnosticsPage` | `DiagnosticsPageState` | `diagnosticsPageState(facts:appVersion:locale:timeZone:words:)` | DISH (the app version, the protocol this build speaks, the Local Network status), CONNECTIONS (a card per paired or pooled PC: its address and link tier, and while a session is up its protocol, epoch and controller bitmap against what was applied, the virtual-controller backend, the round trips, the missed heartbeats and the counters: sent, received, dropped and the replay guard), CONTROLLERS (a card per controller with its health as the dot and chip: its link, report and motion rates, type, battery, binding and its side of the wire; under each card of a controller Dish can read, Test this controller, which pushes `Page.bench(id:)`), LOCK STATISTICS only in a `LOCK_STATS` build, and EVENTS (the flight recorder's newest thirty lines, newest first). Copy hands the whole transcript to the pasteboard through the model (`copyToPasteboard`), Share to a `ShareLink`; `onAppear` sends `pageAppeared(.diagnostics)`, which starts the source's 1 Hz tick, and `onDisappear` stops it. |
-| `ControllersPage` | `ControllersPageState` (`rows`: the pads iOS sees, then the on-screen controller, which is always listed) | `controllersPageState(controllers:apply:paired:words:)` | A list of controller rows (glyph tile, name, the destination line with a dot and the link word, battery) over a separate "Add a controller" button with its hint, which sends `openSetup(.addController)`; while no pad is listed, the Lightning adapter note (`adapter`) sits above the same button. A row pushes its controller's page; a pad Dish cannot read says "Not supported" and opens nothing. The bind in flight or failed for a pad (`ShellFacts.apply`) speaks on its row in place of the destination ("Applying binding…", or why it failed, in the error colour), which is where setup's Bind lands (B6). A long press offers the row's actions and a swipe the quickest of them (`ControllerRowState.actions`, "Row actions" below): Open for the on-screen controller, Unbind for a bound controller, or Bind to with each paired PC for an unbound one. The heart on the toolbar (`DishTheme.pulse`) pushes Support Dish; TipKit's hints point at the heart, once a controller is listed, and at Add a controller (`ControllersHints`). |
-| `ConnectionsPage` | `ConnectionsPageState` (`title`, `add`, `ConnectionsContent`: `denied`, `empty`, `list`) | `connectionsPageState(facts:settingsURL:words:)`, over `ConnectionsFacts` | PAIRED rows at every step of their link (`ConnectionState`: online with the latency and the bound controllers; unsteady, "Stopped responding · 2 controllers" in the error colour with Reconnect; connecting, "Connecting…" with the spinner for its mark (`StatusMark.busy`) and no button; offline with when the PC was seen and Connect; needs pairing with Pair), and, over the state, why the person's last attempt on the PC failed (`ConnectionFact.notice`, `connectionFailureText`) in the error colour with Connect or Pair to try again; each pushing the PC's page; FOUND ON <Wi-Fi> rows, each with Pair, or "Connecting…" while a typed PC is being reached for, and "Searching" in the header while a scan runs; the Moonlight hosts row (not tappable yet) and a footnote; the empty state; and, when Local Network is denied, "Dish can't see your network" with Open Settings through the scene's `settingsURL`. The plus on the toolbar opens Add a PC by address. `onAppear` sends `pageAppeared(.connections)`, which runs the clock and one scan. A PC that never advertised a name is known by its address (`connectionTitle`). A long press offers a row's actions and a swipe the quickest of them (`ConnectionRowState.actions`): a paired PC's Connect, Reconnect, Cancel (which stops the reach, `disconnect`) or Disconnect as its link stands, Re-pair and Forget This PC, which asks first in the PC page's words (`ConnectionRowState.forget`), and a found PC's Pair. A pull on any state of the page, the empty ones included, looks again (`refreshConnections`) and lets go once the scan is in. |
-| `DiagnosticsPage` | `DiagnosticsPageState` | `diagnosticsPageState(facts:appVersion:locale:timeZone:words:)` | DISH (the app version, the protocol this build speaks, the Local Network status), CONNECTIONS (a card per paired or pooled PC: its address and link tier; a Moonlight host's card reads its session's phase, its name and versions, the running app, the control round trip and a line per pad it holds; and while a satellite session is up its protocol, epoch and controller bitmap against what was applied, the virtual-controller backend, the round trips, the missed heartbeats and the counters: sent, received, dropped and the replay guard), CONTROLLERS (a card per controller with its health as the dot and chip: its link, report and motion rates, type, battery, binding and its side of the wire; under each card of a controller Dish can read, Test this controller, which pushes `Page.bench(id:)`), LOCK STATISTICS only in a `LOCK_STATS` build, and EVENTS (the flight recorder's newest thirty lines, newest first). Copy hands the whole transcript to the pasteboard through the model (`copyToPasteboard`), Share to a `ShareLink`; `onAppear` sends `pageAppeared(.diagnostics)`, which starts the source's 1 Hz tick, and `onDisappear` stops it. |
-| `ControllersPage` | `ControllersPageState` (`rows`, the on-screen controller always among them; `adapter`, the Lightning note while no pad is listed) | `controllersPageState(controllers:apply:paired:port:words:)` | The controller rows (glyph tile, name, the destination line with a dot and the link word, battery) over a separate "Add a controller" button with its hint, which sends `openSetup(.addController)`. A row pushes its controller's page, its settings, and carries under its line the strip of what the controller offers (`ControllerRowState.strip`, the kit's `ActionStrip` on the dim surface, as Android's card carries its buttons; `controllerOffers`: the row's menu without Unbind, left out with nothing to offer); a pad Dish cannot read says "Not supported" and opens nothing. The strip, the long-press menu and the swipes offer the same actions (`ControllerAction`, through `ControllerActionRouter`, the dispatch the page shares for Unbind): Open gamepad for the on-screen controller once a PC is bound to it, Open touchpad and Open mouse when the phone can lend them (`ControllerFact.surfaces`: `aimPlay(at:)`, then `openPlay`), Reconnect ahead of Unbind while its PC is lost (`connect`), Bind to each PC whose link is up (`bindableConnections`), and Find a PC (`select(.connections)`) while none is. A PC being reached for reads "Living Room PC · Connecting…" with the spinner for the row's mark (`StatusMark.busy`); the apply in flight spins the same way. The bind in flight or failed for a pad (`ShellFacts.apply`) speaks on its row in place of the destination ("Applying binding…", or why it failed, in the error colour), which is where setup's Bind lands (B6). The heart on the toolbar (`DishTheme.pulse`) pushes Support Dish. |
-| `SettingsPage` | `SettingsPageState` | `settingsPageState(preferences:forwarding:appVersion:words:)` | THIS IPHONE (Name on your PC, pushing `deviceName`), WHILE STREAMING (Keep screen on, Dim screen after), FORWARDED FEATURES (the global switches), SETUP & HELP (Setup guide, sending `openSetup(.guide)`), APPEARANCE (System, Light, Dark) and ABOUT (Support Dish with the heart, the version, Website, Source code and Privacy policy through `openURL`, and Open source licenses). Diagnostics is not built and has no row. |
+| `HomePage` | `HomePageState` | `homePageState(controllers:connections:pads:settingsURL:window:words:)` | Dish 1.0 Home tab (D-62, D-63, D-80, D-82): `LazyVStack` and an explicit 2-column grid gated by the Content-Space Grid Law (`availableWidth >= 668 pt`), `ControllerCardView` (`Open gamepad` `.tonal`, Bind opens `ControllerPage`) and `PcCardView` cards without 1 Hz `diagnosticsFacts` ticks, live `NWPathMonitor` banner, Local Network denied blocker, and compact inline title below `480 pt` height. |
+| `ControllersPage` | `ControllersPageState` | `controllersPageState(controllers:apply:paired:pads:port:words:)` | `LazyVStack` of fluid `ControllerCardView` cards (26 pt continuous corners, 0.5 pt hairline, `ViewThatFits` header/status/facts/actions, `.tonal` `Open gamepad`, collapsed action bar on unsupported pads) decoupled from 1 Hz `diagnosticsFacts`, Lightning adapter note when applicable, and Add a controller capsule below. |
+| `ConnectionsPage` | `ConnectionsPageState` (`title`, `add`, `ConnectionsContent`: `denied`, `empty`, `list`) | `connectionsPageState(facts:settingsURL:words:)`, over `ConnectionsFacts` | Fluid `PcCardView` cards for PAIRED and FOUND ON PCs (with adaptive `SlotMeterView`, Protocol v5 Open mouse, context menu, and Forget dialog), Moonlight hosts card, pull-to-refresh, Local Network denied blocker, and `+` toolbar Add by address (plus `Scan` when split). |
+| `SettingsPage` | `SettingsPageState` | `settingsPageState(preferences:forwarding:steamBluetooth:controllerDb:appVersion:words:)` | Canonical 9-section Settings tab (D-72) capped at `contentMaxReading` (`680 pt`), Support Dish LAST in Section 9 (About and Support Dish). |
+| `DiagnosticsPage` | `DiagnosticsPageState` | `diagnosticsPageState(facts:appVersion:locale:timeZone:words:)` | DISH, report/question actions, CONNECTIONS (Satellite + Moonlight), CONTROLLERS (with `Test this controller` -> `BenchPage`), optional LOCK STATISTICS, and EVENTS flight recorder, capped at `680 pt`. |
 | `HelpPage` | `HelpPageState` | `helpPageState(port:words:)` | Walk me through setup (`openSetup(.guide)`), then CONCEPTS, BEST PERFORMANCE, TROUBLESHOOTING (one question more on a Lightning iPhone: the wired pad that never shows up) and ABOUT DISH as `DisclosureGroup`s, then LINKS. |
 | `SupportPage` | `SupportPageState` (`SupportShelfState`: `loading`, `tips`, `unavailable`; `SupportNoticeState`: `none`, `thanks`, `note`) | `supportPageState(support:words:)` | The heart, the pitch, the three tips with StoreKit's own prices (`model.tip`), the outcome, and Restore purchases (`model.restoreTips`); `onAppear` sends `pageAppeared(.support)`, which loads the shelf. |
 | `LicensesPage` | `LicensesPageState` (`LicensesContent`: `missing` or `notice`) | `licensesPageState(notice:appVersion:words:)` | The bundled `THIRD_PARTY.md`, handed down by the scene as `\.thirdPartyNotice`, then the LGPL notice and "Dish 0.1.0 · TinkerNorth · LGPL-3.0". |
-| `ControllerPage` | `ControllerPageState` (`ControllerContent`: `pad` or `gone`) | `controllerPageState(controllers:paired:apply:pads:port:id:words:)` | C1, the controller's settings, as Android's configure screen: the status card (name, link, family, battery, the mark of the PC it sends to, the spinner while it is being reached for), BINDING with the destination (`BindingDestinationState`: the PC's name beside its mark, or "Not bound"), which opens a menu of the PCs whose link is up (`BindingPickerState.choices`, `bindableConnections`: online or unsteady, as Android offers them; the current one checked; a pick binds through `bind(slotId:to:)`, the prior binding let go), or stands over Find a PC with none up (`BindingPickerState.findPC`, `select(.connections)`), with the footer saying what to do on the Connections tab (pair a PC when none is paired, connect one when none is up), the apply inline under it (`ApplyRowState`: "Applying binding…" with a spinner, "Binding applied", or why it failed with Try again, which binds to the same PC again) and "Updating…" with a spinner while the PC applies the pad's settings (`DestinationFact.updating`), Emulate as (`ControllerEmulateState`, a `Picker` through `setEmulatedType`; for a pad bound to a Moonlight host the protocol's Auto, Xbox, PlayStation and Nintendo through `setMoonlightEmulatedType`, with the footer saying what Auto sends), FUNCTIONS (a `Toggle` per switch the pad has, through `setControllerFeature`; the Motion row carries a line under it, `MotionRowStatus`, worded from `motionIndicatorFor` and in the warning colour when the satellite is to blame) and the microphone and speaker footnote, a Dead zones row that pushes `Page.deadZones(id:)` (left out for the on-screen gamepad), TELEMETRY (`ControllerTelemetryState`: Gamepad, then Motion and Touch for a pad that has the hardware, each a rate in Hz off `shellFacts.diagnostics.pads`, the same `InputRateTracker` readings Diagnostics shows; drawn only once the pad has sent a report, the on-screen gamepad included), and Unbind alone at the foot, red, as iOS keeps what takes something away (`unbind(slotId:)`, through `ControllerActionRouter`). Each change lands as it is made, so there is no Done; what the pad offers to do is its row's. The page runs the source's tick while it shows, through `pageAppeared(.controller)`; the title is the pad's name and the subtitle "84% battery · USB-C". A pad that left while the page was open shows "This controller isn’t connected to your iPhone." |
+| `ControllerPage` | `ControllerPageState` (`ControllerContent`: `pad` or `gone`) | `controllerPageState(controllers:paired:apply:pads:port:forwarding:strings:moonlight:id:draftDestinationId:draftEmulateAs:draftHostEmulateType:hasDraftOverride:userEditedDraft:rememberedEmulations:now:words:)` | Unified single-page Controller & Binding screen (C1, D-5, D-70, D-71, D-82, N-14): top status card + inline Rename, failure banner with Try again, SENDS TO interactive destination checkmark rows (live `StatusDot`, slot meter summary, latency, smart pre-selection when unbound on a single ready PC, inline Moonlight app picker / pairing controls, and inline `+ Add a PC`), EMULATE AS checkmark cards (tagging remembered `"Last used on <PC>"` or Moonlight host modes), non-interactive 12-feature `What reaches your game` chips, THIS CONTROLLER immediate hardware switches (`Functions`, motion warning, audio note) + tuning rows (`Dead zones`, `Controller tests`), leaf-isolated 1 Hz TELEMETRY (`ControllerLiveTelemetryObserver`), controller database record, and footer `Discard` / `Apply` (`Bind`) controls driving `ApplyOverlay`. `N-14` dirty edits guard Back navigation, active-tab reselection taps, and iPad split-view controller switching via `NavigationStore` (`pendingNavigation`) and `DirtyLeaveGuardModifier`; `Unbind` remains at the foot (streaming confirmation dialog vs idle Undo toast). |
 | `PcDetailPage` | `PcDetailPageState` (`PcDetailContent`: `pc` or `gone`) | `pcDetailPageState(connections:controllers:id:words:)` | D2, a paired PC: the status card ("Online · 4 ms", "Stopped responding", "Connecting…" with the spinner for its mark, when it was seen, "Needs pairing", or why the person's last attempt failed, in the error colour, over "Satellite 2.1.11 · Protocol 3 · 192.168.1.24", with what is known), CARRYING · 2 OF 4 with each bound controller on its slot (or "Nothing bound yet"), WHAT CARRIES each way from the satellite's capabilities (motion while its backend is up, the return path while its feedback is; left out until probed), then Re-pair (the pair sheet), Disconnect while the session is up, Reconnect while it stopped responding, Cancel while the PC is being reached for, Connect while it rests (none of them while its key was revoked), and Forget This PC, a destructive `confirmationDialog` titled "Forget This PC" that names how many controllers stop streaming, pops the page and calls `forget`. A PC forgotten while its page was open shows "This PC is no longer remembered." under the generic title "PC". |
 | `BenchPage` | `BenchPageState` (`BenchContent`: `pad` or `gone`) | `benchPageState(id:facts:words:)`, over `BenchFacts` | Controller tests, the support contract's bench, titled for the tests and subtitled with the pad's name: the intro, then a section for each item the pad's path carries (`benchReach`, `benchTests`) and none for an item it cannot, each a `RowButton` per test under its eyebrow with what the tests do beneath: RUMBLE (Weak motor, Strong motor, Both motors; the on-screen controller's one Short buzz on the phone), TRIGGER RUMBLE (each trigger's motor and both), LIGHT BAR (the cycle), PLAYER LEDS (the cycle), ADAPTIVE TRIGGERS (Trigger resistance) and STICK TESTS (the drift and range tests with the countdown, then the result, as a line in mono); "Nothing on this controller’s path can be tested from here." for a path that carries none. A tap calls `runBenchTest`; while the pad runs a test every row waits (`enabled`) and the running one spins. DID IT WORK? asks after a test ends ("Weak motor: did it work?") with It worked and It didn’t work (`answerBenchTest`), and lists the answers, newest first, with the hint before any. A pad that left shows "This controller isn’t connected to your iPhone." |
 | `DeviceNamePage` | `DeviceNamePageState` | `deviceNamePageState(preferences:words:)` | A text field whose draft is the page's own `@State`, committed with `setDeviceName`. |
@@ -356,7 +382,7 @@ Today's pages and their mappers:
 | `PairSheet` | `PairSheetState` (`card(PairCardState)` or `ended`) | `pairSheetState(pairing:serverId:deviceName:typed:words:)` | "The sheets" above: the cells, the request with its code, the outcomes and Rename this iPhone. |
 | `AddByAddressSheet` | `AddByAddressSheetState` | `addByAddressSheetState(draft:rejected:connecting:lastEvent:words:)` | "The sheets" above: the field, the default port, Connect with its spinner, the refusal or the failure. |
 | `LightningAdapterSheet` | `LightningAdapterSheetState` | `lightningAdapterSheetState(words:)` | "The sheets" above: the phone, the adapter and the controller, why a cable alone will not do, the three steps, the Bluetooth aside, Apple's page and Done. |
-| the shell | `[TabItemState]`, `SessionBarState?`, `TabLayout`, `RowOpening`, `TabDetailState` | `tabItems(session:paired:words:)`, `sessionBarState(_:lowPower:words:)`, `idleTimerDisabled(session:preferences:)`, `tabLayout(_:width:)`, `rowOpening(_:layout:)`, `listSelection(_:layout:)`, `tabDetailState(_:opened:controllers:paired:words:)` | The tab titles, symbols and the Connections badge (the session's PC that stopped responding, plus every paired PC whose key was revoked or whose last attempt failed); the accessory's three shapes; on an iPad, which tabs split, what a row does in each layout, and the column beside a split's list. |
+| the shell | `[TabItemState]`, `SessionBarState?`, `TabLayout`, `RowOpening`, `TabDetailState` | `shellTabItems(connectionsBadge:words:)`, `sessionBarState(sessions:lowPower:words:)`, `idleTimerDisabled(sessions:preferences:)`, `tabLayout(_:window:)`, `rowOpening(_:layout:)`, `listSelection(_:layout:)`, `tabDetailState(_:opened:controllers:paired:words:)` | The tab titles, symbols and the Connections badge (the session's PC that stopped responding, plus every paired PC whose key was revoked or whose last attempt failed); `ShellTabsHost` and `SessionAccessoryContent` isolating 1 Hz session ticks away from active tab stacks; on an iPad, which tabs split, what a row does in each layout, and the column beside a split's list. |
 
 ### Row actions and pull to refresh
 
@@ -585,18 +611,17 @@ state. The desktops' C1 to C8, adapted:
 | K6 | **Every state a component can be in is reachable from a mapper test.** A state no test builds is not shipped. |
 | K7 | **Tokens only.** A kit component sets no raw spacing, padding, corner, frame or glyph size: each is a `DishSize` or `DishSpace` token (`ThemeTokenTests.testAKitComponentSetsNoRawSize`, which rejects a digit after `spacing`, `cornerRadius`, `width`, `height`, `size`, `minLength`, `minWidth`, `minHeight`, `lineWidth` or `.padding(`). |
 | K8 | **A glyph is never recoloured by state inside the component.** `RowGlyph` takes its tint and fill as values from the mapper's state; state colour lives in the dot and the chip. |
-| K9 | **Every control answers the finger.** A control that stands on its own takes a kit button style (`.tile`, `.capsule`, `.round`: the pressed wash, the shrink, the hover, the disabled fade of DESIGN.md's "Interaction states"), a list row that opens a page or a link, or acts, is a `RowButton` (the whole cell washes, since iOS draws no highlight of its own over a row on the surface colour; `NavigationLink` and `Link` are used nowhere), a split list's rows take `selectedRow(_:)` so the one the detail shows is tinted, and anything else takes a system style that draws its own states; `.plain` and `.borderless` are used nowhere under `Sources/Dish`, a kit file that draws a `Button` names its style, and a control that tracks a finger reads it from `onFingers(_:_:)`, the kit's touch surface, so `DragGesture` and `SpatialEventGesture` are used nowhere under `Sources/Dish` (`InteractionFeedbackTests`). |
+| K9 | **Every control answers the finger.** A control that stands on its own takes a kit button style (`.card`, `.capsule`, `.round`, `DishCardActionStyle`, `DishFixButtonStyle`: the pressed wash, the shrink, the hover, the disabled fade of DESIGN.md's "Interaction states"), a list row that opens a page or a link, or acts, is a `RowButton` (the whole cell washes, since iOS draws no highlight of its own over a row on the surface colour; `NavigationLink` and `Link` are used nowhere), a split list's rows take `selectedRow(_:)` so the one the detail shows is tinted, and anything else takes a system style that draws its own states; `.plain` and `.borderless` are used nowhere under `Sources/Dish`, a kit file that draws a `Button` names its style, and a control that tracks a finger reads it from `onFingers(_:_:)`, the kit's touch surface, so `DragGesture` and `SpatialEventGesture` are used nowhere under `Sources/Dish` (`InteractionFeedbackTests`). |
 
 Today's kit: `Chip` (BEST, FASTEST, FAST; a tone is `success` or `primary`),
-`RowGlyph` (the rounded tile at the head of a row), `SessionBar` (the
-session accessory, with its inline form and the dim's hint), `PinCells` (a
-PIN's digits in a row of cells, the caret's cell in the focus colour; the
-field over it owns the typing), `RowActions` (a row's long-press menu and
-swipes over its `RowActionsState`), `ForgetDialog` (Forget This PC's
-question, asked by the PC's page and a Connections row), `HintTip` with
-`.hint(_:)` (a hint as TipKit's popover), `ButtonStyles` (`PressStyle` as
-`.tile`, `.capsule` and `.round`, and `RowButton`, a list row that opens a
-page with a companion beside or under it), and the play screens' controls:
+`RowGlyph` (the rounded tile at the head of a row), `ControllerCardView` and
+`PcCardView` (fluid Dish 1.0 cards with `SlotMeterView`), `Messages`
+(`BlockerCard`, `ErrorBanner`, `Callout`, `NotificationToastHost`,
+`ApplyOverlay`), `SessionBar` (the multi-PC session accessory, compact in
+`CompactHeight` with height-bounded expanded list), `PinCells`, `RowActions`,
+`ForgetDialog`, `HintTip` with `.hint(_:)`, `ButtonStyles` (`PressStyle` as
+`.card`, `.capsule` and `.round`, `DishCardActionStyle`, `DishFixButtonStyle`,
+and `RowButton`), and the play screens' controls:
 `FaceButton`, `RoundPadButton`, `ShoulderButton`, `HoldPanel`,
 `PadStickControl`, `TriggerRail`, `DirectionPad`, `MovePad`, `ScrollStrip`,
 `TwoFingerSurface`, `Trackpad` (the gamepad's own touchpad: two slots and a

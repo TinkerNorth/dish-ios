@@ -13,6 +13,7 @@ final class OrientationLockTests: XCTestCase {
     func testEachOrientationHasItsMask() {
         XCTAssertEqual(interfaceMask(.portrait), .portrait)
         XCTAssertEqual(interfaceMask(.landscape), .landscape)
+        XCTAssertEqual(interfaceMask(.allButUpsideDown), .allButUpsideDown)
         XCTAssertEqual(interfaceMask(.any), .all)
     }
 
@@ -23,16 +24,21 @@ final class OrientationLockTests: XCTestCase {
         }
     }
 
-    func testTheLockAnswersEveryWayOnAnIPadAndUprightOrOnItsSideOnAnIPhone() {
-        let lock = OrientationLock()
-        XCTAssertEqual(lock.mask, .portrait, "an iPhone's answer before the scene speaks")
-        lock.follow(screenOrientation(for: nil, idiom: .pad))
-        XCTAssertEqual(lock.mask, .all)
-        lock.follow(screenOrientation(for: .play(.gamepad), idiom: .pad))
-        XCTAssertEqual(lock.mask, .all, "an iPad's play follows the device too")
-        lock.follow(screenOrientation(for: .play(.gamepad), idiom: .phone))
-        XCTAssertEqual(lock.mask, .landscape)
-        lock.follow(screenOrientation(for: nil, idiom: .phone))
-        XCTAssertEqual(lock.mask, .portrait)
+    func testInitialMaskMatchesDeviceIdiomAndFollowsUpdates() {
+        XCTAssertEqual(initialInterfaceMask(for: .phone), .allButUpsideDown)
+        XCTAssertEqual(initialInterfaceMask(for: .pad), .all)
+        XCTAssertEqual(OrientationLock().mask, .allButUpsideDown)
+
+        let phoneLock = OrientationLock(idiom: .phone)
+        XCTAssertEqual(phoneLock.mask, .allButUpsideDown)
+        phoneLock.follow(screenOrientation(for: .play(.gamepad), idiom: .phone))
+        XCTAssertEqual(phoneLock.mask, .allButUpsideDown)
+        phoneLock.follow(screenOrientation(for: nil, idiom: .phone))
+        XCTAssertEqual(phoneLock.mask, .allButUpsideDown)
+
+        let padLock = OrientationLock(idiom: .pad)
+        XCTAssertEqual(padLock.mask, .all)
+        padLock.follow(screenOrientation(for: .play(.gamepad), idiom: .pad))
+        XCTAssertEqual(padLock.mask, .all)
     }
 }

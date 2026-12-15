@@ -121,12 +121,12 @@ private func reviewPC(_ pick: DestinationPick, _ inputs: SetupInputs, words: L10
 }
 
 /// The PC added by address, named once Dish knows it as a paired
-/// satellite; until then the generic PC, still to pair.
+/// satellite or Moonlight host; until then the generic PC, still to pair.
 private func addedByAddressPC(_ inputs: SetupInputs, words: L10n) -> ReviewEndState {
-    guard let id = inputs.addedByAddress, inputs.found.contains(where: { $0.id == id }) else {
+    guard let id = inputs.addedByAddress, let pc = inputs.found.first(where: { $0.id == id }) else {
         return ReviewEndState(symbol: "network", name: words.aPCByAddress, detail: words.setupNeedsPairing, dot: DishTheme.warning)
     }
-    return foundPC(id: id, symbol: setupPCSymbol(.satellite), inputs, words: words)
+    return foundPC(id: id, symbol: setupPCSymbol(pc.kind), inputs, words: words)
 }
 
 /// A PC that went quiet keeps its place as "Your PC", still to be paired.

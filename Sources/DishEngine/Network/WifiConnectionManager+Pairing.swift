@@ -42,14 +42,16 @@ extension WifiConnectionManager {
     private func probeAndOpen(conn: WifiConnection, server: DiscoveredServer) async {
         beginPairing(conn.id)
         defer { endPairing(conn.id) }
+        let offered = conn.offeredProtocolVersion
         let pair = await pairing.pair(
             ip: server.ip,
             port: server.pairPort,
             deviceId: deviceId,
             deviceName: deviceName(),
             pin: "",
-            protocolVersion: conn.offeredProtocolVersion
+            protocolVersion: offered
         )
+        guard !Task.isCancelled else { return }
         switch PairingClient.classify(pair) {
         case let .success(sharedKey):
             await adoptPairedKey(sharedKey, conn: conn, server: server)
@@ -57,7 +59,7 @@ extension WifiConnectionManager {
             conn.markDisconnected()
             emit(.pairingRequired(server))
         case let .versionMismatch(supported, supportedMin):
-            if lowerOfferOrFail(conn, intent: .userInitiated, supported: supported, supportedMin: supportedMin) {
+            if lowerOfferOrFail(conn, intent: .userInitiated, offered: offered, supported: supported, supportedMin: supportedMin) {
                 await probeAndOpen(conn: conn, server: server)
             }
         case let .unreachable(detail):
@@ -77,9 +79,13 @@ extension WifiConnectionManager {
         emit(.failure(serverId: conn.id, failure, attempt: .own))
     }
 
-    /// A failure the pairing card shows, keyed to its satellite.
+    /// A failure the pairing card shows, keyed to its satellite. Keeps the
+    /// connection linking while a sibling pairing path remains active so its
+    /// approval or PIN can still transition into `.live`.
     func reportPairingFailure(_ conn: WifiConnection, _ failure: ConnectionFailure) {
-        conn.markDisconnected()
+        if approvalPolls[conn.id] == nil, pinSubmissions[conn.id] == nil {
+            conn.markDisconnected()
+        }
         emit(.pairingFailed(serverId: conn.id, failure: failure))
     }
 
@@ -112,13 +118,14 @@ extension WifiConnectionManager {
     private func submitPin(conn: WifiConnection, server: DiscoveredServer, pin: String) async {
         beginPairing(conn.id)
         defer { endPairing(conn.id) }
+        let offered = conn.offeredProtocolVersion
         let pair = await pairing.pair(
             ip: server.ip,
             port: server.pairPort,
             deviceId: deviceId,
             deviceName: deviceName(),
             pin: pin,
-            protocolVersion: conn.offeredProtocolVersion
+            protocolVersion: offered
         )
         if Task.isCancelled {
             return
@@ -131,14 +138,28 @@ extension WifiConnectionManager {
         case .pendingApproval:
             rejectPin(conn, .pending, failure: .pairingRejected(detail: pair.error))
         case let .versionMismatch(supported, supportedMin):
-            await settlePinOffer(conn: conn, server: server, pin: pin, supported: supported, supportedMin: supportedMin)
+            await settlePinOffer(
+                conn: conn,
+                server: server,
+                pin: pin,
+                offered: offered,
+                supported: supported,
+                supportedMin: supportedMin
+            )
         case let .unreachable(detail):
             rejectUnreachablePin(conn, server: server, detail: detail)
         }
     }
 
-    private func settlePinOffer(conn: WifiConnection, server: DiscoveredServer, pin: String, supported: Int, supportedMin: Int) async {
-        switch settleOffer(conn, supported: supported, supportedMin: supportedMin) {
+    private func settlePinOffer(
+        conn: WifiConnection,
+        server: DiscoveredServer,
+        pin: String,
+        offered: Int,
+        supported: Int,
+        supportedMin: Int
+    ) async {
+        switch settleOffer(conn, offered: offered, supported: supported, supportedMin: supportedMin) {
         case .retryLower:
             await submitPin(conn: conn, server: server, pin: pin)
         case let .failed(failure):
@@ -169,5 +190,26 @@ extension WifiConnectionManager {
 
     func cancelPinSubmission(_ id: String) {
         pinSubmissions.removeValue(forKey: id)?.cancel()
+    }
+
+    func startConnectTask(for conn: WifiConnection, server: DiscoveredServer, intent: ConnectIntent) {
+        let id = conn.id
+        cancelConnectTask(id)
+        let generation = (connectGenerations[id] ?? 0) &+ 1
+        connectGenerations[id] = generation
+        connectTasks[id] = Task { [weak self] in
+            defer { self?.finishConnectTask(id: id, generation: generation) }
+            await self?.pairAndConnect(conn: conn, server: server, intent: intent)
+        }
+    }
+
+    func cancelConnectTask(_ id: String) {
+        connectGenerations[id] = (connectGenerations[id] ?? 0) &+ 1
+        connectTasks.removeValue(forKey: id)?.cancel()
+    }
+
+    private func finishConnectTask(id: String, generation: Int) {
+        guard connectGenerations[id] == generation else { return }
+        connectTasks.removeValue(forKey: id)
     }
 }

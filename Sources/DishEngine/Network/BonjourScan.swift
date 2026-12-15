@@ -19,6 +19,7 @@ enum BonjourScan {
     /// mid-browse) is reported unresolved after this, so it cannot hold the
     /// scan open.
     static let resolveTimeoutMs = 3000
+    static let continuousPolicyGraceMs = 1500
     static let log = Logger(subsystem: "com.tinkernorth.dish.ios", category: "discovery")
 
     typealias Factory<Found> = @Sendable (_ name: String, _ host: String, _ txt: [String: String]) -> (id: String, found: Found)
@@ -28,6 +29,46 @@ enum BonjourScan {
     struct Outcome<Found> {
         let found: [Found]
         let localNetworkDenied: Bool
+    }
+
+    /// One update from a live continuous Bonjour browse.
+    struct ContinuousUpdate<Found: Sendable> {
+        let found: [Found]
+        let localNetworkDenied: Bool
+    }
+
+    /// Active continuous browse handle; `cancel()` tears down `NWBrowser`
+    /// and any in-flight endpoint resolutions immediately.
+    struct ContinuousBrowse {
+        let cancel: @Sendable () -> Void
+    }
+
+    /// Starts a live event-driven `NWBrowser` for continuous foreground
+    /// discovery (zero polling). Cancelling the returned handle tears down
+    /// the browser and pending resolutions immediately.
+    static func startContinuous<Found: Sendable>(
+        serviceType: String,
+        txtKeys: [String],
+        policyGraceMs: Int = continuousPolicyGraceMs,
+        make: @escaping Factory<Found>,
+        onUpdate: @escaping @Sendable (ContinuousUpdate<Found>) -> Void
+    ) -> ContinuousBrowse {
+        let params = NWParameters()
+        params.includePeerToPeer = false
+        let browser = NWBrowser(for: .bonjourWithTXTRecord(type: serviceType, domain: nil), using: params)
+        let collector = ContinuousBonjourCollector(
+            browser: browser,
+            txtKeys: txtKeys,
+            policyGraceMs: policyGraceMs,
+            make: make,
+            onUpdate: onUpdate
+        )
+        browser.browseResultsChangedHandler = { results, _ in
+            collector.handleResults(results)
+        }
+        browser.stateUpdateHandler = collector.browserState
+        browser.start(queue: .global(qos: .userInitiated))
+        return ContinuousBrowse { collector.cancel() }
     }
 
     /// Never throws; a missing mDNS stack or an empty LAN yields no services.
@@ -51,6 +92,30 @@ enum BonjourScan {
                 collector.finish()
             }
         }
+    }
+
+    /// Extracts requested string TXT entries from a Bonjour result's metadata.
+    static func txtEntries(_ metadata: NWBrowser.Result.Metadata, txtKeys: [String]) -> [String: String] {
+        guard case let .bonjour(record) = metadata else { return [:] }
+        var txt: [String: String] = [:]
+        for key in txtKeys {
+            if case let .string(value) = record.getEntry(for: key) {
+                txt[key] = value
+            }
+        }
+        return txt
+    }
+
+    /// Creates and starts a throwaway IPv4 UDP resolution connection, calling `completion` once.
+    static func resolveEndpoint(_ endpoint: NWEndpoint, completion: @escaping @Sendable (String?) -> Void) -> NWConnection {
+        let connection = NWConnection(to: endpoint, using: resolveParameters())
+        let report = ReportOnce(connection: connection, completion: completion)
+        connection.stateUpdateHandler = report.connectionState
+        connection.start(queue: .global(qos: .userInitiated))
+        DispatchQueue.global().asyncAfter(deadline: .now() + .milliseconds(resolveTimeoutMs)) {
+            report.report(nil)
+        }
+        return connection
     }
 
     /// The resolving connection's parameters: UDP over IPv4 only. The data
@@ -141,7 +206,7 @@ private final class BonjourCollector<Found: Sendable>: Sendable {
     /// to a host.
     func handle(_ result: NWBrowser.Result) {
         guard case let .service(name, _, _, _) = result.endpoint else { return }
-        let txt = txtEntries(result.metadata)
+        let txt = BonjourScan.txtEntries(result.metadata, txtKeys: txtKeys)
         let accepted = state.withLock { current -> Bool in
             guard !current.windowClosed, !current.resumed else { return false }
             current.pending += 1
@@ -149,20 +214,10 @@ private final class BonjourCollector<Found: Sendable>: Sendable {
             return true
         }
         guard accepted else { return }
-        resolve(result.endpoint) { [self] host in
+        let connection = BonjourScan.resolveEndpoint(result.endpoint) { [self] host in
             settle(name: name, host: host, txt: txt)
         }
-    }
-
-    private func txtEntries(_ metadata: NWBrowser.Result.Metadata) -> [String: String] {
-        guard case let .bonjour(record) = metadata else { return [:] }
-        var txt: [String: String] = [:]
-        for key in txtKeys {
-            if case let .string(value) = record.getEntry(for: key) {
-                txt[key] = value
-            }
-        }
-        return txt
+        state.withLock { $0.connections.append(connection) }
     }
 
     private func settle(name: String, host: String?, txt: [String: String]) {
@@ -176,19 +231,6 @@ private final class BonjourCollector<Found: Sendable>: Sendable {
         }
         if done {
             finish()
-        }
-    }
-
-    /// A throwaway `NWConnection` to resolve the service endpoint to an
-    /// address, reported once: ready, failed, cancelled or the deadline.
-    private func resolve(_ endpoint: NWEndpoint, completion: @escaping @Sendable (String?) -> Void) {
-        let connection = NWConnection(to: endpoint, using: BonjourScan.resolveParameters())
-        state.withLock { $0.connections.append(connection) }
-        let report = ReportOnce(connection: connection, completion: completion)
-        connection.stateUpdateHandler = report.connectionState
-        connection.start(queue: .global(qos: .userInitiated))
-        DispatchQueue.global().asyncAfter(deadline: .now() + .milliseconds(BonjourScan.resolveTimeoutMs)) {
-            report.report(nil)
         }
     }
 

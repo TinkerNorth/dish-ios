@@ -32,7 +32,7 @@ package final class WireTally: Sendable {
         case ProtocolConstants.msgInput: input.increment()
         case ProtocolConstants.msgMotion: motion.increment()
         case ProtocolConstants.msgBattery: battery.increment()
-        case ProtocolConstants.msgTouchpad: pointer.increment()
+        case ProtocolConstants.msgTouchpad, ProtocolConstants.msgPointer: pointer.increment()
         case ProtocolConstants.msgHeartbeat: heartbeat.increment()
         default: break
         }

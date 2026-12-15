@@ -5,101 +5,305 @@ import DishCore
 import DishEngine
 import SwiftUI
 
-/// What the controller page does: its settings, each an intent, and Unbind
-/// through the one dispatch its row shares.
+/// What the unified single-page `ControllerPage` does: destination/emulation draft
+/// apply & discard (`M-2`, `D-82`), immediate `This controller` hardware switches,
+/// inline Moonlight host actions, `+ Add a PC`, rename, `N-14` dirty guard, and `D-71` unbind.
 struct ControllerActions {
     let act: @MainActor (ControllerAction) -> Void
+    let selectDestination: @MainActor (String) -> Void
+    let selectEmulateAs: @MainActor (EmulatedPad) -> Void
+    let selectHostEmulateAs: @MainActor (Int?) -> Void
+    let applyDraft: @MainActor () -> Void
+    let discardDraft: @MainActor () -> Void
+    let requestLeave: @MainActor () -> Void
+    let cancelApply: @MainActor () -> Void
+    let onApplyDone: @MainActor (String) -> Void
+    let customConnection: @MainActor () -> Void
+    let pickMoonlightApp: @MainActor (String, String) -> Void
+    let performMoonlight: @MainActor (MoonlightRowAction, String) -> Void
+    let cancelMoonlightPairing: @MainActor (String) -> Void
+    let newMoonlightCode: @MainActor (String) -> Void
     let setFeature: @MainActor (SlotSwitch, Bool) -> Void
-    let setEmulateAs: @MainActor (EmulatedPad) -> Void
-    /// A pad on a Moonlight host: the protocol's type, nil for Auto.
-    let setHostEmulateAs: @MainActor (Int?) -> Void
-    /// The Dead zones row: that page, pushed.
-    let openDeadZones: @MainActor () -> Void
-    /// A Steam Controller's trackpads.
     let setTrackpads: @MainActor (TouchpadPick) -> Void
+    let openDeadZones: @MainActor () -> Void
+    let openBench: @MainActor () -> Void
+    let rename: @MainActor (String) -> Void
+    let unbindConfirmed: @MainActor () -> Void
+    let unbindIdle: @MainActor (UnbindControlState) -> Void
 
-    /// Controls that do nothing, for a preview.
     @MainActor static let preview = ControllerActions(
         act: { _ in },
+        selectDestination: { _ in },
+        selectEmulateAs: { _ in },
+        selectHostEmulateAs: { _ in },
+        applyDraft: {},
+        discardDraft: {},
+        requestLeave: {},
+        cancelApply: {},
+        onApplyDone: { _ in },
+        customConnection: {},
+        pickMoonlightApp: { _, _ in },
+        performMoonlight: { _, _ in },
+        cancelMoonlightPairing: { _ in },
+        newMoonlightCode: { _ in },
         setFeature: { _, _ in },
-        setEmulateAs: { _ in },
-        setHostEmulateAs: { _ in },
+        setTrackpads: { _ in },
         openDeadZones: {},
-        setTrackpads: { _ in }
+        openBench: {},
+        rename: { _ in },
+        unbindConfirmed: {},
+        unbindIdle: { _ in }
     )
 }
 
-/// Controllers › a controller (C1): what the pad is set to, over where it
-/// sends. The status card, BINDING with the PC it sends to and the apply
-/// inline, Emulate as, FUNCTIONS with the switches the pad has, the Dead
-/// zones row, TELEMETRY once it has reported, and Unbind at the foot; each
-/// change lands as it is made, so there is no Done. What the pad offers to
-/// do is its row's.
+/// Unified single-page Controller & Binding screen (C1, M-2, D-5, D-70, D-71, D-82, N-14).
 struct ControllerPage: View {
     let id: String
 
     @Environment(AppModel.self) private var model
     @Environment(NavigationStore.self) private var navigation
+    @Environment(\.windowFacts) private var window
+    @State private var draftInitializedForId: String?
+    @State private var draftDestinationId: String?
+    @State private var draftEmulateAs: EmulatedPad = .xboxWireless
+    @State private var draftHostEmulateType: Int?
+    @State private var userEditedDraft = false
 
     var body: some View {
-        controllerBody
-            .onAppear { model.pageAppeared(.controller) }
-            .onDisappear { model.pageDisappeared(.controller) }
+        let pageState = currentPageState
+        ControllerPageBody(
+            state: pageState,
+            actions: pageActions,
+            showsBackGuardButton: showsControllerBackGuard(pageState.shouldGuardLeave, tab: navigation.state.tab, window: window),
+            liveTelemetry: { ControllerLiveTelemetryObserver(slotId: id) }
+        )
+        .onAppear { appeared() }
+        .onDisappear { model.pageDisappeared(.controller) }
+        .onChange(of: id) { oldId, _ in idChanged(from: oldId) }
+        .onChange(of: pageState.shouldGuardLeave, initial: true) { _, dirty in
+            navigation.setControllerDirty(id, isDirty: dirty)
+        }
     }
 
-    private var controllerBody: some View {
-        ControllerPageBody(
-            state: controllerPageState(
-                controllers: model.controllersFacts.controllers,
-                paired: model.connectionsFacts.paired,
-                apply: model.controllersFacts.apply,
-                pads: model.diagnosticsFacts.snapshot.pads,
-                port: model.controllersFacts.port,
-                strings: model.controllerDbFacts.strings,
-                id: id
-            ),
-            actions: ControllerActions(
-                act: ControllerActionRouter(model: model, navigation: navigation).perform,
-                setFeature: setFeature,
-                setEmulateAs: setEmulateAs,
-                setHostEmulateAs: setHostEmulateAs,
-                openDeadZones: openDeadZones,
-                setTrackpads: setTrackpads
-            )
+    private var currentPageState: ControllerPageState {
+        controllerPageState(
+            controllers: model.controllersFacts.controllers,
+            paired: model.connectionsFacts.paired,
+            apply: model.controllersFacts.apply,
+            port: model.controllersFacts.port,
+            forwarding: model.forwardingFacts,
+            strings: model.controllerDbFacts.strings,
+            moonlight: model.moonlightFacts,
+            id: id,
+            draftDestinationId: draftDestinationId,
+            draftEmulateAs: draftEmulateAs,
+            draftHostEmulateType: draftHostEmulateType,
+            hasDraftOverride: draftInitializedForId == id,
+            userEditedDraft: userEditedDraft,
+            rememberedEmulations: model.rememberedEmulations(slotId: id),
+            now: model.connectionsFacts.now
         )
+    }
+
+    private var pageActions: ControllerActions {
+        ControllerActions(
+            act: ControllerActionRouter(model: model, navigation: navigation).perform,
+            selectDestination: selectDestination,
+            selectEmulateAs: selectEmulateAs,
+            selectHostEmulateAs: selectHostEmulateAs,
+            applyDraft: applyDraft,
+            discardDraft: seedDraft,
+            requestLeave: requestLeave,
+            cancelApply: cancelApply,
+            onApplyDone: onApplyDone,
+            customConnection: customConnection,
+            pickMoonlightApp: pickMoonlightApp,
+            performMoonlight: performMoonlight,
+            cancelMoonlightPairing: cancelMoonlightPairing,
+            newMoonlightCode: newMoonlightCode,
+            setFeature: setFeature,
+            setTrackpads: setTrackpads,
+            openDeadZones: openDeadZones,
+            openBench: openBench,
+            rename: rename,
+            unbindConfirmed: unbindConfirmed,
+            unbindIdle: unbindIdle
+        )
+    }
+
+    private func appeared() {
+        model.pageAppeared(.controller)
+        seedDraftIfNeeded()
+        navigation.setControllerDirty(id, isDirty: currentPageState.shouldGuardLeave)
+    }
+
+    private func idChanged(from oldId: String) {
+        navigation.setControllerDirty(oldId, isDirty: false)
+        seedDraft()
+    }
+
+    private func seedDraftIfNeeded() {
+        guard draftInitializedForId != id else { return }
+        seedDraft()
+    }
+
+    private func seedDraft() {
+        let seed = model.unifiedBindingDraftSeed(slotId: id)
+        draftInitializedForId = id
+        draftDestinationId = seed.destinationId
+        draftEmulateAs = seed.emulateAs
+        draftHostEmulateType = seed.hostEmulateType
+        userEditedDraft = false
+    }
+
+    private func selectDestination(_ pcId: String) {
+        let baseline = model.unifiedBindingDraftSeed(slotId: id)
+        draftDestinationId = pcId
+        userEditedDraft = true
+        if let remembered = model.rememberedEmulation(slotId: id, connectionId: pcId) {
+            draftEmulateAs = remembered
+        }
+        draftHostEmulateType = pcId == baseline.destinationId ? baseline.hostEmulateType : nil
+    }
+
+    private func selectEmulateAs(_ pad: EmulatedPad) {
+        draftEmulateAs = pad
+        userEditedDraft = true
+    }
+
+    private func selectHostEmulateAs(_ type: Int?) {
+        draftHostEmulateType = type
+        userEditedDraft = true
+    }
+
+    private func applyDraft() {
+        guard let connectionId = draftDestinationId else { return }
+        model.applyBindingDraft(
+            slotId: id,
+            connectionId: connectionId,
+            emulateAs: draftEmulateAs,
+            hostEmulateType: draftHostEmulateType
+        )
+    }
+
+    private func requestLeave() {
+        navigation.send(.pop)
+    }
+
+    private func cancelApply() {
+        model.dismissApply()
+    }
+
+    private func onApplyDone(_ toast: String) {
+        seedDraft()
+        model.dismissApply()
+        navigation.showToast(ToastMessage(message: toast))
+    }
+
+    private func customConnection() {
+        navigation.send(.openSheet(.addByAddress))
+    }
+
+    private func pickMoonlightApp(_ hostId: String, _ appId: String) {
+        model.pickMoonlightApp(hostId, appId: appId)
+    }
+
+    private func performMoonlight(_ action: MoonlightRowAction, _ hostId: String) {
+        model.performMoonlight(action, hostId: hostId)
+    }
+
+    private func cancelMoonlightPairing(_ hostId: String) {
+        model.cancelMoonlightPairing(hostId)
+    }
+
+    private func newMoonlightCode(_ hostId: String) {
+        model.newMoonlightCode(hostId)
     }
 
     private func setFeature(_ feature: SlotSwitch, _ enabled: Bool) {
         model.setControllerFeature(slotId: id, feature, enabled: enabled)
     }
 
-    private func setEmulateAs(_ pad: EmulatedPad) {
-        model.setEmulatedType(slotId: id, pad)
-    }
-
-    private func setHostEmulateAs(_ type: Int?) {
-        model.setMoonlightEmulatedType(slotId: id, type)
+    private func setTrackpads(_ pick: TouchpadPick) {
+        model.setTrackpadPick(slotId: id, pick)
     }
 
     private func openDeadZones() {
         navigation.send(.push(.deadZones(id: id)))
     }
 
-    private func setTrackpads(_ pick: TouchpadPick) {
-        model.setTrackpadPick(slotId: id, pick)
+    private func openBench() {
+        navigation.send(.push(.bench(id: id)))
+    }
+
+    private func rename(_ name: String) {
+        model.setControllerName(name, for: id)
+    }
+
+    private func unbindConfirmed() {
+        model.unbind(slotId: id)
+        seedDraft()
+    }
+
+    private func unbindIdle(_ control: UnbindControlState) {
+        model.unbind(slotId: id)
+        seedDraft()
+        navigation.showToast(ToastMessage(
+            message: control.toastMessage,
+            actionTitle: control.undoTitle,
+            undoSlotId: id,
+            undoConnectionId: control.previousConnectionId
+        ))
     }
 }
 
-/// The page over its state, so a preview can draw every state.
-struct ControllerPageBody: View {
+struct ControllerPageBody<LiveTelemetry: View>: View {
     let state: ControllerPageState
     let actions: ControllerActions
+    let showsBackGuardButton: Bool
+    @ViewBuilder let liveTelemetry: () -> LiveTelemetry
 
     var body: some View {
+        ZStack {
+            contentList
+            if let overlay = applyOverlayState {
+                ApplyOverlay(title: overlay.applyingTitle, cancelTitle: overlay.cancelTitle, cancel: actions.cancelApply)
+            }
+        }
+        .safeAreaInset(edge: .bottom) {
+            if let footer = footerState {
+                BindingDraftFooter(state: footer, discard: actions.discardDraft, apply: actions.applyDraft)
+            }
+        }
+        .navigationTitle(state.title)
+        .navigationSubtitle(state.subtitle)
+        .navigationBarTitleDisplayMode(.inline)
+        .navigationBarBackButtonHidden(backButtonGuardVisible)
+        .interactiveDismissDisabled(state.shouldGuardLeave)
+        .toolbar {
+            if backButtonGuardVisible {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button(action: actions.requestLeave) {
+                        Image(systemName: DishSymbol.back)
+                    }
+                }
+            }
+        }
+        .onChange(of: appliedDoneFlag) { _, done in
+            finishApplyIfDone(done)
+        }
+    }
+
+    private var backButtonGuardVisible: Bool {
+        guard state.shouldGuardLeave else { return false }
+        return showsBackGuardButton
+    }
+
+    private var contentList: some View {
         List {
             switch state.content {
             case let .pad(pad):
-                ControllerPadSections(state: pad, actions: actions)
+                ControllerPadSections(state: pad, actions: actions, liveTelemetry: liveTelemetry)
             case let .gone(message):
                 ContentUnavailableView(state.title, systemImage: "gamecontroller", description: Text(message))
                     .listRowBackground(EmptyView())
@@ -107,58 +311,50 @@ struct ControllerPageBody: View {
         }
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
-        .background(DishTheme.background)
-        .navigationTitle(state.title)
-        .navigationSubtitle(state.subtitle)
-        .navigationBarTitleDisplayMode(.inline)
+        .readingColumn()
+    }
+
+    private var footerState: BindingDraftFooterState? {
+        guard case let .pad(pad) = state.content else { return nil }
+        return pad.footer
+    }
+
+    private var applyOverlayState: (applyingTitle: String, cancelTitle: String)? {
+        guard case let .pad(pad) = state.content, pad.applying else { return nil }
+        return (pad.applyingTitle, pad.cancelTitle)
+    }
+
+    private var appliedDoneFlag: Bool {
+        guard case let .pad(pad) = state.content else { return false }
+        return pad.appliedDone
+    }
+
+    private func finishApplyIfDone(_ done: Bool) {
+        guard done, case let .pad(pad) = state.content else { return }
+        actions.onApplyDone(pad.appliedToast)
     }
 }
 
-/// The sections of an attached pad's page, in the board's order.
-private struct ControllerPadSections: View {
-    let state: ControllerPadState
-    let actions: ControllerActions
+extension ControllerPageBody where LiveTelemetry == EmptyView {
+    init(state: ControllerPageState, actions: ControllerActions, showsBackGuardButton: Bool = true) {
+        self.init(state: state, actions: actions, showsBackGuardButton: showsBackGuardButton, liveTelemetry: { EmptyView() })
+    }
+}
+
+/// Leaf observer scoping 1 Hz `diagnosticsFacts` telemetry strictly to `TELEMETRY`.
+private struct ControllerLiveTelemetryObserver: View {
+    let slotId: String
+
+    @Environment(AppModel.self) private var model
 
     var body: some View {
-        Section {
-            ControllerStatusCard(state: state.status)
-        }
-        .listRowBackground(DishTheme.surface)
-        ControllerBindingSection(state: state.binding, apply: state.apply, updating: state.updating, bind: bind, findPC: findPC)
-        ControllerEmulateSection(state: state.emulate, setEmulateAs: actions.setEmulateAs, setHostEmulateAs: actions.setHostEmulateAs)
-        if let functions = state.functions {
-            ControllerFunctionsSection(
-                state: functions,
-                footnote: state.footnote,
-                setFeature: actions.setFeature,
-                setTrackpads: actions.setTrackpads
-            )
-        } else {
-            Section {} footer: {
-                Text(state.footnote).font(DishFont.detail).foregroundStyle(DishTheme.muted)
-            }
-        }
-        if let deadZones = state.deadZones {
-            ControllerDeadZonesSection(title: deadZones, open: actions.openDeadZones)
-        }
-        if let telemetry = state.telemetry {
+        if let telemetry = telemetryState(
+            forId: slotId,
+            controllers: model.controllersFacts.controllers,
+            readings: model.diagnosticsFacts.snapshot.pads
+        ) {
             ControllerTelemetrySection(state: telemetry)
         }
-        if let record = state.record {
-            ControllerRecordSection(state: record)
-        }
-        if let unbind = state.unbind {
-            ControllerUnbindSection(item: unbind, perform: actions.act)
-        }
-    }
-
-    /// A PC picked, or Try again on the same one.
-    private func bind(_ connectionId: String) {
-        actions.act(.bind(slotId: state.id, connectionId: connectionId))
-    }
-
-    private func findPC() {
-        actions.act(.findPC)
     }
 }
 
@@ -177,61 +373,5 @@ private struct ControllerPadSections: View {
     let apply = ApplyFact(slotId: "pad", connectionId: "lr", progress: .done)
     NavigationStack {
         ControllerPageBody(state: controllerPageState(controllers: [pad], apply: apply, id: "pad"), actions: .preview)
-    }
-}
-
-#Preview("Xbox, unbound") {
-    let pad = ControllerFact(
-        id: "pad",
-        name: "Xbox Wireless Controller",
-        link: .bluetooth,
-        batteryPercent: nil,
-        destination: nil,
-        family: .xbox,
-        emulateAs: .xboxWireless,
-        features: [ControllerFeatureFact(feature: .rumble, enabled: true)]
-    )
-    let living = ConnectionFact(id: "lr", name: "Living Room PC", address: "192.168.1.24", kind: .satellite, state: .offline(lastSeen: nil))
-    NavigationStack {
-        ControllerPageBody(state: controllerPageState(controllers: [pad], paired: [living], id: "pad"), actions: .preview)
-    }
-}
-
-#Preview("On-screen gamepad") {
-    let onScreen = ControllerFact(id: "on-screen", name: "", link: .onScreen, batteryPercent: nil, destination: nil)
-    NavigationStack {
-        ControllerPageBody(state: controllerPageState(controllers: [onScreen], id: "on-screen"), actions: .preview)
-    }
-}
-
-#Preview("Steam Controller (2026), Bluetooth") {
-    let pad = ControllerFact(
-        id: "ble:pad",
-        name: "Valve Steam Controller (2026, Bluetooth)",
-        link: .bluetooth,
-        batteryPercent: nil,
-        destination: nil,
-        features: [ControllerFeatureFact(feature: .motion, enabled: true), ControllerFeatureFact(feature: .rumble, enabled: true)],
-        trackpads: TrackpadsFact(choices: [.pad, .off], pick: .off),
-        source: .bluetooth(vendorId: 0x28DE, productId: 0x1303),
-        record: ControllerRecordFact(
-            id: "valve-steam-controller-2026-bluetooth",
-            verification: .verified,
-            issues: [ControllerIssue(id: "preview-issue", transport: .bluetooth)]
-        )
-    )
-    let strings = ControllerStrings(tables: ["en": [
-        "controller.valve-steam-controller-2026-bluetooth.name": "Valve Steam Controller (2026, Bluetooth)",
-        "issue.preview-issue.title": "Input arrives late",
-        "issue.preview-issue.body": "Being investigated."
-    ]])
-    NavigationStack {
-        ControllerPageBody(state: controllerPageState(controllers: [pad], strings: strings, id: "ble:pad"), actions: .preview)
-    }
-}
-
-#Preview("Gone") {
-    NavigationStack {
-        ControllerPageBody(state: controllerPageState(controllers: [], id: "pad"), actions: .preview)
     }
 }

@@ -37,6 +37,7 @@ struct ReportPageState: Equatable {
     let never: String
     let preview: String
     let send: String
+    let done: String
     /// The draft as the engine takes it; nil until a category is picked.
     let draft: ReportDraft?
     /// Both actions wait for a category and for the file in the works.
@@ -92,6 +93,7 @@ func reportPageState(
         never: words.diagnosticsAttachmentNote,
         preview: words.previewFile,
         send: words.continueInMail,
+        done: words.done,
         draft: ready,
         actionsEnabled: ready != nil && !busy,
         status: preparationStatus(facts.preparation, words: words),

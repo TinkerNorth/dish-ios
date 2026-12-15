@@ -186,7 +186,12 @@ private func bundleHardware(_ source: PadSource, product: String) -> BundleHardw
     case let .gameController(category):
         BundleHardware(vid: nil, pid: nil, product: product, category: category)
     case let .bluetooth(vendorId, productId):
-        BundleHardware(vid: String(format: "%04x", vendorId), pid: String(format: "%04x", productId), product: product, category: nil)
+        BundleHardware(
+            vid: String(format: "%04x", locale: ProtocolConstants.posixLocale, vendorId),
+            pid: String(format: "%04x", locale: ProtocolConstants.posixLocale, productId),
+            product: product,
+            category: nil
+        )
     }
 }
 

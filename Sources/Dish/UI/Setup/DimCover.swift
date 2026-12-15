@@ -26,19 +26,23 @@ extension View {
     }
 }
 
-/// C5, the low-power dim: true black with the system's overlays hidden, so
-/// the panel draws almost nothing while a pad streams. The clock, the
-/// session card and the words; a touch anywhere wakes, and streaming goes on.
+/// C5, the burn-in-safe OLED low-power dim (D-73, D-80): true `#000000` canvas,
+/// warm `#8F8A80` foreground (`DishTheme.dimText`), zero cyan chrome,
+/// Halton(2, 3) drift every 2000 ms, 10 s wake-hint fade-out, plural multi-PC
+/// sessions, and compact landscape arrangement preventing 375–393 pt overflow.
 struct DimCover: View {
     @Environment(AppModel.self) private var model
     @Environment(NavigationStore.self) private var navigation
+    @Environment(\.windowFacts) private var window
 
     var body: some View {
         DimCoverBody(
             state: dimCoverState(
-                session: model.sessionFacts.session,
+                sessions: model.sessionFacts.sessions,
                 controllers: model.controllersFacts.controllers,
-                now: model.connectionsFacts.now
+                now: model.connectionsFacts.now,
+                drift: model.sessionFacts.dimDrift,
+                compactHeight: window.isCompactHeight
             ),
             wake: wake
         )
@@ -61,27 +65,12 @@ struct DimCoverBody: View {
             DishTheme.dimBackground
                 .ignoresSafeArea()
                 .onTapGesture(perform: wake)
-            VStack(spacing: DishSpace.s6) {
-                Spacer()
-                SectionEyebrow(title: state.eyebrow, color: DishTheme.primaryDark)
-                Text(state.clock)
-                    .font(DishFont.dimClock)
-                    .monospacedDigit()
-                    .foregroundStyle(DishTheme.dimText)
-                if let card = state.card {
-                    DimSessionCard(state: card)
-                        .padding(.top, DishSpace.s12)
-                }
-                Spacer()
-                SectionEyebrow(title: state.wake, color: DishTheme.dimText)
-                Text(state.footnote)
-                    .font(DishFont.detail)
-                    .foregroundStyle(DishTheme.dimText)
-                    .multilineTextAlignment(.center)
-            }
-            .padding(.horizontal, DishSpace.page)
-            .padding(.bottom, DishSpace.s8)
-            .allowsHitTesting(false)
+            contentStack
+                .offset(x: state.driftX, y: state.driftY)
+                .animation(DishMotion.pressOut, value: state.driftX)
+                .padding(.horizontal, DishSpace.page)
+                .padding(.vertical, DishSpace.s6)
+                .allowsHitTesting(false)
         }
         .statusBarHidden()
         .persistentSystemOverlays(.hidden)
@@ -90,24 +79,88 @@ struct DimCoverBody: View {
         .accessibilityAddTraits(.isButton)
         .accessibilityAction(.default, wake)
     }
+
+    @ViewBuilder private var contentStack: some View {
+        if state.compactHeight {
+            compactBody
+        } else {
+            standardBody
+        }
+    }
+
+    private var standardBody: some View {
+        VStack(spacing: DishSpace.s6) {
+            Spacer()
+            clockBlock
+            if let card = state.card {
+                DimSessionCard(state: card, compact: false)
+                    .padding(.top, DishSpace.s12)
+            }
+            Spacer()
+            wakeHintBlock
+        }
+    }
+
+    private var compactBody: some View {
+        VStack(spacing: DishSpace.s4) {
+            Spacer(minLength: DishSpace.s2)
+            HStack(alignment: .center, spacing: DishSpace.s12) {
+                clockBlock
+                if let card = state.card {
+                    DimSessionCard(state: card, compact: true)
+                }
+            }
+            Spacer(minLength: DishSpace.s2)
+            wakeHintBlock
+        }
+    }
+
+    private var clockBlock: some View {
+        VStack(spacing: DishSpace.s4) {
+            SectionEyebrow(title: state.eyebrow, color: DishTheme.dimText)
+            Text(state.clock)
+                .font(DishFont.dimClock)
+                .monospacedDigit()
+                .foregroundStyle(DishTheme.dimText)
+        }
+    }
+
+    private var wakeHintBlock: some View {
+        VStack(spacing: DishSpace.s2) {
+            SectionEyebrow(title: state.wake, color: DishTheme.dimText)
+            Text(state.footnote)
+                .font(DishFont.detail)
+                .foregroundStyle(DishTheme.dimText)
+                .multilineTextAlignment(.center)
+                .lineLimit(2)
+        }
+        .opacity(state.wakeHintOpacity)
+    }
 }
 
-/// The PC streaming on, its session line, and each bound pad's level.
+/// The PC(s) streaming on, session summary, and each bound pad's level — strictly
+/// OLED warm monochrome with zero cyan borders or accents (D-73), capped at `440 pt`.
 private struct DimSessionCard: View {
     let state: DimCardState
+    let compact: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: DishSpace.s4) {
+        VStack(alignment: .leading, spacing: DishSpace.s3) {
             HStack(spacing: DishSpace.s4) {
                 StatusDot(color: state.dot)
-                Text(state.pcName).font(DishFont.mono).foregroundStyle(DishTheme.dimText)
+                Text(state.pcName)
+                    .font(DishFont.mono)
+                    .foregroundStyle(DishTheme.dimText)
+                    .lineLimit(1)
             }
-            Text(state.line).font(DishFont.monoDetail).foregroundStyle(state.lineColor)
+            Text(state.line)
+                .font(DishFont.monoDetail)
+                .foregroundStyle(state.lineColor)
+                .lineLimit(2)
             if !state.pads.isEmpty {
-                Divider().overlay(DishTheme.cardStroke)
                 ForEach(state.pads) { pad in
                     HStack {
-                        Text(pad.name)
+                        Text(pad.name).lineLimit(1)
                         Spacer()
                         Text(pad.battery).monospacedDigit()
                     }
@@ -116,10 +169,9 @@ private struct DimSessionCard: View {
                 }
             }
         }
-        .padding(DishSpace.s8)
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(compact ? DishSpace.s6 : DishSpace.s8)
+        .frame(maxWidth: DishSize.dimCardMaxWidth, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: DishSize.dimCardCorner).fill(DishTheme.dimCard))
-        .overlay(RoundedRectangle(cornerRadius: DishSize.dimCardCorner).stroke(DishTheme.cardStroke, lineWidth: DishSize.padStroke))
     }
 }
 
@@ -127,6 +179,6 @@ private struct DimSessionCard: View {
     DimCoverBody(state: dimCoverState(facts: FactsPreview.facts()), wake: {})
 }
 
-#Preview("No session") {
-    DimCoverBody(state: dimCoverState(facts: FactsPreview.facts(session: nil)), wake: {})
+#Preview("Landscape compact", traits: .landscapeLeft) {
+    DimCoverBody(state: dimCoverState(facts: FactsPreview.facts(), compactHeight: true), wake: {})
 }

@@ -20,4 +20,8 @@ package extension AppModel {
     func setAppearance(_ appearance: Appearance) {
         self.appearance.setAppearance(appearance)
     }
+
+    func setCrashReportingEnabled(_ enabled: Bool) {
+        streaming.setCrashReportingEnabled(enabled)
+    }
 }

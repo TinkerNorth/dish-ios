@@ -44,7 +44,8 @@ struct DeviceNamePageBody: View {
         }
         .listStyle(.insetGrouped)
         .scrollContentBackground(.hidden)
-        .background(DishTheme.background)
+        .scrollDismissesKeyboard(.interactively)
+        .readingColumn()
         .navigationTitle(state.title)
         .navigationBarTitleDisplayMode(.inline)
         .onDisappear(perform: commit)

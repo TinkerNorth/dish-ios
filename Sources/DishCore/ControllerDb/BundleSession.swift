@@ -83,7 +83,7 @@ package struct BundleAck: Equatable, Encodable {
         try container.encode(backendAvailable, forKey: .backendAvailable)
         try container.encode(activeControllers, forKey: .activeControllers)
         try container.encode(epoch, forKey: .epoch)
-        try container.encode(String(format: "%04x", activeBitmap), forKey: .activeBitmap)
+        try container.encode(String(format: "%04x", locale: ProtocolConstants.posixLocale, activeBitmap), forKey: .activeBitmap)
     }
 }
 

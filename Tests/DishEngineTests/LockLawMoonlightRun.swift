@@ -101,20 +101,20 @@ struct LockLawMoonlightRun {
             snapshot: stats,
             frames: seen.frames.count,
             motions: seen.motions,
-            rumbles: actuations.filter {
+            rumbles: actuations.count(where: {
                 if case .rumble = $0 {
                     true
                 } else {
                     false
                 }
-            }.count,
-            lamps: actuations.filter {
+            }),
+            lamps: actuations.count(where: {
                 if case .lightbar = $0 {
                     true
                 } else {
                     false
                 }
-            }.count
+            })
         )
     }
 

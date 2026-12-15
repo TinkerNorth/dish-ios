@@ -65,18 +65,53 @@ private enum ConnectionItems {
 /// The Connections tab (D1, D3).
 final class ConnectionsMappersTests: XCTestCase {
 
-    func testThePageIsTitledAndItsToolbarAddsAPCByAddress() {
+    func testThePageIsTitledAndItsToolbarShowsScanAgainAndCustomConnection() {
         let state = connectionsPageState(facts: FactsFixture.shell().connectionsFacts, settingsURL: nil)
         XCTAssertEqual(state.title, "Connections")
-        XCTAssertEqual(state.add, "Add a PC by address")
-        XCTAssertEqual(state.scan, "Scan", "beside the list on an iPad, where a pull does not reach the refresh")
+        XCTAssertEqual(state.add, "Custom connection")
+        XCTAssertEqual(state.scan, "Scan again")
+        XCTAssertTrue(state.scanEnabled)
     }
 
-    func testWithLocalNetworkDeniedThePageExplainsAndOpensSettings() {
-        let state = ConnectionsFixture.page(FactsFixture.shell(
-            paired: [ConnectionsFixture.pc("Office PC", state: .needsPairing)],
-            localNetwork: .denied
+    func testUnprimedUnknownLocalNetworkShowsInlinePrimerAndDisablesScanAgain() throws {
+        let unprimed = ConnectionsFacts(
+            paired: [ConnectionsFixture.pc("Office PC", state: .offline(lastSeen: nil))],
+            found: [],
+            scanning: true,
+            localNetwork: .unknown,
+            localNetworkPrimed: false,
+            now: FactsFixture.now
+        )
+        let state = connectionsPageState(facts: unprimed, settingsURL: ConnectionsFixture.settings)
+        XCTAssertFalse(state.scanEnabled, "unprimed Connections must disable Scan again so no unprimed OS alert fires")
+        guard case let .list(list) = state.content else { return XCTFail("expected list") }
+        XCTAssertEqual(list.primer, ConnectionsPrimerState(
+            symbol: DishSymbol.wifi,
+            title: "Let Dish find your PC",
+            body: "Let Dish look for PCs on your Wi‑Fi, or set up a custom connection.",
+            continueTitle: "Continue",
+            customConnectionTitle: "Custom connection"
         ))
+        XCTAssertNil(list.empty)
+        XCTAssertNotNil(list.paired, "paired PCs remain visible beneath the primer")
+        XCTAssertNil(list.found, "unprimed state does not show Searching loader")
+
+        let zeroUnprimed = try ConnectionsFixture.list(FactsFixture.shell(scanning: true, localNetworkPrimed: false))
+        XCTAssertNotNil(zeroUnprimed.primer)
+        XCTAssertNil(zeroUnprimed.empty)
+        XCTAssertEqual(zeroUnprimed.customConnection, "Custom connection")
+    }
+
+    func testWithLocalNetworkDeniedThePageKeepsPairedPCsAndMoonlightHostsVisibleBelowRecoveryCard() throws {
+        let facts = FactsFixture.shell(
+            paired: [ConnectionsFixture.pc("Office PC", state: .needsPairing)],
+            found: [ConnectionsFixture.pc("Manual PC", state: .needsPairing)],
+            scanning: true,
+            localNetwork: .denied
+        )
+        let pageState = connectionsPageState(facts: facts.connectionsFacts, settingsURL: ConnectionsFixture.settings)
+        XCTAssertFalse(pageState.scanEnabled)
+        let list = try ConnectionsFixture.list(facts)
         let denied = NetworkDeniedState(
             title: "Dish can’t see your network",
             body: "Local Network is off for Dish, so it can’t find Satellite or send input to your PC. "
@@ -85,25 +120,61 @@ final class ConnectionsMappersTests: XCTestCase {
             settingsURL: ConnectionsFixture.settings,
             caption: "Settings › Dish › Local Network"
         )
-        XCTAssertEqual(state, .denied(denied))
+        XCTAssertEqual(list.denied, denied)
+        XCTAssertNil(list.primer)
+        XCTAssertNil(list.empty)
+        XCTAssertEqual(list.paired?.cards.map(\.id), ["Office PC"])
+        XCTAssertEqual(list.found?.cards.map(\.id), ["Manual PC"])
+        XCTAssertNil(list.found?.searching, "denied suppresses searching spinner")
+        XCTAssertEqual(list.customConnection, "Custom connection")
+
+        let deniedZero = try ConnectionsFixture.list(FactsFixture.shell(localNetwork: .denied))
+        XCTAssertEqual(deniedZero.denied, denied)
+        XCTAssertNil(deniedZero.empty)
+        XCTAssertNil(deniedZero.paired)
+        XCTAssertEqual(deniedZero.customConnection, "Custom connection")
     }
 
-    func testWithNothingPairedOrFoundThePageSaysNoPCsYet() {
-        let state = ConnectionsFixture.page(FactsFixture.shell())
-        XCTAssertEqual(state, .empty(title: "No PCs yet", body: "Run Satellite on a PC on this Wi‑Fi and it shows up here."))
-        XCTAssertEqual(ConnectionsFixture.page(FactsFixture.shell(localNetwork: .allowed)), state)
+    func testWithNothingPairedOrFoundShowsUnboxedZeroStateAndSingleGetSatellite() throws {
+        let idle = try ConnectionsFixture.list(FactsFixture.shell())
+        XCTAssertEqual(idle.empty, ConnectionsEmptyState(
+            title: "No PCs found yet",
+            body: "Install Satellite on a PC, or add a Moonlight host.",
+            scanning: false,
+            getSatellite: PageLink(title: "Get Satellite", url: DishLinks.satellite)
+        ))
+        XCTAssertEqual(idle.getSatellite, PageLink(title: "Get Satellite", url: DishLinks.satellite))
+        XCTAssertNil(idle.found)
+
+        let primedIdle = try ConnectionsFixture.list(FactsFixture.shell(localNetwork: .allowed))
+        XCTAssertEqual(primedIdle.empty?.title, "No PCs found yet")
+        XCTAssertEqual(primedIdle.empty?.scanning, false)
     }
 
-    func testWhileScanningTheFoundSectionShowsEvenWithNothingFoundYet() throws {
+    func testWhileScanningWithNoPCsShowsIndeterminateLookingPromptWithoutCardButtons() throws {
         let list = try ConnectionsFixture.list(FactsFixture.shell(scanning: true))
         XCTAssertNil(list.paired)
-        XCTAssertEqual(list.found, FoundSectionState(title: "Found on your Wi‑Fi", searching: "Searching", rows: []))
-        XCTAssertEqual(list.moonlightTitle, "Moonlight hosts")
-        XCTAssertEqual(list.moonlightHint, "Sunshine, Apollo or Wolf. Input only.")
+        XCTAssertNil(list.found, "0-PC scanning renders Looking for PCs on your network inside unboxed empty canvas")
+        XCTAssertEqual(list.empty, ConnectionsEmptyState(
+            title: "Looking for PCs on your network…",
+            body: "Install Satellite on a PC, or add a Moonlight host.",
+            scanning: true,
+            getSatellite: PageLink(title: "Get Satellite", url: DishLinks.satellite)
+        ))
         XCTAssertEqual(
             list.footnote,
             "Satellite is the fastest path. A Moonlight host works without installing anything new, at a little more latency."
         )
+    }
+
+    func testWhileScanningWithPairedPCsFoundHeaderShowsSearchingWithEllipsis() throws {
+        let facts = FactsFixture.shell(
+            paired: [ConnectionsFixture.pc("Office PC", state: .offline(lastSeen: nil))],
+            scanning: true
+        )
+        let list = try ConnectionsFixture.list(facts)
+        XCTAssertNil(list.empty)
+        XCTAssertEqual(list.found, FoundSectionState(title: "Found on network", searching: "Searching…", rows: [], cards: []))
     }
 
     func testPairedPCsAreWordedByTheirState() throws {
@@ -120,7 +191,21 @@ final class ConnectionsMappersTests: XCTestCase {
             list.paired?.rows.map(\.symbol),
             ["antenna.radiowaves.left.and.right", "antenna.radiowaves.left.and.right", "desktopcomputer"]
         )
-        XCTAssertNil(list.found, "not scanning and nothing found")
+        XCTAssertEqual(
+            list.found,
+            FoundSectionState(
+                title: "Found on network",
+                searching: nil,
+                rows: [],
+                cards: [],
+                idle: FoundIdleState(
+                    message: "No new PCs found",
+                    getSatellite: PageLink(title: "Get Satellite", url: DishLinks.satellite)
+                )
+            ),
+            "paired PCs with empty found and !scanning emits quiet idle line + Get Satellite"
+        )
+        XCTAssertFalse(list.showsFootnote, "legacy duplicate footnote hidden when Found idle renders")
     }
 
     func testAFoundPCThatNeedsPairingShowsItsAddressAndOffersPair() throws {
@@ -138,7 +223,10 @@ final class ConnectionsMappersTests: XCTestCase {
             actions: RowActionsState(menu: [.item(pair)], leading: [pair], trailing: []),
             forget: nil
         )
-        XCTAssertEqual(list.found, FoundSectionState(title: "Found on your Wi‑Fi", searching: nil, rows: [row]))
+        XCTAssertEqual(list.found?.title, "Found on network")
+        XCTAssertNil(list.found?.searching)
+        XCTAssertEqual(list.found?.rows, [row])
+        XCTAssertEqual(list.found?.cards.map(\.id), ["Den PC"])
     }
 
     /// A PC typed by its address has no name until it is paired: its row is
@@ -308,5 +396,57 @@ final class ConnectionsMappersTests: XCTestCase {
         let resting = connectionRow(ConnectionsFixture.pc("Office PC", state: .offline(lastSeen: nil)), now: FactsFixture.now, paired: true)
         XCTAssertEqual(resting.forget?.message, "Its pairing key is deleted. You’ll need the PIN again.")
         XCTAssertNil(connectionRow(ConnectionsFixture.pc("Den PC", state: .needsPairing), now: FactsFixture.now).forget)
+    }
+}
+
+final class ConnectionsUnifiedSectionMappersTests: XCTestCase {
+
+    func testPairedWithBlockerSuppressesFoundIdleLineAndKeepsFootnote() throws {
+        let denied = try ConnectionsFixture.list(FactsFixture.shell(
+            paired: [ConnectionsFixture.pc("Office PC", state: .offline(lastSeen: nil))],
+            localNetwork: .denied
+        ))
+        XCTAssertNil(denied.found)
+        XCTAssertTrue(denied.showsFootnote)
+
+        let unprimed = try ConnectionsFixture.list(FactsFixture.shell(
+            paired: [ConnectionsFixture.pc("Office PC", state: .offline(lastSeen: nil))],
+            localNetwork: .unknown,
+            localNetworkPrimed: false
+        ))
+        XCTAssertNil(unprimed.found)
+        XCTAssertTrue(unprimed.showsFootnote)
+    }
+
+    func testUnifiedConnectionsListsBothSatelliteAndMoonlightPairedAndFoundCards() throws {
+        let satPaired = ConnectionsFixture.pc("Living Room PC", state: .online(latencyMs: 4, controllers: 1))
+        let mlPaired = ConnectionFact(
+            id: "moonlight:192.168.1.40",
+            name: "Apollo Host",
+            address: "192.168.1.40",
+            kind: .moonlight,
+            state: .offline(lastSeen: nil),
+            boundControllerIds: ["pad-1"]
+        )
+        let mlFound = ConnectionFact(
+            id: "moonlight:192.168.1.99",
+            name: "Wolf Host",
+            address: "192.168.1.99",
+            kind: .moonlight,
+            state: .needsPairing
+        )
+        let list = try ConnectionsFixture.list(FactsFixture.shell(
+            paired: [satPaired, mlPaired],
+            found: [mlFound],
+            localNetwork: .allowed
+        ))
+        XCTAssertEqual(list.paired?.cards.map(\.id), ["Living Room PC", "moonlight:192.168.1.40"])
+        XCTAssertEqual(list.paired?.cards.last?.detail, "Moonlight host · 192.168.1.40")
+        XCTAssertEqual(list.paired?.cards.last?.slotMeter?.summary, "1 of 4")
+        XCTAssertEqual(list.paired?.cards.last?.page, .pcDetail(id: "moonlight:192.168.1.40"))
+        XCTAssertEqual(list.found?.cards.map(\.id), ["moonlight:192.168.1.99"])
+        XCTAssertEqual(list.found?.cards.first?.detail, "Moonlight host · 192.168.1.99")
+        XCTAssertNil(list.found?.idle)
+        XCTAssertTrue(list.showsFootnote)
     }
 }

@@ -13,25 +13,19 @@ enum DeviceIdiom: Equatable {
 enum ScreenOrientation: Equatable {
     case portrait
     case landscape
-    /// Any of the four: whichever way the device is held.
+    /// Portrait and both landscape orientations (iPhone Info.plist mask).
+    case allButUpsideDown
+    /// Any of the four: whichever way the device is held (iPad Info.plist mask).
     case any
 }
 
-/// An iPhone stands upright and lies on its side for play. An iPad follows
-/// the device on every screen, play included: iPadOS turns the window of an
-/// app that shares the screen with the device, whatever the app's mask
-/// says, and refuses it a turn of its own.
-func screenOrientation(for cover: Cover?, idiom: DeviceIdiom) -> ScreenOrientation {
+/// Both iPhone and iPad follow the device freely across every screen (D-80):
+/// iPhone unlocks portrait and both landscape orientations so horizontal
+/// controllers and desk stands rotate naturally on Shell, Setup, Pairing,
+/// Settings, and Play; iPad turns all four ways.
+func screenOrientation(for _: Cover?, idiom: DeviceIdiom) -> ScreenOrientation {
     switch idiom {
-    case .phone: phoneOrientation(for: cover)
+    case .phone: .allButUpsideDown
     case .pad: .any
-    }
-}
-
-/// The play screens are landscape, every other screen portrait.
-private func phoneOrientation(for cover: Cover?) -> ScreenOrientation {
-    switch cover {
-    case .play: .landscape
-    case .setup, nil: .portrait
     }
 }

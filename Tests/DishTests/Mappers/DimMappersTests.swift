@@ -29,11 +29,11 @@ final class DimMappersTests: XCTestCase {
         XCTAssertNil(dimCoverState(facts: FactsFixture.shell()).card)
     }
 
-    func testTheCardCarriesTheAccessorysLine() {
+    func testTheCardCarriesTheAccessorysLineInWarmOledMonochrome() {
         let card = dimCoverState(facts: FactsFixture.shell(session: FactsFixture.streaming())).card
         XCTAssertEqual(card?.pcName, "Living Room PC")
         XCTAssertEqual(card?.line, "Streaming · 3 pads · 4 ms")
-        XCTAssertEqual(card?.dot, DishTheme.success)
+        XCTAssertEqual(card?.dot, DishTheme.dimText)
         XCTAssertEqual(card?.lineColor, DishTheme.dimText)
     }
 
@@ -44,11 +44,22 @@ final class DimMappersTests: XCTestCase {
         XCTAssertEqual(card?.lineColor, DishTheme.error)
     }
 
-    func testAPCBeingBroughtBackTurnsTheCardToTheWarning() {
+    func testAPCBeingBroughtBackKeepsOledWarmMonochrome() {
         let card = dimCoverState(facts: FactsFixture.shell(session: FactsFixture.reconnecting)).card
         XCTAssertEqual(card?.line, "Connecting…")
-        XCTAssertEqual(card?.dot, DishTheme.warning)
+        XCTAssertEqual(card?.dot, DishTheme.dimText)
         XCTAssertEqual(card?.lineColor, DishTheme.dimText)
+    }
+
+    func testDimStateCarriesHaltonDriftAndWakeHintFade() {
+        let initial = dimCoverState(session: nil, controllers: [], now: FactsFixture.now, drift: .initial)
+        XCTAssertEqual(initial.driftX, 0)
+        XCTAssertEqual(initial.driftY, 0)
+        XCTAssertEqual(initial.wakeHintOpacity, 1.0, accuracy: 0.001)
+
+        let faded = dimCoverState(session: nil, controllers: [], now: FactsFixture.now, drift: .at(step: 5))
+        XCTAssertNotEqual(faded.driftX, 0)
+        XCTAssertEqual(faded.wakeHintOpacity, 0.0, accuracy: 0.001)
     }
 
     func testTheCardListsTheBoundControllersThatReportALevel() {
@@ -63,5 +74,15 @@ final class DimMappersTests: XCTestCase {
             DimPadRow(id: "ds", name: "DualSense", battery: "84%"),
             DimPadRow(id: "xbox", name: "Xbox Wireless", battery: "41%")
         ])
+    }
+
+    func testMultiPcSessionsActivateMultiBranchAndCompactHeightFlag() {
+        let pcA = SessionFact(id: "a", pcName: "Living Room PC", pads: 2, latencyMs: 4, phase: .streaming)
+        let pcB = SessionFact(id: "b", pcName: "Office PC", pads: 1, latencyMs: 7, phase: .streaming)
+        let state = dimCoverState(sessions: [pcA, pcB], controllers: [], now: FactsFixture.now, compactHeight: true)
+        XCTAssertTrue(state.compactHeight)
+        XCTAssertEqual(state.card?.pcName, "2 PCs")
+        XCTAssertEqual(state.card?.line, "Streaming · 3 pads · 7 ms")
+        XCTAssertEqual(state.card?.dot, DishTheme.dimText)
     }
 }

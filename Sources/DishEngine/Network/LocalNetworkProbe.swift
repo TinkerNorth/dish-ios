@@ -33,10 +33,18 @@ enum LocalNetworkProbe {
     }
 }
 
+/// Abstraction over `LocalNetworkWatch` so `BonjourLocalNetworkAccess` background
+/// cancel and foreground re-arm lifecycle is unit-testable without mDNS races.
+package protocol LocalNetworkWatching: AnyObject, Sendable {
+    var isRunning: Bool { get }
+    func start(granted: @escaping @Sendable () -> Void)
+    func stop()
+}
+
 /// While the permission reads as refused, one long-lived browse that says
 /// when it is granted: the browser leaves its policy wait for ready the
 /// moment the person allows, in the prompt or in Settings.
-final class LocalNetworkWatch: Sendable {
+final class LocalNetworkWatch: LocalNetworkWatching {
     private let browser = Mutex<NWBrowser?>(nil)
 
     /// Starts the watch; `granted` runs once, on a background queue, when
@@ -52,8 +60,8 @@ final class LocalNetworkWatch: Sendable {
         }
         guard let started else { return }
         started.stateUpdateHandler = { [weak self] state in
-            guard case .ready = state else { return }
-            self?.stop()
+            guard case .ready = state, self?.takeIfActive(started) == true else { return }
+            started.cancel()
             granted()
         }
         started.start(queue: .global(qos: .utility))
@@ -66,6 +74,14 @@ final class LocalNetworkWatch: Sendable {
             return current
         }
         running?.cancel()
+    }
+
+    private func takeIfActive(_ target: NWBrowser) -> Bool {
+        browser.withLock { slot in
+            guard slot === target else { return false }
+            slot = nil
+            return true
+        }
     }
 
     var isRunning: Bool {

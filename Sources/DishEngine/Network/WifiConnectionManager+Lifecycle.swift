@@ -65,6 +65,9 @@ extension WifiConnectionManager {
             emit(.failure(serverId: id, .sessionReplaced, attempt: .silent))
         case .backoffRetry:
             conn.parkStaleAwaitingRetry()
+            let close = CloseReason(rawValue: reasonByte) ?? .shutdown
+            let failure: ConnectionFailure = close == .kicked ? .disconnectedOnPC : .satelliteStopped
+            emit(.failure(serverId: id, failure, attempt: .silent))
             scheduleRetry(id)
         }
     }
@@ -166,5 +169,13 @@ extension WifiConnectionManager {
         retryTasks[id]?.cancel()
         retryTasks[id] = nil
         retry[id] = nil
+    }
+
+    /// Seconds left until the next scheduled retry for `id`; nil if none armed.
+    func retryRemainingSeconds(for id: String) -> Int? {
+        guard let state = retry[id], !state.suppressed, state.nextRetryAtMs > 0 else { return nil }
+        let deltaMs = state.nextRetryAtMs - Self.nowMs()
+        guard deltaMs > 0 else { return nil }
+        return Int((deltaMs + 999) / 1000)
     }
 }

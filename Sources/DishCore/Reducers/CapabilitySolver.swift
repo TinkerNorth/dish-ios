@@ -34,8 +34,15 @@ public enum CapFeature: UInt8, CaseIterable, Equatable, Sendable {
     case lightbar
     case triggerEffects
     case playerLeds
+    case extendedButtons
     case mic
     case speaker
+
+    /// The features iOS can report honestly: hardware controller microphone and
+    /// speaker do not exist on iOS (D-66).
+    public static let iosFeatures: [CapFeature] = [
+        .gamepad, .triggers, .motion, .touchpad, .mouse, .rumble, .lightbar, .triggerEffects, .playerLeds, .extendedButtons
+    ]
 }
 
 public enum CapLayer: Equatable, Sendable {
@@ -72,6 +79,7 @@ public struct CapabilityInputs: Equatable, Sendable {
     public var padLightbar = false
     public var padTriggerEffects = false
     public var padPlayerLeds = false
+    public var padExtendedButtons = false
     public var padMic = false
     public var padSpeaker = false
 
@@ -92,6 +100,7 @@ public struct CapabilityInputs: Equatable, Sendable {
     public var typeLightbar = false
     public var typeTriggerEffects = false
     public var typePlayerLeds = false
+    public var typeExtendedButtons = false
     public var typeMic = false
     public var typeSpeaker = false
 
@@ -187,6 +196,7 @@ func inputCarries(_ inputs: CapabilityInputs, _ feature: CapFeature) -> Bool {
     case .lightbar: inputs.padLightbar
     case .triggerEffects: inputs.padTriggerEffects
     case .playerLeds: inputs.padPlayerLeds
+    case .extendedButtons: inputs.padExtendedButtons
     case .mic: inputs.padMic
     case .speaker: inputs.padSpeaker
     }
@@ -201,7 +211,7 @@ func linkCarries(_ inputs: CapabilityInputs, _ feature: CapFeature) -> Bool {
     case .mouse: inputs.linkRoutesMouse
     case .mic: inputs.linkRoutesMic
     case .speaker: inputs.linkRoutesSpeaker
-    case .gamepad, .triggers, .motion, .touchpad, .rumble, .lightbar, .triggerEffects, .playerLeds: true
+    case .gamepad, .triggers, .motion, .touchpad, .rumble, .lightbar, .triggerEffects, .playerLeds, .extendedButtons: true
     }
 }
 
@@ -218,6 +228,7 @@ func typeCarries(_ inputs: CapabilityInputs, _ feature: CapFeature) -> Bool {
     case .lightbar: return inputs.typeLightbar
     case .triggerEffects: return inputs.typeTriggerEffects
     case .playerLeds: return inputs.typePlayerLeds
+    case .extendedButtons: return inputs.typeExtendedButtons
     case .mic: return inputs.typeMic
     case .speaker: return inputs.typeSpeaker
     }
@@ -228,7 +239,7 @@ func typeCarries(_ inputs: CapabilityInputs, _ feature: CapFeature) -> Bool {
 func hostCarries(_ inputs: CapabilityInputs, _ feature: CapFeature) -> Bool {
     guard inputs.hostResolved else { return true }
     switch feature {
-    case .gamepad, .triggers, .motion, .touchpad, .lightbar, .triggerEffects, .playerLeds: return true
+    case .gamepad, .triggers, .motion, .touchpad, .lightbar, .triggerEffects, .playerLeds, .extendedButtons: return true
     case .mouse: return inputs.hostMouseControl
     case .rumble: return inputs.hostRumble
     case .mic: return inputs.hostMic
@@ -240,7 +251,7 @@ func hostCarries(_ inputs: CapabilityInputs, _ feature: CapFeature) -> Bool {
 /// never masquerade as unsupported.
 func userEnabled(_ inputs: CapabilityInputs, _ feature: CapFeature) -> Bool {
     switch feature {
-    case .gamepad, .triggers, .triggerEffects, .playerLeds: true
+    case .gamepad, .triggers, .triggerEffects, .playerLeds, .extendedButtons: true
     case .motion: inputs.userMotionOn
     case .rumble: inputs.userRumbleOn
     case .lightbar: inputs.userLightbarOn
