@@ -123,10 +123,18 @@ struct WindowFacts: Equatable {
 }
 
 func windowWidthClass(_ widthPoints: CGFloat) -> WidthClass {
-    if widthPoints < DishLayout.windowMedium { return .compact }
-    if widthPoints < DishLayout.windowExpanded { return .medium }
-    if widthPoints < DishLayout.windowLarge { return .expanded }
-    if widthPoints < DishLayout.windowXlarge { return .large }
+    if widthPoints < DishLayout.windowMedium {
+        return .compact
+    }
+    if widthPoints < DishLayout.windowExpanded {
+        return .medium
+    }
+    if widthPoints < DishLayout.windowLarge {
+        return .expanded
+    }
+    if widthPoints < DishLayout.windowXlarge {
+        return .large
+    }
     return .xlarge
 }
 

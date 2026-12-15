@@ -198,7 +198,9 @@ public extension PadLayoutMath {
 
         let trackpadStep = uprightTrackpadFrames(spec: spec, width: width, y: cursorY, features: features)
         frames += trackpadStep.frames
-        if trackpadStep.height > 0 { cursorY += trackpadStep.height + spec.rowGap }
+        if trackpadStep.height > 0 {
+            cursorY += trackpadStep.height + spec.rowGap
+        }
 
         let row3H = max(spec.dpadSide, spec.faceDiamondHeight)
         let remaining = max(

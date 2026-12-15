@@ -258,7 +258,9 @@ final class ContinuousDiscoveryLifecycleTests: XCTestCase {
 
         model.primeLocalNetwork()
         for _ in 0 ..< 40 {
-            if access.status == .denied { break }
+            if access.status == .denied {
+                break
+            }
             try await Task.sleep(for: .milliseconds(10))
         }
         XCTAssertEqual(access.status, .denied)
@@ -303,7 +305,9 @@ final class ContinuousDiscoveryLifecycleTests: XCTestCase {
         model.pageAppeared(.addByAddress)
         XCTAssertTrue(model.connectCustomMoonlight("192.168.1.88:47989"))
         for _ in 0 ..< 40 {
-            if !model.addingCustomMoonlight { break }
+            if !model.addingCustomMoonlight {
+                break
+            }
             try await Task.sleep(for: .milliseconds(10))
         }
         XCTAssertNil(model.activePairingSheetId, "already-paired Moonlight must not open PairSheet")

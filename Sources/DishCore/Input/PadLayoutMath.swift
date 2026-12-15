@@ -465,7 +465,9 @@ private func uprightRequiredSize(
     let reqW = dims.horizontalPadding * 2 + maxRowW
 
     var rowHeights = [dims.roundButton, dims.shoulderHeight]
-    if row2.height > 0 { rowHeights.append(row2.height) }
+    if row2.height > 0 {
+        rowHeights.append(row2.height)
+    }
     rowHeights.append(max(dims.dpadKey * 3, dims.face * 3 - dims.faceOverlap * 2))
     rowHeights.append(dims.stick)
     rowHeights.append(dims.roundButton)

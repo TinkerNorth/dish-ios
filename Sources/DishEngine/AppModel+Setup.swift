@@ -105,8 +105,8 @@ package extension AppModel {
     }
 
     internal func checkSetupBluetoothControllerAttached() {
-        guard setup?.step == .bluetoothPairing, let baseline = setupBluetoothBaselineIds else { return }
-        guard let newPad = pads.slots.first(where: { $0.link == .bluetooth && !baseline.contains($0.id) }) else { return }
+        guard setup?.step == .bluetoothPairing, let baseline = setupBluetoothBaselineIds,
+              let newPad = pads.slots.first(where: { $0.link == .bluetooth && !baseline.contains($0.id) }) else { return }
         setupBluetoothBaselineIds = nil
         pickSetupInput(.detectedPad(id: newPad.id, family: newPad.family.emulatedPad))
     }

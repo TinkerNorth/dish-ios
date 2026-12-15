@@ -40,8 +40,8 @@ package extension AppModel {
     }
 
     private var shouldRunContinuousDiscovery: Bool {
-        guard isSceneActive, onboarding.state.localNetworkPrimed, localNetwork.status != .denied else { return false }
-        guard !isDimOrPlayPresented, !isSetupCoveringDiscovery else { return false }
+        guard isSceneActive, onboarding.state.localNetworkPrimed, localNetwork.status != .denied, !isDimOrPlayPresented,
+              !isSetupCoveringDiscovery else { return false }
         return !hasActiveStreamingSession || isOnDiscoverySurface
     }
 

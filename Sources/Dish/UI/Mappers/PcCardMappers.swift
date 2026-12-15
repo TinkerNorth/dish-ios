@@ -237,8 +237,7 @@ private struct PointerSummary {
 
 /// Evaluates pointer/mouse control status for Satellite PCs (P5, P17, P25, P27).
 private func pcPointerSummary(_ connection: ConnectionFact, words: L10n) -> PointerSummary? {
-    guard connection.kind == .satellite else { return nil }
-    guard case .online = connection.state else { return nil }
+    guard connection.kind == .satellite, case .online = connection.state else { return nil }
     if let reason = pcOpenMouseDisabledReason(connection, words: words) {
         return PointerSummary(text: reason, color: DishTheme.muted)
     }

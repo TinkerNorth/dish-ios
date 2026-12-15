@@ -139,8 +139,8 @@ package extension AppModel {
     /// on Satellite v5 whenever mouse control is supported/available (even with
     /// 0 bound pads, P5); on v1–v4 only with at least 1 bound pad and mouse available.
     internal func canOpenMouseOn(_ row: ConnectionSummary) -> Bool {
-        guard row.kind == .satellite, row.live == .connected, let conn = network.wifi.get(row.id) else { return false }
-        guard conn.hostMouseControl || conn.mouseControlGranted else { return false }
+        guard row.kind == .satellite, row.live == .connected, let conn = network.wifi.get(row.id),
+              conn.hostMouseControl || conn.mouseControlGranted else { return false }
         if ProtocolConstants.settledSpeaksV5(conn.settledProtocolVersion) {
             return true
         }

@@ -50,7 +50,9 @@ final class MoonlightHttpTransport: Sendable {
     private let queue = DispatchQueue(label: "dish.moonlight.http", qos: .userInitiated)
 
     func get(_ request: MoonlightHttpRequest, tls: MoonlightTls?, timeout: TimeInterval) async -> MoonlightHttpReply {
-        if Task.isCancelled { return .unreachable }
+        if Task.isCancelled {
+            return .unreachable
+        }
         let exchange = MoonlightHttpExchange(request: request, tls: tls, timeout: timeout, queue: queue)
         return await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
@@ -104,7 +106,9 @@ private final class MoonlightHttpExchange: Sendable {
     /// cancellation raced ahead of `start`, resolves immediately.
     func start(_ finish: @escaping @Sendable (MoonlightHttpReply) -> Void) {
         let alreadyFinished = progress.withLock { progress -> Bool in
-            if progress.finished { return true }
+            if progress.finished {
+                return true
+            }
             progress.finish = finish
             let work = DispatchWorkItem { [weak self] in self?.complete(.unreachable) }
             progress.deadlineWorkItem = work

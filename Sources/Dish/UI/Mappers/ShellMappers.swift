@@ -198,7 +198,9 @@ func sessionBarState(
     lowPower: LowPowerFact = .idle,
     words: L10n = .app
 ) -> SessionBarState? {
-    if sessions.isEmpty { return nil }
+    if sessions.isEmpty {
+        return nil
+    }
     if sessions.count == 1, let only = sessions.first {
         return sessionBarState(only, lowPower: lowPower, words: words)
     }

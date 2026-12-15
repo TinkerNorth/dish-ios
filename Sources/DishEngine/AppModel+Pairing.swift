@@ -98,8 +98,7 @@ package extension AppModel {
 
     /// The PIN the satellite shows, typed into the card.
     func submitPin(_ serverId: String, pin: String) {
-        guard !ConnectionHub.isMoonlight(serverId) else { return }
-        guard let server = network.wifi.knownServer(serverId) else { return }
+        guard !ConnectionHub.isMoonlight(serverId), let server = network.wifi.knownServer(serverId) else { return }
         network.wifi.pairWithPin(server, pin: pin)
     }
 

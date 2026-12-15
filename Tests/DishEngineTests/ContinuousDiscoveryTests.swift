@@ -324,7 +324,9 @@ final class ContinuousDiscoveryTests: XCTestCase {
         XCTAssertTrue(harness.model.connectCustomMoonlight("192.168.1.88:47989"))
 
         for _ in 0 ..< 40 {
-            if !harness.model.addingCustomMoonlight { break }
+            if !harness.model.addingCustomMoonlight {
+                break
+            }
             try await Task.sleep(for: .milliseconds(10))
         }
         XCTAssertEqual(harness.model.network.moonlight.discoveredHosts.map(\.address), ["192.168.1.88"])
@@ -335,7 +337,9 @@ final class ContinuousDiscoveryTests: XCTestCase {
         harness.gateway.answerPlain("/serverinfo", .unreachable)
         XCTAssertTrue(harness.model.connectCustomMoonlight("192.0.2.99"))
         for _ in 0 ..< 40 {
-            if !harness.model.addingCustomMoonlight { break }
+            if !harness.model.addingCustomMoonlight {
+                break
+            }
             try await Task.sleep(for: .milliseconds(10))
         }
         XCTAssertEqual(

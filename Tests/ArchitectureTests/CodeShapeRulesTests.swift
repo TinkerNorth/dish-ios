@@ -40,15 +40,21 @@ final class CodeShapeRulesTests: XCTestCase {
     private static func closureStatementLines(lines: [String], startIndex: Int) -> Int {
         guard let openBrace = lines[startIndex].firstIndex(of: "{") else { return 0 }
         let afterBrace = lines[startIndex][lines[startIndex].index(after: openBrace)...]
-        if afterBrace.contains("}") { return 1 }
+        if afterBrace.contains("}") {
+            return 1
+        }
         var depth = 1
         var statements = 0
         var cursor = startIndex + 1
         while cursor < lines.count, depth > 0 {
             let trimmed = lines[cursor].trimmingCharacters(in: .whitespaces)
             for ch in trimmed {
-                if ch == "{" { depth += 1 }
-                if ch == "}" { depth -= 1 }
+                if ch == "{" {
+                    depth += 1
+                }
+                if ch == "}" {
+                    depth -= 1
+                }
             }
             if depth > 0, !trimmed.isEmpty, !trimmed.hasPrefix("//"), !trimmed.hasPrefix("}") {
                 statements += 1

@@ -60,8 +60,7 @@ final class LocalNetworkWatch: LocalNetworkWatching {
         }
         guard let started else { return }
         started.stateUpdateHandler = { [weak self] state in
-            guard case .ready = state else { return }
-            guard self?.takeIfActive(started) == true else { return }
+            guard case .ready = state, self?.takeIfActive(started) == true else { return }
             started.cancel()
             granted()
         }
