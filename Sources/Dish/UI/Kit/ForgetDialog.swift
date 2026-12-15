@@ -13,12 +13,14 @@ struct ForgetDialog: ViewModifier {
 
     func body(content: Content) -> some View {
         if let state {
-            content.confirmationDialog(state.title, isPresented: $isPresented, titleVisibility: .visible) {
-                Button(state.confirm, role: .destructive, action: forget)
-                Button(state.cancel, role: .cancel) {}
-            } message: {
-                Text(state.message)
-            }
+            content
+                .confirmationDialog(state.title, isPresented: $isPresented, titleVisibility: .visible) {
+                    Button(state.confirm, role: .destructive, action: forget)
+                    Button(state.cancel, role: .cancel) {}
+                } message: {
+                    Text(state.message)
+                }
+                .sensoryFeedback(.warning, trigger: isPresented) { _, shown in shown }
         } else {
             content
         }

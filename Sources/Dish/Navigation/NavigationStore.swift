@@ -43,6 +43,8 @@ final class NavigationStore {
     private(set) var dirtyControllerId: String?
     /// Blocked leave event waiting on the user's `Keep editing` / `Discard` choice (`N-14`).
     private(set) var pendingNavigation: NavigationEvent?
+    /// Per-tab counters incremented when re-tapping the active tab at root (`N-5`).
+    private(set) var scrollToTopTokens: [Tab: Int] = [:]
 
     @ObservationIgnored private var deferredToasts: [ToastMessage] = []
     @ObservationIgnored private var toastDismissTask: Task<Void, Never>?
@@ -95,6 +97,9 @@ final class NavigationStore {
             return
         }
         let before = state
+        if case let .select(tab) = event, before.tab == tab, before.path(of: tab).isEmpty {
+            scrollToTopTokens[tab, default: 0] += 1
+        }
         let step = reduceNavigation(before, event)
         if let guarded = dirtyControllerId,
            !step.state.paths.values.contains(where: { $0.contains(.controller(id: guarded)) })
@@ -107,6 +112,10 @@ final class NavigationStore {
             learned(hint)
         }
         flushDeferredToastIfClear()
+    }
+
+    func scrollToTopToken(for tab: Tab) -> Int {
+        scrollToTopTokens[tab, default: 0]
     }
 
     func setControllerDirty(_ slotId: String, isDirty: Bool) {

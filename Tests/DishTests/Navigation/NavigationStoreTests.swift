@@ -305,4 +305,30 @@ final class NavigationStoreTests: XCTestCase {
         XCTAssertEqual(store.state.path(of: .controllers), [.controller(id: "a")])
         XCTAssertEqual(store.dirtyControllerId, "a")
     }
+
+    func testActiveTabRetapAtRootIncrementsPerTabScrollToTopTokenAndRespectsPopAndDirtyGuard() throws {
+        let store = try store(completedOnboarding())
+        XCTAssertEqual(store.scrollToTopToken(for: .home), 0)
+        XCTAssertEqual(store.scrollToTopToken(for: .controllers), 0)
+
+        store.send(.select(.home))
+        XCTAssertEqual(store.scrollToTopToken(for: .home), 1, "re-tapping active tab at root requests scroll-to-top")
+        XCTAssertEqual(store.scrollToTopToken(for: .controllers), 0)
+
+        store.send(.select(.controllers))
+        XCTAssertEqual(store.scrollToTopToken(for: .controllers), 0, "switching from another tab does not scroll-to-top")
+
+        store.send(.show(.controller(id: "a"), in: .controllers))
+        store.setControllerDirty("a", isDirty: true)
+        store.send(.select(.controllers))
+        XCTAssertEqual(store.scrollToTopToken(for: .controllers), 0, "N-14 blocked re-tap must not scroll")
+
+        store.setControllerDirty("a", isDirty: false)
+        store.send(.select(.controllers))
+        XCTAssertEqual(store.state.path(of: .controllers), [], "re-tapping with pushed stack pops to root first")
+        XCTAssertEqual(store.scrollToTopToken(for: .controllers), 0, "pop-to-root does not simultaneously increment scroll token")
+
+        store.send(.select(.controllers))
+        XCTAssertEqual(store.scrollToTopToken(for: .controllers), 1, "next re-tap once at root increments scroll token")
+    }
 }

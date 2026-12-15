@@ -49,6 +49,7 @@ struct DiagnosticsPageBody: View {
     let test: @MainActor (String) -> Void
 
     @State private var copied = false
+    @State private var copyCount = 0
 
     var body: some View {
         List {
@@ -89,11 +90,13 @@ struct DiagnosticsPageBody: View {
                 ShareLink(item: state.transcript)
             }
         }
+        .sensoryFeedback(.success, trigger: copyCount)
     }
 
     private func copyTranscript() {
         copy(state.transcript)
         copied = true
+        copyCount += 1
     }
 
     private func reportProblem() {

@@ -5,18 +5,27 @@ import DishEngine
 import Foundation
 
 /// Where an App Intent lands in the running app. The scene builds it over
-/// its navigation and its model's paired PCs and hands it to App Intents;
-/// an intent posts a navigation event through it, and Connect to PC reads
-/// the PCs it can name. The engine knows nothing of either.
+/// its navigation and its model's paired PCs and live sessions and hands it
+/// to App Intents; an intent posts a navigation event or queries status
+/// through it. The engine knows nothing of App Intents.
 @MainActor
 final class IntentRouter {
     private let send: (NavigationEvent) -> Void
     private let paired: () -> [ConnectionFact]
+    private let currentSessions: () -> [SessionFact]
+    private let stopAllStreaming: () -> Int
     private var registered = false
 
-    init(send: @escaping (NavigationEvent) -> Void, paired: @escaping () -> [ConnectionFact]) {
+    init(
+        send: @escaping (NavigationEvent) -> Void,
+        paired: @escaping () -> [ConnectionFact],
+        sessions: @escaping () -> [SessionFact] = { [] },
+        stopStreaming: @escaping () -> Int = { 0 }
+    ) {
         self.send = send
         self.paired = paired
+        currentSessions = sessions
+        stopAllStreaming = stopStreaming
     }
 
     /// Hands this router to App Intents through `add`, once. An intent
@@ -32,14 +41,24 @@ final class IntentRouter {
         send(event)
     }
 
-    /// The paired PCs, as Connect to PC offers them.
+    /// The paired PCs, as Connect to PC and Spotlight offer them.
     var pcs: [PCEntity] {
         paired().map(pcEntity)
     }
+
+    /// Active, reconnecting, or troubled sessions for status reporting.
+    var sessions: [SessionFact] {
+        currentSessions()
+    }
+
+    /// Disconnects all active sessions and returns how many were stopped.
+    func stopStreaming() -> Int {
+        stopAllStreaming()
+    }
 }
 
-/// A paired PC as App Intents names it: its name, or its address when it
-/// never advertised one, as its Connections row does.
+/// A paired PC as App Intents and Spotlight name it: its name, or its address
+/// when it never advertised one, as its Connections card does.
 func pcEntity(_ connection: ConnectionFact) -> PCEntity {
-    PCEntity(id: connection.id, name: connectionTitle(connection))
+    PCEntity(id: connection.id, name: connectionTitle(connection), address: connection.address)
 }

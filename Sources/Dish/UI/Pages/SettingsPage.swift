@@ -44,6 +44,7 @@ struct SettingsPage: View {
                 appVersion: appVersion
             ),
             titleDisplayMode: rootTitleDisplayMode(compactHeight: window.isCompactHeight),
+            scrollToTopToken: navigation.scrollToTopToken(for: .settings),
             actions: SettingsActions(
                 editDeviceName: editDeviceName,
                 openGuide: openGuide,
@@ -98,26 +99,34 @@ struct SettingsPage: View {
 struct SettingsPageBody: View {
     let state: SettingsPageState
     var titleDisplayMode: NavigationBarItem.TitleDisplayMode = .large
+    var scrollToTopToken = 0
     let actions: SettingsActions
 
     var body: some View {
-        List {
-            DeviceSection(state: state.device, edit: actions.editDeviceName)
-            AppearanceSection(state: state.appearance, select: actions.setAppearance)
-            ForwardedFeaturesSection(state: state.features, actions: actions)
-            StreamingSection(state: state.streaming, actions: actions)
-            SteamControllersSection(state: state.steamControllers, set: actions.setSteamControllers, open: actions.open)
-            ControllerDbSection(state: state.controllerDb, set: actions.setControllerDbChecks, checkNow: actions.checkControllerDbNow)
-            SetupHelpSection(state: state.help, actions: actions)
-            DiagnosticsSupportSection(
-                state: state.diagnosticsSupport,
-                openDiagnostics: actions.openDiagnostics,
-                setCrashReports: actions.setCrashReports
-            )
-            AboutSection(state: state.about, actions: actions)
+        ScrollViewReader { proxy in
+            List {
+                DeviceSection(state: state.device, edit: actions.editDeviceName)
+                    .id(ScrollTopAnchor.top)
+                AppearanceSection(state: state.appearance, select: actions.setAppearance)
+                ForwardedFeaturesSection(state: state.features, actions: actions)
+                StreamingSection(state: state.streaming, actions: actions)
+                SteamControllersSection(state: state.steamControllers, set: actions.setSteamControllers, open: actions.open)
+                ControllerDbSection(state: state.controllerDb, set: actions.setControllerDbChecks, checkNow: actions.checkControllerDbNow)
+                SetupHelpSection(state: state.help, actions: actions)
+                DiagnosticsSupportSection(
+                    state: state.diagnosticsSupport,
+                    openDiagnostics: actions.openDiagnostics,
+                    setCrashReports: actions.setCrashReports
+                )
+                AboutSection(state: state.about, actions: actions)
+            }
+            .listStyle(.insetGrouped)
+            .scrollContentBackground(.hidden)
+            .scrollEdgeEffectStyle(.soft, for: [.top, .bottom])
+            .onChange(of: scrollToTopToken) { _, _ in
+                withAnimation { proxy.scrollTo(ScrollTopAnchor.top, anchor: .top) }
+            }
         }
-        .listStyle(.insetGrouped)
-        .scrollContentBackground(.hidden)
         .readingColumn()
         .navigationTitle(state.title)
         .navigationBarTitleDisplayMode(titleDisplayMode)

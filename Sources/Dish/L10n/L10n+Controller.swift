@@ -134,10 +134,6 @@ extension L10n {
         catalog.text("Unbind")
     }
 
-    var bindTo: String {
-        catalog.text("Bind to")
-    }
-
     var pairAPCToBind: String {
         catalog.text("Pair a PC on the Connections tab to bind this controller.")
     }

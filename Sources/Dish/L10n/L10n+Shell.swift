@@ -27,6 +27,20 @@ extension L10n {
         catalog.text("Configure binding")
     }
 
+    var open: String {
+        catalog.text("Open")
+    }
+
+    // MARK: - Menu bar & keyboard shortcuts
+
+    var navigate: String {
+        catalog.text("Navigate")
+    }
+
+    var dimTheScreen: String {
+        catalog.text("Dim the screen")
+    }
+
     // MARK: - The page beside a list, on an iPad
 
     var pickAController: String {

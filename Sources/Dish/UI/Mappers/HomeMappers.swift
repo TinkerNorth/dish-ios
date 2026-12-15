@@ -30,6 +30,7 @@ struct HomePageState: Equatable {
     let scanning: Bool
     let needsLocalNetworkPrimer: Bool
     let localNetworkDenied: Bool
+    let canRefresh: Bool
     let manageConnectionsTitle: String?
     let connectionsMenu: HomeConnectionsMenuState?
     let addControllerTitle: String?
@@ -104,6 +105,7 @@ func homePageState(
         scanning: scanning,
         needsLocalNetworkPrimer: needsLocalNetworkPrimer,
         localNetworkDenied: localNetworkDenied,
+        canRefresh: !needsLocalNetworkPrimer && !localNetworkDenied,
         manageConnectionsTitle: allPCs.isEmpty ? nil : words.manageConnections,
         connectionsMenu: allPCs.isEmpty ? nil : HomeConnectionsMenuState(
             manageTitle: words.manageConnections,

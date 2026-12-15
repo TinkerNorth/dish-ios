@@ -66,6 +66,8 @@ enum Sheet: Hashable {
     case pair(serverId: String)
     /// Add a PC by address.
     case addByAddress
+    /// Add a PC by address opened from a `dish://custom-connection` deep link (prefill-only).
+    case addByAddressPrefilled(CustomConnectionPrefill)
     /// What a wired pad needs on a Lightning iPhone: the adapter, drawn and
     /// explained, from the Lightning note.
     case lightningAdapter
@@ -370,7 +372,7 @@ private func sheetOpened(_ state: NavigationState, _ sheet: Sheet) -> Navigation
 private func begun(_ sheet: Sheet) -> [NavigationEffect] {
     switch sheet {
     case let .pair(serverId): [.beginPairing(serverId: serverId)]
-    case .addByAddress, .lightningAdapter: []
+    case .addByAddress, .addByAddressPrefilled, .lightningAdapter: []
     }
 }
 
@@ -383,16 +385,20 @@ private func sheetDropped(_ state: NavigationState) -> NavigationStep {
 
 /// Custom connection succeeded for an already-paired host; drops `.addByAddress` without disturbing any other sheet.
 private func addByAddressDismissed(_ state: NavigationState) -> NavigationStep {
-    guard state.sheet == .addByAddress else { return NavigationStep(state: state, effects: []) }
-    var next = state
-    next.sheet = nil
-    return NavigationStep(state: next, effects: [])
+    switch state.sheet {
+    case .addByAddress, .addByAddressPrefilled:
+        var next = state
+        next.sheet = nil
+        return NavigationStep(state: next, effects: [])
+    case .pair, .lightningAdapter, nil:
+        return NavigationStep(state: state, effects: [])
+    }
 }
 
 private func cancelled(_ sheet: Sheet?) -> [NavigationEffect] {
     switch sheet {
     case let .pair(serverId): [.cancelPairing(serverId: serverId)]
-    case .addByAddress: [.cancelCustomConnection]
+    case .addByAddress, .addByAddressPrefilled: [.cancelCustomConnection]
     case .lightningAdapter, nil: []
     }
 }
@@ -416,7 +422,7 @@ private func pairSheetRaised(_ state: NavigationState, serverId: String) -> Shee
 private func pairSheetLowered(_ sheet: Sheet?) -> Sheet? {
     switch sheet {
     case .pair: nil
-    case .addByAddress, .lightningAdapter, nil: sheet
+    case .addByAddress, .addByAddressPrefilled, .lightningAdapter, nil: sheet
     }
 }
 

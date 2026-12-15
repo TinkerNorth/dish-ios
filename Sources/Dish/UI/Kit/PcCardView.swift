@@ -9,28 +9,16 @@ import SwiftUI
 struct PcCardView: View {
     let state: PcCardState
     var selected = false
+    var showsDisclosure = true
     let open: @MainActor (Page) -> Void
     let act: @MainActor (ConnectionRowAction) -> Void
 
+    @Environment(\.cardZoomNamespace) private var zoomNamespace
     @State private var forgetAsked = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: DishSpace.s4) {
-            cardHeader
-            statusRow
-            if let meter = state.slotMeter {
-                SlotMeterView(state: meter)
-            }
-            if let label = state.pointerLabel, let value = state.pointerValue {
-                VStack(alignment: .leading, spacing: DishSpace.s1) {
-                    Text(label)
-                        .font(DishFont.caption)
-                        .foregroundStyle(DishTheme.muted)
-                    Text(value)
-                        .font(DishFont.subheadline)
-                        .foregroundStyle(state.pointerColor)
-                }
-            }
+            cardInfo
             if !state.actionsBar.isEmpty {
                 actionBar
                     .padding(.top, DishSpace.s4)
@@ -43,9 +31,8 @@ struct PcCardView: View {
             RoundedRectangle(cornerRadius: DishSize.cardCorner, style: .continuous)
                 .strokeBorder(DishTheme.cardStroke, lineWidth: DishSize.cardHairline)
         )
-        .contextMenu {
-            RowMenu(entries: state.menu.menu, perform: perform)
-        }
+        .modifier(PcCardZoomSourceModifier(page: state.page, namespace: zoomNamespace))
+        .modifier(CardContextMenu(state: state.menu, perform: perform))
         .modifier(PcCardForgetModifier(forget: state.forget, isPresented: $forgetAsked) {
             act(.forget(id: state.id))
         })
@@ -61,10 +48,44 @@ struct PcCardView: View {
         }
     }
 
+    @ViewBuilder private var cardInfo: some View {
+        if let page = state.page, state.fix == nil {
+            Button { open(page) } label: {
+                VStack(alignment: .leading, spacing: DishSpace.s4) {
+                    headerContent(showsDisclosure: showsDisclosure)
+                    statusLabel(singleLine: false)
+                    slotAndPointer
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.card)
+        } else {
+            cardHeader
+            statusRow
+            slotAndPointer
+        }
+    }
+
+    @ViewBuilder private var slotAndPointer: some View {
+        if let meter = state.slotMeter {
+            SlotMeterView(state: meter)
+        }
+        if let label = state.pointerLabel, let value = state.pointerValue {
+            VStack(alignment: .leading, spacing: DishSpace.s1) {
+                Text(label)
+                    .font(DishFont.caption)
+                    .foregroundStyle(DishTheme.muted)
+                Text(value)
+                    .font(DishFont.subheadline)
+                    .foregroundStyle(state.pointerColor)
+            }
+        }
+    }
+
     @ViewBuilder private var cardHeader: some View {
         if let page = state.page {
             Button { open(page) } label: {
-                headerContent(showsDisclosure: true)
+                headerContent(showsDisclosure: showsDisclosure)
             }
             .buttonStyle(.card)
         } else {
@@ -155,10 +176,28 @@ struct PcCardView: View {
     }
 
     private func perform(_ action: ConnectionRowAction) {
-        if case .forget = action, state.forget != nil {
+        switch action {
+        case let .open(id):
+            open(.pcDetail(id: id))
+        case .forget where state.forget != nil:
             forgetAsked = true
-        } else {
+        default:
             act(action)
+        }
+    }
+}
+
+private struct PcCardZoomSourceModifier: ViewModifier {
+    let page: Page?
+    let namespace: Namespace.ID?
+
+    func body(content: Content) -> some View {
+        if let page, let namespace {
+            content.matchedTransitionSource(id: page, in: namespace) { config in
+                config.clipShape(RoundedRectangle(cornerRadius: DishSize.cardCorner, style: .continuous))
+            }
+        } else {
+            content
         }
     }
 }

@@ -47,6 +47,8 @@ struct DeadZonesPageBody: View {
     let state: DeadZonesPageState
     let actions: DeadZonesActions
 
+    @State private var resetCount = 0
+
     var body: some View {
         List {
             switch state.content {
@@ -54,7 +56,7 @@ struct DeadZonesPageBody: View {
                 Section {
                     DeadZoneSlider(state: card.stick, change: actions.setStick)
                     DeadZoneSlider(state: card.trigger, change: actions.setTrigger)
-                    RowButton(action: actions.reset) {
+                    RowButton(action: resetWithFeedback) {
                         Text(card.reset).font(DishFont.body).foregroundStyle(DishTheme.primary)
                     }
                     .accessibilityLabel(card.resetHint)
@@ -73,6 +75,12 @@ struct DeadZonesPageBody: View {
         .navigationTitle(state.title)
         .navigationSubtitle(state.subtitle)
         .navigationBarTitleDisplayMode(.inline)
+        .sensoryFeedback(.impact(weight: .medium), trigger: resetCount)
+    }
+
+    private func resetWithFeedback() {
+        actions.reset()
+        resetCount += 1
     }
 }
 
@@ -91,6 +99,7 @@ private struct DeadZoneSlider: View {
                 .tint(DishTheme.primary)
                 .accessibilityLabel(state.label)
                 .accessibilityValue(state.readout)
+                .sensoryFeedback(.selection, trigger: Int(state.value))
         }
         .padding(.vertical, DishSpace.s2)
     }

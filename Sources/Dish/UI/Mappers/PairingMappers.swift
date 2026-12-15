@@ -92,6 +92,33 @@ enum PairSheetState: Equatable {
     case ended
 }
 
+/// Declarative `.sensoryFeedback` triggers for `PairSheet` (V11-compliant).
+struct PairFeedbackTriggers: Equatable {
+    let errorKey: String?
+    let paired: Bool
+}
+
+func pairSheetFeedback(
+    _ state: PairSheetState,
+    pairing: OpenPairing?,
+    serverId: String,
+    paired: [ConnectionFact]
+) -> PairFeedbackTriggers {
+    switch state {
+    case let .card(card):
+        let requestFailed = pairing?.attempt.phase == .declined
+            || pairing?.attempt.phase == .identityChanged
+            || pairing?.attempt.phase == .versionMismatch
+        let errorKey = card.pinError ?? (requestFailed ? card.request?.status : nil)
+        return PairFeedbackTriggers(errorKey: errorKey, paired: pairing?.attempt.phase == .approved)
+    case let .moonlight(moonlight):
+        return PairFeedbackTriggers(errorKey: moonlight.errorTitle, paired: false)
+    case .ended:
+        let nowPaired = paired.contains { $0.id == serverId && $0.state != .needsPairing }
+        return PairFeedbackTriggers(errorKey: nil, paired: nowPaired)
+    }
+}
+
 func pairSheetState(
     pairing: OpenPairing?,
     moonlightPairing: OpenMoonlightPairing? = nil,

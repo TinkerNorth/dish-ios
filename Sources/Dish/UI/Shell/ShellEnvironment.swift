@@ -11,4 +11,6 @@ extension EnvironmentValues {
     @Entry var thirdPartyNotice: String?
 
     @Entry var windowFacts = WindowFacts.phone
+
+    @Entry var cardZoomNamespace: Namespace.ID?
 }

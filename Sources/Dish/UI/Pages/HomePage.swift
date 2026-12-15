@@ -48,6 +48,7 @@ struct HomePage: View {
                 settingsURL: settingsURL,
                 window: window
             ),
+            scrollToTopToken: navigation.scrollToTopToken(for: .home),
             actions: HomeActions(
                 open: open,
                 actController: actController,
@@ -75,6 +76,7 @@ struct HomePage: View {
 
     private func actPC(_ action: ConnectionRowAction) {
         switch action {
+        case let .open(id): open(.pcDetail(id: id))
         case let .pair(serverId): navigation.send(.openSheet(.pair(serverId: serverId)))
         case let .connect(id): model.connect(id)
         case let .reconnect(id): model.reconnect(id)
@@ -114,43 +116,53 @@ struct HomePage: View {
 
 struct HomePageBody: View {
     let state: HomePageState
+    var scrollToTopToken = 0
     let actions: HomeActions
 
     @State private var measuredWidth: CGFloat = 0
 
     var body: some View {
         let twoColumns = homeResolvedTwoColumns(measuredWidth: measuredWidth, fallback: state.twoColumns, pageInset: state.pageInset)
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: DishSpace.cardGap) {
-                if let banner = state.networkBanner {
-                    ErrorBanner(tone: banner.tone, title: banner.title, detail: banner.detail)
-                }
-                if let denied = state.denied {
-                    BlockerCard(
-                        symbol: DishSymbol.wifi,
-                        title: denied.title,
-                        bodyText: denied.body,
-                        actionTitle: denied.openSettings,
-                        caption: denied.caption,
-                        action: settingsAction(for: denied.settingsURL)
-                    )
-                }
-                if twoColumns {
-                    twoColumnGrid
-                } else {
-                    SectionEyebrow(title: state.controllersTitle, color: DishTheme.muted)
-                    controllerSectionItems
-                    connectionsHeader
-                        .padding(.top, DishSpace.s8)
-                    pcSectionItems
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    ScrollTopAnchorView()
+                    LazyVStack(alignment: .leading, spacing: DishSpace.cardGap) {
+                        if let banner = state.networkBanner {
+                            ErrorBanner(tone: banner.tone, title: banner.title, detail: banner.detail)
+                        }
+                        if let denied = state.denied {
+                            BlockerCard(
+                                symbol: DishSymbol.wifi,
+                                title: denied.title,
+                                bodyText: denied.body,
+                                actionTitle: denied.openSettings,
+                                caption: denied.caption,
+                                action: settingsAction(for: denied.settingsURL)
+                            )
+                        }
+                        if twoColumns {
+                            twoColumnGrid
+                        } else {
+                            SectionEyebrow(title: state.controllersTitle, color: DishTheme.muted)
+                            controllerSectionItems
+                            connectionsHeader
+                                .padding(.top, DishSpace.s8)
+                            pcSectionItems
+                        }
+                    }
+                    .padding(state.pageInset)
+                    .frame(maxWidth: DishSize.contentMaxGrid)
+                    .frame(maxWidth: .infinity)
                 }
             }
-            .padding(state.pageInset)
-            .frame(maxWidth: DishSize.contentMaxGrid)
-            .frame(maxWidth: .infinity)
+            .scrollEdgeEffectStyle(.soft, for: [.top, .bottom])
+            .onGeometryChange(for: CGFloat.self, of: \.size.width) { measuredWidth = $0 }
+            .modifier(RefreshableWhenPrimed(enabled: state.canRefresh, action: actions.refresh))
+            .onChange(of: scrollToTopToken) { _, _ in
+                withAnimation { proxy.scrollTo(ScrollTopAnchor.top, anchor: .top) }
+            }
         }
-        .onGeometryChange(for: CGFloat.self, of: \.size.width) { measuredWidth = $0 }
-        .refreshable { await actions.refresh() }
         .background(DishTheme.background)
         .navigationTitle(state.title)
         .navigationBarTitleDisplayMode(state.titleDisplayMode)

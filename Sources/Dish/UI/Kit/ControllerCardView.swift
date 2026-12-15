@@ -9,16 +9,15 @@ import SwiftUI
 struct ControllerCardView: View {
     let state: ControllerCardState
     var selected = false
+    var showsDisclosure = true
     let open: @MainActor (Page) -> Void
     let act: @MainActor (ControllerAction) -> Void
 
+    @State private var unbindAsked = false
+
     var body: some View {
         VStack(alignment: .leading, spacing: DishSpace.s4) {
-            cardHeader
-            statusRow
-            if let facts = state.facts {
-                cardFacts(facts)
-            }
+            cardInfo
             if state.hasActionBar {
                 actionBar
                     .padding(.top, DishSpace.s4)
@@ -31,9 +30,10 @@ struct ControllerCardView: View {
             RoundedRectangle(cornerRadius: DishSize.cardCorner, style: .continuous)
                 .strokeBorder(DishTheme.cardStroke, lineWidth: DishSize.cardHairline)
         )
-        .contextMenu {
-            RowMenu(entries: state.actions.menu, perform: act)
-        }
+        .modifier(CardContextMenu(state: state.actions, perform: performMenu))
+        .modifier(ControllerCardUnbindModifier(unbind: state.unbind, isPresented: $unbindAsked) {
+            act(.unbind(slotId: state.id))
+        })
     }
 
     private var cardBackground: some View {
@@ -46,10 +46,32 @@ struct ControllerCardView: View {
         }
     }
 
+    @ViewBuilder private var cardInfo: some View {
+        if let page = state.page, state.fix == nil {
+            Button { open(page) } label: {
+                VStack(alignment: .leading, spacing: DishSpace.s4) {
+                    headerContent(showsDisclosure: showsDisclosure)
+                    statusLabel(singleLine: false)
+                    if let facts = state.facts {
+                        ControllerFactsStrip(facts: facts)
+                    }
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.card)
+        } else {
+            cardHeader
+            statusRow
+            if let facts = state.facts {
+                cardFacts(facts)
+            }
+        }
+    }
+
     @ViewBuilder private var cardHeader: some View {
         if let page = state.page {
             Button { open(page) } label: {
-                headerContent(showsDisclosure: true)
+                headerContent(showsDisclosure: showsDisclosure)
             }
             .buttonStyle(.card)
         } else {
@@ -200,6 +222,50 @@ struct ControllerCardView: View {
         switch action {
         case let .perform(controllerAction): act(controllerAction)
         case let .open(page): open(page)
+        }
+    }
+
+    private func performMenu(_ action: ControllerAction) {
+        switch action {
+        case let .open(slotId):
+            open(.controller(id: slotId))
+        case let .unbind(slotId):
+            handleUnbind(slotId)
+        case .openGamepad, .openSurface, .bind, .unbindIdle, .reconnect, .findPC:
+            act(action)
+        }
+    }
+
+    private func handleUnbind(_ slotId: String) {
+        guard let control = state.unbind else {
+            act(.unbind(slotId: slotId))
+            return
+        }
+        if control.isStreaming {
+            unbindAsked = true
+        } else {
+            act(.unbindIdle(slotId: slotId, control: control))
+        }
+    }
+}
+
+private struct ControllerCardUnbindModifier: ViewModifier {
+    let unbind: UnbindControlState?
+    @Binding var isPresented: Bool
+    let confirm: @MainActor () -> Void
+
+    func body(content: Content) -> some View {
+        if let unbind {
+            content
+                .confirmationDialog(unbind.confirmTitle, isPresented: $isPresented, titleVisibility: .visible) {
+                    Button(unbind.confirmButton, role: .destructive, action: confirm)
+                    Button(unbind.cancelButton, role: .cancel) {}
+                } message: {
+                    Text(unbind.confirmMessage)
+                }
+                .sensoryFeedback(.warning, trigger: isPresented) { _, shown in shown }
+        } else {
+            content
         }
     }
 }

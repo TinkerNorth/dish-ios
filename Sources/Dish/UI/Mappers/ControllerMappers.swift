@@ -90,10 +90,10 @@ struct CapabilityMatrixRow: Equatable, Identifiable {
     }
 }
 
-/// What a controller offers besides its facts: the strip under its row, and
+/// What a controller offers besides its facts: its state-available actions, and
 /// Unbind alone at the foot of its page.
 struct ControllerOffers: Equatable {
-    let strip: [RowMenuEntry<ControllerAction>]?
+    let strip: [RowActionItem<ControllerAction>]?
     let unbind: RowActionItem<ControllerAction>?
 }
 
@@ -137,7 +137,7 @@ struct ControllerRenameState: Equatable {
 }
 
 /// D-71 streaming vs idle Unbind control state.
-struct UnbindControlState: Equatable {
+struct UnbindControlState: Hashable, Sendable {
     let title: String
     let isStreaming: Bool
     let confirmTitle: String

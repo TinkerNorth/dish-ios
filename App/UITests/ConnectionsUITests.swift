@@ -101,18 +101,18 @@ final class ConnectionsUITests: XCTestCase {
         XCTAssertTrue(ShellUI.tab("Connections", in: app).isSelected)
     }
 
-    /// A long-press context menu on a paired PC's card reveals Forget This PC
+    /// A long-press context menu on a paired PC's card reveals Forget (D-49)
     /// on the Connections list itself, which asks before the PC goes.
     func testAContextMenuOnAPairedCardRevealsForgetThisPC() {
         let app = launchOnConnections(["-wifi_list", ShellUI.plistData(ShellUI.remembered)])
         let card = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "\(ShellUI.rememberedName),")).firstMatch
         XCTAssertTrue(card.waitForExistence(timeout: ShellUI.patience), "the remembered PC is listed as paired")
         card.press(forDuration: 1.0)
-        let forget = app.buttons["Forget This PC"].firstMatch
+        let forget = app.buttons["Forget"].firstMatch
         XCTAssertTrue(forget.waitForExistence(timeout: ShellUI.patience))
         XCTAssertTrue(app.navigationBars["Connections"].exists, "the context menu revealed the action on the card, not the PC's page")
         forget.tap()
-        XCTAssertTrue(app.buttons["Forget"].firstMatch.waitForExistence(timeout: ShellUI.patience), "Forget This PC asks first")
+        XCTAssertTrue(app.staticTexts["Forget This PC"].firstMatch.waitForExistence(timeout: ShellUI.patience), "Forget asks first")
     }
 
     /// The empty page scrolls, so a pull reaches the refresh: the page comes

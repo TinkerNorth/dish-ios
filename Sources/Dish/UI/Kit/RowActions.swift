@@ -3,8 +3,8 @@
 
 import SwiftUI
 
-/// One thing a row offers under a long press and, when it is a swipe, under
-/// the finger: its words, its glyph, and whether it takes something away.
+/// One item inside a card's long-press context menu (`D-49`): its words in
+/// sentence case, its SF Symbol, and whether it is destructive.
 struct RowActionItem<Action: Hashable & Sendable>: Hashable, Identifiable {
     let action: Action
     let title: String
@@ -16,66 +16,67 @@ struct RowActionItem<Action: Hashable & Sendable>: Hashable, Identifiable {
     }
 }
 
-/// An entry of a row's long-press menu: an action, or a submenu of them.
-enum RowMenuEntry<Action: Hashable & Sendable>: Hashable, Identifiable {
-    case item(RowActionItem<Action>)
-    case submenu(title: String, symbol: String, items: [RowActionItem<Action>])
-
-    var id: Self {
-        self
-    }
-}
-
-/// What a row offers besides its tap: the long-press menu, and the actions a
-/// swipe from either edge reveals. A row with nothing to offer has none.
+/// A card's long-press context menu grouped into `D-49`'s three semantic
+/// sections: (1) `Open`, (2) state-available actions (hidden-never-dimmed),
+/// and (3) destructive actions (`Unbind` / `Forget`).
 struct RowActionsState<Action: Hashable & Sendable>: Hashable {
-    let menu: [RowMenuEntry<Action>]
-    let leading: [RowActionItem<Action>]
-    let trailing: [RowActionItem<Action>]
+    let open: [RowActionItem<Action>]
+    let actions: [RowActionItem<Action>]
+    let destructive: [RowActionItem<Action>]
+
+    init(
+        open: [RowActionItem<Action>] = [],
+        actions: [RowActionItem<Action>] = [],
+        destructive: [RowActionItem<Action>] = []
+    ) {
+        self.open = open
+        self.actions = actions
+        self.destructive = destructive
+    }
+
+    var isEmpty: Bool {
+        open.isEmpty && actions.isEmpty && destructive.isEmpty
+    }
 
     static var none: Self {
-        RowActionsState(menu: [], leading: [], trailing: [])
+        RowActionsState()
     }
 }
 
-/// A row's long-press menu and its swipes, drawn from its state; each entry
-/// calls `perform` with its action. A swipe never runs an action on its own
-/// (no full swipe), and a destructive one wears the error colour without
-/// the role, which would animate the row away before the page decides.
-struct RowActions<Action: Hashable & Sendable>: ViewModifier {
+/// Applies the card's 26 pt continuous context-menu preview corners and
+/// 3-group `D-49` menu.
+struct CardContextMenu<Action: Hashable & Sendable>: ViewModifier {
     let state: RowActionsState<Action>
     let perform: @MainActor (Action) -> Void
 
     func body(content: Content) -> some View {
         content
+            .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: DishSize.cardCorner, style: .continuous))
             .contextMenu {
-                RowMenu(entries: state.menu, perform: perform)
-            }
-            .swipeActions(edge: .leading, allowsFullSwipe: false) {
-                ForEach(state.leading) { RowSwipe(item: $0, perform: perform) }
-            }
-            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                ForEach(state.trailing) { RowSwipe(item: $0, perform: perform) }
+                RowMenu(state: state, perform: perform)
             }
     }
 }
 
-/// The long-press menu: each action, and each submenu with its own.
+/// The 3-group long-press context menu (`D-49`).
 struct RowMenu<Action: Hashable & Sendable>: View {
-    let entries: [RowMenuEntry<Action>]
+    let state: RowActionsState<Action>
     let perform: @MainActor (Action) -> Void
 
     var body: some View {
-        ForEach(entries) { entry in
-            switch entry {
-            case let .item(item):
-                RowMenuButton(item: item, perform: perform)
-            case let .submenu(title, symbol, items):
-                Menu {
-                    ForEach(items) { RowMenuButton(item: $0, perform: perform) }
-                } label: {
-                    Label(title, systemImage: symbol)
-                }
+        if !state.open.isEmpty {
+            Section {
+                ForEach(state.open) { RowMenuButton(item: $0, perform: perform) }
+            }
+        }
+        if !state.actions.isEmpty {
+            Section {
+                ForEach(state.actions) { RowMenuButton(item: $0, perform: perform) }
+            }
+        }
+        if !state.destructive.isEmpty {
+            Section {
+                ForEach(state.destructive) { RowMenuButton(item: $0, perform: perform) }
             }
         }
     }
@@ -92,20 +93,5 @@ private struct RowMenuButton<Action: Hashable & Sendable>: View {
         } label: {
             Label(item.title, systemImage: item.symbol)
         }
-    }
-}
-
-/// One action under a swipe.
-private struct RowSwipe<Action: Hashable & Sendable>: View {
-    let item: RowActionItem<Action>
-    let perform: @MainActor (Action) -> Void
-
-    var body: some View {
-        Button {
-            perform(item.action)
-        } label: {
-            Label(item.title, systemImage: item.symbol)
-        }
-        .tint(item.destructive ? DishTheme.error : DishTheme.primary)
     }
 }

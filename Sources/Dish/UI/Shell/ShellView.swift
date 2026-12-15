@@ -47,6 +47,7 @@ private struct ToastHostLayer: View {
 
     var body: some View {
         NotificationToastHost(toast: navigation.activeToast, onUndo: undoToast, onDismiss: navigation.dismissToast)
+            .sensoryFeedback(.success, trigger: navigation.activeToast?.id) { _, id in id != nil }
     }
 
     private func undoToast(_ toast: ToastMessage) {
@@ -71,6 +72,7 @@ private struct ShellObserversLayer: View {
             .onChange(of: dimAllowed(navigation.state), initial: true) { _, allowed in model.setDimAllowed(allowed) }
             .onChange(of: navigation.state.dimmed, initial: true) { _, dimmed in model.setDimCoverActive(dimmed) }
             .onChange(of: isPlayCover(navigation.state.cover), initial: true) { _, active in model.setPlayCoverActive(active) }
+            .sensoryFeedback(.impact(flexibility: .soft), trigger: navigation.state.dimmed)
     }
 
     private func lowPowerMoved(_ due: Bool) {
@@ -91,16 +93,23 @@ private struct TabStack: View {
 
     @Environment(NavigationStore.self) private var navigation
     @Environment(\.windowFacts) private var window
+    @Namespace private var cardZoomNamespace
 
     var body: some View {
         switch tabLayout(tab, window: window) {
         case .stack:
             NavigationStack(path: navigation.path(of: tab)) {
-                root.navigationDestination(for: Page.self) { PageView(page: $0) }
+                root.navigationDestination(for: Page.self) { PageView(page: $0, zoomNamespace: cardZoomNamespace) }
             }
+            .environment(\.cardZoomNamespace, cardZoomNamespace)
         case .split:
             NavigationSplitView {
                 root
+                    .navigationSplitViewColumnWidth(
+                        min: DishSize.iPadHomeColumn,
+                        ideal: DishSize.iPadHomeColumn,
+                        max: DishSize.iPadSplitColumnMax
+                    )
             } detail: {
                 TabDetail(tab: tab)
             }
@@ -161,15 +170,20 @@ private struct TabDetailRoot: View {
     }
 }
 
-/// A pushed page.
+/// A pushed page. Matched `.zoom` transitions apply strictly to `PcDetailPage`
+/// in `.stack` mode (`zoomNamespace != nil`); `ControllerPage` keeps standard
+/// push transitions so iOS 26 interactive zoom-dismiss never bypasses `N-14`.
 private struct PageView: View {
     let page: Page
+    var zoomNamespace: Namespace.ID?
 
     var body: some View {
         switch page {
         case .deviceName: DeviceNamePage()
         case let .controller(id): ControllerPage(id: id)
-        case let .pcDetail(id): PcDetailPage(id: id)
+        case let .pcDetail(id):
+            PcDetailPage(id: id)
+                .modifier(ZoomTransitionDestination(sourceId: Page.pcDetail(id: id), namespace: zoomNamespace))
         case .help: HelpPage()
         case .licenses: LicensesPage()
         case .support: SupportPage()
@@ -177,6 +191,21 @@ private struct PageView: View {
         case let .deadZones(id): DeadZonesPage(id: id)
         case let .report(start): ReportPage(start: start)
         case let .bench(id): BenchPage(id: id)
+        }
+    }
+}
+
+/// Attaches `.navigationTransition(.zoom(sourceID:in:))` only when a `.stack`
+/// namespace is present (gated OFF in iPad `.split` mode).
+private struct ZoomTransitionDestination: ViewModifier {
+    let sourceId: Page
+    let namespace: Namespace.ID?
+
+    func body(content: Content) -> some View {
+        if let namespace {
+            content.navigationTransition(.zoom(sourceID: sourceId, in: namespace))
+        } else {
+            content
         }
     }
 }
@@ -251,6 +280,7 @@ private struct DirtyLeaveGuardModifier: ViewModifier {
                 Text(dialog.message)
             }
             .onChange(of: presenting) { _, shown in syncDismissed(shown) }
+            .sensoryFeedback(.warning, trigger: presenting) { _, shown in shown }
     }
 
     private func syncPending(_ pending: NavigationEvent?) {

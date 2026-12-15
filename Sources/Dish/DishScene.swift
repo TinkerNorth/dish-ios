@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Dish contributors.
 
 import AppIntents
+import CoreSpotlight
 import DishCore
 import DishEngine
 import SwiftUI
@@ -22,6 +23,7 @@ public struct DishScene: Scene {
     /// THIRD_PARTY.md from the package's resource bundle, for the licenses page.
     private let notice = thirdPartyNotice(in: L10n.app.catalog.bundle)
     private let orientation: OrientationLock
+    private let updateAppShortcuts: @MainActor () -> Void
     /// The device, read once: an iPhone turns all ways except upside down, an
     /// iPad all four ways.
     private let idiom: DeviceIdiom
@@ -30,8 +32,9 @@ public struct DishScene: Scene {
     /// `orientation` is the app delegate the `@main` app declared. Nothing
     /// is made here: SwiftUI calls this again on its own and keeps only the
     /// first build's state, so the root is made on first use.
-    public init(orientation: OrientationLock) {
+    public init(orientation: OrientationLock, updateAppShortcuts: @escaping @MainActor () -> Void = {}) {
         self.orientation = orientation
+        self.updateAppShortcuts = updateAppShortcuts
         let idiom = deviceIdiom(UIDevice.current.userInterfaceIdiom)
         self.idiom = idiom
         orientation.follow(screenOrientation(for: nil, idiom: idiom))
@@ -75,6 +78,66 @@ public struct DishScene: Scene {
                 .onChange(of: screenOrientation(for: navigation.state.cover, idiom: idiom), initial: true) { turn(to: $1) }
                 .onChange(of: navigation.state.dimmed) { _, dimmed in dim(dimmed) }
                 .onChange(of: scenePhase, initial: true) { scenePhaseChanged($1) }
+                .onChange(of: pairedExportEntries, initial: true) { _, _ in syncPairedExports() }
+                .onOpenURL { handleOpenURL($0) }
+                .onReceive(NotificationCenter.default.publisher(for: .dishQuickAction)) { handleQuickActionNotification($0) }
+        }
+        .commands {
+            DishCommands(model: model, navigation: navigation)
+        }
+    }
+
+    private var pairedExportEntries: [PairedExportEntry] {
+        model.pairedConnectionsWithoutLatency.map { pc in
+            PairedExportEntry(
+                id: pc.id,
+                name: connectionTitle(pc),
+                address: pc.address,
+                kind: pc.kind,
+                available: pc.state != .needsPairing
+            )
+        }
+    }
+
+    private func syncPairedExports() {
+        let paired = model.pairedConnectionsWithoutLatency
+        UIApplication.shared.shortcutItems = dynamicQuickActions(paired: paired).map(uiApplicationShortcutItem)
+        updateAppShortcuts()
+        syncSpotlightIndex(paired.map(pcEntity))
+    }
+
+    private func syncSpotlightIndex(_ entities: [PCEntity]) {
+        guard CSSearchableIndex.isIndexingAvailable() else { return }
+        Task {
+            let index = CSSearchableIndex.default()
+            try? await index.deleteAppEntities(ofType: PCEntity.self)
+            if !entities.isEmpty {
+                try? await index.indexAppEntities(entities)
+            }
+        }
+    }
+
+    private func handleOpenURL(_ url: URL) {
+        guard let route = parseDishURL(url) else { return }
+        let connections = model.connectionsFacts
+        let canScan = connections.localNetworkPrimed && connections.localNetwork != .denied
+        let plan = dishURLPlan(route, canScan: canScan)
+        for event in plan.events {
+            navigation.send(event)
+        }
+        if plan.startScan {
+            model.startScan()
+        }
+    }
+
+    private func handleQuickActionNotification(_ notification: Notification) {
+        guard let action = notification.userInfo?[QuickAction.userInfoKey] as? QuickAction else { return }
+        handleQuickAction(action)
+    }
+
+    private func handleQuickAction(_ action: QuickAction) {
+        for event in quickActionEvents(for: action) {
+            navigation.send(event)
         }
     }
 
@@ -86,6 +149,7 @@ public struct DishScene: Scene {
             model.enteredBackground()
             dim(false)
         case .active:
+            orientation.bindQuickActionHandler { handleQuickAction($0) }
             model.enteredForeground()
             watchTouches()
             dim(navigation.state.dimmed)
@@ -189,8 +253,42 @@ private struct SceneRoot {
         orientation.follow(screenOrientation(for: navigation.state.cover, idiom: idiom))
         self.model = model
         self.navigation = navigation
-        router = IntentRouter(send: { navigation.send($0) }, paired: { model.connectionsFacts.paired })
+        router = makeIntentRouter(model: model, navigation: navigation)
     }
+}
+
+@MainActor
+private func makeIntentRouter(model: AppModel, navigation: NavigationStore) -> IntentRouter {
+    IntentRouter(
+        send: { navigation.send($0) },
+        paired: { model.pairedConnectionsWithoutLatency },
+        sessions: { model.sessionFacts.sessions },
+        stopStreaming: {
+            let count = model.disconnectAllSessions()
+            navigation.send(.closePlay)
+            return count
+        }
+    )
+}
+
+/// Calm structural key for paired PC exports (CoreSpotlight, Quick Actions, App Shortcuts).
+private struct PairedExportEntry: Equatable {
+    let id: String
+    let name: String
+    let address: String
+    let kind: ConnectionKind
+    let available: Bool
+}
+
+private func uiApplicationShortcutItem(_ descriptor: QuickActionDescriptor) -> UIApplicationShortcutItem {
+    let userInfo: [String: NSSecureCoding]? = descriptor.pcId.map { [QuickActionType.pcIdKey: $0 as NSString] }
+    return UIApplicationShortcutItem(
+        type: descriptor.type,
+        localizedTitle: descriptor.title,
+        localizedSubtitle: descriptor.subtitle,
+        icon: UIApplicationShortcutIcon(systemImageName: descriptor.symbol),
+        userInfo: userInfo
+    )
 }
 
 /// A touch anywhere: the count starts over, and a dimmed screen wakes.
