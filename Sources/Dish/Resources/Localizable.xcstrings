@@ -6514,6 +6514,40 @@
         }
       }
     },
+    "Controller not found." : {
+      "localizations" : {
+        "bs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kontroler nije pronađen."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Controller nicht gefunden."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se encontró el mando."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Manette introuvable."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Controle não encontrado."
+          }
+        }
+      }
+    },
     "Controller not recognised" : {
       "localizations" : {
         "bs" : {
@@ -14887,6 +14921,40 @@
         }
       }
     },
+    "No bound controller is ready for the touchpad." : {
+      "localizations" : {
+        "bs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nijedan povezani kontroler nije spreman za dodirnu ploču."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kein zugeordneter Controller ist für das Touchpad bereit."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ningún mando vinculado está listo para el panel táctil."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucune manette liée n’est prête pour le pavé tactile."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nenhum controle vinculado está pronto para o touchpad."
+          }
+        }
+      }
+    },
     "No connection" : {
       "localizations" : {
         "bs" : {
@@ -15155,6 +15223,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nenhum novo PC encontrado"
+          }
+        }
+      }
+    },
+    "No online PC has mouse control ready." : {
+      "localizations" : {
+        "bs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nijedan povezani PC nema spremnu kontrolu miša."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kein verbundener PC hat die Maussteuerung bereit."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ningún PC conectado tiene listo el control del ratón."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucun PC en ligne n’a le contrôle de la souris prêt."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nenhum PC online tem o controle do mouse pronto."
           }
         }
       }
@@ -16690,6 +16792,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "O PC está ocupado"
+          }
+        }
+      }
+    },
+    "PC not found." : {
+      "localizations" : {
+        "bs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PC nije pronađen."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PC nicht gefunden."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se encontró el PC."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PC introuvable."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PC não encontrado."
           }
         }
       }

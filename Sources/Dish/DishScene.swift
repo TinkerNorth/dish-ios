@@ -94,7 +94,7 @@ public struct DishScene: Scene {
                 name: connectionTitle(pc),
                 address: pc.address,
                 kind: pc.kind,
-                available: pc.state != .needsPairing
+                stateRank: quickActionStateRank(pc.state)
             )
         }
     }
@@ -103,31 +103,18 @@ public struct DishScene: Scene {
         let paired = model.pairedConnectionsWithoutLatency
         UIApplication.shared.shortcutItems = dynamicQuickActions(paired: paired).map(uiApplicationShortcutItem)
         updateAppShortcuts()
-        syncSpotlightIndex(paired.map(pcEntity))
-    }
-
-    private func syncSpotlightIndex(_ entities: [PCEntity]) {
-        guard CSSearchableIndex.isIndexingAvailable() else { return }
-        Task {
-            let index = CSSearchableIndex.default()
-            try? await index.deleteAppEntities(ofType: PCEntity.self)
-            if !entities.isEmpty {
-                try? await index.indexAppEntities(entities)
-            }
-        }
+        root.value.spotlightSync.sync(paired.map(pcEntity))
     }
 
     private func handleOpenURL(_ url: URL) {
         guard let route = parseDishURL(url) else { return }
-        let connections = model.connectionsFacts
-        let canScan = connections.localNetworkPrimed && connections.localNetwork != .denied
-        let plan = dishURLPlan(route, canScan: canScan)
-        for event in plan.events {
-            navigation.send(event)
-        }
-        if plan.startScan {
-            model.startScan()
-        }
+        let plan = dishURLPlan(
+            route,
+            canScan: model.canScanLocalNetwork,
+            controllers: model.controllersFacts.controllers,
+            paired: model.pairedConnectionsWithoutLatency
+        )
+        executeExternalPlan(plan, isDim: route == .dim)
     }
 
     private func handleQuickActionNotification(_ notification: Notification) {
@@ -136,8 +123,68 @@ public struct DishScene: Scene {
     }
 
     private func handleQuickAction(_ action: QuickAction) {
-        for event in quickActionEvents(for: action) {
-            navigation.send(event)
+        let plan = quickActionPlan(for: action, paired: model.pairedConnectionsWithoutLatency)
+        executeExternalPlan(plan, isDim: false)
+    }
+
+    private func executeExternalPlan(_ plan: DishURLPlan, isDim: Bool) {
+        let completion = makeExternalCompletion(plan)
+        if case .setup = navigation.state.cover, !isDim {
+            executeExternalPlanOverSetup(plan, completion: completion)
+            return
+        }
+        runPlanNow(plan, completion: completion)
+    }
+
+    private func executeExternalPlanOverSetup(_ plan: DishURLPlan, completion: (@MainActor () -> Void)?) {
+        if isSetupWalkPastStageOne(model.setup) {
+            guard navigation.state.sheet == nil else { return }
+            if navigation.state.dimmed {
+                navigation.send(.wake)
+            }
+            navigation.deferGuardedSequence([.setupEnded(.skipped)]) {
+                runPlanNow(plan, completion: completion)
+            }
+            return
+        }
+        let opensCover = plan.events.contains {
+            switch $0 {
+            case .openPlay, .openSetup: true
+            default: false
+            }
+        }
+        if !opensCover {
+            navigation.send(.setupEnded(.skipped))
+        }
+        runPlanNow(plan, completion: completion)
+    }
+
+    private func runPlanNow(_ plan: DishURLPlan, completion: (@MainActor () -> Void)?) {
+        applyPlayAimIfNeeded(plan.aim)
+        let events = adjustedDeepLinkEvents(plan.events, state: navigation.state)
+        navigation.sendSequence(events, onComplete: completion)
+    }
+
+    private func applyPlayAimIfNeeded(_ aim: PlayAimTarget?) {
+        guard let aim else { return }
+        if isPlayCover(navigation.state.cover) {
+            navigation.send(.closePlay)
+        }
+        switch aim {
+        case let .mouse(connectionId): model.aimMouse(at: connectionId)
+        case let .slot(slotId): model.aimPlay(at: slotId)
+        }
+    }
+
+    private func makeExternalCompletion(_ plan: DishURLPlan) -> (@MainActor () -> Void)? {
+        guard plan.startScan || plan.toastMessage != nil else { return nil }
+        return {
+            if plan.startScan {
+                model.startScan()
+            }
+            if let message = plan.toastMessage {
+                navigation.showToast(ToastMessage(message: message, tone: .notice))
+            }
         }
     }
 
@@ -215,6 +262,8 @@ private struct SceneRoot {
     let router: IntentRouter
     /// Keeps the brightness the dim found, to give it back.
     let dimmer = ScreenDimmer()
+    /// Serializes CoreSpotlight indexing so rapid Forget + update never race.
+    let spotlightSync = SpotlightSyncController()
 
     init(orientation: OrientationLock, idiom: DeviceIdiom) {
         TipKitTips.configure(hidden: UserDefaults.standard.bool(forKey: TipKitTips.hiddenKey))
@@ -272,12 +321,36 @@ private func makeIntentRouter(model: AppModel, navigation: NavigationStore) -> I
 }
 
 /// Calm structural key for paired PC exports (CoreSpotlight, Quick Actions, App Shortcuts).
+/// Tracks coarse `stateRank` so online/offline transitions refresh Quick Actions
+/// without subscribing to 1 Hz RTT latency ticks (`D-82`).
 private struct PairedExportEntry: Equatable {
     let id: String
     let name: String
     let address: String
     let kind: ConnectionKind
-    let available: Bool
+    let stateRank: Int
+}
+
+/// Serializes CoreSpotlight entity updates and cancels superseded tasks so a
+/// rapid Forget followed by an update can never interleave out of order and
+/// resurrect a forgotten PC in Spotlight.
+@MainActor
+private final class SpotlightSyncController {
+    private var activeTask: Task<Void, Never>?
+
+    func sync(_ entities: [PCEntity]) {
+        guard CSSearchableIndex.isIndexingAvailable() else { return }
+        let previous = activeTask
+        previous?.cancel()
+        activeTask = Task {
+            await previous?.value
+            guard !Task.isCancelled else { return }
+            let index = CSSearchableIndex.default()
+            try? await index.deleteAppEntities(ofType: PCEntity.self)
+            guard !Task.isCancelled, !entities.isEmpty else { return }
+            try? await index.indexAppEntities(entities)
+        }
+    }
 }
 
 private func uiApplicationShortcutItem(_ descriptor: QuickActionDescriptor) -> UIApplicationShortcutItem {

@@ -27,7 +27,7 @@ struct DishCommands: Commands {
             Divider()
             Button(words.scanAgain) { model.startScan() }
                 .keyboardShortcut("r", modifiers: .command)
-                .disabled(!canScan)
+                .disabled(!model.canScanLocalNetwork)
         }
         CommandMenu(words.navigate) {
             Button(words.home) { navigation.send(.select(.home)) }
@@ -51,11 +51,6 @@ struct DishCommands: Commands {
                 Button(words.reconnect) { model.reconnectAllFailed() }
             }
         }
-    }
-
-    private var canScan: Bool {
-        let connections = model.connectionsFacts
-        return connections.localNetworkPrimed && connections.localNetwork != .denied
     }
 
     private var canGoBack: Bool {

@@ -58,13 +58,24 @@ func quickAction(type: String, pcId: String?) -> QuickAction? {
     }
 }
 
-/// Navigation events dispatched when a Home Screen Quick Action is invoked.
-func quickActionEvents(for action: QuickAction) -> [NavigationEvent] {
+/// Execution plan for a Home Screen Quick Action, sharing `mousePlayPlan` aiming
+/// and calm unknown-PC fallback with `DishURLRouter`.
+func quickActionPlan(for action: QuickAction, paired: [ConnectionFact], words: L10n = .app) -> DishURLPlan {
     switch action {
-    case .openGamepad: [.wake, .openPlay(.gamepad)]
-    case .openMouse: [.wake, .openPlay(.mouse)]
-    case .addController: [.wake, .openSetup(.addController)]
-    case let .connectToPC(id): [.connectTo(id: id)]
+    case .openGamepad:
+        return DishURLPlan(events: [.wake, .openPlay(.gamepad)])
+    case .openMouse:
+        return mousePlayPlan(targetId: nil, paired: paired, words: words)
+    case .addController:
+        return DishURLPlan(events: [.wake, .openSetup(.addController)])
+    case let .connectToPC(id):
+        guard paired.contains(where: { $0.id == id }) else {
+            return DishURLPlan(
+                events: [.wake, .closePlay, .closeSheet, .select(.connections)],
+                toastMessage: words.pcNotFound
+            )
+        }
+        return DishURLPlan(events: [.connectTo(id: id)])
     }
 }
 
@@ -93,7 +104,9 @@ private func quickActionRankOrder(_ lhs: ConnectionFact, _ rhs: ConnectionFact) 
     return connectionTitle(lhs).localizedCaseInsensitiveCompare(connectionTitle(rhs)) == .orderedAscending
 }
 
-private func quickActionStateRank(_ state: ConnectionState) -> Int {
+/// Coarse connection-state priority omitting latency/RTT so scene exports refresh
+/// on online/offline transitions without subscribing to 1 Hz RTT ticks (`D-82`).
+func quickActionStateRank(_ state: ConnectionState) -> Int {
     switch state {
     case .online: 0
     case .unsteady: 1

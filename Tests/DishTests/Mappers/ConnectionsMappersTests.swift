@@ -294,8 +294,8 @@ final class ConnectionsMappersTests: XCTestCase {
     }
 
     /// A PC that stopped responding says so with its pads in the error
-    /// colour and offers Reconnect, on the row and under the leading swipe.
-    func testAPCThatStoppedRespondingOffersReconnect() {
+    /// colour and offers Reconnect and Disconnect in Group 2 (`D-49`).
+    func testAPCThatStoppedRespondingOffersReconnectAndDisconnect() {
         let row = connectionRow(
             ConnectionsFixture.pc("Living Room PC", state: .unsteady(latencyMs: 40, controllers: 2)),
             now: FactsFixture.now,
@@ -310,7 +310,10 @@ final class ConnectionsMappersTests: XCTestCase {
             symbol: RowActionSymbol.connect,
             destructive: false
         )
-        XCTAssertEqual(row.actions, ConnectionItems.paired([reconnect], "Living Room PC"))
+        XCTAssertEqual(
+            row.actions,
+            ConnectionItems.paired([reconnect, ConnectionItems.disconnect("Living Room PC")], "Living Room PC")
+        )
     }
 
     /// The person's last attempt that failed is worded on the row in the

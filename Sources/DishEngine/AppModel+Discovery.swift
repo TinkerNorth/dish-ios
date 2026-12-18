@@ -97,6 +97,12 @@ package extension AppModel {
             || network.moonlight.isContinuousDiscoveryActive
     }
 
+    /// Calm gate for user-initiated Local Network scans (`D-67`, `D-83.1`) that
+    /// avoids subscribing scene commands to 1 Hz `connectionsFacts` ticks (`D-82`).
+    var canScanLocalNetwork: Bool {
+        onboarding.state.localNetworkPrimed && localNetwork.status != .denied
+    }
+
     // MARK: - Discovery Intents
 
     /// Inline primer Continue on Home/Connections/Setup: marks Local Network primed, asks OS once,

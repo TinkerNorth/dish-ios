@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // Copyright (C) 2026 Dish contributors.
 
+import DishCore
 import DishEngine
 import XCTest
 @testable import Dish
@@ -261,6 +262,13 @@ final class NavigationStoreTests: XCTestCase {
         XCTAssertTrue(shouldBlockNavigation(from: state, guardedControllerId: "a", event: .show(.controller(id: "b"), in: .controllers)))
         XCTAssertFalse(shouldBlockNavigation(from: state, guardedControllerId: "a", event: .pop))
         XCTAssertFalse(shouldBlockNavigation(from: state, guardedControllerId: nil, event: .select(.controllers)))
+
+        let pushedFromPc = NavigationState(tab: .connections, paths: [.connections: [.pcDetail(id: "lr"), dirtyRoute]])
+        XCTAssertTrue(
+            shouldBlockNavigation(from: pushedFromPc, guardedControllerId: "a", event: .show(.pcDetail(id: "office"), in: .connections)),
+            "dirty ControllerPage pushed from PcDetailPage must be guarded against replacing the Connections stack"
+        )
+        XCTAssertTrue(shouldBlockNavigation(from: pushedFromPc, guardedControllerId: "a", event: .connectTo(id: "office")))
     }
 
     func testDirtyControllerDraftGuardsActiveTabReselectAndIPadSplitSwitching() throws {
@@ -330,5 +338,101 @@ final class NavigationStoreTests: XCTestCase {
 
         store.send(.select(.controllers))
         XCTAssertEqual(store.scrollToTopToken(for: .controllers), 1, "next re-tap once at root increments scroll token")
+    }
+}
+
+/// Deep-link sequence guarding (`N-14`, `D-86` Rule 4), Setup past Stage 1
+/// protection, and toast haptic tone filtering.
+@MainActor
+final class NavigationGuardSequenceTests: XCTestCase {
+
+    private func completedStore(log: SetupLog = SetupLog()) throws -> NavigationStore {
+        let suite = "com.tinkernorth.dish.ios.tests.\(UUID().uuidString)"
+        addTeardownBlock { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
+        let onboarding = try OnboardingPreferenceStore(defaults: XCTUnwrap(UserDefaults(suiteName: suite)))
+        onboarding.markWelcomeComplete()
+        return NavigationStore(onboarding: onboarding, startSetup: log.start, endSetup: log.end)
+    }
+
+    func testSendSequenceHaltsOnDirtyGuardWithoutOpeningSheetOrRunningCompletion() throws {
+        let store = try completedStore()
+        store.send(.select(.connections))
+        store.send(.show(.pcDetail(id: "lr"), in: .connections))
+        store.send(.push(.controller(id: "pad-1")))
+        store.setControllerDirty("pad-1", isDirty: true)
+
+        var scanStarted = false
+        let finished = store.sendSequence(
+            [.wake, .closePlay, .select(.connections), .openSheet(.addByAddress)],
+            onComplete: { scanStarted = true }
+        )
+        XCTAssertFalse(finished)
+        XCTAssertEqual(store.pendingNavigation, .select(.connections))
+        XCTAssertNil(store.state.sheet, "sheet must not open over an N-14 blocked leave guard")
+        XCTAssertFalse(scanStarted, "completion/scan must not run while leave guard is pending")
+
+        store.keepEditing()
+        XCTAssertNil(store.pendingNavigation)
+        XCTAssertNil(store.state.sheet)
+        XCTAssertFalse(scanStarted)
+        XCTAssertEqual(store.state.path(of: .connections), [.pcDetail(id: "lr"), .controller(id: "pad-1")])
+
+        XCTAssertFalse(store.sendSequence(
+            [.wake, .closePlay, .select(.connections), .openSheet(.addByAddress)],
+            onComplete: { scanStarted = true }
+        ))
+        store.confirmDiscardAndProceed()
+        XCTAssertEqual(store.state.path(of: .connections), [])
+        XCTAssertEqual(store.state.sheet, .addByAddress, "confirming Discard completes remaining sequence")
+        XCTAssertTrue(scanStarted)
+    }
+
+    func testSetupPastStageOneDetectionAndGuardedDeferral() throws {
+        var walk = SetupState(start: .welcome)
+        XCTAssertFalse(isSetupWalkPastStageOne(nil))
+        XCTAssertFalse(isSetupWalkPastStageOne(walk), "welcome is before Stage 1")
+
+        walk = reduceSetup(walk, .next, localNetwork: .unknown).state
+        XCTAssertEqual(walk.step, .input)
+        XCTAssertFalse(isSetupWalkPastStageOne(walk), "Stage 1 Input is not past Stage 1")
+
+        walk = reduceSetup(walk, .pickInput(.onScreen), localNetwork: .unknown).state
+        XCTAssertEqual(walk.step, .localNetworkPrimer)
+        XCTAssertTrue(isSetupWalkPastStageOne(walk), "Stage 2 primer is past Stage 1")
+
+        walk = reduceSetup(walk, .localNetworkAnswered(allowed: true), localNetwork: .allowed).state
+        XCTAssertEqual(walk.step, .pickPC)
+        XCTAssertTrue(isSetupWalkPastStageOne(walk), "Stage 2 Pick PC is past Stage 1")
+
+        walk = reduceSetup(walk, .pickDestination(.satellite(id: "lr")), localNetwork: .allowed).state
+        XCTAssertEqual(walk.step, .review)
+        XCTAssertTrue(isSetupWalkPastStageOne(walk), "Stage 3 Review is past Stage 1")
+
+        let log = SetupLog()
+        let store = try completedStore(log: log)
+        store.send(.select(.controllers))
+        store.send(.show(.controller(id: "pad-1"), in: .controllers))
+        store.setControllerDirty("pad-1", isDirty: true)
+        store.send(.openSetup(.guide))
+
+        var resumed = false
+        store.deferGuardedSequence([.setupEnded(.skipped)], onComplete: { resumed = true })
+        XCTAssertEqual(store.pendingNavigation, .setupEnded(.skipped))
+        XCTAssertEqual(store.state.cover, .setup(.guide))
+        XCTAssertFalse(resumed)
+
+        store.confirmDiscardAndProceed()
+        XCTAssertNil(store.state.cover)
+        XCTAssertEqual(log.ended, 1)
+        XCTAssertTrue(resumed)
+        XCTAssertEqual(store.dirtyControllerId, "pad-1", "abandoning Setup preserves unrelated dirty controller guard")
+    }
+
+    func testToastSuccessTriggerFiltersNoticeToasts() {
+        let success = ToastMessage(message: "Binding applied")
+        let notice = ToastMessage(message: "Controller not found.", tone: .notice)
+        XCTAssertEqual(toastSuccessTrigger(success), success.id)
+        XCTAssertNil(toastSuccessTrigger(notice))
+        XCTAssertNil(toastSuccessTrigger(nil))
     }
 }

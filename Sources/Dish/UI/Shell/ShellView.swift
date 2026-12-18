@@ -35,7 +35,7 @@ private struct ShellTabsHost: View {
         }
         .tabViewStyle(.sidebarAdaptable)
         .modifier(SessionAccessoryHost(hasLiveSession: model.hasLiveSession))
-        .modifier(DirtyLeaveGuardModifier())
+        .modifier(DirtyLeaveGuardModifier(host: .tabs))
         .tabBarMinimizeBehavior(.onScrollDown)
     }
 }
@@ -47,7 +47,7 @@ private struct ToastHostLayer: View {
 
     var body: some View {
         NotificationToastHost(toast: navigation.activeToast, onUndo: undoToast, onDismiss: navigation.dismissToast)
-            .sensoryFeedback(.success, trigger: navigation.activeToast?.id) { _, id in id != nil }
+            .sensoryFeedback(.success, trigger: toastSuccessTrigger(navigation.activeToast)) { _, id in id != nil }
     }
 
     private func undoToast(_ toast: ToastMessage) {
@@ -257,9 +257,11 @@ private struct SessionAccessoryContent: View {
     }
 }
 
-/// Presents `N-14` discard confirmation for any blocked navigation leaving a dirty `ControllerPage`
-/// across Back, same-tab tap, or iPad split-view switching.
-private struct DirtyLeaveGuardModifier: ViewModifier {
+/// Presents `N-14` discard confirmation for any blocked navigation leaving a dirty
+/// `ControllerPage` or an in-progress Setup walk past Stage 1 (`D-86` Rule 4).
+struct DirtyLeaveGuardModifier: ViewModifier {
+    let host: SheetHost
+
     @Environment(NavigationStore.self) private var navigation
     @State private var activeEvent: NavigationEvent?
     @State private var presenting = false
@@ -284,7 +286,7 @@ private struct DirtyLeaveGuardModifier: ViewModifier {
     }
 
     private func syncPending(_ pending: NavigationEvent?) {
-        guard let pending else { return }
+        guard let pending, sheetHost(navigation.state) == host else { return }
         activeEvent = pending
         presenting = true
     }

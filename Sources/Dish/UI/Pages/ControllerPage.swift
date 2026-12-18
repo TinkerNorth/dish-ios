@@ -297,7 +297,6 @@ struct ControllerPageBody<LiveTelemetry: View>: View {
         .onChange(of: appliedDoneFlag) { _, done in
             finishApplyIfDone(done)
         }
-        .sensoryFeedback(.success, trigger: appliedDoneFlag) { _, done in done }
         .sensoryFeedback(.error, trigger: errorBannerTrigger) { _, banner in banner != nil }
     }
 

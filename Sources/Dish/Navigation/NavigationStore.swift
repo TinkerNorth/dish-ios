@@ -5,25 +5,41 @@ import DishEngine
 import Observation
 import SwiftUI
 
+/// Visual/haptic tone for a transient notification toast.
+enum ToastTone: Equatable {
+    case success
+    case notice
+}
+
 /// A transient notification toast with an optional undo action (D-71).
 struct ToastMessage: Equatable, Identifiable {
     let id = UUID()
     let message: String
+    let tone: ToastTone
     let actionTitle: String?
     let undoSlotId: String?
     let undoConnectionId: String?
 
     init(
         message: String,
+        tone: ToastTone = .success,
         actionTitle: String? = nil,
         undoSlotId: String? = nil,
         undoConnectionId: String? = nil
     ) {
         self.message = message
+        self.tone = tone
         self.actionTitle = actionTitle
         self.undoSlotId = undoSlotId
         self.undoConnectionId = undoConnectionId
     }
+}
+
+/// Trigger ID for `.sensoryFeedback(.success, ...)` so only success/confirmation
+/// toasts fire the crisp success haptic, never calm fallback notices.
+func toastSuccessTrigger(_ toast: ToastMessage?) -> UUID? {
+    guard let toast, toast.tone == .success else { return nil }
+    return toast.id
 }
 
 /// The navigation machine at the app layer: it applies events, runs the
@@ -48,6 +64,8 @@ final class NavigationStore {
 
     @ObservationIgnored private var deferredToasts: [ToastMessage] = []
     @ObservationIgnored private var toastDismissTask: Task<Void, Never>?
+    @ObservationIgnored private var pendingContinuation: [NavigationEvent] = []
+    @ObservationIgnored private var pendingCompletion: (@MainActor () -> Void)?
 
     @ObservationIgnored private let onboarding: OnboardingPreferenceStore
     @ObservationIgnored private let startSetup: (SetupEntry) -> Void
@@ -94,8 +112,42 @@ final class NavigationStore {
     func send(_ event: NavigationEvent) {
         if shouldBlockNavigation(from: state, guardedControllerId: dirtyControllerId, event: event) {
             pendingNavigation = event
+            pendingContinuation = []
+            pendingCompletion = nil
             return
         }
+        applyUnblocked(event)
+    }
+
+    /// Runs a multi-event sequence (deep links, Quick Actions), halting at once
+    /// if `N-14` blocks any step so later events, sheets, scans, or toasts never
+    /// fire over the discard guard. Confirming Discard resumes the sequence.
+    @discardableResult
+    func sendSequence(_ events: [NavigationEvent], onComplete: (@MainActor () -> Void)? = nil) -> Bool {
+        for index in events.indices {
+            let event = events[index]
+            if shouldBlockNavigation(from: state, guardedControllerId: dirtyControllerId, event: event) {
+                pendingNavigation = event
+                pendingContinuation = Array(events[(index + 1)...])
+                pendingCompletion = onComplete
+                return false
+            }
+            applyUnblocked(event)
+        }
+        onComplete?()
+        return true
+    }
+
+    /// Holds an entire sequence behind the `N-14` leave guard (for example when
+    /// an external deep link arrives during an in-progress Setup walk past Stage 1).
+    func deferGuardedSequence(_ events: [NavigationEvent], onComplete: (@MainActor () -> Void)? = nil) {
+        guard let first = events.first else { return }
+        pendingNavigation = first
+        pendingContinuation = Array(events.dropFirst())
+        pendingCompletion = onComplete
+    }
+
+    private func applyUnblocked(_ event: NavigationEvent) {
         let before = state
         if case let .select(tab) = event, before.tab == tab, before.path(of: tab).isEmpty {
             scrollToTopTokens[tab, default: 0] += 1
@@ -123,20 +175,26 @@ final class NavigationStore {
             dirtyControllerId = slotId
         } else if dirtyControllerId == slotId {
             dirtyControllerId = nil
-            pendingNavigation = nil
+            keepEditing()
         }
     }
 
     func keepEditing() {
         pendingNavigation = nil
+        pendingContinuation = []
+        pendingCompletion = nil
     }
 
     func confirmDiscardAndProceed(_ event: NavigationEvent? = nil) {
         let proceeding = event ?? pendingNavigation
-        pendingNavigation = nil
-        dirtyControllerId = nil
+        let remaining = pendingContinuation
+        let completion = pendingCompletion
+        keepEditing()
+        if proceeding != .setupEnded(.skipped) {
+            dirtyControllerId = nil
+        }
         guard let proceeding else { return }
-        send(proceeding)
+        sendSequence([proceeding] + remaining, onComplete: completion)
     }
 
     /// Posts a transient toast; deferred while any sheet or cover is up (D-71).

@@ -338,12 +338,15 @@ private func pairedMenuActions(_ connection: ConnectionFact, words: L10n) -> [Ro
     case .online:
         return onlineMenuActions(connection, words: words)
     case .unsteady:
-        return [RowActionItem(
-            action: .reconnect(id: connection.id),
-            title: words.reconnect,
-            symbol: RowActionSymbol.connect,
-            destructive: false
-        )]
+        return [
+            RowActionItem(
+                action: .reconnect(id: connection.id),
+                title: words.reconnect,
+                symbol: RowActionSymbol.connect,
+                destructive: false
+            ),
+            disconnectMenuItem(connection.id, words: words)
+        ]
     case .connecting:
         return [RowActionItem(
             action: .cancel(id: connection.id),
@@ -377,13 +380,17 @@ private func onlineMenuActions(_ connection: ConnectionFact, words: L10n) -> [Ro
             destructive: false
         ))
     }
-    items.append(RowActionItem(
-        action: .disconnect(id: connection.id),
+    items.append(disconnectMenuItem(connection.id, words: words))
+    return items
+}
+
+private func disconnectMenuItem(_ id: String, words: L10n) -> RowActionItem<ConnectionRowAction> {
+    RowActionItem(
+        action: .disconnect(id: id),
         title: words.disconnect,
         symbol: RowActionSymbol.disconnect,
         destructive: false
-    ))
-    return items
+    )
 }
 
 private func repairMenuItem(_ id: String, words: L10n) -> RowActionItem<ConnectionRowAction> {

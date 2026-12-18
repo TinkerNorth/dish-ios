@@ -50,11 +50,15 @@ struct CardContextMenu<Action: Hashable & Sendable>: ViewModifier {
     let perform: @MainActor (Action) -> Void
 
     func body(content: Content) -> some View {
-        content
-            .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: DishSize.cardCorner, style: .continuous))
-            .contextMenu {
-                RowMenu(state: state, perform: perform)
-            }
+        if state.isEmpty {
+            content
+        } else {
+            content
+                .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: DishSize.cardCorner, style: .continuous))
+                .contextMenu {
+                    RowMenu(state: state, perform: perform)
+                }
+        }
     }
 }
 

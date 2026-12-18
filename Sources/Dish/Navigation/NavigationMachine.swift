@@ -197,15 +197,24 @@ func shouldBlockNavigation(from state: NavigationState, guardedControllerId: Str
     case let .select(tab):
         return state.tab == tab && state.path(of: tab).contains(route)
     case let .show(page, tab):
-        return state.opened(in: tab) == route && page != route
+        return state.path(of: tab).contains(route) && page != route
     case let .pathChanged(tab, path):
         return state.path(of: tab).contains(route) && !path.contains(route)
     case .pop:
         return state.path(of: state.tab).last == route
+    case .connectTo:
+        return state.cover == nil && state.path(of: .connections).contains(route)
     case .push, .openSetup, .setupEnded, .openPlay, .closePlay, .dim, .wake,
-         .coverDismissed, .openSheet, .closeSheet, .addByAddressCompleted, .pairingChanged, .connectTo:
+         .coverDismissed, .openSheet, .closeSheet, .addByAddressCompleted, .pairingChanged:
         return false
     }
+}
+
+/// True when a Setup walk has moved past Stage 1 (`Input`), so external deep
+/// links must confirm before abandoning the user's progress (`D-86` Rule 4).
+func isSetupWalkPastStageOne(_ setup: SetupState?) -> Bool {
+    guard let stepNumber = setup?.stepNumber else { return false }
+    return stepNumber > 1
 }
 
 /// Who presents the sheet in this state; nobody over play.
