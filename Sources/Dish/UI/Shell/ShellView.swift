@@ -267,7 +267,7 @@ struct DirtyLeaveGuardModifier: ViewModifier {
     @State private var presenting = false
 
     func body(content: Content) -> some View {
-        let dialog = discardChangesDialogState()
+        let dialog = leaveGuardDialogState(for: host)
         content
             .onChange(of: navigation.pendingNavigation) { _, pending in syncPending(pending) }
             .confirmationDialog(
@@ -304,10 +304,18 @@ struct DirtyLeaveGuardModifier: ViewModifier {
     }
 
     private func syncDismissed(_ shown: Bool) {
-        guard !shown else { return }
+        guard shouldCancelLeaveGuardOnDismiss(shown: shown, activeEvent: activeEvent) else { return }
         activeEvent = nil
         navigation.keepEditing()
     }
+}
+
+/// Only user-cancelled or backdrop dismissals (where `activeEvent` was not
+/// already cleared by `confirmDiscard` / `keepEditing`) should clear `pendingNavigation`,
+/// preventing a dismissed Setup guard from wiping a chained dirty `ControllerPage` guard.
+func shouldCancelLeaveGuardOnDismiss(shown: Bool, activeEvent: NavigationEvent?) -> Bool {
+    guard !shown else { return false }
+    return activeEvent != nil
 }
 
 /// What covers the tabs.

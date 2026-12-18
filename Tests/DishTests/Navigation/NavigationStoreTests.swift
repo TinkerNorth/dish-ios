@@ -428,6 +428,57 @@ final class NavigationGuardSequenceTests: XCTestCase {
         XCTAssertEqual(store.dirtyControllerId, "pad-1", "abandoning Setup preserves unrelated dirty controller guard")
     }
 
+    func testLeaveGuardDialogStateDistinguishesTabsAndSetup() {
+        let tabs = leaveGuardDialogState(for: .tabs)
+        XCTAssertEqual(tabs.title, "Discard binding changes?")
+        XCTAssertEqual(tabs.keepEditing, "Keep editing")
+        XCTAssertEqual(tabs.discard, "Discard")
+
+        let setup = leaveGuardDialogState(for: .setup)
+        XCTAssertEqual(setup.title, "Leave setup?")
+        XCTAssertEqual(setup.message, "Your setup progress won’t be saved.")
+        XCTAssertEqual(setup.keepEditing, "Stay")
+        XCTAssertEqual(setup.discard, "Leave")
+    }
+
+    func testChainedSetupToDirtyControllerGuardSurvivesSetupDialogDismiss() throws {
+        let store = try completedStore()
+        store.send(.select(.controllers))
+        store.send(.show(.controller(id: "pad-1"), in: .controllers))
+        store.setControllerDirty("pad-1", isDirty: true)
+        store.send(.openSetup(.guide))
+        XCTAssertEqual(sheetHost(store.state), .setup)
+
+        let deepLink: [NavigationEvent] = [
+            .wake,
+            .closePlay,
+            .closeSheet,
+            .select(.controllers),
+            .show(.controller(id: "pad-2"), in: .controllers)
+        ]
+        store.deferGuardedSequence([.setupEnded(.skipped)], onComplete: { store.sendSequence(deepLink) })
+        XCTAssertEqual(store.pendingNavigation, .setupEnded(.skipped))
+
+        // Confirming Leave clears activeEvent before confirmDiscardAndProceed runs.
+        let activeAfterConfirm: NavigationEvent? = nil
+        store.confirmDiscardAndProceed(.setupEnded(.skipped))
+        XCTAssertNil(store.state.cover)
+        XCTAssertEqual(sheetHost(store.state), .tabs)
+        XCTAssertEqual(store.pendingNavigation, .show(.controller(id: "pad-2"), in: .controllers))
+        XCTAssertFalse(
+            shouldCancelLeaveGuardOnDismiss(shown: false, activeEvent: activeAfterConfirm),
+            "Setup dialog dismissal after Leave must not wipe the newly chained ControllerPage guard"
+        )
+        XCTAssertTrue(
+            shouldCancelLeaveGuardOnDismiss(shown: false, activeEvent: .setupEnded(.skipped)),
+            "backdrop dismissal while activeEvent is still set must cancel the pending guard"
+        )
+
+        store.confirmDiscardAndProceed()
+        XCTAssertNil(store.pendingNavigation)
+        XCTAssertEqual(store.state.path(of: .controllers), [.controller(id: "pad-2")])
+    }
+
     func testToastSuccessTriggerFiltersNoticeToasts() {
         let success = ToastMessage(message: "Binding applied")
         let notice = ToastMessage(message: "Controller not found.", tone: .notice)
