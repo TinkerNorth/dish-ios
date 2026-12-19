@@ -41,6 +41,15 @@ package extension AppModel {
         return network.hub.connections.filter { allowed.contains($0.id) }.map(pairedFact)
     }
 
+    /// Calm paired PC list for scene-level exports (CoreSpotlight, Home Screen Quick Actions,
+    /// App Shortcuts parameters) that avoids observing 1 Hz clock or RTT latency ticks.
+    var pairedConnectionsWithoutLatency: [ConnectionFact] {
+        let rememberedWifi = Set(network.wifi.remembered().map(\.id))
+        let rememberedMoonlight = Set(network.moonlight.rememberedHosts.filter(\.paired).map(\.id))
+        let allowed = rememberedWifi.union(rememberedMoonlight)
+        return network.hub.connectionsWithoutLatency.filter { allowed.contains($0.id) }.map(pairedFact)
+    }
+
     /// What discovery heard that is not paired (both Satellite and Moonlight),
     /// plus PCs typed by address that the pool holds.
     internal var foundFacts: [ConnectionFact] {

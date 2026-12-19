@@ -54,6 +54,16 @@ package extension AppModel {
         lowPower.state.due
     }
 
+    /// True whenever at least one live or bound session has stopped responding or failed;
+    /// reads structural connection state without observing 1 Hz RTT ticks.
+    var hasTroubledSession: Bool {
+        network.hub.connectionsWithoutLatency.contains { row in
+            let notice = noticeOf(row)
+            guard sessionIsUp(row.live) || (notice != nil && !row.boundSlotIds.isEmpty) else { return false }
+            return isSessionTroubled(sessionPhase(row.live, notice: notice))
+        }
+    }
+
     /// All live, reconnecting, and bound-failed sessions across every PC,
     /// sorted worst-first (problems before healthy), then highest active pads,
     /// then by name. Drives multi-PC `SessionBar` (`S2`–`S8`) AND the `M-7`
@@ -188,6 +198,24 @@ package extension AppModel {
                 reconnect(item.id)
             }
         }
+    }
+
+    /// Gracefully disconnects every live or connecting session (used by `StopStreamingIntent`).
+    @discardableResult
+    func disconnectAllSessions() -> Int {
+        var targets: [String] = []
+        var seen: Set<String> = []
+        for row in network.hub.connectionsWithoutLatency
+            where sessionIsUp(row.live) || row.live == .connecting
+        {
+            if seen.insert(row.id).inserted {
+                targets.append(row.id)
+            }
+        }
+        for id in targets {
+            disconnect(id)
+        }
+        return targets.count
     }
 
     /// The app left active focus (app switcher, lock screen, system sheet):

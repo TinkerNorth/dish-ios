@@ -4345,40 +4345,6 @@
         }
       }
     },
-    "Bind to" : {
-      "localizations" : {
-        "bs" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Poveži sa"
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Zuordnen zu"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Vincular a"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Lier à"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Vincular a"
-          }
-        }
-      }
-    },
     "Binding" : {
       "localizations" : {
         "bs" : {
@@ -5933,6 +5899,41 @@
         }
       }
     },
+    "Connect to %@" : {
+      "comment" : "Dynamic Home Screen quick action to connect to a paired PC; %@ is the PC name.",
+      "localizations" : {
+        "bs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Poveži se s %@"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mit %@ verbinden"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conectar a %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se connecter à %@"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conectar a %@"
+          }
+        }
+      }
+    },
     "Connect to Wi-Fi to find PCs and stream controllers." : {
       "localizations" : {
         "bs" : {
@@ -6031,6 +6032,41 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Conectado"
+          }
+        }
+      }
+    },
+    "Connected to %@." : {
+      "comment" : "Siri spoken dialog for one connected PC with zero pads bound; %@ is the PC name.",
+      "localizations" : {
+        "bs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Povezano s %@."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verbunden mit %@."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conectado a %@."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connecté à %@."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conectado a %@."
           }
         }
       }
@@ -6474,6 +6510,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nome do controle"
+          }
+        }
+      }
+    },
+    "Controller not found." : {
+      "localizations" : {
+        "bs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kontroler nije pronađen."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Controller nicht gefunden."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se encontró el mando."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Manette introuvable."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Controle não encontrado."
           }
         }
       }
@@ -7230,6 +7300,41 @@
         }
       }
     },
+    "Dim the screen" : {
+      "comment" : "Session menu command to dim the screen while streaming.",
+      "localizations" : {
+        "bs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zatamni ekran"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bildschirm abdunkeln"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Atenuar la pantalla"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Assombrir l’écran"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Escurecer a tela"
+          }
+        }
+      }
+    },
     "Dim the screen while you play" : {
       "localizations" : {
         "bs" : {
@@ -7911,6 +8016,41 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "O Dish não tem permissão para usar o Bluetooth."
+          }
+        }
+      }
+    },
+    "Dish isn’t streaming right now." : {
+      "comment" : "Siri spoken dialog when Check streaming status finds no active sessions.",
+      "localizations" : {
+        "bs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dish trenutno ne strimuje."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dish streamt gerade nicht."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dish no está transmitiendo ahora mismo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dish ne diffuse pas en ce moment."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O Dish não está transmitindo no momento."
           }
         }
       }
@@ -12129,6 +12269,40 @@
         }
       }
     },
+    "Leave setup?" : {
+      "localizations" : {
+        "bs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Napustiti podešavanje?"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Einrichtung verlassen?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Salir de la configuración?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quitter la configuration ?"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sair da configuração?"
+          }
+        }
+      }
+    },
     "Leaving Dish stops forwarding, because iOS suspends it." : {
       "localizations" : {
         "bs" : {
@@ -12738,6 +12912,160 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Procurando PCs na sua rede…"
+          }
+        }
+      }
+    },
+    "Lost contact with %@." : {
+      "comment" : "Siri spoken dialog when one PC stopped responding; %@ is the PC name.",
+      "localizations" : {
+        "bs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Izgubljena veza s %@."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verbindung zu %@ verloren."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se perdió contacto con %@."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Contact perdu avec %@."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Contato perdido com %@."
+          }
+        }
+      }
+    },
+    "Lost contact with %lld PCs." : {
+      "comment" : "Siri spoken dialog for multiple disconnected PCs.",
+      "localizations" : {
+        "bs" : {
+          "variations" : {
+            "plural" : {
+              "few" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Izgubljena veza s %lld računara."
+                }
+              },
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Izgubljena veza s %lld računarom."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Izgubljena veza s %lld računara."
+                }
+              }
+            }
+          }
+        },
+        "de" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Verbindung zu %lld PC verloren."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Verbindung zu %lld PCs verloren."
+                }
+              }
+            }
+          }
+        },
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Lost contact with %lld PC."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Lost contact with %lld PCs."
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Se perdió contacto con %lld PC."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Se perdió contacto con %lld PC."
+                }
+              }
+            }
+          }
+        },
+        "fr" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Contact perdu avec %lld PC."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Contact perdu avec %lld PC."
+                }
+              }
+            }
+          }
+        },
+        "pt-BR" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Contato perdido com %lld PC."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Contato perdido com %lld PCs."
+                }
+              }
+            }
           }
         }
       }
@@ -14009,6 +14337,41 @@
         }
       }
     },
+    "Navigate" : {
+      "comment" : "iPadOS menu bar Navigate menu title.",
+      "localizations" : {
+        "bs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Navigacija"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Navigieren"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Navegar"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Navigation"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Navegar"
+          }
+        }
+      }
+    },
     "Needs Satellite 2.5 or later" : {
       "localizations" : {
         "bs" : {
@@ -14592,6 +14955,40 @@
         }
       }
     },
+    "No bound controller is ready for the touchpad." : {
+      "localizations" : {
+        "bs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nijedan povezani kontroler nije spreman za dodirnu ploču."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kein zugeordneter Controller ist für das Touchpad bereit."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ningún mando vinculado está listo para el panel táctil."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucune manette liée n’est prête pour le pavé tactile."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nenhum controle vinculado está pronto para o touchpad."
+          }
+        }
+      }
+    },
     "No connection" : {
       "localizations" : {
         "bs" : {
@@ -14860,6 +15257,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nenhum novo PC encontrado"
+          }
+        }
+      }
+    },
+    "No online PC has mouse control ready." : {
+      "localizations" : {
+        "bs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nijedan povezani PC nema spremnu kontrolu miša."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kein verbundener PC hat die Maussteuerung bereit."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ningún PC conectado tiene listo el control del ratón."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucun PC en ligne n’a le contrôle de la souris prêt."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nenhum PC online tem o controle do mouse pronto."
           }
         }
       }
@@ -15410,6 +15841,41 @@
         }
       }
     },
+    "Nothing is streaming right now." : {
+      "comment" : "Siri spoken dialog when Stop streaming runs with no active sessions.",
+      "localizations" : {
+        "bs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trenutno se ništa ne strimuje."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aktuell wird nichts gestreamt."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se está transmitiendo nada ahora mismo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aucune diffusion n’est en cours pour le moment."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nada está sendo transmitido no momento."
+          }
+        }
+      }
+    },
     "Nothing on this controller’s path can be tested from here." : {
       "localizations" : {
         "bs" : {
@@ -15920,6 +16386,41 @@
         }
       }
     },
+    "Open" : {
+      "comment" : "Group 1 card context menu action opening the controller or PC detail page.",
+      "localizations" : {
+        "bs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Otvori"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Öffnen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abrir"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ouvrir"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abrir"
+          }
+        }
+      }
+    },
     "Open Settings" : {
       "localizations" : {
         "bs" : {
@@ -16329,6 +16830,40 @@
         }
       }
     },
+    "PC not found." : {
+      "localizations" : {
+        "bs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PC nije pronađen."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PC nicht gefunden."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se encontró el PC."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PC introuvable."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "PC não encontrado."
+          }
+        }
+      }
+    },
     "PCs" : {
       "localizations" : {
         "bs" : {
@@ -16568,40 +17103,6 @@
         }
       }
     },
-    "Pair your controller in Settings › Bluetooth, then return here." : {
-      "localizations" : {
-        "bs" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Upari svoj kontroler u Postavke › Bluetooth, zatim se vrati ovdje."
-          }
-        },
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Kopple deinen Controller in Einstellungen › Bluetooth und kehre dann hierher zurück."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Empareja tu mando en Ajustes › Bluetooth y vuelve aquí."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Appairez votre manette dans Réglages › Bluetooth, puis revenez ici."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Pareie seu controle em Ajustes › Bluetooth e volte para cá."
-          }
-        }
-      }
-    },
     "Pair it with this iPhone in Settings › Bluetooth, or plug it in with a cable." : {
       "localizations" : {
         "bs" : {
@@ -16778,6 +17279,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Parear com %@"
+          }
+        }
+      }
+    },
+    "Pair your controller in Settings › Bluetooth, then return here." : {
+      "localizations" : {
+        "bs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Upari svoj kontroler u Postavke › Bluetooth, zatim se vrati ovdje."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Kopple deinen Controller in Einstellungen › Bluetooth und kehre dann hierher zurück."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Empareja tu mando en Ajustes › Bluetooth y vuelve aquí."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Appairez votre manette dans Réglages › Bluetooth, puis revenez ici."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pareie seu controle em Ajustes › Bluetooth e volte para cá."
           }
         }
       }
@@ -18677,6 +19212,41 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "Reconnecting to %@." : {
+      "comment" : "Siri spoken dialog when reconnecting to one PC; %@ is the PC name.",
+      "localizations" : {
+        "bs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ponovno povezivanje s %@."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Verbindung zu %@ wird wiederhergestellt."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reconectando a %@."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reconnexion à %@."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reconectando a %@."
           }
         }
       }
@@ -21113,6 +21683,40 @@
         }
       }
     },
+    "Stay" : {
+      "localizations" : {
+        "bs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ostani"
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bleiben"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Quedarse"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Rester"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ficar"
+          }
+        }
+      }
+    },
     "Stays on your network" : {
       "localizations" : {
         "bs" : {
@@ -21318,6 +21922,41 @@
         }
       }
     },
+    "Stopped streaming." : {
+      "comment" : "Siri spoken dialog after Stop streaming disconnects active sessions.",
+      "localizations" : {
+        "bs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Striming je zaustavljen."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Streaming beendet."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Transmisión detenida."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diffusion arrêtée."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Transmissão interrompida."
+          }
+        }
+      }
+    },
     "Streaming" : {
       "comment" : "Status of a connection that is sending input now.",
       "localizations" : {
@@ -21383,6 +22022,160 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "A transmissão continua enquanto a tela está escurecida."
+          }
+        }
+      }
+    },
+    "Streaming to %@ with %@." : {
+      "comment" : "Siri spoken dialog for one streaming session; first %@ is the PC name, second %@ is the pluralized pad count.",
+      "localizations" : {
+        "bs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Strimuje se na %@ uz %@."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Streamt zu %@ mit %@."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Transmitiendo a %@ con %@."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diffusion vers %@ avec %@."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Transmitindo para %@ com %@."
+          }
+        }
+      }
+    },
+    "Streaming to %lld PCs." : {
+      "comment" : "Siri spoken dialog for multiple streaming PCs.",
+      "localizations" : {
+        "bs" : {
+          "variations" : {
+            "plural" : {
+              "few" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Strimuje se na %lld računara."
+                }
+              },
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Strimuje se na %lld računar."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Strimuje se na %lld računara."
+                }
+              }
+            }
+          }
+        },
+        "de" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Streamt zu %lld PC."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Streamt zu %lld PCs."
+                }
+              }
+            }
+          }
+        },
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Streaming to %lld PC."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Streaming to %lld PCs."
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Transmitiendo a %lld PC."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Transmitiendo a %lld PC."
+                }
+              }
+            }
+          }
+        },
+        "fr" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Diffusion vers %lld PC."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Diffusion vers %lld PC."
+                }
+              }
+            }
+          }
+        },
+        "pt-BR" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Transmitindo para %lld PC."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Transmitindo para %lld PCs."
+                }
+              }
+            }
           }
         }
       }
@@ -26421,6 +27214,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Suas alterações de destino e emulação ainda não foram aplicadas."
+          }
+        }
+      }
+    },
+    "Your setup progress won’t be saved." : {
+      "localizations" : {
+        "bs" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Vaš napredak u podešavanju neće biti sačuvan."
+          }
+        },
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dein Fortschritt bei der Einrichtung wird nicht gespeichert."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El progreso de tu configuración no se guardará."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Votre progression dans la configuration ne sera pas enregistrée."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O progresso da configuração não será salvo."
           }
         }
       }

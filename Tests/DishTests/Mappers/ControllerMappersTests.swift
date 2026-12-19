@@ -159,11 +159,10 @@ final class ControllerMappersTests: XCTestCase {
             symbol: RowActionSymbol.connect,
             destructive: false
         )
-        let menu: [RowMenuEntry<ControllerAction>] = [.item(touchpad), .item(reconnect), .item(unbind)]
-        let offers = controllerOffers(RowActionsState(menu: menu, leading: [], trailing: [reconnect, unbind]))
-        XCTAssertEqual(offers.strip, [.item(touchpad), .item(reconnect)])
+        let offers = controllerOffers(RowActionsState(actions: [touchpad, reconnect], destructive: [unbind]))
+        XCTAssertEqual(offers.strip, [touchpad, reconnect])
         XCTAssertEqual(offers.unbind, unbind)
-        let alone = controllerOffers(RowActionsState(menu: [.item(unbind)], leading: [], trailing: [unbind]))
+        let alone = controllerOffers(RowActionsState(destructive: [unbind]))
         XCTAssertNil(alone.strip, "nothing but Unbind leaves no strip")
         XCTAssertEqual(alone.unbind, unbind)
         XCTAssertEqual(controllerOffers(.none), ControllerOffers(strip: nil, unbind: nil))

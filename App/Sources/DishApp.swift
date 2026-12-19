@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // Copyright (C) 2026 Dish contributors.
 
+import AppIntents
 import Dish
 import SwiftUI
 
@@ -13,6 +14,6 @@ struct DishApp: App {
     @UIApplicationDelegateAdaptor(OrientationLock.self) private var orientation
 
     var body: some Scene {
-        DishScene(orientation: orientation)
+        DishScene(orientation: orientation, updateAppShortcuts: { DishShortcuts.updateAppShortcutParameters() })
     }
 }

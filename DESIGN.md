@@ -181,7 +181,8 @@ Points. Every size a kit component sets is one of these names.
 | `DishSize.cardBatteryColumn` | 68 | Trailing battery column width on a controller card |
 | `DishSize.slotMeterHeight` | 6 | Adaptive slot meter bar height |
 | `DishSize.slotMeterCorner` | 2 | Adaptive slot meter corner radius (`DishRadius.bar`) |
-| `DishSize.iPadHomeColumn` | 360 | Minimum column width for centered modal overlay cards |
+| `DishSize.iPadHomeColumn` | 360 | Minimum column width for iPad split lists and centered modal overlay cards |
+| `DishSize.iPadSplitColumnMax` | 440 | Maximum sidebar list column width on iPad `NavigationSplitView` |
 | `DishSize.cardMinWidth` | 328 | Content-space fluid grid column floor (`DishLayout.cardMinWidth`, D-80) |
 | `DishSize.contentMaxReading` | 680 | Single-column reading and form column cap (`DishLayout.contentMaxReading`, D-80) |
 | `DishSize.contentMaxGrid` | 1440 | Multi-column grid canvas cap (`DishLayout.contentMaxGrid`, D-80) |
@@ -337,9 +338,7 @@ named, why a plain cable will not do, and the way to its sheet),
 `IllustrationTile` (a symbol on its tile with an eyebrow under it, over the
 Local Network primer and the adapter sheet), `SessionBar` (the
 session accessory), `PinCells` (a PIN's digits in a row of cells, the
-caret's cell outlined in the focus colour), `RowActions` (a row's long-press
-menu and swipes; a destructive swipe wears `DishTheme.error`, any other
-`DishTheme.primary`), `StatusMarkView` (a `StatusMark` beside a line: the dot of a state, or the
+caret's cell outlined in the focus colour), `RowActions` (a card's 3-group D-49 long-press context menu with 26 pt continuous preview corners), `StatusMarkView` (a `StatusMark` beside a line: the dot of a state, or the
 smallest spinner of something under way), `ControllerCardView` and `PcCardView`
 (the fluid Dish 1.0 cards with `SlotMeterView`), `Messages` (`BlockerCard`,
 `ErrorBanner`, `Callout`, `NotificationToastHost`, `ApplyOverlay`),

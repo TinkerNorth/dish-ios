@@ -90,25 +90,10 @@ struct ControllerTelemetryState: Equatable {
 }
 
 func controllerOffers(_ actions: RowActionsState<ControllerAction>) -> ControllerOffers {
-    let strip = actions.menu.filter { !takesAway($0) }
-    return ControllerOffers(
-        strip: strip.isEmpty ? nil : strip,
-        unbind: actions.menu.compactMap(menuItem).first(where: \.destructive)
+    ControllerOffers(
+        strip: actions.actions.isEmpty ? nil : actions.actions,
+        unbind: actions.destructive.first
     )
-}
-
-private func takesAway(_ entry: RowMenuEntry<ControllerAction>) -> Bool {
-    switch entry {
-    case let .item(item): item.destructive
-    case .submenu: false
-    }
-}
-
-private func menuItem(_ entry: RowMenuEntry<ControllerAction>) -> RowActionItem<ControllerAction>? {
-    switch entry {
-    case let .item(item): item
-    case .submenu: nil
-    }
 }
 
 func updatingLine(_ controller: ControllerFact, words: L10n = .app) -> String? {

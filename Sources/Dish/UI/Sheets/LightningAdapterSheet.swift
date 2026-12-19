@@ -69,6 +69,7 @@ struct LightningAdapterSheetBody: View {
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button(state.done, action: done)
+                        .keyboardShortcut(.cancelAction)
                 }
             }
         }

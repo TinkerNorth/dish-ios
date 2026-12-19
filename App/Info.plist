@@ -54,5 +54,45 @@
         <string>_satellite._udp</string>
         <string>_nvstream._tcp</string>
     </array>
+    <key>CFBundleURLTypes</key>
+    <array>
+        <dict>
+            <key>CFBundleTypeRole</key>
+            <string>Viewer</string>
+            <key>CFBundleURLName</key>
+            <string>com.tinkernorth.dish.ios</string>
+            <key>CFBundleURLSchemes</key>
+            <array>
+                <string>dish</string>
+            </array>
+        </dict>
+    </array>
+    <key>UIApplicationShortcutItems</key>
+    <array>
+        <dict>
+            <key>UIApplicationShortcutItemType</key>
+            <string>com.tinkernorth.dish.ios.shortcut.gamepad</string>
+            <key>UIApplicationShortcutItemTitle</key>
+            <string>ShortcutOpenGamepadTitle</string>
+            <key>UIApplicationShortcutItemIconSymbolName</key>
+            <string>gamecontroller</string>
+        </dict>
+        <dict>
+            <key>UIApplicationShortcutItemType</key>
+            <string>com.tinkernorth.dish.ios.shortcut.mouse</string>
+            <key>UIApplicationShortcutItemTitle</key>
+            <string>ShortcutOpenMouseTitle</string>
+            <key>UIApplicationShortcutItemIconSymbolName</key>
+            <string>computermouse.fill</string>
+        </dict>
+        <dict>
+            <key>UIApplicationShortcutItemType</key>
+            <string>com.tinkernorth.dish.ios.shortcut.addController</string>
+            <key>UIApplicationShortcutItemTitle</key>
+            <string>ShortcutAddControllerTitle</string>
+            <key>UIApplicationShortcutItemIconSymbolName</key>
+            <string>plus.circle</string>
+        </dict>
+    </array>
 </dict>
 </plist>

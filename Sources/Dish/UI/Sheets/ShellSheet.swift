@@ -16,6 +16,7 @@ struct ShellSheet: View {
         switch sheet {
         case let .pair(serverId): PairSheet(serverId: serverId)
         case .addByAddress: AddByAddressSheet()
+        case let .addByAddressPrefilled(prefill): AddByAddressSheet(prefill: prefill)
         case .lightningAdapter: LightningAdapterSheet()
         }
     }

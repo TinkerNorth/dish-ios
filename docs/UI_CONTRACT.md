@@ -384,42 +384,44 @@ Today's pages and their mappers:
 | `LightningAdapterSheet` | `LightningAdapterSheetState` | `lightningAdapterSheetState(words:)` | "The sheets" above: the phone, the adapter and the controller, why a cable alone will not do, the three steps, the Bluetooth aside, Apple's page and Done. |
 | the shell | `[TabItemState]`, `SessionBarState?`, `TabLayout`, `RowOpening`, `TabDetailState` | `shellTabItems(connectionsBadge:words:)`, `sessionBarState(sessions:lowPower:words:)`, `idleTimerDisabled(sessions:preferences:)`, `tabLayout(_:window:)`, `rowOpening(_:layout:)`, `listSelection(_:layout:)`, `tabDetailState(_:opened:controllers:paired:words:)` | The tab titles, symbols and the Connections badge (the session's PC that stopped responding, plus every paired PC whose key was revoked or whose last attempt failed); `ShellTabsHost` and `SessionAccessoryContent` isolating 1 Hz session ticks away from active tab stacks; on an iPad, which tabs split, what a row does in each layout, and the column beside a split's list. |
 
-### Row actions and pull to refresh
+### Card context menus and pull to refresh
 
-A Controllers or a Connections row offers its actions under a long press
-(`contextMenu`) and the quickest of them under a swipe (`swipeActions`).
-Every one is a fact of the row's mapper, `RowActionsState` (the menu's
-entries, an entry being an action or a submenu, and the actions each edge
-reveals), drawn by the kit's `RowActions` modifier and handed to the page's
-own `act`, which calls the same intents the controller's and the PC's pages
-do. A row with nothing to offer has none.
+A Controllers or a Connections card offers its actions under a long press
+(`CardContextMenu` with `26 pt` continuous preview corners and `D-49`'s three
+semantic SwiftUI `Section` groups: `Open`, state-available actions shown only
+when applicable and never dimmed, and destructive `Unbind` or `Forget`). Every
+menu is a fact of the card's mapper, `RowActionsState`, drawn by `RowMenu` and
+handed to the page's own `act`, which calls the same intents the controller's
+and the PC's pages do. A card with nothing to offer (`state.isEmpty`, such as
+an unsupported pad `C15`) attaches no context menu. Cards have no `.swipeActions`
+and no `Bind to` submenu (`D-85`, `D-87`).
 
-| Row | Long press | Leading swipe | Trailing swipe |
+| Card | Group 1 (Open) | Group 2 (State-available) | Group 3 (Destructive) |
 |---|---|---|---|
-| The on-screen controller | Open, then Unbind while bound | Open | Unbind, while bound |
-| A pad, bound | Unbind | | Unbind |
-| A pad, unbound | Bind to › each paired PC (none while nothing is paired) | | |
-| A pad Dish cannot read | | | |
-| A paired PC, online | Disconnect, Re-pair, Forget This PC | Disconnect | Forget This PC |
-| A paired PC, resting | Connect, Re-pair, Forget This PC | Connect | Forget This PC |
-| A paired PC whose key was revoked | Re-pair, Forget This PC | Re-pair | Forget This PC |
-| A PC found on the network, or typed by its address and not yet paired | Pair | Pair | |
+| The on-screen controller | Open | Open gamepad (and Open mouse when granted on an online Satellite) | Unbind, while bound |
+| A pad, bound | Open | Lent phone screens (Open touchpad / Open mouse) when available | Unbind |
+| A pad, unbound | Open | | |
+| A pad Dish cannot read (`C15`) | | | |
+| A paired PC, online | Open | Open mouse (when permitted on online Satellite v5), Disconnect | Forget |
+| A paired PC, stopped responding (`.unsteady`) | Open | Reconnect, Disconnect | Forget |
+| A paired PC, connecting | Open | Cancel | Forget |
+| A paired PC, offline | Open | Connect (plus Re-pair only when pairing is needed) | Forget |
+| A paired PC whose key was revoked (`.needsPairing`) | Open | Re-pair | Forget |
+| A PC found on the network, or typed by its address and not yet paired | | Pair | |
 
-No swipe runs its action on its own (no full swipe), and a destructive one
-wears `DishTheme.error` rather than the destructive role, which would
-animate the row away before anything was decided. Forget This PC asks
-first, in the same dialog the PC's page asks (the kit's `ForgetDialog`,
-over `forgetState(bound:)`), and only the dialog's Forget calls `forget`.
-Re-pair and Pair open the pair sheet, Connect and Disconnect call `connect`
-and `disconnect`, Bind to and Unbind call `bind(slotId:to:)` and
-`unbind(slotId:)`, and Open sends `openPlay(.gamepad)`.
+Unbind follows `D-71` everywhere: while streaming it asks first in a destructive
+confirmation dialog, and while idle it unbinds immediately with an Undo toast.
+Forget asks first in `ForgetDialog` (over `forgetState(bound:)`), and only the
+dialog's Forget calls `forget`. Re-pair and Pair open the pair sheet, Connect,
+Reconnect, Cancel, and Disconnect call the matching connection intents, Open
+opens the controller or PC detail page, and Open gamepad / Open mouse / Open
+touchpad aim and open the play cover.
 
-Pull to refresh on Connections (`refreshable`) calls `refreshConnections`,
-the person's own scan through the Local Network seam, which returns once
-discovery has adopted the scan, so the spinner stays while it looks. The
-empty and denied states sit in a scroll view that fills the page, so a pull
-reaches them too, and a denied page learns that way that the person allowed
-Local Network in Settings.
+Pull to refresh on Home and Connections (`RefreshableWhenPrimed`) is gated on
+`localNetworkPrimed && localNetwork != .denied` (`D-67`, `D-83.1`) and calls
+`refreshConnections`, the person's own scan through the Local Network seam,
+which returns once discovery has adopted the scan so the spinner stays while it
+looks.
 
 ### The setup cover
 

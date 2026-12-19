@@ -441,6 +441,7 @@ struct ControllerUnbindSection: View {
             } message: {
                 Text(control.confirmMessage)
             }
+            .sensoryFeedback(.warning, trigger: confirmAsked) { _, shown in shown }
         }
         .listRowBackground(DishTheme.surface)
     }

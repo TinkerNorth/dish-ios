@@ -68,6 +68,7 @@ struct ControllerPage: View {
     @State private var draftEmulateAs: EmulatedPad = .xboxWireless
     @State private var draftHostEmulateType: Int?
     @State private var userEditedDraft = false
+    @State private var selectionPickCount = 0
 
     var body: some View {
         let pageState = currentPageState
@@ -77,6 +78,7 @@ struct ControllerPage: View {
             showsBackGuardButton: showsControllerBackGuard(pageState.shouldGuardLeave, tab: navigation.state.tab, window: window),
             liveTelemetry: { ControllerLiveTelemetryObserver(slotId: id) }
         )
+        .sensoryFeedback(.selection, trigger: selectionPickCount)
         .onAppear { appeared() }
         .onDisappear { model.pageDisappeared(.controller) }
         .onChange(of: id) { oldId, _ in idChanged(from: oldId) }
@@ -160,6 +162,7 @@ struct ControllerPage: View {
         let baseline = model.unifiedBindingDraftSeed(slotId: id)
         draftDestinationId = pcId
         userEditedDraft = true
+        selectionPickCount += 1
         if let remembered = model.rememberedEmulation(slotId: id, connectionId: pcId) {
             draftEmulateAs = remembered
         }
@@ -169,11 +172,13 @@ struct ControllerPage: View {
     private func selectEmulateAs(_ pad: EmulatedPad) {
         draftEmulateAs = pad
         userEditedDraft = true
+        selectionPickCount += 1
     }
 
     private func selectHostEmulateAs(_ type: Int?) {
         draftHostEmulateType = type
         userEditedDraft = true
+        selectionPickCount += 1
     }
 
     private func applyDraft() {
@@ -292,6 +297,7 @@ struct ControllerPageBody<LiveTelemetry: View>: View {
         .onChange(of: appliedDoneFlag) { _, done in
             finishApplyIfDone(done)
         }
+        .sensoryFeedback(.error, trigger: errorBannerTrigger) { _, banner in banner != nil }
     }
 
     private var backButtonGuardVisible: Bool {
@@ -327,6 +333,11 @@ struct ControllerPageBody<LiveTelemetry: View>: View {
     private var appliedDoneFlag: Bool {
         guard case let .pad(pad) = state.content else { return false }
         return pad.appliedDone
+    }
+
+    private var errorBannerTrigger: String? {
+        guard case let .pad(pad) = state.content else { return nil }
+        return pad.errorBanner
     }
 
     private func finishApplyIfDone(_ done: Bool) {

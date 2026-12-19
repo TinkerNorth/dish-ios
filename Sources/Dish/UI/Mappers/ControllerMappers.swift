@@ -72,6 +72,23 @@ func discardChangesDialogState(words: L10n = .app) -> DiscardChangesDialogState 
     )
 }
 
+/// N-14 / D-71 leave guard confirmation state for an in-progress Setup walk past Stage 1.
+func leaveSetupDialogState(words: L10n = .app) -> DiscardChangesDialogState {
+    DiscardChangesDialogState(
+        title: words.leaveSetup,
+        message: words.leaveSetupBody,
+        keepEditing: words.stay,
+        discard: words.leave
+    )
+}
+
+func leaveGuardDialogState(for host: SheetHost, words: L10n = .app) -> DiscardChangesDialogState {
+    switch host {
+    case .tabs: discardChangesDialogState(words: words)
+    case .setup: leaveSetupDialogState(words: words)
+    }
+}
+
 func showsControllerBackGuard(_ shouldGuardLeave: Bool, tab: Tab, window: WindowFacts) -> Bool {
     shouldGuardLeave && tabLayout(tab, window: window) == .stack
 }
@@ -90,10 +107,10 @@ struct CapabilityMatrixRow: Equatable, Identifiable {
     }
 }
 
-/// What a controller offers besides its facts: the strip under its row, and
+/// What a controller offers besides its facts: its state-available actions, and
 /// Unbind alone at the foot of its page.
 struct ControllerOffers: Equatable {
-    let strip: [RowMenuEntry<ControllerAction>]?
+    let strip: [RowActionItem<ControllerAction>]?
     let unbind: RowActionItem<ControllerAction>?
 }
 
@@ -137,7 +154,7 @@ struct ControllerRenameState: Equatable {
 }
 
 /// D-71 streaming vs idle Unbind control state.
-struct UnbindControlState: Equatable {
+struct UnbindControlState: Hashable, Sendable {
     let title: String
     let isStreaming: Bool
     let confirmTitle: String

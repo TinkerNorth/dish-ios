@@ -25,6 +25,7 @@ struct ControllersPage: View {
             pageInset: tabPageInset(layout: layout, window: window),
             titleDisplayMode: rootTitleDisplayMode(compactHeight: window.isCompactHeight),
             selection: listSelection(navigation.listSelection(of: .controllers), layout: layout),
+            scrollToTopToken: navigation.scrollToTopToken(for: .controllers),
             add: addController,
             open: open,
             act: act,
@@ -56,6 +57,7 @@ struct ControllersPageBody: View {
     var pageInset: CGFloat = DishSpace.page
     var titleDisplayMode: NavigationBarItem.TitleDisplayMode = .large
     var selection: Binding<Page?>?
+    var scrollToTopToken = 0
 
     private var shown: Page? {
         selection?.wrappedValue
@@ -67,35 +69,47 @@ struct ControllersPageBody: View {
     var more: @MainActor () -> Void = {}
 
     var body: some View {
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: DishSpace.cardGap) {
-                if let empty = state.emptyCard {
-                    EmptyControllerCardView(state: empty, add: add)
-                } else {
-                    ForEach(state.cards) { card in
-                        ControllerCardView(
-                            state: card,
-                            selected: isCardSelected(card.page, shown: shown),
-                            open: open,
-                            act: act
-                        )
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    ScrollTopAnchorView()
+                    LazyVStack(alignment: .leading, spacing: DishSpace.cardGap) {
+                        if let empty = state.emptyCard {
+                            EmptyControllerCardView(state: empty, add: add)
+                        } else {
+                            ForEach(state.cards) { card in
+                                ControllerCardView(
+                                    state: card,
+                                    selected: isCardSelected(card.page, shown: shown),
+                                    showsDisclosure: layout == .stack,
+                                    open: open,
+                                    act: act
+                                )
+                            }
+                        }
+                        if let adapter = state.adapter {
+                            AdapterNoteRow(state: adapter, more: more)
+                                .padding(DishSpace.cardInset)
+                                .background(
+                                    RoundedRectangle(cornerRadius: DishSize.cardCorner, style: .continuous).fill(DishTheme.surface)
+                                )
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: DishSize.cardCorner, style: .continuous)
+                                        .strokeBorder(DishTheme.cardStroke, lineWidth: DishSize.cardHairline)
+                                )
+                        }
+                        AddControllerButton(title: state.addTitle, hint: state.addHint, tipKitHint: state.hints.add, action: add)
+                            .padding(.top, DishSpace.s4)
                     }
+                    .padding(pageInset)
+                    .frame(maxWidth: DishSize.contentMaxReading)
+                    .frame(maxWidth: .infinity)
                 }
-                if let adapter = state.adapter {
-                    AdapterNoteRow(state: adapter, more: more)
-                        .padding(DishSpace.cardInset)
-                        .background(RoundedRectangle(cornerRadius: DishSize.cardCorner, style: .continuous).fill(DishTheme.surface))
-                        .overlay(
-                            RoundedRectangle(cornerRadius: DishSize.cardCorner, style: .continuous)
-                                .strokeBorder(DishTheme.cardStroke, lineWidth: DishSize.cardHairline)
-                        )
-                }
-                AddControllerButton(title: state.addTitle, hint: state.addHint, tipKitHint: state.hints.add, action: add)
-                    .padding(.top, DishSpace.s4)
             }
-            .padding(pageInset)
-            .frame(maxWidth: DishSize.contentMaxReading)
-            .frame(maxWidth: .infinity)
+            .scrollEdgeEffectStyle(.soft, for: [.top, .bottom])
+            .onChange(of: scrollToTopToken) { _, _ in
+                withAnimation { proxy.scrollTo(ScrollTopAnchor.top, anchor: .top) }
+            }
         }
         .background(DishTheme.background)
         .navigationTitle(state.title)
