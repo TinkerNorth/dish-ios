@@ -31,8 +31,10 @@ struct PcCardView: View {
             RoundedRectangle(cornerRadius: DishSize.cardCorner, style: .continuous)
                 .strokeBorder(DishTheme.cardStroke, lineWidth: DishSize.cardHairline)
         )
-        .modifier(PcCardZoomSourceModifier(page: state.page, namespace: zoomNamespace))
+        // Context menu must precede matchedTransitionSource so the zoom transition
+        // container does not sit between the card's inner Button and UIContextMenuInteraction.
         .modifier(CardContextMenu(state: state.menu, perform: perform))
+        .modifier(PcCardZoomSourceModifier(page: state.page, namespace: zoomNamespace))
         .modifier(PcCardForgetModifier(forget: state.forget, isPresented: $forgetAsked) {
             act(.forget(id: state.id))
         })

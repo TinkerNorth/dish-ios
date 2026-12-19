@@ -107,7 +107,8 @@ final class ConnectionsUITests: XCTestCase {
         let app = launchOnConnections(["-wifi_list", ShellUI.plistData(ShellUI.remembered)])
         let card = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "\(ShellUI.rememberedName),")).firstMatch
         XCTAssertTrue(card.waitForExistence(timeout: ShellUI.patience), "the remembered PC is listed as paired")
-        card.press(forDuration: 1.0)
+        // Hold past slow CI VM frame scheduling so UIContextMenuInteraction commits before touch-up.
+        card.press(forDuration: 1.5)
         let forget = app.buttons["Forget"].firstMatch
         XCTAssertTrue(forget.waitForExistence(timeout: ShellUI.patience))
         XCTAssertTrue(app.navigationBars["Connections"].exists, "the context menu revealed the action on the card, not the PC's page")

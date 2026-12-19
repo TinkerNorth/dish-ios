@@ -66,4 +66,18 @@ final class InteractionFeedbackTests: XCTestCase {
             XCTAssertEqual(offenders, [], "\(file): a control that tracks a finger takes onFingers(_:_:), the kit's touch surface")
         }
     }
+
+    /// Context menus on zoom-transition cards must attach before
+    /// `matchedTransitionSource` so the transition container never sits
+    /// between the card's inner `Button` and `UIContextMenuInteraction`.
+    func testPcCardContextMenuPrecedesZoomTransitionSource() throws {
+        let source = try RepoFiles.read("Sources/Dish/UI/Kit/PcCardView.swift")
+        let contextMenu = try XCTUnwrap(source.range(of: ".modifier(CardContextMenu("))
+        let zoomSource = try XCTUnwrap(source.range(of: ".modifier(PcCardZoomSourceModifier("))
+        XCTAssertLessThan(
+            contextMenu.lowerBound,
+            zoomSource.lowerBound,
+            "PcCardView must apply CardContextMenu before PcCardZoomSourceModifier"
+        )
+    }
 }
