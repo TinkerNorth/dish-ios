@@ -72,7 +72,7 @@ func addByAddressSheetState(
         addedMoonlight: addedMoonlight,
         words: words
     )
-    let defaultPort = transport == .satellite ? String(defaultSatelliteUdpPort) : String(MoonlightProtocol.httpPort)
+    let defaultPort = transport == .satellite ? String(defaultSatelliteClientPort) : String(MoonlightProtocol.httpPort)
     return AddByAddressSheetState(
         title: words.customConnection,
         transportLabel: words.connectionType,

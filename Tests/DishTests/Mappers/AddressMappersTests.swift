@@ -36,7 +36,7 @@ final class AddressMappersTests: XCTestCase {
         XCTAssertTrue(state.showsUdpAdvanced)
         XCTAssertEqual(state.prompt, "Enter the PC’s IP address or hostname.")
         XCTAssertEqual(state.placeholder, "192.168.1.50")
-        XCTAssertEqual(state.footnote, "Dish uses port 9876 unless you add another.")
+        XCTAssertEqual(state.footnote, "Dish uses port 9443 unless you add another.")
         XCTAssertEqual(state.advancedTitle, "Advanced")
         XCTAssertEqual(state.udpPortTitle, "UDP port")
         XCTAssertEqual(state.connect, "Connect")
