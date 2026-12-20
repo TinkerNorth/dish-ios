@@ -109,7 +109,7 @@ extension L10n {
         catalog.text("192.168.1.50")
     }
 
-    /// `port` is the satellite's default data-plane port, as digits.
+    /// `port` is the transport's default control-plane port, as digits.
     func dishUsesPort(_ port: String) -> String {
         catalog.format("Dish uses port %@ unless you add another.", port)
     }
