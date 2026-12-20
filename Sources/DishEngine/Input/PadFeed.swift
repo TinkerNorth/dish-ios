@@ -18,13 +18,16 @@ package final class PadFeed: Sendable {
     /// The pad's dead zones, packed: written by the main actor.
     private let deadzones = AtomicWord()
     private let routeMail = Mailbox<RouteBox>()
+    private let motionRouteMail = Mailbox<RouteBox>()
     private let lastInputMs: AtomicInt
     private let sent: AtomicCounter
 
     /// The publishing thread's own: the route it took from the mailbox, the
     /// last report it let through, when it last let motion through, and both
-    /// fingers' contacts.
+    /// fingers' contacts. Motion holds its own single-reader `ReaderHeld` so
+    /// phone motion on its `.userInteractive` queue never races with touches.
     private let route = ReaderHeld<RouteBox>()
+    private let motionRoute = ReaderHeld<RouteBox>()
     private let latchLow = AtomicWord()
     private let latchHigh = AtomicWord()
     private let latched = AtomicWord()
@@ -45,7 +48,9 @@ package final class PadFeed: Sendable {
 
     /// The pad's route from now on; nil sends nothing.
     package func post(route: Route?) {
-        routeMail.post(RouteBox(route))
+        let box = RouteBox(route)
+        routeMail.post(box)
+        motionRouteMail.post(box)
     }
 
     // MARK: - The publishing thread's side
@@ -81,7 +86,7 @@ package final class PadFeed: Sendable {
     package func publishMotion(_ sample: MotionSample, nowNs: UInt64 = uptimeNs()) {
         guard let deltaUs = admitMotion(nowNs: nowNs) else { return }
         record.write(motion: sample)
-        guard let route = currentRoute(), route.flags.motion else { return }
+        guard let route = currentMotionRoute(), route.flags.motion else { return }
         route.sink.send(sample, timestampDeltaUs: deltaUs, slot: route.slot)
     }
 
@@ -107,6 +112,13 @@ package final class PadFeed: Sendable {
             route.replace(with: fresh)
         }
         return route.current?.route
+    }
+
+    private func currentMotionRoute() -> Route? {
+        if let fresh = motionRouteMail.take() {
+            motionRoute.replace(with: fresh)
+        }
+        return motionRoute.current?.route
     }
 
     /// The microseconds since the last sample let through, or nil for one

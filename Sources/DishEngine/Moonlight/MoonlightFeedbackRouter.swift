@@ -19,25 +19,52 @@ struct MoonlightFeedbackRoute {
 /// switch; the lamp follows the Light bar switches. A Moonlight rumble has
 /// no duration: it holds until the host sends the next, so each is
 /// delivered for as long as the actuator allows and a session that drops
-/// mid-buzz stops on its own. The gate runs on the transport's queue
-/// against the routes the main actor last built, and posts to the pad's
-/// feedback record: one hop to the feedback queue, no main actor.
+/// mid-buzz stops on its own. Each host receives immutable routing snapshots
+/// lock-free via `Mailbox` + `ReaderHeld` and folds per-pad rumble mixes in
+/// packed 64-bit `AtomicWord`s on its single serial transport queue.
 @MainActor
 final class MoonlightFeedbackRouter {
     nonisolated static let rumbleHoldMs: UInt16 = 1500
 
     /// The routes by slot and the global switches, as of the last routing.
-    private struct Routes {
+    private struct Routes: Sendable {
         var bySlot: [String: MoonlightFeedbackRoute] = [:]
         var global = ForwardingFlags()
     }
 
+    private final class RoutesBox: Sendable {
+        let routes: Routes
+
+        init(_ routes: Routes) {
+            self.routes = routes
+        }
+    }
+
+    /// Per-host lock-free feedback state owned by that host's single serial
+    /// `moonlightUdp` queue (routes snapshot + reference to the connection's
+    /// 4 packed `MoonlightRumbleMix` words).
+    private final class HostChannel: Sendable {
+        let routesMail = Mailbox<RoutesBox>()
+        let routesHeld = ReaderHeld<RoutesBox>()
+        let mixes: [AtomicWord]
+
+        init(mixes: [AtomicWord]) {
+            self.mixes = mixes
+        }
+
+        func currentRoutes() -> Routes? {
+            if let fresh = routesMail.take() {
+                routesHeld.replace(with: fresh)
+            }
+            return routesHeld.current?.routes
+        }
+    }
+
     private let feedback: PadFeedback
-    private nonisolated let routes = TrackedLock(Routes(), "moonlight.feedbackRoutes")
-    private nonisolated let mixes = TrackedLock<[String: MoonlightRumbleMix]>([:], "moonlight.rumbleMixes")
-    /// Hosts already wired, pruned to the pool on every pool change so a
+    /// Per-host channels, pruned to the pool on every pool change so a
     /// forgotten host that comes back under the same id is wired again.
-    private var wired: Set<String> = []
+    private var channels: [String: HostChannel] = [:]
+    private var latestRoutesBox = RoutesBox(Routes())
 
     init(feedback: PadFeedback) {
         self.feedback = feedback
@@ -45,11 +72,13 @@ final class MoonlightFeedbackRouter {
 
     /// Wire every host in the pool once, and forget the ones that left.
     func wire(_ pool: [String: MoonlightConnection]) {
-        wired.formIntersection(pool.keys)
-        for (id, conn) in pool where !wired.contains(id) {
-            wired.insert(id)
+        channels = channels.filter { pool[$0.key] != nil }
+        for (id, conn) in pool where channels[id] == nil {
+            let channel = HostChannel(mixes: conn.rumbleMixes)
+            channel.routesMail.post(latestRoutesBox)
+            channels[id] = channel
             let link = conn.link
-            conn.setFeedbackHandler { [weak self] event in self?.arrived(event, link: link) }
+            conn.setFeedbackHandler { event in Self.arrived(event, link: link, channel: channel) }
         }
     }
 
@@ -61,18 +90,22 @@ final class MoonlightFeedbackRouter {
         for (slotId, route) in snapshot.bySlot {
             next.bySlot[slotId] = MoonlightFeedbackRoute(pad: feedback.pad(for: slotId), flags: route.flags)
         }
-        routes.withLock { $0 = next }
+        let box = RoutesBox(next)
+        latestRoutesBox = box
+        for channel in channels.values {
+            channel.routesMail.post(box)
+        }
     }
 
     /// Transport queue: the slot the number names, the switch in force for it, then the hop.
-    private nonisolated func arrived(_ event: MoonlightEvent, link: MoonlightPadLink) {
+    private nonisolated static func arrived(_ event: MoonlightEvent, link: MoonlightPadLink, channel: HostChannel) {
         switch event {
         case let .rumble(controller, low, high):
-            rumble(link, controller: controller) { $0.withBody(strong: low, weak: high) }
+            rumble(link, channel: channel, controller: controller) { $0.withBody(strong: low, weak: high) }
         case let .rumbleTriggers(controller, left, right):
-            rumble(link, controller: controller) { $0.withTriggers(left: left, right: right) }
+            rumble(link, channel: channel, controller: controller) { $0.withTriggers(left: left, right: right) }
         case let .rgbLed(controller, red, green, blue):
-            guard let slotId = link.slot(forController: controller), let route = lightbarRoute(slotId) else { return }
+            guard let slotId = link.slot(forController: controller), let route = lightbarRoute(slotId, channel: channel) else { return }
             route.pad.post(lightbarRed: red, green: green, blue: blue)
         case .motionRequest, .termination, .unknown:
             break
@@ -80,26 +113,42 @@ final class MoonlightFeedbackRouter {
     }
 
     /// Low frequency is the large motor, which the actuators call strong.
-    private nonisolated func rumble(
+    private nonisolated static func rumble(
         _ link: MoonlightPadLink,
+        channel: HostChannel,
         controller: UInt16,
         fold: (MoonlightRumbleMix) -> MoonlightRumbleMix
     ) {
-        guard let slotId = link.slot(forController: controller) else { return }
-        let mixed = mixes.withLock { mixes -> (strong: UInt16, weak: UInt16) in
-            let next = fold(mixes[slotId] ?? MoonlightRumbleMix())
-            mixes[slotId] = next
-            return next.mixed
-        }
-        guard let route = routes.withLock({ $0.bySlot[slotId] }), ReturnPathRouting.shouldVibrate(flags: route.flags) else { return }
+        guard controller < UInt16(MoonlightProtocol.maxPads), let slotId = link.slot(forController: controller) else { return }
+        let word = channel.mixes[Int(controller)]
+        let next = fold(unpackRumbleMix(word.loadRelaxed()))
+        word.storeRelaxed(packRumbleMix(next))
+        let mixed = next.mixed
+        guard let route = channel.currentRoutes()?.bySlot[slotId], ReturnPathRouting.shouldVibrate(flags: route.flags) else { return }
         route.pad.post(rumbleStrong: mixed.strong, weak: mixed.weak, durationMs: Self.rumbleHoldMs)
     }
 
     /// The light bar needs the global switch and the controller's own.
-    private nonisolated func lightbarRoute(_ slotId: String) -> MoonlightFeedbackRoute? {
-        let (route, global) = routes.withLock { ($0.bySlot[slotId], $0.global) }
-        guard let route, ReturnPathRouting.shouldApplyLightbar(flags: global),
+    private nonisolated static func lightbarRoute(_ slotId: String, channel: HostChannel) -> MoonlightFeedbackRoute? {
+        guard let current = channel.currentRoutes(), let route = current.bySlot[slotId],
+              ReturnPathRouting.shouldApplyLightbar(flags: current.global),
               ReturnPathRouting.shouldApplyLightbar(flags: route.flags) else { return nil }
         return route
     }
+}
+
+private func packRumbleMix(_ mix: MoonlightRumbleMix) -> Int64 {
+    Int64(mix.bodyStrong)
+        | Int64(mix.bodyWeak) << 16
+        | Int64(mix.triggerLeft) << 32
+        | Int64(mix.triggerRight) << 48
+}
+
+private func unpackRumbleMix(_ word: Int64) -> MoonlightRumbleMix {
+    var mix = MoonlightRumbleMix()
+    mix.bodyStrong = UInt16(truncatingIfNeeded: word)
+    mix.bodyWeak = UInt16(truncatingIfNeeded: word >> 16)
+    mix.triggerLeft = UInt16(truncatingIfNeeded: word >> 32)
+    mix.triggerRight = UInt16(truncatingIfNeeded: word >> 48)
+    return mix
 }

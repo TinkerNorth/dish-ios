@@ -52,7 +52,9 @@ package final class OnScreenPad {
     private var drainTicks = 0
     /// Ticks left before a tapped touchpad lets go of its click.
     private var clickTicks = 0
-    private var side = LandscapeSide.topLeft
+    /// Last resolved landscape orientation for phone motion (`0 = .topLeft`, `1 = .topRight`),
+    /// mutated solely on the serial motion queue so 100 Hz motion stays off `@MainActor`.
+    private let motionSide = AtomicWord(0)
     package private(set) var motionRunning = false
 
     package init(feed: PadFeed, ticker: any Ticker, sensor: any MotionSensor, now: @escaping @MainActor () -> UInt64 = uptimeNs) {
@@ -129,13 +131,22 @@ package final class OnScreenPad {
         pad.analogTriggers = analog
     }
 
-    /// The phone's motion streams through the feed, or stops.
+    /// The phone's motion streams through the feed off `@MainActor`, or stops.
     package func motion(_ on: Bool) {
         guard on != motionRunning else { return }
         motionRunning = on
         switch on {
-        case true: sensor.start(read)
-        case false: sensor.stop()
+        case true:
+            let feed = feed
+            let sideWord = motionSide
+            sensor.start { reading in
+                let previous: LandscapeSide = sideWord.loadRelaxed() == 0 ? .topLeft : .topRight
+                let next = landscapeSide(previous: previous, gravityX: reading.gravity.x)
+                sideWord.storeRelaxed(next == .topLeft ? 0 : 1)
+                feed.publishMotion(phoneMotionToWire(reading, side: next))
+            }
+        case false:
+            sensor.stop()
         }
     }
 
@@ -196,10 +207,5 @@ package final class OnScreenPad {
         } else {
             touchFeed.publishTouchpad(sample, nowNs: stampNs)
         }
-    }
-
-    private func read(_ reading: DeviceMotionReading) {
-        side = landscapeSide(previous: side, gravityX: reading.gravity.x)
-        feed.publishMotion(phoneMotionToWire(reading, side: side))
     }
 }

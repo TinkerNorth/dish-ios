@@ -73,7 +73,12 @@ enum ConnectIntent {
 package final class WifiConnectionManager {
 
     package private(set) var connections: [String: WifiConnection] = [:]
-    package private(set) var discoveredServers: [DiscoveredServer] = []
+    package private(set) var discoveredServers: [DiscoveredServer] = [] {
+        didSet {
+            discoveredIdSet = Set(discoveredServers.map(\.id))
+        }
+    }
+
     package private(set) var isScanning = false
     /// True while continuous foreground Bonjour browsing is running.
     package private(set) var isContinuousDiscoveryActive = false
@@ -86,7 +91,14 @@ package final class WifiConnectionManager {
     /// read "Needs pairing" until a user-initiated pair succeeds.
     package private(set) var staleSatelliteIds: Set<String> = []
     /// The store's rows, mirrored so a change re-derives the rows.
-    package private(set) var rememberedServers: [RememberedWifi] = []
+    package private(set) var rememberedServers: [RememberedWifi] = [] {
+        didSet {
+            rememberedById = Dictionary(rememberedServers.map { ($0.id, $0) }) { first, _ in first }
+        }
+    }
+
+    @ObservationIgnored private var discoveredIdSet: Set<String> = []
+    @ObservationIgnored private var rememberedById: [String: RememberedWifi] = [:]
     /// Each satellite's pairing as the card shows it.
     package let pairingAttempts = PairingAttempts()
     /// Each bound pad's motion word from its satellite's last apply.
@@ -160,6 +172,8 @@ package final class WifiConnectionManager {
         self.now = now
         self.tickIntervalNs = tickIntervalNs
         rememberedServers = store.remembered()
+        rememberedById = Dictionary(rememberedServers.map { ($0.id, $0) }) { first, _ in first }
+        store.warmKeyCache(ids: rememberedServers.map(\.id))
     }
 
     func emit(_ event: ConnectionEvent) {
@@ -215,6 +229,18 @@ package final class WifiConnectionManager {
 
     func get(_ id: String) -> WifiConnection? {
         connections[id]
+    }
+
+    /// O(1) lookup preserving Observation tracking on `rememberedServers`.
+    func rememberedServer(id: String) -> RememberedWifi? {
+        guard !rememberedServers.isEmpty else { return nil }
+        return rememberedById[id]
+    }
+
+    /// O(1) lookup preserving Observation tracking on `discoveredServers`.
+    func isDiscovered(_ id: String) -> Bool {
+        guard !discoveredServers.isEmpty else { return false }
+        return discoveredIdSet.contains(id)
     }
 
     // MARK: - Pool
@@ -405,6 +431,9 @@ package final class WifiConnectionManager {
         if let pooled = connections[id] {
             return (pooled.server.ip, pooled.server.httpPort)
         }
+        if let cached = rememberedServer(id: id) {
+            return (cached.ip, cached.httpPort)
+        }
         return store.remembered().first { $0.id == id }.map { ($0.ip, $0.httpPort) }
     }
 
@@ -434,44 +463,6 @@ package final class WifiConnectionManager {
         if loud {
             emit(.failure(serverId: id, .repairNeeded, attempt: .own))
         }
-    }
-
-    // MARK: - Reconnect sweeps
-
-    /// Reconnect every remembered satellite that is resting and whose retry
-    /// is due. Silent by intent.
-    func autoReconnectAll() {
-        let nowMs = Self.nowMs()
-        for remembered in store.remembered() where isResting(remembered.id) {
-            if let throttle = retry[remembered.id], throttle.suppressed || nowMs < throttle.nextRetryAtMs {
-                continue
-            }
-            connect(to: remembered.toDiscovered(), intent: .autoReconnect)
-        }
-    }
-
-    private func isResting(_ id: String) -> Bool {
-        guard let existing = connections[id] else { return true }
-        return existing.state == .idle || existing.state == .stale
-    }
-
-    /// The app is leaving the foreground: every session closes the graceful
-    /// way and its row rests, so the return's reconnect is its next attempt.
-    func closeSessionsForBackground() {
-        let open = connections.values.filter(\.hasSession).map(\.id)
-        for id in open.sorted() {
-            disconnect(id: id)
-        }
-    }
-
-    /// Back in the foreground: sockets may be dead and addresses moved, so
-    /// resting rows reconnect now instead of waiting out the backoff curve.
-    /// Suppressed rows (a session the satellite replaced) stay parked.
-    func resumeInForeground() {
-        for (id, state) in retry where !state.suppressed {
-            clearRetry(id)
-        }
-        autoReconnectAll()
     }
 
     package func remembered() -> [RememberedWifi] {

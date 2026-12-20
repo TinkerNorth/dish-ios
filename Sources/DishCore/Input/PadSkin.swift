@@ -99,10 +99,12 @@ public struct PadSkinArrangement: Codable, Equatable, Sendable {
     }
 
     public func updating(_ cluster: PadCluster, _ transform: (inout PadClusterLayout) -> Void) -> PadSkinArrangement {
-        var next = self
-        var entry = next.clusters[cluster] ?? .default
+        let before = clusters[cluster] ?? .default
+        var entry = before
         transform(&entry)
         entry = PadClusterLayout(offsetX: entry.offsetX, offsetY: entry.offsetY, scale: entry.scale, visible: entry.visible)
+        guard entry != before else { return self }
+        var next = self
         next.clusters[cluster] = entry
         return next
     }

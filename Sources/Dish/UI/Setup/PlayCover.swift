@@ -20,8 +20,8 @@ struct PlayCover: View {
     var body: some View {
         let state = playCoverState(
             play: model.playFacts,
-            sessions: model.sessionFacts.sessions,
-            lowPower: model.sessionFacts.lowPower,
+            sessions: [],
+            lowPower: .idle,
             screen: screen,
             window: window,
             playSize: playSize
@@ -29,7 +29,8 @@ struct PlayCover: View {
         PlayCoverBody(
             state: state,
             actions: actions(skin: state.arrange.skin, orientation: state.arrange.orientation),
-            onMeasure: { playSize = $0 }
+            onMeasure: { playSize = $0 },
+            livePill: { PlayLivePillObserver(buttonSize: $0) }
         )
         .dimLayer()
         .onAppear { model.pageAppeared(.play) }
@@ -69,10 +70,26 @@ struct PlayCover: View {
     }
 }
 
-struct PlayCoverBody: View {
+/// Leaf observer isolating 1 Hz RTT and low-power countdown ticks strictly to
+/// `PlayPill` so 120 Hz play controls never re-evaluate during thumb drags.
+private struct PlayLivePillObserver: View {
+    let buttonSize: CGFloat
+
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let play = model.playFacts
+        let session = playTargetSession(play: play, sessions: model.sessionFacts.sessions)
+        let pill = playPill(session, destination: play?.destination, lowPower: model.sessionFacts.lowPower)
+        StaticPlayPill(pill: pill, buttonSize: buttonSize)
+    }
+}
+
+struct PlayCoverBody<LivePill: View>: View {
     let state: PlayCoverState
     let actions: PlayActions
     var onMeasure: @MainActor (CGSize) -> Void = { _ in }
+    @ViewBuilder let livePill: (CGFloat) -> LivePill
 
     @State private var arranging = false
 
@@ -105,15 +122,23 @@ struct PlayCoverBody: View {
     @ViewBuilder private var screen: some View {
         switch state.screen {
         case .gamepad:
-            GamepadCover(state: state, actions: actions, openArrange: { arranging = true })
+            GamepadCover(state: state, actions: actions, openArrange: { arranging = true }, livePill: livePill)
                 .frame(maxHeight: state.pad.band)
                 .frame(maxHeight: .infinity, alignment: .bottom)
         case .touchpad:
-            TouchpadCover(state: state, actions: actions)
+            TouchpadCover(state: state, actions: actions, livePill: livePill)
                 .padding(.horizontal, DishSpace.page)
         case .mouse:
-            MouseCover(state: state, actions: actions)
+            MouseCover(state: state, actions: actions, livePill: livePill)
                 .padding(.horizontal, DishSpace.page)
+        }
+    }
+}
+
+extension PlayCoverBody where LivePill == StaticPlayPill {
+    init(state: PlayCoverState, actions: PlayActions, onMeasure: @escaping @MainActor (CGSize) -> Void = { _ in }) {
+        self.init(state: state, actions: actions, onMeasure: onMeasure) { buttonSize in
+            StaticPlayPill(pill: state.pill, buttonSize: buttonSize)
         }
     }
 }

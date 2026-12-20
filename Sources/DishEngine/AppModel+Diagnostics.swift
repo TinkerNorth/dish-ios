@@ -67,11 +67,11 @@ extension AppModel {
 
     // MARK: - The flight recorder
 
-    /// The recorder diffs the rows and the controllers each time Observation
-    /// says they moved.
+    /// The recorder diffs structural link states and pad bindings when
+    /// Observation says they moved, without subscribing to 1 Hz RTT telemetry.
     func followDiagnostics() {
         withObservationTracking {
-            recorder.observeLinks(network.hub.connections)
+            recorder.observeLinks(network.hub.connectionsWithoutLatency)
             recorder.observeSlots(padSnapshots)
         } onChange: { [weak self] in
             Task { @MainActor [weak self] in self?.followDiagnostics() }
@@ -79,12 +79,20 @@ extension AppModel {
     }
 
     private var padSnapshots: [PadSnapshot] {
-        controllerFacts.map { controller in
-            padSnapshot(
-                of: controller,
-                boundId: network.hub.bindings[controller.id],
-                bound: network.hub.boundConnection(slotId: controller.id)
-            )
+        let physical = pads.slots.map { slot in
+            let boundId = network.hub.bindings[slot.id]
+            let bound = boundId.flatMap { network.hub.summary($0) }
+            let name = pads.names.name(for: slot.id) ?? slot.name
+            return PadSnapshot(id: slot.id, name: .named(name), boundId: boundId ?? "", boundLabel: bound?.recordName ?? boundId ?? "")
         }
+        let onScreenBoundId = network.hub.bindings[onScreenSlotId]
+        let onScreenBound = onScreenBoundId.flatMap { network.hub.summary($0) }
+        let onScreen = PadSnapshot(
+            id: onScreenSlotId,
+            name: .onScreenGamepad,
+            boundId: onScreenBoundId ?? "",
+            boundLabel: onScreenBound?.recordName ?? onScreenBoundId ?? ""
+        )
+        return physical + [onScreen]
     }
 }

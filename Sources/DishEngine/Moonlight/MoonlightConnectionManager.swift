@@ -116,7 +116,12 @@ typealias MoonlightPairingIdentity = MoonlightClientIdentity & MoonlightSignatur
 @Observable
 package final class MoonlightConnectionManager {
     var connections: [String: MoonlightConnection] = [:]
-    package internal(set) var discoveredHosts: [MoonlightHost] = []
+    package internal(set) var discoveredHosts: [MoonlightHost] = [] {
+        didSet {
+            discoveredHostIds = Set(discoveredHosts.map(\.id))
+        }
+    }
+
     package private(set) var isScanning = false
     /// True while continuous foreground Bonjour browsing is running.
     package private(set) var isContinuousDiscoveryActive = false
@@ -126,7 +131,14 @@ package final class MoonlightConnectionManager {
     /// Hosts this device holds a session open for.
     package internal(set) var sessionHostIds: Set<String> = []
     package internal(set) var pairingInFlight: Set<String> = []
-    package internal(set) var rememberedHosts: [RememberedMoonlightHost] = []
+    package internal(set) var rememberedHosts: [RememberedMoonlightHost] = [] {
+        didSet {
+            rememberedHostsById = Dictionary(rememberedHosts.map { ($0.id, $0) }) { first, _ in first }
+        }
+    }
+
+    @ObservationIgnored private var discoveredHostIds: Set<String> = []
+    @ObservationIgnored private var rememberedHostsById: [String: RememberedMoonlightHost] = [:]
     /// The pad bindings kept across restarts, mirrored so a pick drawn from
     /// one re-renders.
     var rememberedBindings: [RememberedMoonlightBinding] = []
@@ -184,11 +196,24 @@ package final class MoonlightConnectionManager {
         self.random = random
         self.nonce = nonce
         rememberedHosts = store.hosts()
+        rememberedHostsById = Dictionary(rememberedHosts.map { ($0.id, $0) }) { first, _ in first }
         rememberedBindings = store.bindings()
     }
 
     func get(_ id: String) -> MoonlightConnection? {
         connections[id]
+    }
+
+    /// O(1) lookup preserving Observation tracking on `rememberedHosts`.
+    func rememberedHost(id: String) -> RememberedMoonlightHost? {
+        guard !rememberedHosts.isEmpty else { return nil }
+        return rememberedHostsById[id]
+    }
+
+    /// O(1) lookup preserving Observation tracking on `discoveredHosts`.
+    func isDiscovered(_ id: String) -> Bool {
+        guard !discoveredHosts.isEmpty else { return false }
+        return discoveredHostIds.contains(id)
     }
 
     /// Where a host's session stands, for the row's actions; nil for a host with no session object yet.

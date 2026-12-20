@@ -10,7 +10,7 @@ struct LicensesPage: View {
     @Environment(\.appVersion) private var appVersion
 
     var body: some View {
-        LicensesPageBody(state: licensesPageState(notice: notice, appVersion: appVersion))
+        LicensesPageBody(state: resolveLicensesPageState(store: notice, appVersion: appVersion))
     }
 }
 

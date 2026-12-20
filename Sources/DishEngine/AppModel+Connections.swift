@@ -34,20 +34,26 @@ package extension AppModel {
     }
 
     /// Every remembered satellite and paired Moonlight host, in name order.
+    /// Reads structural connection state without 1 Hz RTT telemetry so cards,
+    /// pages, and tabs never invalidate on heartbeat ticks; live latency is
+    /// observed exclusively by tiny leaf readouts via `liveLatencyMs(for:)`.
     internal var pairedFacts: [ConnectionFact] {
         let rememberedWifi = Set(network.wifi.remembered().map(\.id))
         let rememberedMoonlight = Set(network.moonlight.rememberedHosts.filter(\.paired).map(\.id))
         let allowed = rememberedWifi.union(rememberedMoonlight)
-        return network.hub.connections.filter { allowed.contains($0.id) }.map(pairedFact)
+        return network.hub.connectionsWithoutLatency.filter { allowed.contains($0.id) }.map(pairedFact)
     }
 
     /// Calm paired PC list for scene-level exports (CoreSpotlight, Home Screen Quick Actions,
-    /// App Shortcuts parameters) that avoids observing 1 Hz clock or RTT latency ticks.
+    /// App Shortcuts parameters) and pages that never read clock or discovery facts.
     var pairedConnectionsWithoutLatency: [ConnectionFact] {
-        let rememberedWifi = Set(network.wifi.remembered().map(\.id))
-        let rememberedMoonlight = Set(network.moonlight.rememberedHosts.filter(\.paired).map(\.id))
-        let allowed = rememberedWifi.union(rememberedMoonlight)
-        return network.hub.connectionsWithoutLatency.filter { allowed.contains($0.id) }.map(pairedFact)
+        pairedFacts
+    }
+
+    /// Narrow 1 Hz latency readout (whole ms) for one host, observed solely by
+    /// leaf status labels so heartbeat RTT jitter never re-renders cards or pages.
+    func liveLatencyMs(for connectionId: String) -> Int? {
+        network.hub.liveLatencyMs(for: connectionId).map(wholeMilliseconds)
     }
 
     /// What discovery heard that is not paired (both Satellite and Moonlight),
@@ -184,7 +190,7 @@ package extension AppModel {
     /// A PC whose session is up with its acks flowing has nothing left to
     /// word; one that opened and hears nothing back keeps its word.
     internal func clearNoticesOfLiveRows() {
-        for conn in network.wifi.connections.values where conn.hasLiveSession && conn.latencySamples > 0 {
+        for conn in network.wifi.connections.values where conn.hasLiveSession && conn.hasReached {
             clearNotice(conn.id)
         }
     }
@@ -197,12 +203,15 @@ package extension AppModel {
         reaching.updateState { $0.subtracting([id]) }
     }
 
-    /// The links are followed as they settle: Observation says a connection's
-    /// state or its first acks moved; the PCs reached for keep the ones still
-    /// linking, and a PC whose acks flow drops its notice.
+    /// The links are followed as they settle: Observation tracks each
+    /// connection's `state` and one-shot `hasReached` flag (never monotonic
+    /// `latencySamples` or 1 Hz RTT), so steady-state heartbeats never wake it.
     internal func followReaching() {
         withObservationTracking {
-            _ = network.wifi.connections.values.map { ($0.state, $0.latencySamples) }
+            for conn in network.wifi.connections.values {
+                _ = conn.state
+                _ = conn.hasReached
+            }
         } onChange: { [weak self] in
             Task { @MainActor [weak self] in self?.linksMoved() }
         }

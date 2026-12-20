@@ -160,7 +160,7 @@ final class MoonlightMediaPinger: Sendable {
 
     private let lanes: [Lane]
     private let payload: String
-    private let queue = DispatchQueue(label: "dish.moonlight.media-ping")
+    private let queue = DispatchQueue(label: "dish.moonlight.media-ping", qos: .utility)
     private let timer = Mutex<(any DispatchSourceTimer)?>(nil)
     private let sequence = AtomicWord()
     private let sent = AtomicCounter()

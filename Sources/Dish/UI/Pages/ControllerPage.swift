@@ -76,6 +76,7 @@ struct ControllerPage: View {
             state: pageState,
             actions: pageActions,
             showsBackGuardButton: showsControllerBackGuard(pageState.shouldGuardLeave, tab: navigation.state.tab, window: window),
+            useLiveLatency: true,
             liveTelemetry: { ControllerLiveTelemetryObserver(slotId: id) }
         )
         .sensoryFeedback(.selection, trigger: selectionPickCount)
@@ -90,7 +91,7 @@ struct ControllerPage: View {
     private var currentPageState: ControllerPageState {
         controllerPageState(
             controllers: model.controllersFacts.controllers,
-            paired: model.connectionsFacts.paired,
+            paired: model.pairedConnectionsWithoutLatency,
             apply: model.controllersFacts.apply,
             port: model.controllersFacts.port,
             forwarding: model.forwardingFacts,
@@ -103,7 +104,7 @@ struct ControllerPage: View {
             hasDraftOverride: draftInitializedForId == id,
             userEditedDraft: userEditedDraft,
             rememberedEmulations: model.rememberedEmulations(slotId: id),
-            now: model.connectionsFacts.now
+            now: model.clockNow
         )
     }
 
@@ -266,6 +267,7 @@ struct ControllerPageBody<LiveTelemetry: View>: View {
     let state: ControllerPageState
     let actions: ControllerActions
     let showsBackGuardButton: Bool
+    var useLiveLatency = false
     @ViewBuilder let liveTelemetry: () -> LiveTelemetry
 
     var body: some View {
@@ -309,7 +311,7 @@ struct ControllerPageBody<LiveTelemetry: View>: View {
         List {
             switch state.content {
             case let .pad(pad):
-                ControllerPadSections(state: pad, actions: actions, liveTelemetry: liveTelemetry)
+                ControllerPadSections(state: pad, actions: actions, useLiveLatency: useLiveLatency, liveTelemetry: liveTelemetry)
             case let .gone(message):
                 ContentUnavailableView(state.title, systemImage: "gamecontroller", description: Text(message))
                     .listRowBackground(EmptyView())

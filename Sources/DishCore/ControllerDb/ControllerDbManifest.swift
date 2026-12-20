@@ -115,26 +115,55 @@ package struct ControllerDbSet: Equatable {
     )
 }
 
-/// The files of one version, verified against its manifest and parsed. A
-/// file the manifest names that is missing or differs, a database that does
-/// not parse, is not schema 1 or is not the manifest's version, and a strings
-/// file that does not parse each refuse the whole set.
-package func verifiedControllerDbSet(manifest: ControllerDbManifest, files: [String: Data]) -> ControllerDbSet? {
-    let everyFileMatches = manifest.files.allSatisfy { path, entry in
-        files[path].map { fileMatches($0, entry) } ?? false
+/// The files of one version, verified against its manifest and parsed. When
+/// `locales` is nil, every file named by the manifest is verified and every
+/// locale table is decoded (used for downloads and full integrity checks).
+/// When `locales` is specified, `controllers.json` plus the requested locales
+/// (always including English fallback) are verified against their manifest
+/// digests and decoded, avoiding decoding unused locales on cold start.
+package func verifiedControllerDbSet(
+    manifest: ControllerDbManifest,
+    files: [String: Data],
+    locales: Set<String>? = nil
+) -> ControllerDbSet? {
+    let requiredPaths = requiredDbPaths(manifest: manifest, locales: locales)
+    let everyFileMatches = requiredPaths.allSatisfy { path in
+        guard let entry = manifest.files[path], let data = files[path] else { return false }
+        return fileMatches(data, entry)
     }
     guard everyFileMatches,
           let body = files[ControllerDbFiles.controllers],
           case let .success(database) = decodeControllerDatabase(body),
           database.dbVersion == manifest.dbVersion,
-          let tables = stringTables(manifest: manifest, files: files) else { return nil }
+          let tables = stringTables(manifest: manifest, files: files, locales: locales) else { return nil }
     return ControllerDbSet(manifest: manifest, database: database, strings: ControllerStrings(tables: tables))
 }
 
-/// Every locale the manifest names, by its locale; nil when one does not parse.
-private func stringTables(manifest: ControllerDbManifest, files: [String: Data]) -> [String: [String: String]]? {
+private func requiredDbPaths(manifest: ControllerDbManifest, locales: Set<String>?) -> [String] {
+    guard let locales else { return Array(manifest.files.keys) }
+    var paths = [ControllerDbFiles.controllers]
+    let wanted = locales.union([ControllerStrings.fallbackLocale])
+    for locale in ControllerStrings.locales where wanted.contains(locale) {
+        let path = ControllerDbFiles.strings(locale)
+        if manifest.files[path] != nil {
+            paths.append(path)
+        }
+    }
+    return paths
+}
+
+/// Every requested locale the manifest names, by its locale; nil when one does not parse.
+private func stringTables(
+    manifest: ControllerDbManifest,
+    files: [String: Data],
+    locales: Set<String>?
+) -> [String: [String: String]]? {
+    let wanted = locales?.union([ControllerStrings.fallbackLocale])
     var tables: [String: [String: String]] = [:]
     for locale in ControllerStrings.locales {
+        if let wanted, !wanted.contains(locale) {
+            continue
+        }
         let path = ControllerDbFiles.strings(locale)
         guard manifest.files[path] != nil, let data = files[path] else { continue }
         guard case let .success(table) = decodeControllerStrings(data) else { return nil }

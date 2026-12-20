@@ -7,35 +7,23 @@ import DishCore
 import Foundation
 import Synchronization
 
-/// The satellite session's send gate: a flag one sender holds at a time,
-/// taken with a compare-exchange and yielded on while another holds it, the
-/// satellite's counter-order rule. A holder claims a counter, seals and
-/// sends, so the session's datagrams leave in counter order; a re-key and a
-/// socket change hold it too. Nothing waits on it in the kernel.
+/// The satellite session's send gate: a priority-inheriting unfair lock
+/// (`Synchronization.Mutex`) one sender holds at a time for the satellite's
+/// counter-order rule. Uncontended sends take a single atomic fast path in
+/// userspace; contended sends sleep in the kernel with XNU priority
+/// inheritance instead of spinning on `sched_yield()`.
 package final class SendGate: Sendable {
-    private let flag = Atomic<Int32>(0)
+    private let mutex = Mutex(())
 
     package init() {}
 
-    func take() {
-        while !flag.compareExchange(expected: 0, desired: 1, ordering: .acquiring).exchanged {
-            sched_yield()
-        }
-    }
-
-    func release() {
-        flag.store(0, ordering: .releasing)
-    }
-
     /// Whether a sender holds it now; a snapshot, for the tests.
     var isTaken: Bool {
-        flag.load(ordering: .relaxed) != 0
+        mutex.withLockIfAvailable { _ in false } ?? true
     }
 
     func hold<T>(_ body: () throws -> T) rethrows -> T {
-        take()
-        defer { release() }
-        return try body()
+        try mutex.withLock { _ in try body() }
     }
 }
 
@@ -106,13 +94,35 @@ struct SendTarget: Equatable {
         return addr
     }
 
+    /// Fast non-blocking parse for IPv4 literals (`inet_pton` in userspace).
+    static func parseIPv4(host: String, udpPort: UInt16) -> SendTarget? {
+        var address = in_addr()
+        guard host.withCString({ inet_pton(AF_INET, $0, &address) }) == 1 else { return nil }
+        return SendTarget(address: address.s_addr, port: udpPort.bigEndian)
+    }
+
     /// `host` as an IPv4 literal or resolved IPv4 hostname and `udpPort`, both
     /// in network order; nil when resolution fails. Called off the hot path.
     static func resolve(host: String, udpPort: UInt16) -> SendTarget? {
-        var address = in_addr()
-        if host.withCString({ inet_pton(AF_INET, $0, &address) }) == 1 {
-            return SendTarget(address: address.s_addr, port: udpPort.bigEndian)
+        if let literal = parseIPv4(host: host, udpPort: udpPort) {
+            return literal
         }
+        return resolveHostname(host: host, udpPort: udpPort)
+    }
+
+    /// Non-blocking async resolution for `@MainActor` callers: parses IPv4 literals
+    /// inline without spawning a task, and offloads blocking `getaddrinfo()` DNS
+    /// lookups onto a detached `.userInitiated` task.
+    static func resolveAsync(host: String, udpPort: UInt16) async -> SendTarget? {
+        if let literal = parseIPv4(host: host, udpPort: udpPort) {
+            return literal
+        }
+        return await Task.detached(priority: .userInitiated) {
+            resolveHostname(host: host, udpPort: udpPort)
+        }.value
+    }
+
+    private static func resolveHostname(host: String, udpPort: UInt16) -> SendTarget? {
         var hints = addrinfo()
         hints.ai_family = AF_INET
         hints.ai_socktype = SOCK_DGRAM

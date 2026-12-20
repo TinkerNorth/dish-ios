@@ -39,7 +39,7 @@ struct PairSheet: View {
             state,
             pairing: model.openPairing,
             serverId: serverId,
-            paired: model.connectionsFacts.paired
+            paired: model.pairedConnectionsWithoutLatency
         )
         PairSheetBody(
             state: state,

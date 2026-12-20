@@ -68,8 +68,6 @@ struct ControllersHints: Equatable {
 /// Support Dish heart button on the toolbar; Support Dish sits LAST in Settings).
 struct ControllersPageState: Equatable {
     let title: String
-    /// The pads iOS sees, then the on-screen controller, which is always listed.
-    let rows: [ControllerRowState]
     /// Fluid Dish 1.0 controller cards.
     let cards: [ControllerCardState]
     /// Empty C0 card when no controllers exist.
@@ -95,18 +93,19 @@ func controllersPageState(
     port: DevicePort = .usbC,
     words: L10n = .app
 ) -> ControllersPageState {
-    let padListed = controllers.contains { $0.link != .onScreen }
-    let cards = controllers.map { controllerCardState($0, apply: apply, paired: paired, pads: pads, port: port, words: words) }
-    return ControllersPageState(
-        title: words.controllers,
-        rows: controllers.map { controllerRow($0, apply: apply, paired: paired, port: port, words: words) },
-        cards: cards,
-        emptyCard: cards.isEmpty ? emptyControllerCardState(words: words) : nil,
-        addTitle: words.addAController,
-        addHint: words.addAControllerHint,
-        hints: ControllersHints(add: hintState(.addController, port: port, words: words)),
-        adapter: padListed ? nil : adapterNote(port: port, words: words)
-    )
+    DishSignpost.interval("Mapper.controllersPageState") {
+        let padListed = controllers.contains { $0.link != .onScreen }
+        let cards = controllers.map { controllerCardState($0, apply: apply, paired: paired, pads: pads, port: port, words: words) }
+        return ControllersPageState(
+            title: words.controllers,
+            cards: cards,
+            emptyCard: cards.isEmpty ? emptyControllerCardState(words: words) : nil,
+            addTitle: words.addAController,
+            addHint: words.addAControllerHint,
+            hints: ControllersHints(add: hintState(.addController, port: port, words: words)),
+            adapter: padListed ? nil : adapterNote(port: port, words: words)
+        )
+    }
 }
 
 func controllerRow(

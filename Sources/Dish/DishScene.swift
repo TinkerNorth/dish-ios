@@ -20,8 +20,6 @@ public struct DishScene: Scene {
     /// The model, the navigation store and the router App Intents post
     /// through, made the first time the kept build reads them.
     @State private var root: OnFirstUse<SceneRoot>
-    /// THIRD_PARTY.md from the package's resource bundle, for the licenses page.
-    private let notice = thirdPartyNotice(in: L10n.app.catalog.bundle)
     private let orientation: OrientationLock
     private let updateAppShortcuts: @MainActor () -> Void
     /// The device, read once: an iPhone turns all ways except upside down, an
@@ -68,11 +66,11 @@ public struct DishScene: Scene {
                 .environment(navigation)
                 .environment(\.settingsURL, URL(string: UIApplication.openSettingsURLString))
                 .environment(\.appVersion, shortVersion(of: .main))
-                .environment(\.thirdPartyNotice, notice)
+                .environment(\.thirdPartyNotice, root.value.thirdPartyNotice)
                 .modifier(WindowReader())
                 .preferredColorScheme(colorScheme(for: model.preferencesFacts.appearance))
                 .onChange(
-                    of: idleTimerDisabled(sessions: model.sessionFacts.sessions, preferences: model.preferencesFacts),
+                    of: idleTimerDisabled(sessions: model.liveSessionsWithoutLatency, preferences: model.preferencesFacts),
                     initial: true
                 ) { holdScreenOn($1) }
                 .onChange(of: screenOrientation(for: navigation.state.cover, idiom: idiom), initial: true) { turn(to: $1) }
@@ -264,6 +262,8 @@ private struct SceneRoot {
     let dimmer = ScreenDimmer()
     /// Serializes CoreSpotlight indexing so rapid Forget + update never race.
     let spotlightSync = SpotlightSyncController()
+    /// Lazy cached reader/parser for `THIRD_PARTY.md` (zero launch I/O).
+    let thirdPartyNotice = ThirdPartyNoticeStore { Dish.thirdPartyNotice(in: L10n.app.catalog.bundle) }
 
     init(orientation: OrientationLock, idiom: DeviceIdiom) {
         TipKitTips.configure(hidden: UserDefaults.standard.bool(forKey: TipKitTips.hiddenKey))

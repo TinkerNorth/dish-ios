@@ -28,6 +28,15 @@ package final class ConnectionStore {
         self.pins = pins
     }
 
+    /// Pre-warms pairing keys into the `KeyStore` cache off `@MainActor`.
+    func warmKeyCache(ids: [String]) {
+        guard !ids.isEmpty else { return }
+        let keyStore = keyStore
+        Task.detached(priority: .utility) {
+            keyStore.warmCache(ids: ids)
+        }
+    }
+
     /// The satellite bindings kept across restarts, over the same defaults.
     @MainActor
     var bindingMemory: BindingMemoryStore {

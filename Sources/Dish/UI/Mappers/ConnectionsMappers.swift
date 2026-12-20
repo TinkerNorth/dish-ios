@@ -65,10 +65,9 @@ struct ConnectionRowState: Equatable, Identifiable {
     let forget: ForgetPcState?
 }
 
-/// PAIRED and its rows/cards.
+/// PAIRED and its fluid PC cards.
 struct PairedSectionState: Equatable {
     let title: String
-    let rows: [ConnectionRowState]
     let cards: [PcCardState]
 }
 
@@ -84,20 +83,17 @@ struct FoundSectionState: Equatable {
     let title: String
     /// Nil while discovery is not looking.
     let searching: String?
-    let rows: [ConnectionRowState]
     let cards: [PcCardState]
     let idle: FoundIdleState?
 
     init(
         title: String,
         searching: String?,
-        rows: [ConnectionRowState],
         cards: [PcCardState],
         idle: FoundIdleState? = nil
     ) {
         self.title = title
         self.searching = searching
-        self.rows = rows
         self.cards = cards
         self.idle = idle
     }
@@ -169,14 +165,16 @@ struct ConnectionsPageState: Equatable {
 /// `facts.now` words an offline PC's last sighting; `settingsURL` is where
 /// Open Settings goes.
 func connectionsPageState(facts: ConnectionsFacts, settingsURL: URL?, words: L10n = .app) -> ConnectionsPageState {
-    ConnectionsPageState(
-        title: tabTitle(.connections, words: words),
-        add: words.customConnection,
-        scan: words.scanAgain,
-        scanEnabled: facts.localNetworkPrimed && facts.localNetwork != .denied,
-        networkBanner: networkBannerState(facts.networkPath, words: words),
-        content: .list(connectionsList(facts, settingsURL: settingsURL, now: facts.now, words: words))
-    )
+    DishSignpost.interval("Mapper.connectionsPageState") {
+        ConnectionsPageState(
+            title: tabTitle(.connections, words: words),
+            add: words.customConnection,
+            scan: words.scanAgain,
+            scanEnabled: facts.localNetworkPrimed && facts.localNetwork != .denied,
+            networkBanner: networkBannerState(facts.networkPath, words: words),
+            content: .list(connectionsList(facts, settingsURL: settingsURL, now: facts.now, words: words))
+        )
+    }
 }
 
 func networkDenied(settingsURL: URL?, words: L10n) -> NetworkDeniedState {
@@ -241,7 +239,6 @@ private func pairedSection(_ paired: [ConnectionFact], now: Date, words: L10n) -
     guard !paired.isEmpty else { return nil }
     return PairedSectionState(
         title: words.paired,
-        rows: paired.map { connectionRow($0, now: now, paired: true, words: words) },
         cards: paired.map { pcCardState($0, now: now, paired: true, words: words) }
     )
 }
@@ -268,7 +265,6 @@ private func foundSection(
     return FoundSectionState(
         title: words.foundOnNetwork,
         searching: searching,
-        rows: facts.found.map { connectionRow($0, now: now, words: words) },
         cards: facts.found.map { pcCardState($0, now: now, paired: false, words: words) },
         idle: idle
     )
@@ -474,8 +470,6 @@ private func stateMark(_ state: ConnectionState) -> StatusMark {
 
 /// "yesterday", "2 hours ago", in the catalog's language.
 func relativeDay(_ date: Date, now: Date, words: L10n = .app) -> String {
-    let formatter = RelativeDateTimeFormatter()
-    formatter.locale = words.catalog.locale
-    formatter.dateTimeStyle = .named
+    let formatter = CachedFormatters.relativeNamed(locale: words.catalog.locale)
     return formatter.localizedString(for: date, relativeTo: now)
 }

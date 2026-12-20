@@ -6,15 +6,21 @@ import SwiftUI
 /// Fluid Dish 1.0 PC card (D-62, D-63, D-75): 26 pt continuous corners,
 /// 0.5 pt hairline border, adaptive SlotMeterView, Protocol v5 Open mouse,
 /// and Forget confirmation dialog.
-struct PcCardView: View {
+struct PcCardView<LiveStatus: View>: View, Equatable {
     let state: PcCardState
     var selected = false
     var showsDisclosure = true
     let open: @MainActor (Page) -> Void
     let act: @MainActor (ConnectionRowAction) -> Void
+    @ViewBuilder let liveStatus: (PcCardState) -> LiveStatus
 
     @Environment(\.cardZoomNamespace) private var zoomNamespace
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     @State private var forgetAsked = false
+
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.state == rhs.state && lhs.selected == rhs.selected && lhs.showsDisclosure == rhs.showsDisclosure
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: DishSpace.s4) {
@@ -55,7 +61,7 @@ struct PcCardView: View {
             Button { open(page) } label: {
                 VStack(alignment: .leading, spacing: DishSpace.s4) {
                     headerContent(showsDisclosure: showsDisclosure)
-                    statusLabel(singleLine: false)
+                    statusLabel
                     slotAndPointer
                 }
                 .contentShape(Rectangle())
@@ -119,49 +125,56 @@ struct PcCardView: View {
 
     @ViewBuilder private var statusRow: some View {
         if let fix = state.fix {
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: DishSpace.s4) {
-                    statusLabel(singleLine: true)
-                    Spacer(minLength: DishSpace.s2)
+            if dynamicTypeSize.isAccessibilitySize {
+                VStack(alignment: .leading, spacing: DishSpace.s2) {
+                    statusLabel
+                    Button(fix.title) { perform(fix.action) }
+                        .buttonStyle(DishFixButtonStyle(tint: fix.tint))
+                }
+            } else {
+                HStack(alignment: .firstTextBaseline, spacing: DishSpace.s4) {
+                    statusLabel
                     Button(fix.title) { perform(fix.action) }
                         .buttonStyle(DishFixButtonStyle(tint: fix.tint))
                         .fixedSize()
                 }
-                VStack(alignment: .leading, spacing: DishSpace.s2) {
-                    statusLabel(singleLine: false)
-                    Button(fix.title) { perform(fix.action) }
-                        .buttonStyle(DishFixButtonStyle(tint: fix.tint))
-                }
             }
         } else {
-            statusLabel(singleLine: false)
+            statusLabel
         }
     }
 
-    private func statusLabel(singleLine: Bool) -> some View {
+    private var statusLabel: some View {
         HStack(alignment: .firstTextBaseline, spacing: DishSpace.s4) {
             StatusMarkView(mark: state.mark)
-            if singleLine {
-                Text(state.statusText)
-                    .font(DishFont.body)
-                    .foregroundStyle(state.statusColor)
-                    .fixedSize(horizontal: true, vertical: false)
-            } else {
-                Text(state.statusText)
-                    .font(DishFont.body)
-                    .foregroundStyle(state.statusColor)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
+            statusLabelText
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
-    private var actionBar: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: DishSpace.s4) {
-                actionButtons
-            }
-            VStack(spacing: DishSpace.s4) {
-                actionButtons
+    @ViewBuilder private var statusLabelText: some View {
+        if state.showsLiveLatency {
+            liveStatus(state)
+                .font(DishFont.body)
+                .foregroundStyle(state.statusColor)
+        } else {
+            Text(state.statusText)
+                .font(DishFont.body)
+                .foregroundStyle(state.statusColor)
+        }
+    }
+
+    @ViewBuilder private var actionBar: some View {
+        if state.actionsBar.count <= 1 {
+            actionButtons
+        } else {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: DishSpace.s4) {
+                    actionButtons
+                }
+                VStack(spacing: DishSpace.s4) {
+                    actionButtons
+                }
             }
         }
     }
@@ -186,6 +199,25 @@ struct PcCardView: View {
         default:
             act(action)
         }
+    }
+}
+
+extension PcCardView where LiveStatus == Text {
+    init(
+        state: PcCardState,
+        selected: Bool = false,
+        showsDisclosure: Bool = true,
+        open: @escaping @MainActor (Page) -> Void,
+        act: @escaping @MainActor (ConnectionRowAction) -> Void
+    ) {
+        self.init(
+            state: state,
+            selected: selected,
+            showsDisclosure: showsDisclosure,
+            open: open,
+            act: act,
+            liveStatus: { Text($0.statusText) }
+        )
     }
 }
 
@@ -219,10 +251,14 @@ private struct PcCardForgetModifier: ViewModifier {
 }
 
 /// P0 empty PC card with inline scanning loader, primer, or Settings recovery + 3-way CTAs.
-struct EmptyPcCardView: View {
+struct EmptyPcCardView: View, Equatable {
     let state: EmptyPcCardState
     let primary: @MainActor () -> Void
     let custom: @MainActor () -> Void
+
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.state == rhs.state
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: DishSpace.s6) {

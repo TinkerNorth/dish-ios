@@ -196,19 +196,25 @@ package final class AppModel {
         moonlightFeedback = MoonlightFeedbackRouter(feedback: pads.source.feedback)
         onScreen = OnScreenPad(feed: pads.source.processor.feed(for: onScreenSlotId), ticker: resendTicker, sensor: motionSensor)
         onScreenBattery = DeviceBatteryCadence(ticker: batteryTicker, device: deviceBattery, processor: pads.source.processor)
-        applyStoredDeadzones()
-        pads.source.processor.setDeadzones(deviceId: onScreenSlotId, GamepadInputProcessor.Deadzones())
-        wireNetwork()
-        followReaching()
-        wireDiagnostics()
-        wireMoonlight()
-        observeDiscoveryGate()
-        observeBindingMemory()
-        restoreStandingBindings()
-        observeLowPower()
-        resumeSteamControllers()
-        onScreenBattery.start(onScreenSlotId)
-        controllerDb.resume()
+        wireStartup()
+    }
+
+    private func wireStartup() {
+        DishSignpost.interval("AppModel.wireStartup") {
+            applyStoredDeadzones()
+            pads.source.processor.setDeadzones(deviceId: onScreenSlotId, GamepadInputProcessor.Deadzones())
+            wireNetwork()
+            followReaching()
+            wireDiagnostics()
+            wireMoonlight()
+            observeDiscoveryGate()
+            observeBindingMemory()
+            restoreStandingBindings()
+            observeLowPower()
+            resumeSteamControllers()
+            syncOnScreenBattery()
+            controllerDb.resume()
+        }
     }
 
     /// Every store over the same defaults, the wall clock, the pads iOS
@@ -314,7 +320,6 @@ package final class AppModel {
         ticker: any Ticker
     ) -> ControllerDbStore {
         ControllerDbStore(
-            bundled: BundledControllerDb.load() ?? .empty,
             cache: cache ?? ControllerDbCache(directory: privateControllerDbFolder()),
             gateway: gateway,
             preferences: ControllerDbPreferenceStore(defaults: defaults),

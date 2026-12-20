@@ -16,7 +16,13 @@ struct DiagnosticsPage: View {
 
     var body: some View {
         DiagnosticsPageBody(
-            state: diagnosticsPageState(facts: model.shellFacts, appVersion: appVersion),
+            state: diagnosticsPageState(
+                diagnostics: model.diagnosticsFacts,
+                localNetwork: model.localNetworkStatus,
+                port: model.hardwarePort,
+                controllerDb: model.controllerDbFacts,
+                appVersion: appVersion
+            ),
             copy: copy,
             report: report,
             test: test
@@ -87,7 +93,10 @@ struct DiagnosticsPageBody: View {
                 Button(copied ? state.copied : state.copy, action: copyTranscript)
             }
             ToolbarItem(placement: .topBarTrailing) {
-                ShareLink(item: state.transcript)
+                ShareLink(
+                    item: DiagnosticsTranscriptItem { state.transcript },
+                    preview: SharePreview(state.title)
+                )
             }
         }
         .sensoryFeedback(.success, trigger: copyCount)

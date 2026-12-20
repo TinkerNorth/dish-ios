@@ -154,78 +154,85 @@ private struct ConnectionsCardList: View {
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 0) {
-                    ScrollTopAnchorView()
-                    LazyVStack(alignment: .leading, spacing: DishSpace.s8) {
-                        if let banner = networkBanner {
-                            ErrorBanner(tone: banner.tone, title: banner.title, detail: banner.detail)
-                        }
-                        if let denied = state.denied {
-                            BlockerCard(
-                                symbol: "wifi.slash",
-                                title: denied.title,
-                                bodyText: denied.body,
-                                actionTitle: denied.openSettings,
-                                caption: denied.caption,
-                                action: settingsAction(for: denied.settingsURL),
-                                secondaryTitle: state.customConnection,
-                                secondaryAction: actions.add
-                            )
-                        }
-                        if let primer = state.primer {
-                            ConnectionsPrimerCard(
-                                state: primer,
-                                continueAction: actions.primeLocalNetwork,
-                                customAction: actions.add
-                            )
-                        }
-                        if let empty = state.empty {
-                            ConnectionsEmptyCanvas(state: empty, openSatellite: actions.openExternal)
-                        }
-                        if let paired = state.paired {
-                            LazyVStack(alignment: .leading, spacing: DishSpace.cardGap) {
-                                SectionEyebrow(title: paired.title, color: DishTheme.muted)
-                                ForEach(paired.cards) { card in
-                                    PcCardView(
-                                        state: card,
-                                        selected: isCardSelected(card.page, shown: shown),
-                                        showsDisclosure: showsDisclosure,
-                                        open: actions.open,
-                                        act: actions.act
-                                    )
-                                }
+                LazyVStack(alignment: .leading, spacing: DishSpace.cardGap) {
+                    if let banner = networkBanner {
+                        ErrorBanner(tone: banner.tone, title: banner.title, detail: banner.detail)
+                            .padding(.bottom, DishSpace.s2)
+                    }
+                    if let denied = state.denied {
+                        BlockerCard(
+                            symbol: "wifi.slash",
+                            title: denied.title,
+                            bodyText: denied.body,
+                            actionTitle: denied.openSettings,
+                            caption: denied.caption,
+                            action: settingsAction(for: denied.settingsURL),
+                            secondaryTitle: state.customConnection,
+                            secondaryAction: actions.add
+                        )
+                        .padding(.bottom, DishSpace.s2)
+                    }
+                    if let primer = state.primer {
+                        ConnectionsPrimerCard(
+                            state: primer,
+                            continueAction: actions.primeLocalNetwork,
+                            customAction: actions.add
+                        )
+                        .padding(.bottom, DishSpace.s2)
+                    }
+                    if let empty = state.empty {
+                        ConnectionsEmptyCanvas(state: empty, openSatellite: actions.openExternal)
+                    }
+                    if let paired = state.paired {
+                        SectionEyebrow(title: paired.title, color: DishTheme.muted)
+                        ForEach(paired.cards) { card in
+                            PcCardView(
+                                state: card,
+                                selected: isCardSelected(card.page, shown: shown),
+                                showsDisclosure: showsDisclosure,
+                                open: actions.open,
+                                act: actions.act
+                            ) { liveCard in
+                                PcLiveOnlineStatusLabel(connectionId: liveCard.id, font: DishFont.body, color: liveCard.statusColor)
                             }
-                        }
-                        if let found = state.found {
-                            LazyVStack(alignment: .leading, spacing: DishSpace.cardGap) {
-                                FoundHeader(state: found)
-                                if let idle = found.idle {
-                                    FoundIdlePrompt(state: idle, openExternal: actions.openExternal)
-                                } else {
-                                    ForEach(found.cards) { card in
-                                        PcCardView(state: card, showsDisclosure: showsDisclosure, open: actions.open, act: actions.act)
-                                    }
-                                }
-                            }
-                        }
-                        if state.showsFootnote {
-                            ConnectionsLegacyFootnote(
-                                footnote: state.footnote,
-                                getSatellite: state.getSatellite,
-                                openExternal: actions.openExternal
-                            )
+                            .equatable()
                         }
                     }
-                    .padding(pageInset)
-                    .frame(maxWidth: DishSize.contentMaxReading)
-                    .frame(maxWidth: .infinity)
+                    if let found = state.found {
+                        FoundHeader(state: found)
+                            .padding(.top, sectionTopPadding(hasAbove: state.paired != nil))
+                        if let idle = found.idle {
+                            FoundIdlePrompt(state: idle, openExternal: actions.openExternal)
+                        } else {
+                            ForEach(found.cards) { card in
+                                PcCardView(state: card, showsDisclosure: showsDisclosure, open: actions.open, act: actions.act)
+                                    .equatable()
+                            }
+                        }
+                    }
+                    if state.showsFootnote {
+                        ConnectionsLegacyFootnote(
+                            footnote: state.footnote,
+                            getSatellite: state.getSatellite,
+                            openExternal: actions.openExternal
+                        )
+                        .padding(.top, DishSpace.s2)
+                    }
                 }
+                .padding(pageInset)
+                .frame(maxWidth: DishSize.contentMaxReading)
+                .frame(maxWidth: .infinity)
+                .background(alignment: .top) { ScrollTopAnchorView() }
             }
             .scrollEdgeEffectStyle(.soft, for: [.top, .bottom])
             .onChange(of: scrollToTopToken) { _, _ in
                 withAnimation { proxy.scrollTo(ScrollTopAnchor.top, anchor: .top) }
             }
         }
+    }
+
+    private func sectionTopPadding(hasAbove: Bool) -> CGFloat {
+        hasAbove ? DishSpace.s2 : 0
     }
 
     private func settingsAction(for url: URL?) -> (@MainActor () -> Void)? {

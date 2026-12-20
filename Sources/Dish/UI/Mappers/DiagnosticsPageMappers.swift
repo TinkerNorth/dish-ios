@@ -1,41 +1,44 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // Copyright (C) 2026 Dish contributors.
 
+import DishCore
 import DishEngine
 import Foundation
+import SwiftUI
 
 /// A section of cards under its eyebrow.
-struct DiagnosticsCardsState: Equatable {
+struct DiagnosticsCardsState: Equatable, Sendable {
     let title: String
     let cards: DiagnosticsCards
 }
 
 /// A section of plain lines under its eyebrow.
-struct DiagnosticsSectionState: Equatable {
+struct DiagnosticsSectionState: Equatable, Sendable {
     let title: String
     let lines: [FactLine]
 }
 
-struct DiagnosticsEventLine: Equatable, Identifiable {
+struct DiagnosticsEventLine: Equatable, Identifiable, Sendable {
     let id: Int
     let text: String
 }
 
-enum DiagnosticsEventsContent: Equatable {
+enum DiagnosticsEventsContent: Equatable, Sendable {
     case empty(String)
     case lines([DiagnosticsEventLine])
 }
 
 /// The recorder's section: the newest lines, newest first, and the note
 /// under them.
-struct DiagnosticsEventsState: Equatable {
+struct DiagnosticsEventsState: Equatable, Sendable {
     let title: String
     let content: DiagnosticsEventsContent
     let note: String
 }
 
-/// Everything Diagnostics draws, and the transcript Copy and Share hand over.
-struct DiagnosticsPageState: Equatable {
+/// Everything Diagnostics draws; the full 200-event transcript is generated
+/// lazily on Copy or Share tap rather than rebuilt on every 1 s tick.
+struct DiagnosticsPageState: Equatable, Sendable {
     let title: String
     let intro: String
     let app: DiagnosticsSectionState
@@ -46,10 +49,41 @@ struct DiagnosticsPageState: Equatable {
     let events: DiagnosticsEventsState
     let copy: String
     let copied: String
-    let transcript: String
+    let allEvents: [DiagnosticsEvent]
+    let transcriptLocale: Locale
+    let transcriptTimeZone: TimeZone
+    let transcriptLanguage: String
     /// The two ways into the report.
     let reportProblem: String
     let askQuestion: String
+
+    /// Full text transcript rendered lazily on Copy or Share tap.
+    var transcript: String {
+        renderTranscript(words: transcriptWords)
+    }
+
+    private var transcriptWords: L10n {
+        if transcriptLanguage == L10n.app.databaseLocale {
+            return .app
+        }
+        return L10n(catalog: StringCatalog(bundle: L10n.app.catalog.bundle, locale: Locale(identifier: transcriptLanguage)))
+    }
+
+    func renderTranscript(words: L10n = .app) -> String {
+        let blocks: [String?] = [sectionText(app), cardsText(hosts), cardsText(pads), locks.map(sectionText)]
+        let log = eventsTranscript(allEvents, locale: transcriptLocale, timeZone: transcriptTimeZone, words: words)
+        return makeTranscript(blocks: blocks, log: log, events: events)
+    }
+}
+
+/// Lazy `Transferable` wrapper for `ShareLink` so the 200-event Diagnostics
+/// transcript string is built only when the user actually taps Share.
+struct DiagnosticsTranscriptItem: Transferable, Sendable {
+    let render: @Sendable () -> String
+
+    static var transferRepresentation: some TransferRepresentation {
+        ProxyRepresentation(exporting: { $0.render() })
+    }
 }
 
 func diagnosticsPageState(
@@ -59,40 +93,66 @@ func diagnosticsPageState(
     timeZone: TimeZone = .current,
     words: L10n = .app
 ) -> DiagnosticsPageState {
-    let app = DiagnosticsSectionState(
-        title: words.appName,
-        lines: appLines(appVersion: appVersion, localNetwork: facts.localNetwork, words: words)
-            + controllerDbLines(facts.controllerDb.status, locale: locale, timeZone: timeZone, words: words)
+    diagnosticsPageState(
+        diagnostics: facts.diagnosticsFacts,
+        localNetwork: facts.localNetwork,
+        port: facts.port,
+        controllerDb: facts.controllerDb,
+        appVersion: appVersion,
+        locale: locale,
+        timeZone: timeZone,
+        words: words
     )
-    let hosts = DiagnosticsCardsState(
-        title: words.connections,
-        cards: cards(facts.diagnostics.hosts.map { hostCard($0, locale: locale, words: words) }, empty: words.noPCsForDiagnostics)
-    )
-    let pads = DiagnosticsCardsState(
-        title: words.controllers,
-        cards: cards(
-            facts.diagnostics.pads.map { padCard($0, port: facts.port, strings: facts.controllerDb.strings, words: words) },
-            empty: words.noControllersConnected
+}
+
+func diagnosticsPageState(
+    diagnostics: DiagnosticsFacts,
+    localNetwork: LocalNetworkStatus,
+    port: DevicePort,
+    controllerDb: ControllerDbFacts,
+    appVersion: String,
+    locale: Locale = .current,
+    timeZone: TimeZone = .current,
+    words: L10n = .app
+) -> DiagnosticsPageState {
+    DishSignpost.interval("Mapper.diagnosticsPageState") {
+        let app = DiagnosticsSectionState(
+            title: words.appName,
+            lines: appLines(appVersion: appVersion, localNetwork: localNetwork, words: words)
+                + controllerDbLines(controllerDb.status, locale: locale, timeZone: timeZone, words: words)
         )
-    )
-    let locks = facts.diagnostics.locks.map { DiagnosticsSectionState(title: words.lockStatistics, lines: lockLines($0, words: words)) }
-    let events = eventsState(facts.diagnosticsEvents, locale: locale, timeZone: timeZone, words: words)
-    let log = eventsTranscript(facts.diagnosticsEvents, locale: locale, timeZone: timeZone, words: words)
-    let blocks: [String?] = [sectionText(app), cardsText(hosts), cardsText(pads), locks.map(sectionText)]
-    return DiagnosticsPageState(
-        title: pageTitle(.diagnostics, words: words),
-        intro: words.diagnosticsDetail,
-        app: app,
-        hosts: hosts,
-        pads: pads,
-        locks: locks,
-        events: events,
-        copy: words.copy,
-        copied: words.copied,
-        transcript: transcript(blocks: blocks, log: log, events: events),
-        reportProblem: words.reportAProblem,
-        askQuestion: words.askAQuestion
-    )
+        let hosts = DiagnosticsCardsState(
+            title: words.connections,
+            cards: cards(diagnostics.snapshot.hosts.map { hostCard($0, locale: locale, words: words) }, empty: words.noPCsForDiagnostics)
+        )
+        let pads = DiagnosticsCardsState(
+            title: words.controllers,
+            cards: cards(
+                diagnostics.snapshot.pads.map { padCard($0, port: port, strings: controllerDb.strings, words: words) },
+                empty: words.noControllersConnected
+            )
+        )
+        let locks = diagnostics.snapshot.locks
+            .map { DiagnosticsSectionState(title: words.lockStatistics, lines: lockLines($0, words: words)) }
+        let events = eventsState(diagnostics.events, locale: locale, timeZone: timeZone, words: words)
+        return DiagnosticsPageState(
+            title: pageTitle(.diagnostics, words: words),
+            intro: words.diagnosticsDetail,
+            app: app,
+            hosts: hosts,
+            pads: pads,
+            locks: locks,
+            events: events,
+            copy: words.copy,
+            copied: words.copied,
+            allEvents: diagnostics.events,
+            transcriptLocale: locale,
+            transcriptTimeZone: timeZone,
+            transcriptLanguage: words.databaseLocale,
+            reportProblem: words.reportAProblem,
+            askQuestion: words.askAQuestion
+        )
+    }
 }
 
 private func cards(_ cards: [DiagnosticsCardState], empty: String) -> DiagnosticsCards {
@@ -114,7 +174,7 @@ private func eventsState(_ events: [DiagnosticsEvent], locale: Locale, timeZone:
 
 /// The page as text, section by section with a blank line between, for the
 /// pasteboard and the share sheet; the log goes whole, oldest first.
-private func transcript(blocks: [String?], log: String, events: DiagnosticsEventsState) -> String {
+private func makeTranscript(blocks: [String?], log: String, events: DiagnosticsEventsState) -> String {
     let logText = log.isEmpty ? emptyEventsText(events) : log
     let eventsBlock = [events.title, logText].joined(separator: "\n")
     return (blocks.compactMap(\.self) + [eventsBlock]).joined(separator: "\n\n")

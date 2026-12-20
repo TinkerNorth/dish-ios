@@ -21,6 +21,7 @@ package enum Encoders {
     }
 
     /// `inputPayload` written into the first 13 or 17 bytes of `out`.
+    @inlinable
     package static func writeInputPayload(
         controllerIndex: UInt8,
         report: GamepadReport,
@@ -51,6 +52,7 @@ package enum Encoders {
     }
 
     /// `motionPayload` written into the first 17 bytes of `out`.
+    @inlinable
     package static func writeMotionPayload(
         controllerIndex: UInt8,
         sample: MotionSample,
@@ -75,6 +77,7 @@ package enum Encoders {
     }
 
     /// `batteryPayload` written into the first 3 bytes of `out`.
+    @inlinable
     package static func writeBatteryPayload(
         controllerIndex: UInt8,
         level: UInt8,
@@ -101,6 +104,7 @@ package enum Encoders {
     }
 
     /// `touchpadPayload` written into the first 16 bytes of `out`.
+    @inlinable
     package static func writeTouchpadPayload(
         controllerIndex: UInt8,
         sample: TouchpadSample,
@@ -148,6 +152,7 @@ package enum Encoders {
     }
 
     /// `pointerPayload` written into the first 19 bytes of `out`.
+    @inlinable
     package static func writePointerPayload(
         controllerIndex: UInt8,
         sample: TouchpadSample,
@@ -178,6 +183,7 @@ package enum Encoders {
     }
 
     /// `sessionPointerPayload` written into the first 18 bytes of `out`.
+    @inlinable
     package static func writeSessionPointerPayload(
         sample: TouchpadSample,
         eventTimeMs: UInt32,
@@ -190,7 +196,8 @@ package enum Encoders {
     /// The shared 18-byte TouchpadReportV2 layout written at offset 0 of `out`:
     /// `fingerFlags(1) + buttons(1) + f0(id1 + x2 + y2) + f1(id1 + x2 + y2) +
     /// eventTimeMs(u32 LE @ 12) + scrollV(i16 LE @ 16)`.
-    private static func writeTouchpadReportV2(
+    @inlinable
+    package static func writeTouchpadReportV2(
         sample: TouchpadSample,
         eventTimeMs: UInt32,
         scrollV: Int16?,
@@ -209,13 +216,15 @@ package enum Encoders {
     }
 
     /// The left button is the click, the right one the mouse's second button.
-    private static func pointerButtons(_ sample: TouchpadSample) -> UInt8 {
+    @inlinable
+    package static func pointerButtons(_ sample: TouchpadSample) -> UInt8 {
         let left = sample.buttonPressed ? ProtocolConstants.pointerButtonLeft : 0
         let right = sample.rightPressed ? ProtocolConstants.pointerButtonRight : 0
         return left | right
     }
 
-    private static func pointerFingerFlags(_ sample: TouchpadSample) -> UInt8 {
+    @inlinable
+    package static func pointerFingerFlags(_ sample: TouchpadSample) -> UInt8 {
         var flags: UInt8 = 0
         if sample.finger0.active {
             flags |= ProtocolConstants.pointerFinger0Active
@@ -226,7 +235,7 @@ package enum Encoders {
         return flags
     }
 
-    // MARK: - Private stores (zero-based offsets into the payload)
+    // MARK: - Inline stores (zero-based offsets into the payload)
 
     private static func payload(_ count: Int, _ write: (UnsafeMutableRawBufferPointer) -> Void) -> Data {
         var out = Data(count: count)
@@ -234,13 +243,15 @@ package enum Encoders {
         return out
     }
 
-    private static func storeLE16(_ value: Int16, into out: UnsafeMutableRawBufferPointer, at offset: Int) {
+    @inlinable
+    package static func storeLE16(_ value: Int16, into out: UnsafeMutableRawBufferPointer, at offset: Int) {
         let unsigned = UInt16(bitPattern: value)
         out[offset] = UInt8(truncatingIfNeeded: unsigned)
         out[offset + 1] = UInt8(truncatingIfNeeded: unsigned >> 8)
     }
 
-    private static func storeLE32(_ value: UInt32, into out: UnsafeMutableRawBufferPointer, at offset: Int) {
+    @inlinable
+    package static func storeLE32(_ value: UInt32, into out: UnsafeMutableRawBufferPointer, at offset: Int) {
         out[offset] = UInt8(truncatingIfNeeded: value)
         out[offset + 1] = UInt8(truncatingIfNeeded: value >> 8)
         out[offset + 2] = UInt8(truncatingIfNeeded: value >> 16)
@@ -258,6 +269,7 @@ package struct HeartbeatAck: Equatable {
     package let epoch: UInt16
     package let bitmap: UInt16
 
+    @inlinable
     package init(backendAvailable: Bool, activeCount: UInt8, epoch: UInt16, bitmap: UInt16) {
         self.backendAvailable = backendAvailable
         self.activeCount = activeCount
@@ -268,6 +280,7 @@ package struct HeartbeatAck: Equatable {
     /// Parse the inner payload (after the 4-byte type+length header). Nil
     /// when shorter than 6 bytes — a bare ack from a pre-protocol-1 server
     /// still counts for liveness, just not for reconcile.
+    @inlinable
     package static func parse(_ payload: Data) -> HeartbeatAck? {
         guard payload.count >= ProtocolConstants.heartbeatAckPayloadBytes else { return nil }
         return HeartbeatAck(
@@ -288,6 +301,7 @@ package struct RumbleCommand: Equatable {
     package let weakMagnitude: UInt16
     package let durationMs: UInt16
 
+    @inlinable
     package init(controllerIndex: UInt8, strongMagnitude: UInt16, weakMagnitude: UInt16, durationMs: UInt16) {
         self.controllerIndex = controllerIndex
         self.strongMagnitude = strongMagnitude
@@ -297,6 +311,7 @@ package struct RumbleCommand: Equatable {
 
     /// Parse the fixed 7-byte payload `ctrlIdx(1) + strong(2 BE) +
     /// weak(2 BE) + durMs(2 BE)`; nil on truncation.
+    @inlinable
     package static func parse(_ payload: Data) -> RumbleCommand? {
         guard payload.count >= ProtocolConstants.rumblePayloadBytes else { return nil }
         return RumbleCommand(
@@ -316,6 +331,7 @@ package struct LightbarCommand: Equatable {
     package let g: UInt8
     package let b: UInt8
 
+    @inlinable
     package init(controllerIndex: UInt8, r: UInt8, g: UInt8, b: UInt8) {
         self.controllerIndex = controllerIndex
         self.r = r
@@ -325,6 +341,7 @@ package struct LightbarCommand: Equatable {
 
     /// Parse the 4-byte payload `ctrlIdx(1) + r(1) + g(1) + b(1)`; nil on
     /// truncation.
+    @inlinable
     package static func parse(_ payload: Data) -> LightbarCommand? {
         guard payload.count >= ProtocolConstants.lightbarPayloadBytes else { return nil }
         return LightbarCommand(controllerIndex: payload.byte(0), r: payload.byte(1), g: payload.byte(2), b: payload.byte(3))

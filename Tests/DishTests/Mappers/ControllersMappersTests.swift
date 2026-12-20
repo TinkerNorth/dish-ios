@@ -82,7 +82,7 @@ final class ControllersMappersTests: XCTestCase {
 
     func testTheRowsAreTheControllersAndAddAControllerStandsUnderThem() {
         let state = controllersPageState(controllers: [ControllerFixture.pad()])
-        XCTAssertEqual(state.rows.map(\.id), ["pad"])
+        XCTAssertEqual(state.cards.map(\.id), ["pad"])
         XCTAssertEqual(state.addTitle, "Add a controller")
         XCTAssertEqual(state.addHint, "Wired, Bluetooth, or on-screen.")
     }
@@ -94,7 +94,7 @@ final class ControllersMappersTests: XCTestCase {
     }
 
     func testABoundPadNamesItsPCItsLinkAndItsBattery() {
-        let state = controllersPageState(controllers: [ControllerFixture.pad()])
+        let pad = ControllerFixture.pad()
         let row = ControllerRowState(
             id: "pad",
             symbol: "gamecontroller",
@@ -107,7 +107,7 @@ final class ControllersMappersTests: XCTestCase {
             strip: nil,
             actions: RowActionsState(open: [RowItems.openDetail()], destructive: [RowItems.unbind])
         )
-        XCTAssertEqual(state.rows, [row])
+        XCTAssertEqual(controllerRow(pad), row)
     }
 
     /// The row's strip offers the state-available actions besides Open and Unbind:
@@ -208,7 +208,7 @@ final class ControllersMappersTests: XCTestCase {
         apply: ApplyFact?,
         destination: DestinationFact? = DestinationFact(name: "Living Room PC", health: .lost)
     ) -> ControllerRowState? {
-        controllersPageState(controllers: [ControllerFixture.pad(destination: destination)], apply: apply).rows.first
+        controllerRow(ControllerFixture.pad(destination: destination), apply: apply)
     }
 
     /// A bind that waits for its link would read lost; the row says what is

@@ -26,8 +26,16 @@ struct PcDetailPage: View {
 
     var body: some View {
         PcDetailPageBody(
-            state: pcDetailPageState(connections: model.connectionsFacts, controllers: model.controllersFacts.controllers, id: id),
-            actions: PcActions(act: act, open: openPage, forget: forget)
+            state: pcDetailPageState(
+                paired: model.pairedConnectionsWithoutLatency,
+                now: model.clockNow,
+                controllers: model.controllersFacts.controllers,
+                id: id
+            ),
+            actions: PcActions(act: act, open: openPage, forget: forget),
+            liveStatus: { pc in
+                PcLiveOnlineStatusLabel(connectionId: pc.id, font: DishFont.headline, color: pc.status.lineColor)
+            }
         )
     }
 
@@ -55,15 +63,16 @@ struct PcDetailPage: View {
     }
 }
 
-struct PcDetailPageBody: View {
+struct PcDetailPageBody<LiveStatus: View>: View {
     let state: PcDetailPageState
     let actions: PcActions
+    @ViewBuilder let liveStatus: (PcDetailState) -> LiveStatus
 
     var body: some View {
         List {
             switch state.content {
             case let .pc(pc):
-                PcSections(state: pc, actions: actions)
+                PcSections(state: pc, actions: actions, liveStatus: liveStatus)
             case let .gone(message):
                 ContentUnavailableView(state.title, systemImage: satelliteSymbol, description: Text(message))
                     .listRowBackground(EmptyView())
@@ -77,15 +86,26 @@ struct PcDetailPageBody: View {
     }
 }
 
-private struct PcSections: View {
+extension PcDetailPageBody where LiveStatus == Text {
+    init(state: PcDetailPageState, actions: PcActions) {
+        self.init(state: state, actions: actions) { pc in
+            Text(pc.status.line).font(DishFont.headline).foregroundStyle(pc.status.lineColor)
+        }
+    }
+}
+
+private struct PcSections<LiveStatus: View>: View {
     let state: PcDetailState
     let actions: PcActions
+    @ViewBuilder let liveStatus: (PcDetailState) -> LiveStatus
 
     @State private var forgetAsked = false
 
     var body: some View {
         Section {
-            PcStatusCard(state: state.status)
+            PcStatusCard(state: state.status, showsLiveLatency: state.showsLiveLatency) {
+                liveStatus(state)
+            }
         }
         .listRowBackground(DishTheme.surface)
         if let mouse = state.mouseAction {
@@ -183,8 +203,10 @@ private struct PcMouseActionRow: View {
     }
 }
 
-private struct PcStatusCard: View {
+private struct PcStatusCard<LiveStatus: View>: View {
     let state: PcStatusState
+    let showsLiveLatency: Bool
+    @ViewBuilder let liveStatus: () -> LiveStatus
 
     var body: some View {
         HStack(spacing: DishSpace.s6) {
@@ -192,7 +214,11 @@ private struct PcStatusCard: View {
             VStack(alignment: .leading, spacing: DishSpace.s1) {
                 HStack(spacing: DishSpace.s3) {
                     StatusMarkView(mark: state.mark)
-                    Text(state.line).font(DishFont.headline).foregroundStyle(state.lineColor)
+                    if showsLiveLatency {
+                        liveStatus()
+                    } else {
+                        Text(state.line).font(DishFont.headline).foregroundStyle(state.lineColor)
+                    }
                 }
                 Text(state.detail).font(DishFont.monoDetail).foregroundStyle(DishTheme.muted)
             }

@@ -20,6 +20,7 @@ struct DraftDestinationOption: Equatable, Identifiable {
     let kindLabel: String
     let statusText: String
     let statusColor: Color
+    let showsLiveLatency: Bool
     let mark: StatusMark
     let slotsText: String
     let selected: Bool
@@ -260,39 +261,41 @@ func controllerPageState(
     now: Date = Date(),
     words: L10n = .app
 ) -> ControllerPageState {
-    guard let controller = controllers.first(where: { $0.id == id }) else {
-        return goneControllerState(id: id, words: words)
+    DishSignpost.interval("Mapper.controllerPageState") {
+        guard let controller = controllers.first(where: { $0.id == id }) else {
+            return goneControllerState(id: id, words: words)
+        }
+        let boundOverride = controller.hostEmulation.flatMap { $0.isOverride ? $0.type : nil }
+        let draft = UnifiedDraftInputs(
+            destinationId: hasDraftOverride ? draftDestinationId : controller.destination?.id,
+            emulateAs: hasDraftOverride ? (draftEmulateAs ?? controller.emulateAs) : controller.emulateAs,
+            hostEmulateType: hasDraftOverride ? draftHostEmulateType : boundOverride,
+            userEditedDraft: userEditedDraft,
+            rememberedEmulations: rememberedEmulations,
+            now: now
+        )
+        let pad = controllerPadState(
+            inputs: ControllerPadInputs(
+                controller: controller,
+                paired: paired,
+                apply: apply,
+                pads: pads,
+                port: port,
+                forwarding: forwarding,
+                strings: strings,
+                moonlight: moonlight,
+                draft: draft
+            ),
+            words: words
+        )
+        return ControllerPageState(
+            title: controllerName(controller, words: words),
+            subtitle: controllerSubtitle(controller, port: port, words: words),
+            content: .pad(pad),
+            shouldGuardLeave: pad.shouldGuardLeave,
+            discardDialog: pad.discardDialog
+        )
     }
-    let boundOverride = controller.hostEmulation.flatMap { $0.isOverride ? $0.type : nil }
-    let draft = UnifiedDraftInputs(
-        destinationId: hasDraftOverride ? draftDestinationId : controller.destination?.id,
-        emulateAs: hasDraftOverride ? (draftEmulateAs ?? controller.emulateAs) : controller.emulateAs,
-        hostEmulateType: hasDraftOverride ? draftHostEmulateType : boundOverride,
-        userEditedDraft: userEditedDraft,
-        rememberedEmulations: rememberedEmulations,
-        now: now
-    )
-    let pad = controllerPadState(
-        inputs: ControllerPadInputs(
-            controller: controller,
-            paired: paired,
-            apply: apply,
-            pads: pads,
-            port: port,
-            forwarding: forwarding,
-            strings: strings,
-            moonlight: moonlight,
-            draft: draft
-        ),
-        words: words
-    )
-    return ControllerPageState(
-        title: controllerName(controller, words: words),
-        subtitle: controllerSubtitle(controller, port: port, words: words),
-        content: .pad(pad),
-        shouldGuardLeave: pad.shouldGuardLeave,
-        discardDialog: pad.discardDialog
-    )
 }
 
 private func goneControllerState(id: String, words: L10n) -> ControllerPageState {

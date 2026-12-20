@@ -91,6 +91,8 @@ struct ForgetPcState: Equatable {
 struct PcDetailState: Equatable {
     let id: String
     let status: PcStatusState
+    /// True when online with no failure notice so `PcStatusCard` reads 1 Hz RTT directly.
+    let showsLiveLatency: Bool
     let mouseAction: PcMouseActionState?
     let carrying: CarryingState
     /// Nil until the satellite was probed (or for Moonlight hosts).
@@ -124,12 +126,24 @@ func pcDetailPageState(
     id: String,
     words: L10n = .app
 ) -> PcDetailPageState {
-    guard let pc = connections.paired.first(where: { $0.id == id }) else {
+    pcDetailPageState(paired: connections.paired, now: connections.now, controllers: controllers, id: id, words: words)
+}
+
+/// Narrow overload taking only paired PCs and the minute clock so `PcDetailPage`
+/// never subscribes to discovery, scanning, or reachability slices.
+func pcDetailPageState(
+    paired: [ConnectionFact],
+    now: Date,
+    controllers: [ControllerFact],
+    id: String,
+    words: L10n = .app
+) -> PcDetailPageState {
+    guard let pc = paired.first(where: { $0.id == id }) else {
         return PcDetailPageState(title: pageTitle(.pcDetail(id: id), words: words), content: .gone(message: words.pcNoLongerRemembered))
     }
     return PcDetailPageState(
         title: connectionTitle(pc),
-        content: .pc(pcDetailState(pc, controllers: controllers, now: connections.now, words: words))
+        content: .pc(pcDetailState(pc, controllers: controllers, now: now, words: words))
     )
 }
 
@@ -143,6 +157,7 @@ private func pcDetailState(_ pc: ConnectionFact, controllers: [ControllerFact], 
             mark: connectionMark(pc),
             detail: statusDetail(pc, words: words)
         ),
+        showsLiveLatency: pcShowsLiveLatency(pc),
         mouseAction: pcMouseAction(pc, words: words),
         carrying: carrying(pc, controllers: controllers, words: words),
         carries: pc.features.map { carries($0, protocolVersion: pc.protocolVersion, words: words) },

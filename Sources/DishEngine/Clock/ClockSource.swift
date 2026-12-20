@@ -27,6 +27,7 @@ package final class TimerTicker: Ticker {
         let next = Timer(timeInterval: seconds, repeats: true) { _ in
             MainActor.assumeIsolated(tick)
         }
+        next.tolerance = seconds * 0.15
         RunLoop.main.add(next, forMode: mode)
         timer = next
     }

@@ -153,11 +153,7 @@ func controllerDbLines(
 private func lastCheckLine(_ status: ControllerDbStatus, locale: Locale, timeZone: TimeZone, words: L10n) -> String {
     let result = lastCheckText(status, words: words)
     guard let atMs = status.lastCheckAtMs else { return result }
-    let formatter = DateFormatter()
-    formatter.locale = locale
-    formatter.timeZone = timeZone
-    formatter.dateStyle = .medium
-    formatter.timeStyle = .short
+    let formatter = CachedFormatters.mediumDateShortTime(locale: locale, timeZone: timeZone)
     return dotted(result, formatter.string(from: Date(timeIntervalSince1970: Double(atMs) / 1000)))
 }
 

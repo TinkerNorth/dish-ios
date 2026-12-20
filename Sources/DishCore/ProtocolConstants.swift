@@ -36,24 +36,28 @@ package enum ProtocolConstants {
 
     /// Whether a settled session speaks the version-2 frames. Every version
     /// gate in the client goes through this or `settledSpeaksV4`.
+    @inlinable
     package static func settledSpeaksV2(_ settledVersion: Int) -> Bool {
         settledVersion >= 2
     }
 
     /// Whether a settled session carries the extended-buttons word behind
     /// the INPUT report (contract §Extended buttons).
+    @inlinable
     package static func settledSpeaksV4(_ settledVersion: Int) -> Bool {
         settledVersion >= 4
     }
 
     /// Whether a settled session speaks protocol 5: session-scoped
     /// MSG_POINTER (0x0016) and MSG_POINTER_REFUSED (0x0017).
+    @inlinable
     package static func settledSpeaksV5(_ settledVersion: Int) -> Bool {
         settledVersion >= 5
     }
 
     /// The MSG_INPUT payload a settled session sends: 13 bytes before
     /// version 4, 17 from it.
+    @inlinable
     package static func inputPayloadBytes(settledVersion: Int) -> Int {
         settledSpeaksV4(settledVersion) ? inputPayloadBytesV4 : inputPayloadBytes
     }

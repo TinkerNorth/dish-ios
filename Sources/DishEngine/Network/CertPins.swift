@@ -5,17 +5,29 @@ import Foundation
 
 /// The TOFU pins: each satellite host's SHA-256 certificate fingerprint,
 /// pinned on first contact. The TLS delegate reads and writes them on
-/// URLSession's queue while the main actor may be migrating one, so they sit
-/// behind a lock and persist to a JSON file of their own (dish-mac keeps
-/// them in `UserDefaults`, which iOS's SDK does not let cross threads). A
-/// nil file keeps them in memory, for tests.
+/// URLSession's queue while the main actor may be migrating one, so in-memory
+/// state sits behind a `TrackedLock` and disk persistence runs asynchronously
+/// on a dedicated serial `.utility` queue — never holding the lock across file
+/// I/O and never blocking `@MainActor`. A nil file keeps them in memory, for tests.
 package final class CertPins: Sendable {
-    private let pins: TrackedLock<[String: String]>
+    private struct State: Sendable {
+        var loaded: Bool
+        var values: [String: String]
+        var removed: Set<String>
+    }
+
+    private let pins: TrackedLock<State>
     private let file: URL?
+    private let ioQueue = DispatchQueue(label: "com.tinkernorth.dish.certpins.io", qos: .utility)
 
     package init(file: URL?) {
         self.file = file
-        pins = TrackedLock(Self.load(file), "connection.pins")
+        pins = TrackedLock(State(loaded: file == nil, values: [:], removed: []), "connection.pins")
+        if file != nil {
+            ioQueue.async {
+                self.ensureLoaded()
+            }
+        }
     }
 
     /// `Application Support/Dish/cert-pins.json` in the app's container.
@@ -26,35 +38,73 @@ package final class CertPins: Sendable {
 
     /// Nil only when never pinned: an empty pin is cleared at write time.
     func pin(host: String) -> String? {
-        pins.withLock { $0[host] }
+        ensureLoaded()
+        return pins.withLock { $0.values[host] }
     }
 
     func setPin(host: String, fingerprintHex: String) {
-        let file = file
-        pins.withLock { current in
-            current[host] = fingerprintHex.isEmpty ? nil : fingerprintHex
-            Self.save(current, to: file)
+        ensureLoaded()
+        pins.withLock { state in
+            if fingerprintHex.isEmpty {
+                state.values.removeValue(forKey: host)
+                state.removed.insert(host)
+            } else {
+                state.values[host] = fingerprintHex
+                state.removed.remove(host)
+            }
         }
+        persistAsync()
     }
 
     func forget(host: String) {
-        let file = file
-        pins.withLock { current in
-            guard current.removeValue(forKey: host) != nil else { return }
-            Self.save(current, to: file)
+        ensureLoaded()
+        let changed = pins.withLock { state -> Bool in
+            guard state.values.removeValue(forKey: host) != nil else { return false }
+            state.removed.insert(host)
+            return true
+        }
+        if changed {
+            persistAsync()
         }
     }
 
-    private static func load(_ file: URL?) -> [String: String] {
-        guard let file, let data = try? Data(contentsOf: file),
+    /// Drains any pending async disk writes; used by persistence tests.
+    func flushForTests() {
+        ioQueue.sync {}
+    }
+
+    private func ensureLoaded() {
+        guard let file, !pins.withLock(\.loaded) else { return }
+        let disk = Self.load(file)
+        pins.withLock { state in
+            guard !state.loaded else { return }
+            for (host, pin) in disk where state.values[host] == nil && !state.removed.contains(host) {
+                state.values[host] = pin
+            }
+            state.loaded = true
+        }
+    }
+
+    /// Reads the latest in-memory snapshot at save time on the serial `ioQueue`
+    /// so concurrent `setPin`/`forget` calls can never overwrite disk out of order.
+    private func persistAsync() {
+        guard let file else { return }
+        ioQueue.async {
+            let latest = self.pins.withLock(\.values)
+            Self.save(latest, to: file)
+        }
+    }
+
+    private static func load(_ file: URL) -> [String: String] {
+        guard let data = try? Data(contentsOf: file),
               let pins = try? JSONDecoder().decode([String: String].self, from: data) else { return [:] }
         return pins
     }
 
     /// Best-effort: a pin that fails to persist is pinned again on the next
     /// launch's first contact.
-    private static func save(_ pins: [String: String], to file: URL?) {
-        guard let file, let data = try? JSONEncoder().encode(pins) else { return }
+    private static func save(_ pins: [String: String], to file: URL) {
+        guard let data = try? JSONEncoder().encode(pins) else { return }
         try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? data.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }

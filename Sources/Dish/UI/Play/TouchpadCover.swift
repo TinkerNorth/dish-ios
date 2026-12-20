@@ -8,9 +8,10 @@ import SwiftUI
 /// The touchpad, its glyph at the top: a plain surface for one or two
 /// fingers, and its two click zones under it, as Android's touchpad screen
 /// has them.
-struct TouchpadCover: View {
+struct TouchpadCover<LivePill: View>: View {
     let state: PlayCoverState
     let actions: PlayActions
+    @ViewBuilder let livePill: (CGFloat) -> LivePill
 
     private var words: TouchpadCoverState {
         state.touchpad
@@ -18,11 +19,14 @@ struct TouchpadCover: View {
 
     var body: some View {
         VStack(spacing: DishSpace.s8) {
-            PlayTopBar(state: state, actions: actions, buttonSize: state.pad.metrics.roundButton) {
-                PlayEyebrow(symbol: words.symbol, title: words.eyebrow)
-            } trailing: {
-                EmptyView()
-            }
+            PlayTopBar(
+                state: state,
+                actions: actions,
+                buttonSize: state.pad.metrics.roundButton,
+                pill: { livePill(state.pad.metrics.roundButton) },
+                leading: { PlayEyebrow(symbol: words.symbol, title: words.eyebrow) },
+                trailing: { EmptyView() }
+            )
             TwoFingerSurface(hint: words.hint) { actions.touch(fingerMove($0, $1)) }
             HStack(spacing: DishSpace.s8) {
                 HoldPanel(title: words.click) { actions.touch(.clickZone(.left, held: $0)) }
@@ -31,6 +35,14 @@ struct TouchpadCover: View {
             .frame(height: state.pad.metrics.clickZone)
         }
         .padding(.vertical, DishSpace.s6)
+    }
+}
+
+extension TouchpadCover where LivePill == StaticPlayPill {
+    init(state: PlayCoverState, actions: PlayActions) {
+        self.init(state: state, actions: actions) { buttonSize in
+            StaticPlayPill(pill: state.pill, buttonSize: buttonSize)
+        }
     }
 }
 

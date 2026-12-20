@@ -42,8 +42,11 @@ struct FaceButton: View {
     var body: some View {
         ZStack {
             Circle()
+                .fill(DishTheme.padGlow)
+                .frame(width: size + DishSize.padGlow, height: size + DishSize.padGlow)
+                .opacity(layerOpacity(shown: held))
+            Circle()
                 .fill(held ? state.tint : DishTheme.surfaceDim)
-                .shadow(color: held ? DishTheme.padGlow : Color.clear, radius: DishSize.padGlow)
             Circle().stroke(state.tint, lineWidth: DishSize.padHeldStroke)
             glyph.foregroundStyle(held ? DishTheme.onPrimary : state.tint)
         }

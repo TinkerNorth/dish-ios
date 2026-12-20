@@ -7,7 +7,7 @@ import Foundation
 import SwiftUI
 
 /// One fact of a Diagnostics card: the key on the left, the value beside it.
-struct FactLine: Equatable, Identifiable {
+struct FactLine: Equatable, Identifiable, Sendable {
     let key: String
     let value: String
 
@@ -17,7 +17,7 @@ struct FactLine: Equatable, Identifiable {
 }
 
 /// One card: a headline with its dot and chip, then one fact per line.
-struct DiagnosticsCardState: Equatable, Identifiable {
+struct DiagnosticsCardState: Equatable, Identifiable, Sendable {
     let id: String
     let title: String
     let dot: Color?
@@ -28,7 +28,7 @@ struct DiagnosticsCardState: Equatable, Identifiable {
     var bench: String?
 }
 
-enum DiagnosticsCards: Equatable {
+enum DiagnosticsCards: Equatable, Sendable {
     case empty(String)
     case cards([DiagnosticsCardState])
 }
@@ -422,11 +422,7 @@ func eventText(_ event: DiagnosticsEvent, words: L10n = .app) -> String {
 
 /// The wall-clock time of a line in the locale's medium time style.
 func eventTimeText(_ atMs: Int64, locale: Locale = .current, timeZone: TimeZone = .current) -> String {
-    let formatter = DateFormatter()
-    formatter.locale = locale
-    formatter.timeZone = timeZone
-    formatter.dateStyle = .none
-    formatter.timeStyle = .medium
+    let formatter = CachedFormatters.mediumTime(locale: locale, timeZone: timeZone)
     return formatter.string(from: Date(timeIntervalSince1970: Double(atMs) / 1000))
 }
 

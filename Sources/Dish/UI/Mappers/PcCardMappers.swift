@@ -32,6 +32,8 @@ struct PcCardState: Equatable, Identifiable {
     let mark: StatusMark
     let statusText: String
     let statusColor: Color
+    /// True when online without a failure notice so leaf views read 1 Hz RTT directly.
+    let showsLiveLatency: Bool
     let fix: PcCardFix?
     let slotMeter: SlotMeterState?
     let pointerLabel: String?
@@ -120,6 +122,7 @@ func pcCardState(
         mark: status.mark,
         statusText: status.text,
         statusColor: status.color,
+        showsLiveLatency: pcShowsLiveLatency(connection),
         fix: status.fix,
         slotMeter: pcSlotMeter(connection, words: words),
         pointerLabel: pointer == nil ? nil : words.pointer,
@@ -163,6 +166,23 @@ struct PcStatusSummary {
     let text: String
     let color: Color
     let fix: PcCardFix?
+}
+
+/// True when a PC is online with no failure notice so tiny leaf views can
+/// subscribe to its narrow 1 Hz RTT telemetry without invalidating the card.
+func pcShowsLiveLatency(_ connection: ConnectionFact) -> Bool {
+    guard connection.notice == nil else { return false }
+    if case .online = connection.state {
+        return true
+    }
+    return false
+}
+
+/// Formats an online PC's live status line from its narrow RTT readout:
+/// `"Online · 4 ms"` once measured, or `"Online"` before the first ack.
+func pcOnlineStatusText(latencyMs: Int?, words: L10n = .app) -> String {
+    guard let latencyMs else { return words.online }
+    return [words.online, words.latency(latencyMs)].joined(separator: lineSeparator)
 }
 
 func pcCardStatus(

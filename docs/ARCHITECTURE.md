@@ -466,18 +466,25 @@ a client or a switch changes, so a pad's route is set when its satellite's
 session comes up and cleared when it goes down. The client stamps nothing of
 its own: the feed hands it each motion sample's delta since the last one let
 through and each touch's publish instant, as the wire carries them.
-`SatelliteClient.send` claims the counter, seals the report from a stack
-buffer and calls `sendto` while it holds the send gate, a compare-exchange
-flag; the generation it seals under, the target and the fd are atomic words
-and an object slot replaced only under that gate, so the send takes no lock
-and allocates nothing but CryptoKit's sealed box, on the pad's own queue.
+`SatelliteClient.send` claims the counter, seals the report from an
+exact-size stack buffer (`withUnsafeTemporaryAllocation(byteCount: datagramCount)`,
+≤ 47 B for all input/motion/touchpad/battery frames, strictly under Swift's
+stack-promotion threshold) and calls `sendto` while holding `SendGate`, a
+priority-inheriting `Synchronization.Mutex` (`os_unfair_lock`, zero userspace
+`sched_yield()` spinlock); the generation it seals under, the target and the
+fd are atomic words and an object slot replaced only under that gate, so
+input sends stay strictly ascending on the wire with zero heap allocations
+beyond CryptoKit's sealed box.
 
 The receive loop runs on a thread of its own at `userInteractive`
-(`ThreadRole.receive`), with one datagram buffer on its stack: it opens each
-datagram in place, takes each new key generation and handler set from a
-mailbox, and hands a rumble, light-bar, trigger or player-LED command to the
-connection's `FeedbackRoutes`, which post it to the bound pad's feedback in
-one hop. The heartbeat runs on its own queue (`ThreadRole.heartbeat`) and
+(`ThreadRole.receive`), with one datagram buffer on its stack and a
+non-blocking self-pipe + `poll(2)` wake mechanism so teardown (`closeSocket()` /
+`closeSocketAsync()`) wakes the receive thread in microseconds instead of
+waiting out a 500 ms `SO_RCVTIMEO` timeout, and joins off `@MainActor` on a
+dedicated `.userInitiated` teardown queue. It opens each datagram in place,
+takes each new key generation and handler set from a mailbox, and hands a
+rumble, light-bar, trigger or player-LED command to the connection's
+`FeedbackRoutes`, which post it to the bound pad's feedback in one hop. The heartbeat runs on its own queue (`ThreadRole.heartbeat`) and
 takes the latency window's lock to arm its ping; the receive loop only leaves
 an ack's time in an atomic word for the next holder to pair. The return paths
 post to each pad's `FeedbackPad`, and `PadActuators`, an actor whose executor
@@ -537,13 +544,13 @@ alone; the datagram leaves through `UdpControlTransport`, whose send counts
 its datagrams in flight in atomic words. The control socket's queue
 (`ThreadRole.moonlightUdp`) acknowledges the host under the session's lock,
 opens the host's events after it, and posts rumble and light through
-`MoonlightFeedbackRouter` to the pad's feedback, the routes the main actor
-last built read under a lock of their own; the session's clock ticks on a
-`ThreadRole.heartbeat` queue. `LockLawTests` holds that path to its own lists,
-from a run against a loopback host: Input to the link's and the session's
-locks, MoonlightUdp to the session's, the link's (a motion request) and the
-feedback path's three, Heartbeat to the session's; nothing held across a
-blocking call, nothing nested. dish-mac's path also takes its transport's
+`MoonlightFeedbackRouter` to the pad's feedback lock-free: per-host
+routing snapshots cross from `@MainActor` through `Mailbox` + `ReaderHeld`,
+and per-pad rumble mixes fold in packed 64-bit `AtomicWord`s; the session's
+clock ticks on a `ThreadRole.heartbeat` queue. `LockLawTests` holds that path
+to its own lists, from a run against a loopback host: Input to the link's and
+the session's locks, MoonlightUdp to the session's and the link's alone,
+Heartbeat to the session's; nothing held across a blocking call, nothing nested. dish-mac's path also takes its transport's
 lock, which is atomic words here, and its forwarding gate and routing table,
 whose part the router's own routes play here.
 
@@ -579,6 +586,63 @@ These are the rules the bridge and the wire keep, taken from dish-mac:
   vends and CoreBluetooth reaches with the person's leave, and every
   satellite through Bonjour until they are granted; `Tests/PARITY.md` lists
   them.
+
+## Performance laws
+
+Codified invariants pinned by `PerformanceGuardTests`, `ScalingPerformanceTests`,
+`LockLawTests`, and `D82ChromeAndScrollTests`:
+
+1. **Zero `@MainActor` socket-teardown stalls.** `SatelliteClient` uses a
+   non-blocking wake pipe + `poll(2)` so `closeSocket()` wakes in `< 50 ms`
+   (typically `< 1 ms`), and `WifiConnection.teardown` retires sockets via
+   `closeSocketAsync()` on a `.userInitiated` teardown queue so disconnecting
+   *N* satellites never blocks `@MainActor` during backgrounding or reconnect.
+2. **Leaf RTT isolation & O(1) `ConnectionHub.summary(_:)`.** Per-host 1 Hz
+   latency lives in a narrow `@Observable` `ConnectionTelemetry` holder
+   observed only by tiny leaf views (`PcLiveOnlineStatusLabel`,
+   `PlayLivePillObserver`, `PcDetailPage`'s live row, `SessionAccessoryContent`).
+   `DishScene`, `PlayCover`/`GamepadCover`, `HomePage`, `ConnectionsPage`,
+   `ControllersPage`, `ControllerPage`, `followDiagnostics()`, `followReaching()`,
+   and `observeLowPower()` read latency-free snapshots and trigger zero
+   invalidations on 1 Hz RTT ticks. `ConnectionHub.summary(_:)` performs O(1)
+   single-host lookups using reverse slot indices and O(1) host caches without
+   rebuilding or sorting all hosts.
+3. **Zero spinlocks, exact-size stack send buffers, and off-MainActor motion.**
+   `SendGate` uses priority-inheriting `Synchronization.Mutex` (`os_unfair_lock`,
+   never `sched_yield()`), `SatelliteClient` allocates exact datagram sizes
+   (`byteCount: datagramCount`, ≤ 47 B stack-promoted), and `DeviceMotionSensor`
+   runs on a dedicated serial `.userInteractive` `OperationQueue` backed by an
+   independent motion `Mailbox`/`ReaderHeld` + seqlock on `PadFeed`/`PadRecord`.
+4. **Non-blocking cold startup.** `ControllerDbStore` loads single-pass off
+   `@MainActor` (cached copy if newer, else bundled — never both) filtering to
+   the active locale + English fallback; `ThirdPartyNoticeStore` defers
+   `THIRD_PARTY.md` disk read + Markdown parsing until `LicensesPage` opens;
+   `CertPins` never holds its lock across file I/O; `KeychainKeyStore` caches
+   keys in memory and pre-warms off `@MainActor`; `SendTarget.resolveAsync`
+   keeps `getaddrinfo()` off `@MainActor`.
+5. **120 Hz UI, Equatable cards, flat lazy stacks, and cached formatters.**
+   `PcCardView` and `ControllerCardView` are `Equatable` with deterministic
+   Dynamic Type reflow for headers, status rows, and facts strips (retaining
+   `ViewThatFits` only on 2-button action bars for 320 pt Split View and long
+   localized labels), pages use flat single-level `LazyVStack`s, `PadArrangeView`
+   buffers live drag/slider edits in local `@State` (`PadArrangeDraft`) and
+   persists only on gesture end, `Fingers.swift` avoids per-frame
+   `Set`/`Dictionary`/`Path` churn, play controls avoid 120 Hz dynamic Gaussian
+   blur shadows, `CachedFormatters` reuses thread-local ICU formatters, and
+   `DiagnosticsPage` builds its share transcript lazily on tap.
+6. **Energy & CoreHaptics hygiene.** `GameControllerInput.updateBattery`
+   drops unchanged 30 s readings before mutating `slots`, `DeviceBatteryCadence`
+   gates its 1 Hz timer to active play or live bound sessions, `TimerTicker`
+   sets 15% timer tolerance for OS coalescing, `HapticMotor` reuses a persistent
+   `CHHapticAdvancedPatternPlayer` modulated via `sendParameters(.hapticIntensityControl)`,
+   `ContinuousBonjourCollector` prunes completed/departed `NWConnection`s, and
+   `MoonlightMediaPinger` runs at `.utility` QoS.
+7. **Instrumentation & Release optimization.** `DishSignpost` (`OSSignposter`,
+   zero overhead when idle) brackets startup, `ConnectionHub` rebuilds, and page
+   mappers; Release builds enable ThinLTO (`LLVM_LTO = YES_THIN`),
+   `-cross-module-optimization`, `DEAD_CODE_STRIPPING`, and symbol stripping in
+   `project.yml`, while `App/Info.plist` enables ProMotion 120 Hz
+   (`CADisableMinimumFrameDurationOnPhone = true`).
 
 ## How to add a feature
 

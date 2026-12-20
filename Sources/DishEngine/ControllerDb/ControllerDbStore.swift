@@ -14,7 +14,7 @@ import Foundation
 /// requests they name, swaps the cache whole and says what happened.
 @MainActor
 package final class ControllerDbStore {
-    private let bundled: ControllerDbSet
+    private let bundledVersion: Int
     private let cache: ControllerDbCache
     private let gateway: any ControllerDbGateway
     private let preferences: ControllerDbPreferenceStore
@@ -26,8 +26,11 @@ package final class ControllerDbStore {
     /// from it.
     private var lastCheckThisRunMs: Int64?
     private var scheduled = false
+    private var loadTask: Task<Void, Never>?
     private var inFlight: Task<Void, Never>?
 
+    /// Synchronous initializer used by tests that inject a pre-loaded bundled set.
+    /// Checks cached manifest version first so stale/empty caches never parse twice.
     package init(
         bundled: ControllerDbSet,
         cache: ControllerDbCache,
@@ -36,13 +39,67 @@ package final class ControllerDbStore {
         ticker: any Ticker,
         now: @escaping @MainActor () -> Int64 = wallClockMilliseconds
     ) {
-        self.bundled = bundled
+        bundledVersion = bundled.dbVersion
         self.cache = cache
         self.gateway = gateway
         self.preferences = preferences
         self.ticker = ticker
         self.now = now
-        indexSource = StateSource(initial: activeControllerIndex(bundled: bundled, cached: cache.load()))
+        let cached: ControllerDbSet? = if let manifest = cache.cachedManifest(), manifest.dbVersion > bundled.dbVersion {
+            cache.load()
+        } else {
+            nil
+        }
+        indexSource = StateSource(initial: activeControllerIndex(bundled: bundled, cached: cached))
+    }
+
+    /// Non-blocking cold-start initializer for production launches: avoids reading,
+    /// hashing, or JSON-decoding ~390 KB on `@MainActor`, loads single-pass
+    /// (cached copy if newer, else bundled — never both) off the main actor, and
+    /// decodes only the active locale + English fallback upfront.
+    package init(
+        cache: ControllerDbCache,
+        gateway: any ControllerDbGateway,
+        preferences: ControllerDbPreferenceStore,
+        ticker: any Ticker,
+        now: @escaping @MainActor () -> Int64 = wallClockMilliseconds,
+        activeLocales: Set<String> = preferredControllerDbLocales()
+    ) {
+        let bundledVer = BundledControllerDb.manifestVersion()
+        bundledVersion = bundledVer
+        self.cache = cache
+        self.gateway = gateway
+        self.preferences = preferences
+        self.ticker = ticker
+        self.now = now
+        indexSource = StateSource(initial: ControllerIndex(.empty, source: .bundled))
+        loadTask = Task { [weak self] in
+            let loaded = await Task.detached(priority: .utility) {
+                Self.loadSinglePass(cache: cache, bundledVersion: bundledVer, locales: activeLocales)
+            }.value
+            guard let self else { return }
+            if loaded.dbVersion > indexSource.state.dbVersion {
+                indexSource.setState(loaded)
+            }
+            loadTask = nil
+        }
+    }
+
+    private nonisolated static func loadSinglePass(
+        cache: ControllerDbCache,
+        bundledVersion: Int,
+        locales: Set<String>
+    ) -> ControllerIndex {
+        DishSignpost.interval("ControllerDb.loadSinglePass") {
+            if let manifest = cache.cachedManifest(),
+               manifest.dbVersion > bundledVersion,
+               let cached = cache.load(locales: locales)
+            {
+                return ControllerIndex(cached, source: .cache)
+            }
+            let bundled = BundledControllerDb.load(locales: locales) ?? .empty
+            return ControllerIndex(bundled, source: .bundled)
+        }
     }
 
     /// The index the controllers' facts read their records from.
@@ -54,7 +111,7 @@ package final class ControllerDbStore {
     package var status: ControllerDbStatus {
         let preferences = preferences.state
         return ControllerDbStatus(
-            bundledVersion: bundled.dbVersion,
+            bundledVersion: bundledVersion,
             activeVersion: index.dbVersion,
             source: index.source,
             checksEnabled: preferences.checksEnabled,
@@ -91,8 +148,9 @@ package final class ControllerDbStore {
         run()
     }
 
-    /// The check in flight, for a test to wait on.
+    /// The load and check in flight, for a test to wait on.
     func settle() async {
+        await loadTask?.value
         await inFlight?.value
     }
 
@@ -135,6 +193,7 @@ package final class ControllerDbStore {
     }
 
     private func check() async -> ControllerDbCheckResult {
+        await loadTask?.value
         let reply = await gateway.manifest(etag: preferences.state.etag)
         switch manifestStep(reply, activeVersion: index.dbVersion) {
         case let .done(result):
@@ -177,7 +236,9 @@ package final class ControllerDbStore {
         stored[ControllerDbFiles.manifest] = body
         guard cache.replaceAll(stored) else { return .invalid }
         preferences.setEtag(etag)
-        indexSource.setState(activeControllerIndex(bundled: bundled, cached: set))
+        if set.dbVersion > bundledVersion {
+            indexSource.setState(ControllerIndex(set, source: .cache))
+        }
         return .updated
     }
 
@@ -187,4 +248,24 @@ package final class ControllerDbStore {
         preferences.recordCheck(result, atMs: at)
         arm()
     }
+}
+
+/// Active device locale mapped to the shipped controller DB locale codes,
+/// always including English fallback so cold startup decodes at most 2 string tables.
+package func preferredControllerDbLocales(preferredLanguages: [String] = Locale.preferredLanguages) -> Set<String> {
+    var result: Set<String> = [ControllerStrings.fallbackLocale]
+    for candidate in preferredLanguages {
+        if ControllerStrings.locales.contains(candidate) {
+            result.insert(candidate)
+            break
+        }
+        let language = candidate.split(whereSeparator: { $0 == "-" || $0 == "_" }).first.map { $0.lowercased() } ?? ""
+        if let matched = ControllerStrings.locales.first(where: {
+            $0.split(whereSeparator: { $0 == "-" || $0 == "_" }).first?.lowercased() == language
+        }) {
+            result.insert(matched)
+            break
+        }
+    }
+    return result
 }

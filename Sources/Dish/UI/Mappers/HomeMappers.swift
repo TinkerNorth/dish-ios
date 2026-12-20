@@ -69,6 +69,26 @@ func homePageState(
     window: WindowFacts = .phone,
     words: L10n = .app
 ) -> HomePageState {
+    DishSignpost.interval("Mapper.homePageState") {
+        buildHomePageState(
+            controllers: controllers,
+            connections: connections,
+            pads: pads,
+            settingsURL: settingsURL,
+            window: window,
+            words: words
+        )
+    }
+}
+
+private func buildHomePageState(
+    controllers: ControllersFacts,
+    connections: ConnectionsFacts,
+    pads: [PadDiagnostics],
+    settingsURL: URL?,
+    window: WindowFacts,
+    words: L10n
+) -> HomePageState {
     let padListed = controllers.controllers.contains { $0.link != .onScreen }
     let controllerCards = controllers.controllers.map {
         controllerCardState($0, apply: controllers.apply, paired: connections.paired, pads: pads, port: controllers.port, words: words)

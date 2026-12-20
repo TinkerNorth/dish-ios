@@ -24,12 +24,24 @@ protocol MoonlightLiveSession: MoonlightPadSending {
 
 extension MoonlightControlSession: MoonlightLiveSession {}
 
+/// Immutable reference box for lock-free handover of the feedback callback from
+/// `@MainActor` to the host's single serial `moonlightUdp` transport queue.
+private final class MoonlightFeedbackHandlerBox: Sendable {
+    let handler: @Sendable (MoonlightEvent) -> Void
+
+    init(_ handler: @escaping @Sendable (MoonlightEvent) -> Void) {
+        self.handler = handler
+    }
+}
+
 @MainActor
 @Observable
 final class MoonlightConnection: Identifiable {
     /// ENet's retransmits and pings, and the protocol's own keepalive, are
     /// paced from this clock.
     static let tickIntervalMs = 50
+    /// Publish live ENet RTT into `telemetry` once per second (20 × 50 ms).
+    private nonisolated static let telemetryTickStride = 20
 
     nonisolated let id: String
     private(set) var host: MoonlightHost
@@ -39,12 +51,19 @@ final class MoonlightConnection: Identifiable {
     /// is joining instead of guessing from the remembered pick.
     private(set) var sessionAppId: String?
     private(set) var sessionAppName: String?
+    /// Isolated 1 Hz RTT telemetry observed exclusively by leaf latency views.
+    @ObservationIgnored let telemetry = ConnectionTelemetry()
     /// The hot path, read on the controller threads.
     nonisolated let link: MoonlightPadLink
+    /// Per-pad packed 64-bit `MoonlightRumbleMix` words owned by the host's
+    /// serial `moonlightUdp` feedback path, zeroed on teardown and slot changes.
+    nonisolated let rumbleMixes: [AtomicWord] = (0 ..< MoonlightProtocol.maxPads).map { _ in AtomicWord() }
 
     /// Rumble, trigger rumble and the lamp for the pad a host event names;
-    /// installed from the main actor, called on the transport's queue.
-    private nonisolated let feedbackHandler = TrackedLock<(@Sendable (MoonlightEvent) -> Void)?>(nil, "moonlight.feedbackHandler")
+    /// handed from the main actor to the transport's single serial queue
+    /// lock-free via `Mailbox` + `ReaderHeld`.
+    private nonisolated let feedbackHandlerMail = Mailbox<MoonlightFeedbackHandlerBox>()
+    private nonisolated let feedbackHandlerHeld = ReaderHeld<MoonlightFeedbackHandlerBox>()
     /// Runs the effects of an event the link raised itself: the host's
     /// goodbye, a dead link.
     @ObservationIgnored private var effectsRunner: (([MoonlightSessionEffect]) -> Void)?
@@ -90,7 +109,7 @@ final class MoonlightConnection: Identifiable {
     }
 
     func setFeedbackHandler(_ handler: @escaping @Sendable (MoonlightEvent) -> Void) {
-        feedbackHandler.withLock { $0 = handler }
+        feedbackHandlerMail.post(MoonlightFeedbackHandlerBox(handler))
     }
 
     func setEffectsRunner(_ runner: @escaping ([MoonlightSessionEffect]) -> Void) {
@@ -137,24 +156,52 @@ final class MoonlightConnection: Identifiable {
         session?.stop()
         session = nil
         link.clear()
+        resetAllRumbleMixes()
+        telemetry.update(nil)
     }
 
     // MARK: - Pads
 
     func acquirePad(_ slotId: String, as wanted: MoonlightAnnouncedPad) -> MoonlightPadTable.Pad? {
-        defer { pads = link.pads }
-        return link.acquire(slotId, as: wanted)
+        let hadPad = link.pad(for: slotId) != nil
+        let pad = link.acquire(slotId, as: wanted)
+        if let pad, !hadPad {
+            resetRumbleMix(controller: pad.number)
+        }
+        pads = link.pads
+        return pad
     }
 
     /// Drop the slot's pad and report how many remain.
     func releasePad(_ slotId: String) -> Int {
-        defer { pads = link.pads }
-        return link.release(slotId)
+        let releasedNumber = link.pad(for: slotId)?.number
+        let remaining = link.release(slotId)
+        if let releasedNumber {
+            resetRumbleMix(controller: releasedNumber)
+        }
+        pads = link.pads
+        return remaining
     }
 
     func reannouncePad(_ slotId: String, as wanted: MoonlightAnnouncedPad) -> MoonlightPadTable.Pad? {
-        defer { pads = link.pads }
-        return link.reannounce(slotId, as: wanted)
+        let pad = link.reannounce(slotId, as: wanted)
+        if let pad {
+            resetRumbleMix(controller: pad.number)
+        }
+        pads = link.pads
+        return pad
+    }
+
+    func resetAllRumbleMixes() {
+        for word in rumbleMixes {
+            word.storeRelaxed(0)
+        }
+    }
+
+    private func resetRumbleMix(controller: UInt8) {
+        let index = Int(controller)
+        guard index >= 0, index < rumbleMixes.count else { return }
+        rumbleMixes[index].storeRelaxed(0)
     }
 
     func pad(for slotId: String) -> MoonlightPadTable.Pad? {
@@ -173,7 +220,10 @@ final class MoonlightConnection: Identifiable {
         case .termination:
             Task { @MainActor in self.linkEvent(.hostTerminated) }
         case .rumble, .rumbleTriggers, .rgbLed:
-            feedbackHandler.withLock { $0 }?(event)
+            if let fresh = feedbackHandlerMail.take() {
+                feedbackHandlerHeld.replace(with: fresh)
+            }
+            feedbackHandlerHeld.current?.handler(event)
         case .unknown:
             break
         }
@@ -200,15 +250,28 @@ final class MoonlightConnection: Identifiable {
             repeating: .milliseconds(Self.tickIntervalMs),
             leeway: .milliseconds(5)
         )
-        timer.setEventHandler(handler: Self.ticking(session))
+        timer.setEventHandler(handler: Self.ticking(session, owner: self))
         ticker = timer
         timer.resume()
     }
 
     /// The clock's handler, made outside the main actor: it runs on the tick
     /// queue, and a closure formed in an isolated method would assert the
-    /// main actor there and trap.
-    private nonisolated static func ticking(_ session: any MoonlightLiveSession) -> @Sendable () -> Void {
-        { session.tick() }
+    /// main actor there and trap. Mirrors ENet RTT into `telemetry` at 1 Hz.
+    private nonisolated static func ticking(_ session: any MoonlightLiveSession, owner: MoonlightConnection) -> @Sendable () -> Void {
+        let tickCount = AtomicWord(0)
+        let lastSentRtt = AtomicInt(-1)
+        return { [weak owner] in
+            session.tick()
+            let count = tickCount.fetchAdd(1) &+ 1
+            guard count % Int64(Self.telemetryTickStride) == 0 else { return }
+            let rtt = session.roundTripMs.map(Int.init) ?? -1
+            guard lastSentRtt.get() != rtt else { return }
+            lastSentRtt.set(rtt)
+            let oneWayMs: Double? = rtt >= 0 ? (Double(rtt) / 2.0 * 10).rounded() / 10 : nil
+            Task { @MainActor [weak owner] in
+                owner?.telemetry.update(oneWayMs)
+            }
+        }
     }
 }

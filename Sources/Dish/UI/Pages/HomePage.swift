@@ -125,36 +125,34 @@ struct HomePageBody: View {
         let twoColumns = homeResolvedTwoColumns(measuredWidth: measuredWidth, fallback: state.twoColumns, pageInset: state.pageInset)
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 0) {
-                    ScrollTopAnchorView()
-                    LazyVStack(alignment: .leading, spacing: DishSpace.cardGap) {
-                        if let banner = state.networkBanner {
-                            ErrorBanner(tone: banner.tone, title: banner.title, detail: banner.detail)
-                        }
-                        if let denied = state.denied {
-                            BlockerCard(
-                                symbol: DishSymbol.wifi,
-                                title: denied.title,
-                                bodyText: denied.body,
-                                actionTitle: denied.openSettings,
-                                caption: denied.caption,
-                                action: settingsAction(for: denied.settingsURL)
-                            )
-                        }
-                        if twoColumns {
-                            twoColumnGrid
-                        } else {
-                            SectionEyebrow(title: state.controllersTitle, color: DishTheme.muted)
-                            controllerSectionItems
-                            connectionsHeader
-                                .padding(.top, DishSpace.s8)
-                            pcSectionItems
-                        }
+                LazyVStack(alignment: .leading, spacing: DishSpace.cardGap) {
+                    if let banner = state.networkBanner {
+                        ErrorBanner(tone: banner.tone, title: banner.title, detail: banner.detail)
                     }
-                    .padding(state.pageInset)
-                    .frame(maxWidth: DishSize.contentMaxGrid)
-                    .frame(maxWidth: .infinity)
+                    if let denied = state.denied {
+                        BlockerCard(
+                            symbol: DishSymbol.wifi,
+                            title: denied.title,
+                            bodyText: denied.body,
+                            actionTitle: denied.openSettings,
+                            caption: denied.caption,
+                            action: settingsAction(for: denied.settingsURL)
+                        )
+                    }
+                    if twoColumns {
+                        twoColumnGrid
+                    } else {
+                        SectionEyebrow(title: state.controllersTitle, color: DishTheme.muted)
+                        controllerSectionItems
+                        connectionsHeader
+                            .padding(.top, DishSpace.s8)
+                        pcSectionItems
+                    }
                 }
+                .padding(state.pageInset)
+                .frame(maxWidth: DishSize.contentMaxGrid)
+                .frame(maxWidth: .infinity)
+                .background(alignment: .top) { ScrollTopAnchorView() }
             }
             .scrollEdgeEffectStyle(.soft, for: [.top, .bottom])
             .onGeometryChange(for: CGFloat.self, of: \.size.width) { measuredWidth = $0 }
@@ -203,16 +201,11 @@ struct HomePageBody: View {
     }
 
     private var twoColumnGrid: some View {
-        LazyVGrid(
-            columns: [
-                GridItem(.flexible(), spacing: DishSpace.cardGap, alignment: .top),
-                GridItem(.flexible(), spacing: DishSpace.cardGap, alignment: .top)
-            ],
-            alignment: .leading,
-            spacing: DishSpace.s12
-        ) {
+        HStack(alignment: .top, spacing: DishSpace.cardGap) {
             controllersColumn
+                .frame(maxWidth: .infinity, alignment: .leading)
             pcsColumn
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
@@ -233,9 +226,11 @@ struct HomePageBody: View {
     @ViewBuilder private var controllerSectionItems: some View {
         if let empty = state.emptyControllers {
             EmptyControllerCardView(state: empty, add: actions.addController)
+                .equatable()
         } else {
             ForEach(state.controllerCards) { card in
                 ControllerCardView(state: card, open: actions.open, act: actions.actController)
+                    .equatable()
             }
         }
         if let adapter = state.adapter {
@@ -252,9 +247,13 @@ struct HomePageBody: View {
     @ViewBuilder private var pcSectionItems: some View {
         if let empty = state.emptyPCs {
             EmptyPcCardView(state: empty, primary: { performEmptyPrimary(empty) }, custom: actions.customConnection)
+                .equatable()
         } else {
             ForEach(state.pcCards) { card in
-                PcCardView(state: card, open: actions.open, act: actions.actPC)
+                PcCardView(state: card, open: actions.open, act: actions.actPC) { liveCard in
+                    PcLiveOnlineStatusLabel(connectionId: liveCard.id, font: DishFont.body, color: liveCard.statusColor)
+                }
+                .equatable()
             }
         }
     }

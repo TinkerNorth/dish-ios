@@ -143,7 +143,7 @@ private struct TabDetail: View {
                 tab,
                 opened: opened,
                 controllers: model.controllersFacts.controllers,
-                paired: model.connectionsFacts.paired
+                paired: model.pairedConnectionsWithoutLatency
             ))
             .id(opened)
             .navigationDestination(for: Page.self) { PageView(page: $0) }

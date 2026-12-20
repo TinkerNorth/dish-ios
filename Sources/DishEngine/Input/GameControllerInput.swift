@@ -136,6 +136,7 @@ package final class GameControllerInput: ControllerSource {
     }
 
     func updateBattery(_ reading: BatteryReading, at index: Int) {
+        guard slots[index].battery != reading else { return }
         slots[index].battery = reading
     }
 

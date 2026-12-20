@@ -41,12 +41,15 @@ package final class PadArrangeStore {
     ) {
         let key = Self.slotKey(skin: skin, orientation: orientation)
         let current = layouts[key] ?? .default
-        layouts[key] = current.updating(cluster, transform)
+        let updated = current.updating(cluster, transform)
+        guard updated != current else { return }
+        layouts[key] = updated
         persistLayouts()
     }
 
     package func reset(skin: PadSkin, orientation: PadArrangeOrientation) {
-        layouts.removeValue(forKey: Self.slotKey(skin: skin, orientation: orientation))
+        let key = Self.slotKey(skin: skin, orientation: orientation)
+        guard layouts.removeValue(forKey: key) != nil else { return }
         persistLayouts()
     }
 

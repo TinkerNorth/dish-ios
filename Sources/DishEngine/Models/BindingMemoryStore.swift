@@ -13,38 +13,56 @@ struct RememberedSatelliteBinding: Equatable, Codable {
 }
 
 /// The satellite bindings under `wifi_binding_list`, one record per pad.
-/// Plain reads over the defaults, so every reader sees one truth; a value
-/// that does not read is nothing stored. On the main actor, where every
-/// reader of `UserDefaults` in this engine is.
+/// Cached in memory after the first read so repeated lookups never re-decode
+/// JSON from `UserDefaults`; writes update both the cache and defaults.
 @MainActor
-struct BindingMemoryStore {
+final class BindingMemoryStore {
     static let bindingsKey = "wifi_binding_list"
 
     private let defaults: UserDefaults
+    private var cached: [RememberedSatelliteBinding]?
 
     init(defaults: UserDefaults) {
         self.defaults = defaults
     }
 
     func bindings() -> [RememberedSatelliteBinding] {
-        guard let raw = defaults.data(forKey: Self.bindingsKey) else { return [] }
-        return (try? JSONDecoder().decode([RememberedSatelliteBinding].self, from: raw)) ?? []
+        if let cached {
+            return cached
+        }
+        let decoded: [RememberedSatelliteBinding] = if let raw = defaults.data(forKey: Self.bindingsKey),
+                                                       let list = try? JSONDecoder().decode([RememberedSatelliteBinding].self, from: raw)
+        {
+            list
+        } else {
+            []
+        }
+        cached = decoded
+        return decoded
     }
 
     /// The pad's record, replacing whatever it had.
     func remember(_ binding: RememberedSatelliteBinding) {
-        write(bindings().filter { $0.slotId != binding.slotId } + [binding])
+        let updated = bindings().filter { $0.slotId != binding.slotId } + [binding]
+        write(updated)
     }
 
     func forget(slotId: String) {
-        write(bindings().filter { $0.slotId != slotId })
+        let current = bindings()
+        let updated = current.filter { $0.slotId != slotId }
+        guard updated.count != current.count else { return }
+        write(updated)
     }
 
     func forgetSatellite(_ satelliteId: String) {
-        write(bindings().filter { $0.satelliteId != satelliteId })
+        let current = bindings()
+        let updated = current.filter { $0.satelliteId != satelliteId }
+        guard updated.count != current.count else { return }
+        write(updated)
     }
 
     private func write(_ bindings: [RememberedSatelliteBinding]) {
+        cached = bindings
         defaults.set(try? JSONEncoder().encode(bindings), forKey: Self.bindingsKey)
     }
 }

@@ -24,7 +24,12 @@ struct PadStickControl: View {
                 .fill(DishTheme.padThumb)
                 .overlay(Circle().stroke(touch == nil ? DishTheme.outline : DishTheme.primary, lineWidth: DishSize.padHeldStroke))
                 .overlay(thumbLabel)
-                .shadow(color: touch == nil ? Color.clear : DishTheme.padGlow, radius: DishSize.padGlow)
+                .background(
+                    Circle()
+                        .fill(DishTheme.padGlow)
+                        .frame(width: thumb + DishSize.padGlow, height: thumb + DishSize.padGlow)
+                        .opacity(layerOpacity(shown: touch != nil))
+                )
                 .frame(width: thumb, height: thumb)
                 .offset(thumbOffset)
         }

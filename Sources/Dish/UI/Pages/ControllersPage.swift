@@ -18,7 +18,7 @@ struct ControllersPage: View {
             state: controllersPageState(
                 controllers: model.controllersFacts.controllers,
                 apply: model.controllersFacts.apply,
-                paired: model.connectionsFacts.paired,
+                paired: model.pairedConnectionsWithoutLatency,
                 port: model.controllersFacts.port
             ),
             layout: layout,
@@ -71,40 +71,40 @@ struct ControllersPageBody: View {
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 0) {
-                    ScrollTopAnchorView()
-                    LazyVStack(alignment: .leading, spacing: DishSpace.cardGap) {
-                        if let empty = state.emptyCard {
-                            EmptyControllerCardView(state: empty, add: add)
-                        } else {
-                            ForEach(state.cards) { card in
-                                ControllerCardView(
-                                    state: card,
-                                    selected: isCardSelected(card.page, shown: shown),
-                                    showsDisclosure: layout == .stack,
-                                    open: open,
-                                    act: act
-                                )
-                            }
+                LazyVStack(alignment: .leading, spacing: DishSpace.cardGap) {
+                    if let empty = state.emptyCard {
+                        EmptyControllerCardView(state: empty, add: add)
+                            .equatable()
+                    } else {
+                        ForEach(state.cards) { card in
+                            ControllerCardView(
+                                state: card,
+                                selected: isCardSelected(card.page, shown: shown),
+                                showsDisclosure: layout == .stack,
+                                open: open,
+                                act: act
+                            )
+                            .equatable()
                         }
-                        if let adapter = state.adapter {
-                            AdapterNoteRow(state: adapter, more: more)
-                                .padding(DishSpace.cardInset)
-                                .background(
-                                    RoundedRectangle(cornerRadius: DishSize.cardCorner, style: .continuous).fill(DishTheme.surface)
-                                )
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: DishSize.cardCorner, style: .continuous)
-                                        .strokeBorder(DishTheme.cardStroke, lineWidth: DishSize.cardHairline)
-                                )
-                        }
-                        AddControllerButton(title: state.addTitle, hint: state.addHint, tipKitHint: state.hints.add, action: add)
-                            .padding(.top, DishSpace.s4)
                     }
-                    .padding(pageInset)
-                    .frame(maxWidth: DishSize.contentMaxReading)
-                    .frame(maxWidth: .infinity)
+                    if let adapter = state.adapter {
+                        AdapterNoteRow(state: adapter, more: more)
+                            .padding(DishSpace.cardInset)
+                            .background(
+                                RoundedRectangle(cornerRadius: DishSize.cardCorner, style: .continuous).fill(DishTheme.surface)
+                            )
+                            .overlay(
+                                RoundedRectangle(cornerRadius: DishSize.cardCorner, style: .continuous)
+                                    .strokeBorder(DishTheme.cardStroke, lineWidth: DishSize.cardHairline)
+                            )
+                    }
+                    AddControllerButton(title: state.addTitle, hint: state.addHint, tipKitHint: state.hints.add, action: add)
+                        .padding(.top, DishSpace.s4)
                 }
+                .padding(pageInset)
+                .frame(maxWidth: DishSize.contentMaxReading)
+                .frame(maxWidth: .infinity)
+                .background(alignment: .top) { ScrollTopAnchorView() }
             }
             .scrollEdgeEffectStyle(.soft, for: [.top, .bottom])
             .onChange(of: scrollToTopToken) { _, _ in
