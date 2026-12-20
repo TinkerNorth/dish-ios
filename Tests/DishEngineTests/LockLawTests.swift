@@ -75,8 +75,8 @@ final class LockLawTests: XCTestCase {
         XCTAssertGreaterThan(run.lamps, 0, "the host's light reached the actuators")
         let snapshot = run.snapshot
         XCTAssertTrue(
-            snapshot.acquired(by: .main).contains("moonlight.feedbackRoutes"),
-            "the main actor rebuilt the routes under their lock"
+            snapshot.acquired(by: .main).contains("routing.table"),
+            "the run exercised a tracked lock on main, so an empty list means something"
         )
         expectExactly(
             "Input may acquire on the Moonlight path",
@@ -229,13 +229,10 @@ private enum MoonlightLockLaws {
     /// the report is sealed before it and only framed and tracked under it.
     static let inputMayAcquire: Set = ["moonlight.padLink", "moonlight.session"]
     /// The acknowledgements and the payloads come out under the session's
-    /// lock and the open is after it; the handler, the mixes and the routes
-    /// are the feedback path's, the link's is a motion request landing.
+    /// lock and the open is after it; the link's is slot lookup and motion
+    /// requests. The feedback handler, routes, and rumble mixes are lock-free.
     static let moonlightUdpMayAcquire: Set = [
-        "moonlight.feedbackHandler",
-        "moonlight.feedbackRoutes",
         "moonlight.padLink",
-        "moonlight.rumbleMixes",
         "moonlight.session"
     ]
     /// The clock retransmits and keeps alive under the session's lock.

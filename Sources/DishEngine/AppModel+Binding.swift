@@ -310,6 +310,7 @@ package extension AppModel {
         pushSlotFlags()
         pushTrackpadPicks()
         refreshMoonlightDesire()
+        syncOnScreenBattery()
         syncContinuousDiscovery()
     }
 

@@ -156,6 +156,7 @@ func draftDestinationOptions(
             kindLabel: kind,
             statusText: status.text,
             statusColor: status.color,
+            showsLiveLatency: pcShowsLiveLatency(pc),
             mark: status.mark,
             slotsText: words.countOf(usedSlots, pc.maxControllers),
             selected: pc.id == selectedId,

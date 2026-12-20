@@ -11,7 +11,7 @@ final class FakeMotionSensor: MotionSensor {
     let isAvailable: Bool
     private(set) var starts = 0
     private(set) var stops = 0
-    private var reading: (@MainActor (DeviceMotionReading) -> Void)?
+    private var reading: (@Sendable (DeviceMotionReading) -> Void)?
 
     init(available: Bool = true) {
         isAvailable = available
@@ -21,7 +21,7 @@ final class FakeMotionSensor: MotionSensor {
         reading != nil
     }
 
-    func start(_ reading: @escaping @MainActor (DeviceMotionReading) -> Void) {
+    func start(_ reading: @escaping @Sendable (DeviceMotionReading) -> Void) {
         starts += 1
         self.reading = reading
     }

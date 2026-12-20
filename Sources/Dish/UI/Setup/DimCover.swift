@@ -40,7 +40,7 @@ struct DimCover: View {
             state: dimCoverState(
                 sessions: model.sessionFacts.sessions,
                 controllers: model.controllersFacts.controllers,
-                now: model.connectionsFacts.now,
+                now: model.clockNow,
                 drift: model.sessionFacts.dimDrift,
                 compactHeight: window.isCompactHeight
             ),

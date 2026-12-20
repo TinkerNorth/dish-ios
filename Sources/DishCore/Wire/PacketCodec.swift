@@ -23,6 +23,7 @@ package enum PacketCodec {
         package let token: UInt32
         package let counter: UInt32
 
+        @inlinable
         package init(token: UInt32, counter: UInt32) {
             self.token = token
             self.counter = counter
@@ -39,6 +40,7 @@ package enum PacketCodec {
         package let declaredLength: UInt16
         package let payload: Data
 
+        @inlinable
         package init(msgType: UInt16, declaredLength: UInt16, payload: Data) {
             self.msgType = msgType
             self.declaredLength = declaredLength
@@ -58,6 +60,7 @@ package enum PacketCodec {
 
     /// `frame`'s header written into the first 8 bytes of `datagram`; the
     /// box follows it there.
+    @inlinable
     package static func writeHeader(token: UInt32, counter: UInt32, into datagram: UnsafeMutableRawBufferPointer) {
         storeU32BE(token, into: datagram, at: 0)
         storeU32BE(counter, into: datagram, at: 4)
@@ -79,6 +82,7 @@ package enum PacketCodec {
     /// The cleartext header of one datagram, read where it lies: the receive
     /// loop's buffer. Nil when the datagram cannot carry a sealed message,
     /// as `parse` decides.
+    @inlinable
     package static func parseHeader(_ packet: UnsafeRawBufferPointer) -> Header? {
         guard packet.count >= ProtocolConstants.headerSize + ProtocolConstants.authTagSize else { return nil }
         return Header(token: loadU32BE(packet, at: 0), counter: loadU32BE(packet, at: 4))
@@ -101,6 +105,7 @@ package enum PacketCodec {
 
     /// `innerFrame`'s header written into the first 4 bytes of `inner`; the
     /// payload follows it there.
+    @inlinable
     package static func writeInnerHeader(msgType: UInt16, payloadCount: Int, into inner: UnsafeMutableRawBufferPointer) {
         precondition(payloadCount <= Int(UInt16.max), "inner payload exceeds the u16 length field")
         inner[0] = UInt8(truncatingIfNeeded: msgType >> 8)
@@ -126,6 +131,7 @@ package extension PacketCodec {
     /// `parseInner` without the copy: the payload is a slice of `plaintext`,
     /// so it is read from its `startIndex`, as every payload parser here
     /// reads. Nil when shorter than the inner header.
+    @inlinable
     static func parseInnerInPlace(_ plaintext: Data) -> InnerMessage? {
         guard plaintext.count >= ProtocolConstants.innerHeaderSize else { return nil }
         return InnerMessage(
@@ -149,14 +155,16 @@ func readU32BE(_ bytes: [UInt8], at offset: Int) -> UInt32 {
         | UInt32(bytes[offset + 3])
 }
 
-func storeU32BE(_ value: UInt32, into bytes: UnsafeMutableRawBufferPointer, at offset: Int) {
+@inlinable
+package func storeU32BE(_ value: UInt32, into bytes: UnsafeMutableRawBufferPointer, at offset: Int) {
     bytes[offset] = UInt8(truncatingIfNeeded: value >> 24)
     bytes[offset + 1] = UInt8(truncatingIfNeeded: value >> 16)
     bytes[offset + 2] = UInt8(truncatingIfNeeded: value >> 8)
     bytes[offset + 3] = UInt8(truncatingIfNeeded: value)
 }
 
-func loadU32BE(_ bytes: UnsafeRawBufferPointer, at offset: Int) -> UInt32 {
+@inlinable
+package func loadU32BE(_ bytes: UnsafeRawBufferPointer, at offset: Int) -> UInt32 {
     UInt32(bytes[offset]) << 24
         | UInt32(bytes[offset + 1]) << 16
         | UInt32(bytes[offset + 2]) << 8
@@ -165,11 +173,13 @@ func loadU32BE(_ bytes: UnsafeRawBufferPointer, at offset: Int) -> UInt32 {
 
 /// Reads that count from a payload's own start, so a slice of a plaintext
 /// parses as the whole would, with nothing copied.
-extension Data {
+package extension Data {
+    @inlinable
     func byte(_ offset: Int) -> UInt8 {
         self[startIndex + offset]
     }
 
+    @inlinable
     func u16BE(_ offset: Int) -> UInt16 {
         UInt16(byte(offset)) << 8 | UInt16(byte(offset + 1))
     }

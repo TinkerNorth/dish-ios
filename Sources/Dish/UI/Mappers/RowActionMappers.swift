@@ -3,8 +3,9 @@
 
 import Foundation
 
-/// The SF Symbols of the rows' long-press menus and swipes.
+/// The SF Symbols of the cards' D-49 long-press context menus.
 enum RowActionSymbol {
+    static let openDetail = "arrow.forward.circle"
     static let open = "play.fill"
     static let bind = "link"
     static let unbind = "minus.circle"

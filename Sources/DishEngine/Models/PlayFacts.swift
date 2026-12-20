@@ -5,7 +5,7 @@ import DishCore
 import Foundation
 
 /// The three play screens, each a surface of the on-screen controller.
-package enum PlayScreen: CaseIterable, Hashable {
+package enum PlayScreen: CaseIterable, Hashable, Sendable {
     case gamepad
     case touchpad
     case mouse

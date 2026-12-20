@@ -310,12 +310,13 @@ final class AppModelPlayTests: XCTestCase {
         XCTAssertNil(played.onScreenController?.batteryPercent, "its card has no battery of its own")
     }
 
-    func testTheOnScreenBatteryRunsFromLaunchSinceTheControllerIsAlwaysListed() throws {
+    func testTheOnScreenBatteryTimerIsGatedToActivePlayOrConnectedSessions() throws {
         let played = try PlayModel(self, deviceBattery: FakeDeviceBattery(deviceReading))
-        XCTAssertTrue(played.batteryTicker.running, "the on-screen controller is listed from the first launch")
+        XCTAssertFalse(played.batteryTicker.running, "an idle app does not wake at 1 Hz when no session or play screen is active")
         played.model.openGamepad()
+        XCTAssertTrue(played.batteryTicker.running, "opening the gamepad starts the device battery cadence")
         played.model.stopOnScreenGamepad()
-        XCTAssertTrue(played.batteryTicker.running, "Stop gamepad closes the screen and keeps the controller")
+        XCTAssertFalse(played.batteryTicker.running, "closing the gamepad with no live binding stops the 1 Hz timer")
     }
 
     func testAnIphoneWithNoBatterySendsTheOnScreenHostNothing() throws {

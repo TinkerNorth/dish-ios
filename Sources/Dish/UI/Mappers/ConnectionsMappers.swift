@@ -5,11 +5,13 @@ import DishCore
 import DishEngine
 import SwiftUI
 
-/// What a row's button, menu and swipes do: Pair (and Re-pair) opens the
-/// sheet, Connect reaches for the PC, Reconnect brings one that stopped
-/// responding back, Cancel stops a reach, Disconnect closes its session,
-/// and Forget drops it once the person confirmed.
-enum ConnectionRowAction: Hashable {
+/// What a PC card's buttons and D-49 context menu do: Open navigates to the
+/// PC's detail page, Pair (and Re-pair) opens the sheet, Connect reaches for
+/// the PC, Reconnect brings one that stopped responding back, Cancel stops a
+/// reach, Disconnect closes its session, Open mouse opens pointer control, and
+/// Forget drops the PC once confirmed.
+enum ConnectionRowAction: Hashable, Sendable {
+    case open(id: String)
     case pair(serverId: String)
     case connect(id: String)
     case reconnect(id: String)
@@ -63,10 +65,9 @@ struct ConnectionRowState: Equatable, Identifiable {
     let forget: ForgetPcState?
 }
 
-/// PAIRED and its rows/cards.
+/// PAIRED and its fluid PC cards.
 struct PairedSectionState: Equatable {
     let title: String
-    let rows: [ConnectionRowState]
     let cards: [PcCardState]
 }
 
@@ -82,20 +83,17 @@ struct FoundSectionState: Equatable {
     let title: String
     /// Nil while discovery is not looking.
     let searching: String?
-    let rows: [ConnectionRowState]
     let cards: [PcCardState]
     let idle: FoundIdleState?
 
     init(
         title: String,
         searching: String?,
-        rows: [ConnectionRowState],
         cards: [PcCardState],
         idle: FoundIdleState? = nil
     ) {
         self.title = title
         self.searching = searching
-        self.rows = rows
         self.cards = cards
         self.idle = idle
     }
@@ -167,14 +165,16 @@ struct ConnectionsPageState: Equatable {
 /// `facts.now` words an offline PC's last sighting; `settingsURL` is where
 /// Open Settings goes.
 func connectionsPageState(facts: ConnectionsFacts, settingsURL: URL?, words: L10n = .app) -> ConnectionsPageState {
-    ConnectionsPageState(
-        title: tabTitle(.connections, words: words),
-        add: words.customConnection,
-        scan: words.scanAgain,
-        scanEnabled: facts.localNetworkPrimed && facts.localNetwork != .denied,
-        networkBanner: networkBannerState(facts.networkPath, words: words),
-        content: .list(connectionsList(facts, settingsURL: settingsURL, now: facts.now, words: words))
-    )
+    DishSignpost.interval("Mapper.connectionsPageState") {
+        ConnectionsPageState(
+            title: tabTitle(.connections, words: words),
+            add: words.customConnection,
+            scan: words.scanAgain,
+            scanEnabled: facts.localNetworkPrimed && facts.localNetwork != .denied,
+            networkBanner: networkBannerState(facts.networkPath, words: words),
+            content: .list(connectionsList(facts, settingsURL: settingsURL, now: facts.now, words: words))
+        )
+    }
 }
 
 func networkDenied(settingsURL: URL?, words: L10n) -> NetworkDeniedState {
@@ -239,7 +239,6 @@ private func pairedSection(_ paired: [ConnectionFact], now: Date, words: L10n) -
     guard !paired.isEmpty else { return nil }
     return PairedSectionState(
         title: words.paired,
-        rows: paired.map { connectionRow($0, now: now, paired: true, words: words) },
         cards: paired.map { pcCardState($0, now: now, paired: true, words: words) }
     )
 }
@@ -266,7 +265,6 @@ private func foundSection(
     return FoundSectionState(
         title: words.foundOnNetwork,
         searching: searching,
-        rows: facts.found.map { connectionRow($0, now: now, words: words) },
         cards: facts.found.map { pcCardState($0, now: now, paired: false, words: words) },
         idle: idle
     )
@@ -287,27 +285,28 @@ func connectionRow(_ connection: ConnectionFact, now: Date, paired: Bool = false
     )
 }
 
-/// A paired PC: Connect while it rests or Disconnect while its session is
-/// up, Re-pair, and Forget This PC; the first of them also under a swipe
-/// from the leading edge, Forget under one from the trailing edge. A PC
-/// found on the network: Pair, also under a leading swipe.
+/// D-49 3-group PC card context menu:
+/// (1) `Open` (paired PCs only),
+/// (2) state-available actions (hidden-never-dimmed: `Open mouse` when enabled on
+///     online Satellite, `Disconnect`/`Reconnect`/`Cancel`/`Connect`, `Re-pair`
+///     only when pairing is needed, `Update Dish` when required, or `Pair` for found PCs),
+/// (3) destructive `Forget` in sentence case (paired PCs only).
 func connectionRowActions(_ connection: ConnectionFact, paired: Bool, words: L10n = .app) -> RowActionsState<ConnectionRowAction> {
     guard paired else { return foundActions(connection.id, words: words) }
-    let first = pairedFirstAction(connection, words: words)
-    let repair = RowActionItem(
-        action: ConnectionRowAction.pair(serverId: connection.id),
-        title: words.repair,
-        symbol: RowActionSymbol.repair,
+    let open = [RowActionItem(
+        action: ConnectionRowAction.open(id: connection.id),
+        title: words.open,
+        symbol: RowActionSymbol.openDetail,
         destructive: false
-    )
-    let forget = RowActionItem(
+    )]
+    let actions = pairedMenuActions(connection, words: words)
+    let forget = [RowActionItem(
         action: ConnectionRowAction.forget(id: connection.id),
-        title: words.forgetThisPC,
+        title: words.forget,
         symbol: RowActionSymbol.forget,
         destructive: true
-    )
-    let menu = (first + [repair, forget]).map(RowMenuEntry.item)
-    return RowActionsState(menu: menu, leading: first.isEmpty ? [repair] : first, trailing: [forget])
+    )]
+    return RowActionsState(open: open, actions: actions, destructive: forget)
 }
 
 private func foundActions(_ id: String, words: L10n) -> RowActionsState<ConnectionRowAction> {
@@ -317,30 +316,86 @@ private func foundActions(_ id: String, words: L10n) -> RowActionsState<Connecti
         symbol: RowActionSymbol.pair,
         destructive: false
     )
-    return RowActionsState(menu: [.item(pair)], leading: [pair], trailing: [])
+    return RowActionsState(actions: [pair])
 }
 
-/// Disconnect while the session is up, Reconnect while it stopped
-/// responding, Cancel while the PC is being reached for, Connect while it
-/// rests, and nothing while its key was revoked, as on the PC's page.
-private func pairedFirstAction(_ connection: ConnectionFact, words: L10n) -> [RowActionItem<ConnectionRowAction>] {
-    switch connection.state {
-    case .online:
-        [RowActionItem(
-            action: .disconnect(id: connection.id),
-            title: words.disconnect,
-            symbol: RowActionSymbol.disconnect,
+/// State-available actions for a paired PC (hidden-never-dimmed; `Re-pair` only
+/// when pairing is needed; `Open mouse` when enabled on online Satellite).
+private func pairedMenuActions(_ connection: ConnectionFact, words: L10n) -> [RowActionItem<ConnectionRowAction>] {
+    if connection.notice == .dishUpdateRequired {
+        return [RowActionItem(
+            action: .updateDish,
+            title: words.updateDish,
+            symbol: DishSymbol.external,
             destructive: false
         )]
-    case .unsteady:
-        [RowActionItem(action: .reconnect(id: connection.id), title: words.reconnect, symbol: RowActionSymbol.connect, destructive: false)]
-    case .connecting:
-        [RowActionItem(action: .cancel(id: connection.id), title: words.cancel, symbol: RowActionSymbol.cancel, destructive: false)]
-    case .offline:
-        [RowActionItem(action: .connect(id: connection.id), title: words.connect, symbol: RowActionSymbol.connect, destructive: false)]
-    case .needsPairing:
-        []
     }
+    switch connection.state {
+    case .online:
+        return onlineMenuActions(connection, words: words)
+    case .unsteady:
+        return [
+            RowActionItem(
+                action: .reconnect(id: connection.id),
+                title: words.reconnect,
+                symbol: RowActionSymbol.connect,
+                destructive: false
+            ),
+            disconnectMenuItem(connection.id, words: words)
+        ]
+    case .connecting:
+        return [RowActionItem(
+            action: .cancel(id: connection.id),
+            title: words.cancel,
+            symbol: RowActionSymbol.cancel,
+            destructive: false
+        )]
+    case .offline:
+        var items: [RowActionItem<ConnectionRowAction>] = [RowActionItem(
+            action: .connect(id: connection.id),
+            title: words.connect,
+            symbol: RowActionSymbol.connect,
+            destructive: false
+        )]
+        if connection.notice == .repairNeeded || connection.notice == .noSharedKey {
+            items.append(repairMenuItem(connection.id, words: words))
+        }
+        return items
+    case .needsPairing:
+        return [repairMenuItem(connection.id, words: words)]
+    }
+}
+
+private func onlineMenuActions(_ connection: ConnectionFact, words: L10n) -> [RowActionItem<ConnectionRowAction>] {
+    var items: [RowActionItem<ConnectionRowAction>] = []
+    if pcOpenMouseDisabledReason(connection, words: words) == nil {
+        items.append(RowActionItem(
+            action: .openMouse(id: connection.id),
+            title: words.openMouse,
+            symbol: DishSymbol.mouse,
+            destructive: false
+        ))
+    }
+    items.append(disconnectMenuItem(connection.id, words: words))
+    return items
+}
+
+private func disconnectMenuItem(_ id: String, words: L10n) -> RowActionItem<ConnectionRowAction> {
+    RowActionItem(
+        action: .disconnect(id: id),
+        title: words.disconnect,
+        symbol: RowActionSymbol.disconnect,
+        destructive: false
+    )
+}
+
+private func repairMenuItem(_ id: String, words: L10n) -> RowActionItem<ConnectionRowAction> {
+    RowActionItem(
+        action: .pair(serverId: id),
+        title: words.repair,
+        symbol: RowActionSymbol.repair,
+        destructive: false
+    )
 }
 
 /// A PC's name, or its address when it never advertised one.
@@ -415,8 +470,6 @@ private func stateMark(_ state: ConnectionState) -> StatusMark {
 
 /// "yesterday", "2 hours ago", in the catalog's language.
 func relativeDay(_ date: Date, now: Date, words: L10n = .app) -> String {
-    let formatter = RelativeDateTimeFormatter()
-    formatter.locale = words.catalog.locale
-    formatter.dateTimeStyle = .named
+    let formatter = CachedFormatters.relativeNamed(locale: words.catalog.locale)
     return formatter.localizedString(for: date, relativeTo: now)
 }

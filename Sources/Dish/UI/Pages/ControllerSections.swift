@@ -37,6 +37,7 @@ struct ControllerDestinationsSection: View {
     let customConnectionTitle: String?
     let bindingHint: String?
     let moonlight: MoonlightDestinationDraftState?
+    var useLiveLatency = false
     let selectDestination: @MainActor (String) -> Void
     let manageConnections: @MainActor () -> Void
     let customConnection: @MainActor () -> Void
@@ -114,10 +115,7 @@ struct ControllerDestinationsSection: View {
                     Text(pc.kindLabel)
                         .font(DishFont.caption)
                         .foregroundStyle(DishTheme.muted)
-                    Text(pc.statusText)
-                        .font(DishFont.detail)
-                        .foregroundStyle(pc.statusColor)
-                        .lineLimit(1)
+                    destinationStatus(pc)
                 }
                 if let blocker = pc.blocker {
                     Text(blocker)
@@ -126,6 +124,30 @@ struct ControllerDestinationsSection: View {
                 }
             }
         }
+    }
+
+    @ViewBuilder private func destinationStatus(_ pc: DraftDestinationOption) -> some View {
+        if useLiveLatency {
+            destinationLiveOrStaticStatus(pc)
+        } else {
+            staticDestinationStatus(pc)
+        }
+    }
+
+    @ViewBuilder private func destinationLiveOrStaticStatus(_ pc: DraftDestinationOption) -> some View {
+        if pc.showsLiveLatency {
+            PcLiveOnlineStatusLabel(connectionId: pc.id, font: DishFont.detail, color: pc.statusColor)
+                .lineLimit(1)
+        } else {
+            staticDestinationStatus(pc)
+        }
+    }
+
+    private func staticDestinationStatus(_ pc: DraftDestinationOption) -> some View {
+        Text(pc.statusText)
+            .font(DishFont.detail)
+            .foregroundStyle(pc.statusColor)
+            .lineLimit(1)
     }
 }
 
@@ -441,6 +463,7 @@ struct ControllerUnbindSection: View {
             } message: {
                 Text(control.confirmMessage)
             }
+            .sensoryFeedback(.warning, trigger: confirmAsked) { _, shown in shown }
         }
         .listRowBackground(DishTheme.surface)
     }

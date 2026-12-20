@@ -8,6 +8,7 @@ import SwiftUI
 struct ControllerPadSections<LiveTelemetry: View>: View {
     let state: ControllerPadState
     let actions: ControllerActions
+    var useLiveLatency = false
     @ViewBuilder let liveTelemetry: () -> LiveTelemetry
 
     @State private var renaming = false
@@ -52,6 +53,7 @@ struct ControllerPadSections<LiveTelemetry: View>: View {
             customConnectionTitle: state.customConnectionTitle,
             bindingHint: state.bindingHint,
             moonlight: state.moonlightDestination,
+            useLiveLatency: useLiveLatency,
             selectDestination: actions.selectDestination,
             manageConnections: manageConnections,
             customConnection: actions.customConnection,

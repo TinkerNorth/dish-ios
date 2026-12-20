@@ -385,4 +385,18 @@ extension L10n {
     var setupBind: String {
         catalog.text("Bind")
     }
+
+    // MARK: - Leaving setup (N-14, D-71)
+
+    var leaveSetup: String {
+        catalog.text("Leave setup?")
+    }
+
+    var leaveSetupBody: String {
+        catalog.text("Your setup progress won’t be saved.")
+    }
+
+    var stay: String {
+        catalog.text("Stay")
+    }
 }

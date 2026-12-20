@@ -133,7 +133,7 @@ struct SessionBar: View {
             }
             if multiExpanded {
                 ScrollView {
-                    VStack(alignment: .leading, spacing: DishSpace.s3) {
+                    LazyVStack(alignment: .leading, spacing: DishSpace.s3) {
                         ForEach(multi.entries) { entry in
                             multiEntryRow(entry)
                         }

@@ -178,4 +178,42 @@ extension WifiConnectionManager {
         guard deltaMs > 0 else { return nil }
         return Int((deltaMs + 999) / 1000)
     }
+
+    // MARK: - Reconnect sweeps
+
+    /// Reconnect every remembered satellite that is resting and whose retry
+    /// is due. Silent by intent.
+    func autoReconnectAll() {
+        let nowMs = Self.nowMs()
+        for remembered in rememberedServers where isResting(remembered.id) {
+            if let throttle = retry[remembered.id], throttle.suppressed || nowMs < throttle.nextRetryAtMs {
+                continue
+            }
+            connect(to: remembered.toDiscovered(), intent: .autoReconnect)
+        }
+    }
+
+    private func isResting(_ id: String) -> Bool {
+        guard let existing = connections[id] else { return true }
+        return existing.state == .idle || existing.state == .stale
+    }
+
+    /// The app is leaving the foreground: every session closes the graceful
+    /// way and its row rests, so the return's reconnect is its next attempt.
+    func closeSessionsForBackground() {
+        let open = connections.values.filter(\.hasSession).map(\.id)
+        for id in open.sorted() {
+            disconnect(id: id)
+        }
+    }
+
+    /// Back in the foreground: sockets may be dead and addresses moved, so
+    /// resting rows reconnect now instead of waiting out the backoff curve.
+    /// Suppressed rows (a session the satellite replaced) stay parked.
+    func resumeInForeground() {
+        for (id, state) in retry where !state.suppressed {
+            clearRetry(id)
+        }
+        autoReconnectAll()
+    }
 }

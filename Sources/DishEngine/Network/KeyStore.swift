@@ -18,31 +18,79 @@ package protocol KeyStore: Sendable {
     func setPairingKeyHex(_ keyHex: String, for id: String) -> Bool
     /// Removing an absent key is a no-op.
     func removePairingKey(for id: String)
+    /// Pre-loads keys for the given satellite ids into any in-memory cache;
+    /// called off `@MainActor` during startup so reconnects avoid Keychain IPC.
+    func warmCache(ids: [String])
+}
+
+package extension KeyStore {
+    func warmCache(ids _: [String]) {}
 }
 
 /// One generic-password item per satellite under Dish's service, readable
-/// after the first unlock and never migrated to another device.
+/// after the first unlock and never migrated to another device. Backed by an
+/// in-memory `Mutex` cache warmed off `@MainActor` so startup, reconnect, and
+/// re-key never stall the main thread on repeated `SecItemCopyMatching` IPC.
 package final class KeychainKeyStore: KeyStore {
     static let service = "com.tinkernorth.dish.ios.pairing-key"
 
     private static let log = Logger(subsystem: "com.tinkernorth.dish.ios", category: "keystore")
 
+    private struct CacheState: Sendable {
+        var generation: UInt64 = 0
+        /// `id -> .some(hex)` for known keys, `id -> .some(nil)` for confirmed misses;
+        /// transient Keychain errors are never cached so a post-unlock retry succeeds.
+        var entries: [String: String?] = [:]
+    }
+
+    private let cache = Mutex(CacheState())
+
     package init() {}
 
+    package func warmCache(ids: [String]) {
+        for id in ids {
+            _ = pairingKeyHex(for: id)
+        }
+    }
+
     package func pairingKeyHex(for id: String) -> String? {
+        let (cached, startGen) = cache.withLock { state -> (String??, UInt64) in
+            (state.entries[id], state.generation)
+        }
+        if let cached {
+            return cached
+        }
         var query = baseQuery(for: id)
         query[kSecReturnData as String] = true
         query[kSecMatchLimit as String] = kSecMatchLimitOne
         var item: CFTypeRef?
         let status = SecItemCopyMatching(query as CFDictionary, &item)
         guard status == errSecSuccess else {
-            if status != errSecItemNotFound {
-                Self.log.error("keychain read failed (\(status, privacy: .public))")
+            if status == errSecItemNotFound {
+                return commitRead(nil, for: id, expectedGeneration: startGen)
             }
+            Self.log.error("keychain read failed (\(status, privacy: .public))")
             return nil
         }
-        guard let data = item as? Data, let hex = String(data: data, encoding: .utf8), !hex.isEmpty else { return nil }
-        return hex
+        guard let data = item as? Data, let hex = String(data: data, encoding: .utf8), !hex.isEmpty else {
+            return commitRead(nil, for: id, expectedGeneration: startGen)
+        }
+        return commitRead(hex, for: id, expectedGeneration: startGen)
+    }
+
+    /// Commits a `SecItemCopyMatching` result only if no concurrent write or
+    /// delete mutated the cache while Keychain IPC was in flight.
+    private func commitRead(_ value: String?, for id: String, expectedGeneration: UInt64) -> String? {
+        cache.withLock { state in
+            if state.generation == expectedGeneration {
+                state.entries[id] = .some(value)
+                return value
+            }
+            if let fresh = state.entries[id] {
+                return fresh
+            }
+            return value
+        }
     }
 
     @discardableResult
@@ -55,7 +103,12 @@ package final class KeychainKeyStore: KeyStore {
         if status == errSecDuplicateItem {
             status = SecItemUpdate(baseQuery(for: id) as CFDictionary, [kSecValueData as String: payload] as CFDictionary)
         }
-        if status != errSecSuccess {
+        if status == errSecSuccess {
+            cache.withLock { state in
+                state.generation &+= 1
+                state.entries[id] = .some(keyHex)
+            }
+        } else {
             Self.log.error("keychain write failed (\(status, privacy: .public))")
         }
         return status == errSecSuccess
@@ -63,7 +116,12 @@ package final class KeychainKeyStore: KeyStore {
 
     package func removePairingKey(for id: String) {
         let status = SecItemDelete(baseQuery(for: id) as CFDictionary)
-        if status != errSecSuccess, status != errSecItemNotFound {
+        if status == errSecSuccess || status == errSecItemNotFound {
+            cache.withLock { state in
+                state.generation &+= 1
+                state.entries[id] = .some(nil)
+            }
+        } else {
             Self.log.error("keychain delete failed (\(status, privacy: .public))")
         }
     }

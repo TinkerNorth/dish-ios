@@ -36,6 +36,9 @@ package final class SatelliteClient: Sendable {
     /// The socket fd, −1 when closed: written under the gate, read by the
     /// senders under it and by the receive loop, which is joined first.
     private let fdWord = AtomicWord(-1)
+    /// Monotonic socket generation incremented on every new fd installed under
+    /// `gate` so an async teardown can never retire a freshly reopened fd.
+    private let socketGeneration = AtomicWord(0)
     /// `SendTarget.packed`, zero while closed; written under the gate.
     private let targetWord = AtomicWord()
     /// The key and token the last session PUT installed: replaced only under
@@ -68,9 +71,13 @@ package final class SatelliteClient: Sendable {
     /// file reads them.
     let tally = WireTally()
     let receiveRunning = AtomicBool(false)
-    /// Balances the receive loop, so `closeSocket` can join it (bounded by
-    /// the 500 ms receive timeout) before the fd closes.
+    /// Balances the receive loop, so `closeSocket` can join it before the fd closes.
     let receiveDrained = DispatchGroup()
+    /// Mach thread port of the active receive loop (`0` while stopped) so
+    /// `waitForReceiveDrain()` / `deinit` never deadlocks if triggered on it.
+    let receiveThreadId = AtomicWord(0)
+    /// Write end of the wake pipe while the receive loop is running; −1 when stopped.
+    let receiveWakeWrite = Mutex<Int32>(-1)
     private let handlerSet = TrackedLock(ReceiveHandlers(), "satellite.handlers")
     private let handlerMail = Mailbox<ReceiveHandlersBox>()
     /// Owned by the receive loop: the set it calls, refreshed from the mail.
@@ -106,7 +113,19 @@ package final class SatelliteClient: Sendable {
     }
 
     deinit {
-        closeSocket()
+        stopHeartbeat()
+        if isOnReceiveThread {
+            signalReceiveLoopStop()
+            retireSocket()
+        } else {
+            stopReceiveLoop()
+            retireSocket()
+        }
+    }
+
+    var isOnReceiveThread: Bool {
+        let tid = receiveThreadId.load()
+        return tid != 0 && tid == Int64(pthread_mach_thread_np(pthread_self()))
     }
 
     // MARK: - Handlers
@@ -165,7 +184,32 @@ package final class SatelliteClient: Sendable {
         sessionKey: SymmetricKey,
         protocolVersion: Int = ProtocolConstants.protocolVersionWhenAbsent
     ) -> Bool {
-        guard let target = SendTarget.resolve(host: host, udpPort: udpPort), ensureSocket(target) else { return false }
+        guard let target = SendTarget.resolve(host: host, udpPort: udpPort) else { return false }
+        return setConnectionParams(target: target, token: token, sessionKey: sessionKey, protocolVersion: protocolVersion)
+    }
+
+    /// Async variant for `@MainActor` callers: resolves hostnames off the main
+    /// actor before installing the socket target and session material.
+    @discardableResult
+    func setConnectionParamsAsync(
+        host: String,
+        udpPort: UInt16,
+        token: UInt32,
+        sessionKey: SymmetricKey,
+        protocolVersion: Int = ProtocolConstants.protocolVersionWhenAbsent
+    ) async -> Bool {
+        guard let target = await SendTarget.resolveAsync(host: host, udpPort: udpPort) else { return false }
+        return setConnectionParams(target: target, token: token, sessionKey: sessionKey, protocolVersion: protocolVersion)
+    }
+
+    @discardableResult
+    func setConnectionParams(
+        target: SendTarget,
+        token: UInt32,
+        sessionKey: SymmetricKey,
+        protocolVersion: Int = ProtocolConstants.protocolVersionWhenAbsent
+    ) -> Bool {
+        guard ensureSocket(target) else { return false }
         let fresh = SessionGeneration(key: sessionKey, token: token)
         gate.hold {
             sendGeneration.replace(with: fresh)
@@ -194,8 +238,42 @@ package final class SatelliteClient: Sendable {
     func closeSocket() {
         stopHeartbeat()
         stopReceiveLoop()
+        retireSocket()
+    }
+
+    /// Non-blocking teardown for `@MainActor` disconnect and backgrounding:
+    /// halts sends, heartbeat, and wakes the receive loop synchronously, then
+    /// joins the receive thread and closes only the captured retiring fd on a
+    /// background queue so same-instance reuse can never close a new fd.
+    func closeSocketAsync() {
+        stopHeartbeat()
+        let (retiringFd, retiringGen) = gate.hold { () -> (Int32, Int64) in
+            targetWord.store(0)
+            return (Int32(truncatingIfNeeded: fdWord.load()), socketGeneration.load())
+        }
+        signalReceiveLoopStop()
+        satelliteTeardownQueue.async {
+            self.joinAndRetireSocket(expectedFd: retiringFd, expectedGeneration: retiringGen)
+        }
+    }
+
+    private func joinAndRetireSocket(expectedFd: Int32, expectedGeneration: Int64) {
+        waitForReceiveDrain()
+        let retired = gate.hold { () -> Int32 in
+            guard socketGeneration.load() == expectedGeneration,
+                  Int32(truncatingIfNeeded: fdWord.load()) == expectedFd else { return -1 }
+            targetWord.store(0)
+            return Int32(truncatingIfNeeded: fdWord.exchange(-1))
+        }
+        if retired >= 0 {
+            close(retired)
+        }
+    }
+
+    private func retireSocket() {
         let retired = gate.hold { () -> Int32 in
             targetWord.store(0)
+            socketGeneration.fetchAdd(1)
             return Int32(truncatingIfNeeded: fdWord.exchange(-1))
         }
         if retired >= 0 {
@@ -220,6 +298,7 @@ package final class SatelliteClient: Sendable {
         }
         let stale = gate.hold { () -> Int32 in
             targetWord.store(target.packed)
+            socketGeneration.fetchAdd(1)
             return Int32(truncatingIfNeeded: fdWord.exchange(Int64(fd)))
         }
         if stale >= 0 {
@@ -228,9 +307,9 @@ package final class SatelliteClient: Sendable {
         return true
     }
 
-    /// Whether the socket is open; a sender checks again under the gate.
+    /// Whether the socket is open and aimed; a sender checks again under the gate.
     var isOpen: Bool {
-        fdWord.load() >= 0
+        fdWord.load() >= 0 && targetWord.load() != 0
     }
 
     /// The fd the receive loop reads, which `closeSocket` joins before the
@@ -359,3 +438,4 @@ private func openSocket() -> Int32? {
 let dscpExpeditedForwarding: Int32 = 0xB8
 
 private let receiveTimeoutUs: Int32 = 500_000
+private let satelliteTeardownQueue = DispatchQueue(label: "com.tinkernorth.dish.satellite.teardown", qos: .userInitiated)

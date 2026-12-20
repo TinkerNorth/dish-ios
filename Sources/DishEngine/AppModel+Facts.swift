@@ -67,6 +67,22 @@ package extension AppModel {
         DiagnosticsFacts(snapshot: diagnostics.state, events: diagnosticsLog.state)
     }
 
+    /// Minute-granularity wall clock alone, for pages that format relative
+    /// "last seen" times without subscribing to discovery or reachability slices.
+    var clockNow: Date {
+        clock.state
+    }
+
+    /// Local Network permission status alone, for Diagnostics without reading `shellFacts`.
+    var localNetworkStatus: LocalNetworkStatus {
+        localNetwork.status
+    }
+
+    /// Physical wired port of this device alone, for Diagnostics without reading `controllersFacts`.
+    var hardwarePort: DevicePort {
+        devicePort
+    }
+
     var shellFacts: ShellFacts {
         ShellFacts(
             controllers: controllersFacts,

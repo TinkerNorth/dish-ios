@@ -12,13 +12,25 @@ struct ControllerActionRouter {
 
     @MainActor func perform(_ action: ControllerAction) {
         switch action {
+        case let .open(slotId): navigation.send(.push(.controller(id: slotId)))
         case .openGamepad: navigation.send(.openPlay(.gamepad))
         case let .openSurface(slotId, screen): openSurface(slotId, screen)
         case let .bind(slotId, connectionId): model.bind(slotId: slotId, to: connectionId)
         case let .unbind(slotId): model.unbind(slotId: slotId)
+        case let .unbindIdle(slotId, control): unbindIdle(slotId, control)
         case let .reconnect(connectionId): model.connect(connectionId)
         case .findPC: navigation.send(.select(.connections))
         }
+    }
+
+    @MainActor private func unbindIdle(_ slotId: String, _ control: UnbindControlState) {
+        model.unbind(slotId: slotId)
+        navigation.showToast(ToastMessage(
+            message: control.toastMessage,
+            actionTitle: control.undoTitle,
+            undoSlotId: slotId,
+            undoConnectionId: control.previousConnectionId
+        ))
     }
 
     /// The phone is aimed at the pad, then its screen opens over the pad's slot.

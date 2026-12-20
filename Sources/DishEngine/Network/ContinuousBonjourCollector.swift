@@ -23,7 +23,9 @@ final class ContinuousBonjourCollector<Found: Sendable>: Sendable {
         var policyGeneration = 0
         var resolved: [NWEndpoint: ResolvedEntry] = [:]
         var resolving: [NWEndpoint: [String: String]] = [:]
-        var connections: [NWConnection] = []
+        /// In-flight endpoint resolution connections, pruned as soon as they
+        /// resolve, depart, or are replaced so cancelled connections never accumulate.
+        var connections: [NWEndpoint: NWConnection] = [:]
     }
 
     private let state = Mutex(State())
@@ -64,15 +66,20 @@ final class ContinuousBonjourCollector<Found: Sendable>: Sendable {
 
     func handleResults(_ results: Set<NWBrowser.Result>) {
         let plan = state.withLock { current -> (
-            removed: Bool,
+            cancelled: [NWConnection],
             pending: [(NWEndpoint, String, [String: String])],
             snapshot: BonjourScan.ContinuousUpdate<Found>?
         ) in
-            guard !current.cancelled else { return (false, [], nil) }
+            guard !current.cancelled else { return ([], [], nil) }
             let endpoints = Set(results.map(\.endpoint))
             let removedResolved = !Set(current.resolved.keys).isSubset(of: endpoints)
             current.resolved = current.resolved.filter { endpoints.contains($0.key) }
             current.resolving = current.resolving.filter { endpoints.contains($0.key) }
+            var departedConnections: [NWConnection] = []
+            for (endpoint, conn) in current.connections where !endpoints.contains(endpoint) {
+                departedConnections.append(conn)
+                current.connections.removeValue(forKey: endpoint)
+            }
             current.browserReady = true
             current.policyWaiting = false
             current.denialConfirmed = false
@@ -88,23 +95,25 @@ final class ContinuousBonjourCollector<Found: Sendable>: Sendable {
                 pending.append((result.endpoint, name, txt))
             }
             let snapshot = removedResolved ? snapshotFrom(current) : nil
-            return (removedResolved, pending, snapshot)
+            return (departedConnections, pending, snapshot)
         }
+        plan.cancelled.forEach { $0.cancel() }
         if let snapshot = plan.snapshot {
             onUpdate(snapshot)
         }
-        for (endpoint, name, txt) in plan.pending {
+        startResolving(plan.pending)
+    }
+
+    private func startResolving(_ pending: [(NWEndpoint, String, [String: String])]) {
+        for (endpoint, name, txt) in pending {
             let connection = BonjourScan.resolveEndpoint(endpoint) { [weak self] host in
                 self?.resolvedEndpoint(endpoint, name: name, host: host, txt: txt)
             }
-            let cancelNew = state.withLock { current -> Bool in
-                guard !current.cancelled else { return true }
-                current.connections.append(connection)
-                return false
+            let toCancel = state.withLock { current -> NWConnection? in
+                guard !current.cancelled, current.resolving[endpoint] == txt else { return connection }
+                return current.connections.updateValue(connection, forKey: endpoint)
             }
-            if cancelNew {
-                connection.cancel()
-            }
+            toCancel?.cancel()
         }
     }
 
@@ -113,8 +122,8 @@ final class ContinuousBonjourCollector<Found: Sendable>: Sendable {
             guard !current.cancelled else { return nil }
             current.cancelled = true
             current.policyGeneration += 1
-            let conns = current.connections
-            current.connections = []
+            let conns = Array(current.connections.values)
+            current.connections = [:]
             current.resolved = [:]
             current.resolving = [:]
             return conns
@@ -190,6 +199,7 @@ final class ContinuousBonjourCollector<Found: Sendable>: Sendable {
         let snapshot = state.withLock { current -> BonjourScan.ContinuousUpdate<Found>? in
             guard !current.cancelled, current.resolving[endpoint] == txt else { return nil }
             current.resolving.removeValue(forKey: endpoint)
+            current.connections.removeValue(forKey: endpoint)
             guard let made else { return nil }
             current.resolved[endpoint] = ResolvedEntry(txt: txt, id: made.id, found: made.found)
             return snapshotFrom(current)

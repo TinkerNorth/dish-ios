@@ -86,6 +86,9 @@ final class MoonlightControlSession: Sendable {
     /// Whether a send goes out at all, read before it claims a sequence;
     /// written with the state, under the lock.
     private let sending = AtomicBool(false)
+    /// Lock-free mirror of `enet.roundTripMs` (`-1` until measured) so main-actor
+    /// latency reads never contend with `moonlight.session`.
+    private let cachedRoundTripMs = AtomicInt(-1)
     private let link: TrackedLock<Link>
 
     convenience init(
@@ -131,7 +134,8 @@ final class MoonlightControlSession: Sendable {
     }
 
     var roundTripMs: Int64? {
-        link.withLock { $0.enet.roundTripMs }
+        let ms = cachedRoundTripMs.get()
+        return ms >= 0 ? Int64(ms) : nil
     }
 
     /// Why the link ended, and what it did, for the session log.
@@ -221,7 +225,7 @@ final class MoonlightControlSession: Sendable {
     /// between them.
     func sendControllerReplug(number: UInt8, otherPadsMask: UInt16, arrival: MoonlightInput.PadArrival) {
         let unplug = MoonlightInput.controllerMulti(MoonlightInput.PadFrame(controller: number, activeMask: otherPadsMask))
-        sendPlaintexts([unplug, MoonlightInput.controllerArrival(arrival)])
+        sendPlaintextPair(unplug, MoonlightInput.controllerArrival(arrival))
     }
 
     func sendControllerTouch(controller: UInt8, emission: MoonlightTouchEmission) {
@@ -277,29 +281,33 @@ final class MoonlightControlSession: Sendable {
         continuation?.resume(returning: false)
     }
 
+    /// Single-packet hot path: seals before the lock and frames under it with
+    /// zero intermediate `[Data]` wrapper array allocations.
     private func sendPlaintext(_ plaintext: Data) {
-        sendPlaintexts([plaintext])
+        guard sending.get(), let sealed = seal(plaintext) else { return }
+        let datagram = link.withLock { link -> Data? in
+            guard link.state == .connected else { return nil }
+            return link.enet.sendReliable(sealed)
+        }
+        if let datagram {
+            transport.send(datagram)
+        }
     }
 
-    /// Each packet is sealed before the lock under the next control sequence;
-    /// the lock covers only the ENet framing and tracking, so a send never
-    /// waits on another thread's crypto. A send while the link is not up
-    /// spends no sequence. The host opens every packet under the sequence it
-    /// carries, so two threads' packets may reach ENet in either order.
-    private func sendPlaintexts(_ plaintexts: [Data]) {
-        guard sending.get() else { return }
-        let sealed = plaintexts.compactMap(seal)
-        let datagrams = link.withLock { link -> [Data] in
-            guard link.state == .connected else { return [] }
-            var datagrams: [Data] = []
-            for packet in sealed {
-                if let datagram = link.enet.sendReliable(packet) {
-                    datagrams.append(datagram)
-                }
-            }
-            return datagrams
+    /// Two-packet atomic pair (unplug + arrival) framed under one lock hold
+    /// with zero intermediate `[Data]` array allocations.
+    private func sendPlaintextPair(_ first: Data, _ second: Data) {
+        guard sending.get(), let firstSealed = seal(first), let secondSealed = seal(second) else { return }
+        let (firstDatagram, secondDatagram) = link.withLock { link -> (Data?, Data?) in
+            guard link.state == .connected else { return (nil, nil) }
+            return (link.enet.sendReliable(firstSealed), link.enet.sendReliable(secondSealed))
         }
-        datagrams.forEach(transport.send)
+        if let firstDatagram {
+            transport.send(firstDatagram)
+        }
+        if let secondDatagram {
+            transport.send(secondDatagram)
+        }
     }
 
     /// The plaintext sealed under the next control sequence.
@@ -316,6 +324,9 @@ final class MoonlightControlSession: Sendable {
     private func received(_ datagram: Data) {
         let (acks, payloads, poll) = link.withLock { link -> ([Data], [Data], Poll) in
             let acks = link.enet.onDatagram(datagram)
+            if let rtt = link.enet.roundTripMs {
+                cachedRoundTripMs.set(Int(rtt))
+            }
             let payloads = link.enet.takeReceived()
             let settling = link.state == .connecting && (link.enet.state == .connected || link.enet.state == .disconnected)
             let poll = settling ? settle(&link, connected: link.enet.state == .connected) : .nothing
@@ -324,8 +335,14 @@ final class MoonlightControlSession: Sendable {
         if case let .settled(continuation, connected) = poll {
             continuation?.resume(returning: connected)
         }
-        acks.forEach(transport.send)
-        payloads.compactMap(open).forEach(onEvent)
+        for ack in acks {
+            transport.send(ack)
+        }
+        for payload in payloads {
+            if let event = open(payload) {
+                onEvent(event)
+            }
+        }
     }
 
     /// Advance the clocks: retransmits, the ENet ping, the protocol's own

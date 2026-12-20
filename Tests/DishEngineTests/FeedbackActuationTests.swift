@@ -44,15 +44,49 @@ final class FeedbackActuationTests: XCTestCase {
         XCTAssertEqual(amplitudes.values.1, 0)
     }
 
-    /// SDL's rule: a repeated rumble restarts the player a motor has; only a
-    /// new level, its magnitude or its hold, builds a new one, and zero stops.
-    func testAMotorReusesItsPlayerWhileTheLevelRepeats() {
-        let playing = MotorLevel(magnitude: 30000, duration: 0.5)
-        XCTAssertEqual(motorStep(playing: playing, magnitude: 30000, duration: 0.5), .restart)
-        XCTAssertEqual(motorStep(playing: playing, magnitude: 30001, duration: 0.5), .replace(MotorLevel(magnitude: 30001, duration: 0.5)))
-        XCTAssertEqual(motorStep(playing: playing, magnitude: 30000, duration: 1.5), .replace(MotorLevel(magnitude: 30000, duration: 1.5)))
-        XCTAssertEqual(motorStep(playing: nil, magnitude: 30000, duration: 0.5), .replace(playing))
-        XCTAssertEqual(motorStep(playing: playing, magnitude: 0, duration: 0.5), .stop)
-        XCTAssertEqual(motorStep(playing: nil, magnitude: 0, duration: 0.5), .stop)
+    /// Persistent `CHHapticAdvancedPatternPlayer` reuse: same hold duration
+    /// updates intensity via `sendParameters` even as magnitude sweeps; only a
+    /// missing player or changed duration rebuilds; zero stops playback.
+    func testAMotorReusesItsAdvancedPlayerAcrossIntensityChanges() {
+        let half = Float(30000) / 65535.0
+        let higher = Float(30001) / 65535.0
+        XCTAssertEqual(motorStep(playerDuration: 0.5, magnitude: 30000, duration: 0.5), .update(intensity: half))
+        XCTAssertEqual(motorStep(playerDuration: 0.5, magnitude: 30001, duration: 0.5), .update(intensity: higher))
+        XCTAssertEqual(motorStep(playerDuration: 0.5, magnitude: 30000, duration: 1.5), .rebuild(duration: 1.5, intensity: half))
+        XCTAssertEqual(motorStep(playerDuration: nil, magnitude: 30000, duration: 0.5), .rebuild(duration: 0.5, intensity: half))
+        XCTAssertEqual(motorStep(playerDuration: 0.5, magnitude: 0, duration: 0.5), .stop)
+        XCTAssertEqual(motorStep(playerDuration: nil, magnitude: 0, duration: 0.5), .stop)
+    }
+
+    /// A finite rumble pulse that expires naturally (via completionHandler or
+    /// wall-clock deadline) or was stopped must rewind AND restart playback,
+    /// whereas an active mid-pulse update only rewinds its offset.
+    func testPlaybackRestartRestartsAfterCompletionDeadlineOrStop() {
+        let expiry: UInt64 = 1_500_000_000
+        XCTAssertEqual(
+            playbackRestartAction(wasPlaying: true, completed: false, nowNs: 500_000_000, expiresAtNs: expiry),
+            .seekOnly,
+            "mid-pulse active player rewinds without stop/start"
+        )
+        XCTAssertEqual(
+            playbackRestartAction(wasPlaying: true, completed: true, nowNs: 500_000_000, expiresAtNs: expiry),
+            .seekAndStart,
+            "naturally completed finite pulse must restart playback"
+        )
+        XCTAssertEqual(
+            playbackRestartAction(wasPlaying: true, completed: false, nowNs: expiry, expiresAtNs: expiry),
+            .seekAndStart,
+            "expired deadline must restart playback even before completionHandler fires"
+        )
+        XCTAssertEqual(
+            playbackRestartAction(wasPlaying: true, completed: false, nowNs: expiry - 5_000_000, expiresAtNs: expiry),
+            .seekAndStart,
+            "within safety margin of expiry must restart playback"
+        )
+        XCTAssertEqual(
+            playbackRestartAction(wasPlaying: false, completed: false, nowNs: 500_000_000, expiresAtNs: expiry),
+            .seekAndStart,
+            "stopped player must seek(0) and start"
+        )
     }
 }

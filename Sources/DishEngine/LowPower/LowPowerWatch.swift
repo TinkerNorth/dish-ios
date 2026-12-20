@@ -26,6 +26,7 @@ package final class LowPowerWatch {
 
     private let ticker: any Ticker
     private let source = StateSource<LowPowerFact>(initial: .idle)
+    private let dueSource = StateSource<Bool>(initial: false)
     private var delay = DimDelay.never
     private var idleSeconds = 0
     private var ticking = false
@@ -36,6 +37,12 @@ package final class LowPowerWatch {
 
     package var state: LowPowerFact {
         source.state
+    }
+
+    /// Narrow observable boolean that flips only when the countdown completes,
+    /// avoiding 1 Hz countdown invalidations at the shell root.
+    package var isDue: Bool {
+        dueSource.state
     }
 
     /// Count towards `delay` while `allowed`; Never, or not allowed, rests.
@@ -55,6 +62,7 @@ package final class LowPowerWatch {
         ticking = false
         idleSeconds = 0
         source.setState(.idle)
+        dueSource.setState(false)
     }
 
     package func touched() {
@@ -74,7 +82,9 @@ package final class LowPowerWatch {
     }
 
     private func publish() {
-        source.setState(lowPowerFact(delay: delay, idleSeconds: idleSeconds))
+        let next = lowPowerFact(delay: delay, idleSeconds: idleSeconds)
+        source.setState(next)
+        dueSource.setState(next.due)
     }
 }
 

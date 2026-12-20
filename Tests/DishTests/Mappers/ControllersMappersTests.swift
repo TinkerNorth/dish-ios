@@ -30,6 +30,15 @@ private enum RowItems {
         state: .online(latencyMs: 4, controllers: 1)
     )
     static let nameless = ConnectionFact(id: "office", name: "", address: "192.168.1.31", kind: .satellite, state: .offline(lastSeen: nil))
+    static func openDetail(_ slotId: String = "pad") -> RowActionItem<ControllerAction> {
+        RowActionItem(
+            action: .open(slotId: slotId),
+            title: "Open",
+            symbol: RowActionSymbol.openDetail,
+            destructive: false
+        )
+    }
+
     static let openGamepad = RowActionItem(
         action: ControllerAction.openGamepad,
         title: "Open gamepad",
@@ -66,15 +75,6 @@ private enum RowItems {
         symbol: RowActionSymbol.unbind,
         destructive: true
     )
-
-    static func bind(_ connectionId: String, _ name: String) -> RowActionItem<ControllerAction> {
-        RowActionItem(
-            action: .bind(slotId: "pad", connectionId: connectionId),
-            title: name,
-            symbol: "antenna.radiowaves.left.and.right",
-            destructive: false
-        )
-    }
 }
 
 /// The Controllers tab (A2, D4).
@@ -82,7 +82,7 @@ final class ControllersMappersTests: XCTestCase {
 
     func testTheRowsAreTheControllersAndAddAControllerStandsUnderThem() {
         let state = controllersPageState(controllers: [ControllerFixture.pad()])
-        XCTAssertEqual(state.rows.map(\.id), ["pad"])
+        XCTAssertEqual(state.cards.map(\.id), ["pad"])
         XCTAssertEqual(state.addTitle, "Add a controller")
         XCTAssertEqual(state.addHint, "Wired, Bluetooth, or on-screen.")
     }
@@ -94,7 +94,7 @@ final class ControllersMappersTests: XCTestCase {
     }
 
     func testABoundPadNamesItsPCItsLinkAndItsBattery() {
-        let state = controllersPageState(controllers: [ControllerFixture.pad()])
+        let pad = ControllerFixture.pad()
         let row = ControllerRowState(
             id: "pad",
             symbol: "gamecontroller",
@@ -105,18 +105,18 @@ final class ControllersMappersTests: XCTestCase {
             batteryColor: DishTheme.muted,
             page: .controller(id: "pad"),
             strip: nil,
-            actions: RowActionsState(menu: [.item(RowItems.unbind)], leading: [], trailing: [RowItems.unbind])
+            actions: RowActionsState(open: [RowItems.openDetail()], destructive: [RowItems.unbind])
         )
-        XCTAssertEqual(state.rows, [row])
+        XCTAssertEqual(controllerRow(pad), row)
     }
 
-    /// The row's strip offers what its menu does but Unbind, which stands
-    /// alone at the foot of the page: Open gamepad once the on-screen
-    /// controller is bound, the screens the phone lends a pad, Find a PC
-    /// with nothing paired; a bound pad with nothing to open has none.
+    /// The row's strip offers the state-available actions besides Open and Unbind:
+    /// Open gamepad once the on-screen controller is bound, the screens the phone
+    /// lends a pad, Manage connections with nothing paired; a bound pad with
+    /// nothing to open has none.
     func testTheRowsStripOffersWhatItsMenuDoesButUnbind() {
         let onScreen = controllerRow(ControllerFixture.pad(name: "", link: .onScreen, battery: nil))
-        XCTAssertEqual(onScreen.strip, [.item(RowItems.openGamepad)])
+        XCTAssertEqual(onScreen.strip, [RowItems.openGamepad])
         let onScreenWithMouse = ControllerFact(
             id: "on-screen",
             name: "",
@@ -133,7 +133,7 @@ final class ControllersMappersTests: XCTestCase {
         )
         XCTAssertEqual(
             controllerRow(onScreenWithMouse).strip,
-            [.item(RowItems.openGamepad), .item(openMouse)],
+            [RowItems.openGamepad, openMouse],
             "its touchpad is its gamepad's"
         )
         let lent = ControllerFact(
@@ -144,8 +144,8 @@ final class ControllersMappersTests: XCTestCase {
             destination: DestinationFact(id: "lr", name: "Living Room PC", health: .online),
             surfaces: [.touchpad, .mouse]
         )
-        XCTAssertEqual(controllerRow(lent).strip, [.item(RowItems.touchpad), .item(RowItems.mouse)])
-        XCTAssertEqual(controllerRow(ControllerFixture.pad(destination: nil)).strip, [.item(RowItems.find)])
+        XCTAssertEqual(controllerRow(lent).strip, [RowItems.touchpad, RowItems.mouse])
+        XCTAssertEqual(controllerRow(ControllerFixture.pad(destination: nil)).strip, [RowItems.find])
         XCTAssertNil(controllerRow(ControllerFixture.pad()).strip, "a bound DualSense streams its own trackpad")
         XCTAssertNil(
             controllerRow(ControllerFixture.pad(destination: nil, supported: false)).strip,
@@ -208,7 +208,7 @@ final class ControllersMappersTests: XCTestCase {
         apply: ApplyFact?,
         destination: DestinationFact? = DestinationFact(name: "Living Room PC", health: .lost)
     ) -> ControllerRowState? {
-        controllersPageState(controllers: [ControllerFixture.pad(destination: destination)], apply: apply).rows.first
+        controllerRow(ControllerFixture.pad(destination: destination), apply: apply)
     }
 
     /// A bind that waits for its link would read lost; the row says what is
@@ -230,52 +230,30 @@ final class ControllersMappersTests: XCTestCase {
         XCTAssertEqual(row(apply: nil)?.destination, .note("Connection lost"))
     }
 
-    // MARK: - The long-press menu and the swipes
+    // MARK: - D-49 3-group context menu & D-71 card unbind
 
-    func testABoundControllerOffersUnbindInItsMenuAndUnderATrailingSwipe() {
+    func testABoundControllerUsesThreeGroupMenuWithOpenAndUnbind() {
         let actions = controllerRowActions(ControllerFixture.pad(), paired: [RowItems.living])
-        XCTAssertEqual(actions, RowActionsState(menu: [.item(RowItems.unbind)], leading: [], trailing: [RowItems.unbind]))
+        XCTAssertEqual(actions, RowActionsState(open: [RowItems.openDetail()], destructive: [RowItems.unbind]))
     }
 
-    /// Open gamepad raises the gamepad only once a PC is bound to the
-    /// on-screen controller: unbound, it would send nowhere.
-    func testTheOnScreenControllerOffersOpenGamepadUnderALeadingSwipeOnceBound() {
+    func testTheOnScreenControllerOffersOpenGamepadOnceBound() {
         let actions = controllerRowActions(ControllerFixture.pad(name: "", link: .onScreen, battery: nil), paired: [])
         XCTAssertEqual(
             actions,
             RowActionsState(
-                menu: [.item(RowItems.openGamepad), .item(RowItems.unbind)],
-                leading: [RowItems.openGamepad],
-                trailing: [RowItems.unbind]
+                open: [RowItems.openDetail()],
+                actions: [RowItems.openGamepad],
+                destructive: [RowItems.unbind]
             )
         )
     }
 
-    /// Bind to is a submenu of the PCs whose link is up, each by its name,
-    /// or its address when it never advertised one; a resting PC is not
-    /// offered, as Android offers none; there is nothing to swipe.
-    func testAnUnboundControllerOffersBindToEachActivePC() {
-        let faltering = ConnectionFact(
-            id: "office",
-            name: "",
-            address: "192.168.1.31",
-            kind: .satellite,
-            state: .unsteady(latencyMs: 40, controllers: 0)
-        )
-        let actions = controllerRowActions(ControllerFixture.pad(destination: nil), paired: [RowItems.living, faltering, RowItems.nameless])
-        let bindTo = RowMenuEntry.submenu(
-            title: "Bind to",
-            symbol: RowActionSymbol.bind,
-            items: [RowItems.bind("lr", "Living Room PC"), RowItems.bind("office", "192.168.1.31")]
-        )
-        XCTAssertEqual(actions, RowActionsState(menu: [bindTo], leading: [], trailing: []))
-    }
-
-    /// With PCs paired but none up there is nothing to bind to: the row
-    /// finds a PC, as with none paired.
-    func testWithOnlyRestingPCsTheRowFindsAPC() {
-        let resting = controllerRowActions(ControllerFixture.pad(destination: nil), paired: [RowItems.nameless])
-        XCTAssertEqual(resting, RowActionsState(menu: [.item(RowItems.find)], leading: [], trailing: [RowItems.find]))
+    /// Legacy `Bind to` submenu is removed (D-49 / D-82): unbound controllers
+    /// with paired PCs open the unified ControllerPage via Group 1 `Open`.
+    func testAnUnboundControllerWithPairedPCsOmitsLegacyBindToSubmenu() {
+        let actions = controllerRowActions(ControllerFixture.pad(destination: nil), paired: [RowItems.living, RowItems.nameless])
+        XCTAssertEqual(actions, RowActionsState(open: [RowItems.openDetail()]))
         XCTAssertEqual(bindableConnections([RowItems.living, RowItems.nameless]).map(\.id), ["lr"])
         XCTAssertTrue(isBindable(.online(latencyMs: 4, controllers: 1)))
         XCTAssertTrue(isBindable(.unsteady(latencyMs: 40, controllers: 1)))
@@ -284,31 +262,27 @@ final class ControllersMappersTests: XCTestCase {
         XCTAssertFalse(isBindable(.needsPairing))
     }
 
-    /// With no PC paired, Find a PC leads to the Connections tab, as
-    /// Android's Find hosts does; the unbound on-screen controller has no
-    /// Open gamepad to offer beside it.
-    func testWithNoPairedPCTheRowFindsAPC() {
+    func testWithNoPairedPCTheMenuOffersOpenAndManageConnections() {
         let actions = controllerRowActions(ControllerFixture.pad(destination: nil), paired: [])
-        XCTAssertEqual(actions, RowActionsState(menu: [.item(RowItems.find)], leading: [], trailing: [RowItems.find]))
+        XCTAssertEqual(actions, RowActionsState(open: [RowItems.openDetail()], actions: [RowItems.find]))
         let onScreen = controllerRowActions(ControllerFixture.pad(name: "", link: .onScreen, battery: nil, destination: nil), paired: [])
         XCTAssertEqual(onScreen, actions)
     }
 
-    /// A pad whose PC is lost offers Reconnect ahead of Unbind, in the menu
-    /// and under the trailing swipe.
-    func testAPadWhosePCIsLostOffersReconnect() {
+    func testAPadWhosePCIsLostOffersReconnectInGroupTwoAndUnbindInGroupThree() {
         let lost = DestinationFact(id: "lr", name: "Living Room PC", health: .lost)
         let actions = controllerRowActions(ControllerFixture.pad(destination: lost), paired: [RowItems.living])
-        XCTAssertEqual(actions, RowActionsState(
-            menu: [.item(RowItems.reconnect), .item(RowItems.unbind)],
-            leading: [],
-            trailing: [RowItems.reconnect, RowItems.unbind]
-        ))
+        XCTAssertEqual(
+            actions,
+            RowActionsState(
+                open: [RowItems.openDetail()],
+                actions: [RowItems.reconnect],
+                destructive: [RowItems.unbind]
+            )
+        )
     }
 
-    /// The touchpad and the mouse the phone can lend a pad are in its menu,
-    /// each over the pad's own slot.
-    func testTheScreensThePhoneLendsAPadAreInItsMenu() {
+    func testTheScreensThePhoneLendsAPadAreInGroupTwo() {
         let lent = ControllerFact(
             id: "pad",
             name: "Xbox Wireless Controller",
@@ -318,8 +292,9 @@ final class ControllersMappersTests: XCTestCase {
             surfaces: [.touchpad, .mouse]
         )
         let actions = controllerRowActions(lent, paired: [RowItems.living])
-        XCTAssertEqual(actions.menu, [.item(RowItems.touchpad), .item(RowItems.mouse), .item(RowItems.unbind)])
-        XCTAssertEqual(actions.leading, [], "the swipes keep to Open gamepad and Unbind")
+        XCTAssertEqual(actions.open, [RowItems.openDetail()])
+        XCTAssertEqual(actions.actions, [RowItems.touchpad, RowItems.mouse])
+        XCTAssertEqual(actions.destructive, [RowItems.unbind])
     }
 
     func testAPadDishCannotReadOffersNothing() {
@@ -327,10 +302,20 @@ final class ControllersMappersTests: XCTestCase {
         XCTAssertEqual(actions, .none)
     }
 
-    func testTheRowsOfferThePagesPairedPCs() {
-        let state = controllersPageState(controllers: [ControllerFixture.pad(destination: nil)], paired: [RowItems.living])
-        let bindTo = RowMenuEntry.submenu(title: "Bind to", symbol: RowActionSymbol.bind, items: [RowItems.bind("lr", "Living Room PC")])
-        XCTAssertEqual(state.rows.first?.actions.menu, [bindTo])
+    func testControllerCardCarriesD71StreamingVsIdleUnbindControl() {
+        let streamingCard = controllerCardState(ControllerFixture.pad())
+        XCTAssertEqual(streamingCard.unbind?.isStreaming, true)
+        XCTAssertEqual(streamingCard.unbind?.confirmTitle, "Stop streaming and unbind?")
+
+        let lostCard = controllerCardState(
+            ControllerFixture.pad(destination: DestinationFact(id: "lr", name: "Living Room PC", health: .lost))
+        )
+        XCTAssertEqual(lostCard.unbind?.isStreaming, false)
+        XCTAssertEqual(lostCard.unbind?.previousConnectionId, "lr")
+        XCTAssertEqual(lostCard.unbind?.undoTitle, "Undo")
+
+        XCTAssertNil(controllerCardState(ControllerFixture.pad(destination: nil)).unbind)
+        XCTAssertNil(controllerCardState(ControllerFixture.pad(destination: nil, supported: false)).unbind)
     }
 
     // MARK: - Hints

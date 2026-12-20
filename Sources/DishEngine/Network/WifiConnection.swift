@@ -46,10 +46,19 @@ package final class WifiConnection: Identifiable, FeedbackRouteTarget {
     private(set) var slotTable = SatelliteSlotTable()
     /// True while the manager's per-slot PUT or DELETE is in flight.
     private(set) var isRegisteringController = false
+    /// Dedicated narrow 1 Hz RTT holder observed only by leaf latency readouts.
+    @ObservationIgnored package let telemetry = ConnectionTelemetry()
     /// The median heartbeat round trip halved, to 0.1 ms; nil until the first
-    /// paired ack of the session.
-    package private(set) var latencyOneWayMs: Double?
-    private(set) var latencySamples = 0
+    /// paired ack of the session. Reads narrow `telemetry` without coupling to
+    /// structural connection fields.
+    package var latencyOneWayMs: Double? {
+        telemetry.latencyOneWayMs
+    }
+
+    /// True once at least one heartbeat ack has paired this session; flips once
+    /// per session so reaching/notice observers never wake on steady-state RTT ticks.
+    package private(set) var hasReached = false
+    @ObservationIgnored private(set) var latencySamples = 0
     private(set) var connectionId: String?
     /// The live client, which every bound pad's route holds.
     package private(set) var client: SatelliteClient?
@@ -202,8 +211,11 @@ package final class WifiConnection: Identifiable, FeedbackRouteTarget {
         lastAppliedEpoch = epoch
         reconcileInFlight = false
         rekeyRequested = false
-        latencyOneWayMs = nil
+        telemetry.reset()
         latencySamples = 0
+        if hasReached {
+            hasReached = false
+        }
         installClientHandlers(client)
         client.startReceiveLoop()
         client.startHeartbeat()
@@ -280,16 +292,15 @@ package final class WifiConnection: Identifiable, FeedbackRouteTarget {
         }
     }
 
-    /// Written only when the displayed figure moved, so the tick does not
-    /// churn observers.
+    /// Written into the isolated telemetry holder only when the displayed figure
+    /// moved, so structural connection observers never churn on heartbeat ticks.
     private func publishLatency(_ live: SatelliteClient) {
         let snapshot = live.latencySnapshot()
         let rounded = snapshot.p50OneWayMs.map { ($0 * 10).rounded() / 10 }
-        if rounded != latencyOneWayMs {
-            latencyOneWayMs = rounded
-        }
-        if snapshot.samples != latencySamples {
-            latencySamples = snapshot.samples
+        telemetry.update(rounded)
+        latencySamples = snapshot.samples
+        if snapshot.samples > 0, !hasReached {
+            hasReached = true
         }
     }
 
@@ -347,7 +358,7 @@ package final class WifiConnection: Identifiable, FeedbackRouteTarget {
         aliveTask?.cancel()
         aliveTask = nil
         isRegisteringController = false
-        existing?.closeSocket()
+        existing?.closeSocketAsync()
         client = nil
         connectionId = nil
         lastHeartbeatAck = nil
@@ -359,8 +370,11 @@ package final class WifiConnection: Identifiable, FeedbackRouteTarget {
         pendingIndices = []
         slotTable.clearApplied()
         hooks = SessionHooks()
-        latencyOneWayMs = nil
+        telemetry.reset()
         latencySamples = 0
+        if hasReached {
+            hasReached = false
+        }
         state = endState
         if existing != nil {
             onClientChanged?()

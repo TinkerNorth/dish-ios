@@ -37,9 +37,24 @@ struct DishShortcuts: AppShortcutsProvider {
         )
         AppShortcut(
             intent: ConnectToPCIntent(),
-            phrases: ["Connect \(.applicationName) to a PC"],
+            phrases: [
+                "Connect \(.applicationName) to a PC",
+                "Connect \(.applicationName) to \(\.$pc)"
+            ],
             shortTitle: "Connect to a PC",
             systemImageName: "antenna.radiowaves.left.and.right"
+        )
+        AppShortcut(
+            intent: StopStreamingIntent(),
+            phrases: ["Stop streaming in \(.applicationName)"],
+            shortTitle: "Stop streaming",
+            systemImageName: "stop.circle"
+        )
+        AppShortcut(
+            intent: CheckStreamingStatusIntent(),
+            phrases: ["Check streaming status in \(.applicationName)"],
+            shortTitle: "Check streaming status",
+            systemImageName: "waveform.path.ecg"
         )
     }
 }

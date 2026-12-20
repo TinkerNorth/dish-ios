@@ -8,7 +8,7 @@ import Foundation
 /// One reading of the iPhone's own motion sensors in the device's frame:
 /// rotation in rad/s, gravity and the user's acceleration in g, as
 /// `CMDeviceMotion` reports them.
-package struct DeviceMotionReading: Equatable {
+package struct DeviceMotionReading: Equatable, Sendable {
     package let rotationRate: MotionAxes
     package let gravity: MotionAxes
     package let userAcceleration: MotionAxes
@@ -21,22 +21,31 @@ package struct DeviceMotionReading: Equatable {
 }
 
 /// The seam to the iPhone's motion sensors: whether it has them, and a
-/// stream of readings on the main actor while started. `DeviceMotionSensor`
-/// is the production one; a test hands the model its own.
+/// stream of readings delivered off `@MainActor` on a dedicated high-priority
+/// serial queue while started. `DeviceMotionSensor` is the production one; a
+/// test hands the model its own.
 @MainActor
 package protocol MotionSensor: AnyObject {
     var isAvailable: Bool { get }
-    func start(_ reading: @escaping @MainActor (DeviceMotionReading) -> Void)
+    func start(_ reading: @escaping @Sendable (DeviceMotionReading) -> Void)
     func stop()
 }
 
-/// The iPhone's device motion through CoreMotion, delivered on the main
-/// queue: the on-screen pad's one publishing thread.
+/// The iPhone's device motion through CoreMotion, delivered on a dedicated
+/// serial `.userInteractive` `OperationQueue` so 100 Hz motion conversion,
+/// ChaCha20-Poly1305 sealing, and `sendto` never run on `@MainActor`.
 @MainActor
 package final class DeviceMotionSensor: MotionSensor {
     /// The wire holds motion at 250 Hz; the phone reads at 100.
     private static let intervalSeconds: TimeInterval = 0.01
     private let manager = CMMotionManager()
+    private let queue: OperationQueue = {
+        let queue = OperationQueue()
+        queue.name = "com.tinkernorth.dish.motion"
+        queue.maxConcurrentOperationCount = 1
+        queue.qualityOfService = .userInteractive
+        return queue
+    }()
 
     package init() {}
 
@@ -44,17 +53,17 @@ package final class DeviceMotionSensor: MotionSensor {
         manager.isDeviceMotionAvailable
     }
 
-    package func start(_ reading: @escaping @MainActor (DeviceMotionReading) -> Void) {
+    package func start(_ reading: @escaping @Sendable (DeviceMotionReading) -> Void) {
         manager.deviceMotionUpdateInterval = Self.intervalSeconds
-        manager.startDeviceMotionUpdates(to: .main) { motion, _ in
+        manager.startDeviceMotionUpdates(to: queue) { motion, _ in
             guard let motion else { return }
-            let sample = deviceMotionReading(motion)
-            MainActor.assumeIsolated { reading(sample) }
+            reading(deviceMotionReading(motion))
         }
     }
 
     package func stop() {
         manager.stopDeviceMotionUpdates()
+        queue.cancelAllOperations()
     }
 }
 
@@ -67,7 +76,7 @@ private func deviceMotionReading(_ motion: CMDeviceMotion) -> DeviceMotionReadin
 }
 
 /// Which way the iPhone lies on its side, named by where its top points.
-package enum LandscapeSide: Equatable {
+package enum LandscapeSide: Equatable, Sendable {
     case topLeft
     case topRight
 }

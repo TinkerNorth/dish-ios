@@ -37,9 +37,9 @@ struct LedgerLift<Key: Hashable>: Equatable {
 /// The fingers on one control in the order they landed, each known to the
 /// host by its own key; every move returns the next ledger.
 struct FingerLedger<Key: Hashable>: Equatable {
-    let fingers: [Finger]
-    private let ids: [Key: Int]
-    private let issued: Int
+    private(set) var fingers: [Finger]
+    private var ids: [Key: Int]
+    private var issued: Int
 
     init() {
         self.init(fingers: [], ids: [:], issued: 0)
@@ -51,33 +51,61 @@ struct FingerLedger<Key: Hashable>: Equatable {
         self.issued = issued
     }
 
+    mutating func landInPlace(_ key: Key, at location: CGPoint, time: TimeInterval) {
+        guard ids[key] == nil else {
+            moveInPlace(key, to: location)
+            return
+        }
+        let id = issued
+        issued += 1
+        ids[key] = id
+        fingers.append(Finger(id: id, location: location, origin: location, landedAt: time))
+    }
+
+    mutating func moveInPlace(_ key: Key, to location: CGPoint) {
+        guard let id = ids[key], let index = fingers.firstIndex(where: { $0.id == id }) else { return }
+        let existing = fingers[index]
+        fingers[index] = Finger(id: id, location: location, origin: existing.origin, landedAt: existing.landedAt)
+    }
+
+    mutating func liftInPlace(_ key: Key, at location: CGPoint, time: TimeInterval) -> FingerLift? {
+        guard let id = ids.removeValue(forKey: key), let index = fingers.firstIndex(where: { $0.id == id }) else { return nil }
+        let finger = fingers.remove(at: index)
+        return FingerLift(origin: finger.origin, lifted: location, held: time - finger.landedAt)
+    }
+
+    mutating func cancelInPlace(_ key: Key) {
+        guard let id = ids.removeValue(forKey: key) else { return }
+        if let index = fingers.firstIndex(where: { $0.id == id }) {
+            fingers.remove(at: index)
+        }
+    }
+
     func landed(_ key: Key, at location: CGPoint, time: TimeInterval) -> FingerLedger {
-        guard ids[key] == nil else { return moved(key, to: location) }
-        let landed = fingers + [Finger(id: issued, location: location, origin: location, landedAt: time)]
-        let known = ids.merging([key: issued]) { _, new in new }
-        return FingerLedger(fingers: landed, ids: known, issued: issued + 1)
+        var next = self
+        next.landInPlace(key, at: location, time: time)
+        return next
     }
 
     func moved(_ key: Key, to location: CGPoint) -> FingerLedger {
-        guard let id = ids[key] else { return self }
-        let moved = fingers.map { $0.id == id ? Finger(id: id, location: location, origin: $0.origin, landedAt: $0.landedAt) : $0 }
-        return FingerLedger(fingers: moved, ids: ids, issued: issued)
+        var next = self
+        next.moveInPlace(key, to: location)
+        return next
     }
 
     /// The finger lifts at `location`; its lift says where it came from and
     /// how long it stayed.
     func lifted(_ key: Key, at location: CGPoint, time: TimeInterval) -> LedgerLift<Key> {
-        guard let finger = fingers.first(where: { $0.id == ids[key] }) else { return LedgerLift(ledger: self, lift: nil) }
-        let lift = FingerLift(origin: finger.origin, lifted: location, held: time - finger.landedAt)
-        return LedgerLift(ledger: cancelled(key), lift: lift)
+        var next = self
+        let lift = next.liftInPlace(key, at: location, time: time)
+        return LedgerLift(ledger: next, lift: lift)
     }
 
     /// A finger the system took back leaves without a lift.
     func cancelled(_ key: Key) -> FingerLedger {
-        guard let id = ids[key] else { return self }
-        let left = fingers.filter { $0.id != id }
-        let known = ids.filter { $0.key != key }
-        return FingerLedger(fingers: left, ids: known, issued: issued)
+        var next = self
+        next.cancelInPlace(key)
+        return next
     }
 }
 
@@ -124,16 +152,63 @@ struct SlotStep: Equatable {
 
 /// The touchpad's `slots` over the fingers on it: a finger keeps its slot
 /// while it is down, newcomers take the free slots in landing order.
+/// Uses linear scans over the tiny active finger list (<= 2 slots) to avoid
+/// per-frame `Set`, `Dictionary`, and intermediate filter-array allocations.
 func slotFingers(_ slotted: [SlotFinger], over fingers: [Finger], slots: Int) -> SlotStep {
-    let down = Set(fingers.map(\.id))
-    let kept = slotted.filter { down.contains($0.id) }
-    let freed = slotted.filter { !down.contains($0.id) }.map(\.slot)
-    let keptSlots = Dictionary(uniqueKeysWithValues: kept.map { ($0.id, $0.slot) })
-    let free = (0 ..< slots).filter { slot in !kept.contains { $0.slot == slot } }
-    let newcomers = fingers.filter { keptSlots[$0.id] == nil }.map(\.id)
-    let taken = keptSlots.merging(zip(newcomers, free)) { kept, _ in kept }
-    let next = fingers.compactMap { finger in taken[finger.id].map { SlotFinger(id: finger.id, slot: $0, location: finger.location) } }
-    return SlotStep(slotted: next, freed: freed, moved: next.filter { !kept.contains($0) })
+    var freed: [Int] = []
+    var usedMask: UInt64 = 0
+    for entry in slotted {
+        if fingers.contains(where: { $0.id == entry.id }) {
+            if entry.slot >= 0, entry.slot < 64 {
+                usedMask |= UInt64(1) << entry.slot
+            }
+        } else {
+            freed.append(entry.slot)
+        }
+    }
+    var next: [SlotFinger] = []
+    var moved: [SlotFinger] = []
+    let capacity = min(fingers.count, max(0, slots))
+    next.reserveCapacity(capacity)
+    moved.reserveCapacity(capacity)
+    var candidate = 0
+    for finger in fingers {
+        if let existing = slotted.first(where: { $0.id == finger.id }) {
+            let updated = SlotFinger(id: finger.id, slot: existing.slot, location: finger.location)
+            next.append(updated)
+            if updated != existing {
+                moved.append(updated)
+            }
+        } else {
+            while candidate < slots, isSlotTaken(candidate, usedMask: usedMask, slotted: slotted, next: next, fingers: fingers) {
+                candidate += 1
+            }
+            guard candidate < slots else { continue }
+            let assigned = candidate
+            candidate += 1
+            if assigned < 64 {
+                usedMask |= UInt64(1) << assigned
+            }
+            let added = SlotFinger(id: finger.id, slot: assigned, location: finger.location)
+            next.append(added)
+            moved.append(added)
+        }
+    }
+    return SlotStep(slotted: next, freed: freed, moved: moved)
+}
+
+private func isSlotTaken(
+    _ slot: Int,
+    usedMask: UInt64,
+    slotted: [SlotFinger],
+    next: [SlotFinger],
+    fingers: [Finger]
+) -> Bool {
+    if slot < 64 {
+        return (usedMask & (UInt64(1) << slot)) != 0
+    }
+    return next.contains { $0.slot == slot }
+        || slotted.contains { entry in entry.slot == slot && fingers.contains { $0.id == entry.id } }
 }
 
 extension View {
@@ -159,7 +234,7 @@ private struct FingerSurface<Hit: Shape>: UIViewRepresentable {
     }
 
     func updateUIView(_ view: FingerSurfaceView, context: Context) {
-        view.covers = { shape.path(in: $0).contains($1) }
+        view.setHitPath { shape.path(in: $0) }
         view.onChange = onChange
     }
 }
@@ -171,34 +246,59 @@ private struct FingerSurface<Hit: Shape>: UIViewRepresentable {
 private final class FingerSurfaceView: UIView {
     typealias Ledger = FingerLedger<ObjectIdentifier>
 
-    /// Whether a point of the bounds is on the control.
-    var covers: (CGRect, CGPoint) -> Bool = { _, _ in true }
     var onChange: @MainActor (FingerChange) -> Void = { _ in }
+    private var buildHitPath: ((CGRect) -> Path)?
+    private var cachedHitPath: Path?
+    private var cachedHitBounds: CGRect = .null
+    private var hitPathDirty = true
     private var ledger = Ledger()
+    private var orderedScratch: [UITouch] = []
+    private var liftsScratch: [FingerLift] = []
+
+    func setHitPath(_ builder: @escaping (CGRect) -> Path) {
+        buildHitPath = builder
+        hitPathDirty = true
+    }
 
     override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
-        covers(bounds, point)
+        guard let buildHitPath else { return true }
+        if hitPathDirty || cachedHitBounds != bounds {
+            cachedHitPath = buildHitPath(bounds)
+            cachedHitBounds = bounds
+            hitPathDirty = false
+        }
+        return cachedHitPath?.contains(point) ?? true
     }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
-        apply(touches) { $0.landed(ObjectIdentifier($1), at: $1.location(in: self), time: $1.timestamp) }
+        forEachInOrder(touches) { touch in
+            ledger.landInPlace(ObjectIdentifier(touch), at: touch.location(in: self), time: touch.timestamp)
+        }
+        report(lifts: [])
     }
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
-        apply(touches) { $0.moved(ObjectIdentifier($1), to: $1.location(in: self)) }
+        forEachInOrder(touches) { touch in
+            ledger.moveInPlace(ObjectIdentifier(touch), to: touch.location(in: self))
+        }
+        report(lifts: [])
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
-        let lifts = inOrder(touches).map { touch in
-            let lifted = ledger.lifted(ObjectIdentifier(touch), at: touch.location(in: self), time: touch.timestamp)
-            ledger = lifted.ledger
-            return lifted.lift
+        liftsScratch.removeAll(keepingCapacity: true)
+        forEachInOrder(touches) { touch in
+            if let lift = ledger.liftInPlace(ObjectIdentifier(touch), at: touch.location(in: self), time: touch.timestamp) {
+                liftsScratch.append(lift)
+            }
         }
-        report(lifts: lifts.compactMap(\.self))
+        report(lifts: liftsScratch)
     }
 
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
-        apply(touches) { $0.cancelled(ObjectIdentifier($1)) }
+        forEachInOrder(touches) { touch in
+            ledger.cancelInPlace(ObjectIdentifier(touch))
+        }
+        report(lifts: [])
     }
 
     override func willMove(toWindow newWindow: UIWindow?) {
@@ -208,13 +308,20 @@ private final class FingerSurfaceView: UIView {
         }
     }
 
-    private func apply(_ touches: Set<UITouch>, _ move: (Ledger, UITouch) -> Ledger) {
-        ledger = inOrder(touches).reduce(ledger, move)
-        report(lifts: [])
-    }
-
-    private func inOrder(_ touches: Set<UITouch>) -> [UITouch] {
-        touches.sorted { $0.timestamp < $1.timestamp }
+    private func forEachInOrder(_ touches: Set<UITouch>, _ body: (UITouch) -> Void) {
+        if touches.count <= 1 {
+            if let only = touches.first {
+                body(only)
+            }
+            return
+        }
+        orderedScratch.removeAll(keepingCapacity: true)
+        defer { orderedScratch.removeAll(keepingCapacity: true) }
+        orderedScratch.append(contentsOf: touches)
+        orderedScratch.sort { $0.timestamp < $1.timestamp }
+        for touch in orderedScratch {
+            body(touch)
+        }
     }
 
     private func report(lifts: [FingerLift]) {

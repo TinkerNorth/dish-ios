@@ -276,8 +276,10 @@ enum DishSize {
     /// Adaptive slot meter bar height and corner (`6 pt` height, `2 pt` corner).
     static let slotMeterHeight: CGFloat = 6
     static let slotMeterCorner: CGFloat = DishTokens.DishRadius.bar
-    /// Minimum column width for centered modal overlay cards (`360 pt`).
+    /// Minimum column width for iPad split lists and centered modal overlay cards (`360 pt`).
     static let iPadHomeColumn: CGFloat = 360
+    /// Maximum sidebar list column width on iPad `NavigationSplitView` (`440 pt`).
+    static let iPadSplitColumnMax: CGFloat = 440
     /// D-80 Law 1: content-space fluid card column floor (`328 pt`).
     static let cardMinWidth: CGFloat = DishTokens.DishLayout.cardMinWidth
     /// D-80 Law 5: single-column reading and form cap (`680 pt`).

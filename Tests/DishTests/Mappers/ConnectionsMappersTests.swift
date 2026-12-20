@@ -29,8 +29,12 @@ private enum ConnectionsFixture {
 /// The page drew an empty state where the test expected sections.
 private struct NotAList: Error {}
 
-/// The menu and swipe items the row tests expect.
+/// The D-49 3-group context menu items the tests expect.
 private enum ConnectionItems {
+    static func open(_ id: String) -> RowActionItem<ConnectionRowAction> {
+        RowActionItem(action: .open(id: id), title: "Open", symbol: RowActionSymbol.openDetail, destructive: false)
+    }
+
     static func pair(_ id: String) -> RowActionItem<ConnectionRowAction> {
         RowActionItem(action: .pair(serverId: id), title: "Pair", symbol: RowActionSymbol.pair, destructive: false)
     }
@@ -47,18 +51,17 @@ private enum ConnectionItems {
         RowActionItem(action: .disconnect(id: id), title: "Disconnect", symbol: RowActionSymbol.disconnect, destructive: false)
     }
 
-    static func forget(_ id: String) -> RowActionItem<ConnectionRowAction> {
-        RowActionItem(action: .forget(id: id), title: "Forget This PC", symbol: RowActionSymbol.forget, destructive: true)
+    static func openMouse(_ id: String) -> RowActionItem<ConnectionRowAction> {
+        RowActionItem(action: .openMouse(id: id), title: "Open mouse", symbol: DishSymbol.mouse, destructive: false)
     }
 
-    /// A paired PC's menu: its first action, Re-pair, then Forget This PC;
-    /// the first also under a leading swipe, Forget under a trailing one.
-    static func paired(_ first: RowActionItem<ConnectionRowAction>, _ id: String) -> RowActionsState<ConnectionRowAction> {
-        RowActionsState(
-            menu: [.item(first), .item(repair(id)), .item(forget(id))],
-            leading: [first],
-            trailing: [forget(id)]
-        )
+    static func forget(_ id: String) -> RowActionItem<ConnectionRowAction> {
+        RowActionItem(action: .forget(id: id), title: "Forget", symbol: RowActionSymbol.forget, destructive: true)
+    }
+
+    /// A paired PC's D-49 3-group menu: (1) Open, (2) state-available actions, (3) Forget.
+    static func paired(_ actions: [RowActionItem<ConnectionRowAction>], _ id: String) -> RowActionsState<ConnectionRowAction> {
+        RowActionsState(open: [open(id)], actions: actions, destructive: [forget(id)])
     }
 }
 
@@ -174,7 +177,7 @@ final class ConnectionsMappersTests: XCTestCase {
         )
         let list = try ConnectionsFixture.list(facts)
         XCTAssertNil(list.empty)
-        XCTAssertEqual(list.found, FoundSectionState(title: "Found on network", searching: "Searching…", rows: [], cards: []))
+        XCTAssertEqual(list.found, FoundSectionState(title: "Found on network", searching: "Searching…", cards: []))
     }
 
     func testPairedPCsAreWordedByTheirState() throws {
@@ -184,11 +187,11 @@ final class ConnectionsMappersTests: XCTestCase {
             ConnectionsFixture.pc("Attic PC", kind: .moonlight, state: .offline(lastSeen: nil))
         ]))
         XCTAssertEqual(list.paired?.title, "Paired")
-        XCTAssertEqual(list.paired?.rows.map(\.line), ["Online · 4 ms · 3 controllers", "Offline · seen yesterday", "Offline"])
-        XCTAssertEqual(list.paired?.rows.map(\.mark), [.dot(DishTheme.success), .dot(DishTheme.muted), .dot(DishTheme.muted)])
-        XCTAssertEqual(list.paired?.rows.map(\.lineColor), [DishTheme.muted, DishTheme.muted, DishTheme.muted])
+        XCTAssertEqual(list.paired?.cards.map(\.statusText), ["Online · 4 ms", "Offline · seen yesterday", "Offline"])
+        XCTAssertEqual(list.paired?.cards.map(\.mark), [.dot(DishTheme.success), .dot(DishTheme.muted), .dot(DishTheme.muted)])
+        XCTAssertEqual(list.paired?.cards.map(\.statusColor), [DishTheme.success, DishTheme.muted, DishTheme.muted])
         XCTAssertEqual(
-            list.paired?.rows.map(\.symbol),
+            list.paired?.cards.map(\.symbol),
             ["antenna.radiowaves.left.and.right", "antenna.radiowaves.left.and.right", "desktopcomputer"]
         )
         XCTAssertEqual(
@@ -196,7 +199,6 @@ final class ConnectionsMappersTests: XCTestCase {
             FoundSectionState(
                 title: "Found on network",
                 searching: nil,
-                rows: [],
                 cards: [],
                 idle: FoundIdleState(
                     message: "No new PCs found",
@@ -211,49 +213,42 @@ final class ConnectionsMappersTests: XCTestCase {
     func testAFoundPCThatNeedsPairingShowsItsAddressAndOffersPair() throws {
         let list = try ConnectionsFixture.list(FactsFixture.shell(found: [ConnectionsFixture.pc("Den PC", state: .needsPairing)]))
         let pair = ConnectionItems.pair("Den PC")
-        let row = ConnectionRowState(
-            id: "Den PC",
-            symbol: "antenna.radiowaves.left.and.right",
-            name: "Den PC",
-            line: "Needs pairing · 192.168.1.40",
-            lineColor: DishTheme.muted,
-            mark: .dot(DishTheme.warning),
-            button: ConnectionRowButton(title: "Pair", action: .pair(serverId: "Den PC")),
-            page: nil,
-            actions: RowActionsState(menu: [.item(pair)], leading: [pair], trailing: []),
-            forget: nil
-        )
+        let card = try XCTUnwrap(list.found?.cards.first)
         XCTAssertEqual(list.found?.title, "Found on network")
         XCTAssertNil(list.found?.searching)
-        XCTAssertEqual(list.found?.rows, [row])
-        XCTAssertEqual(list.found?.cards.map(\.id), ["Den PC"])
+        XCTAssertEqual(card.id, "Den PC")
+        XCTAssertEqual(card.symbol, "antenna.radiowaves.left.and.right")
+        XCTAssertEqual(card.name, "Den PC")
+        XCTAssertEqual(card.detail, "192.168.1.40")
+        XCTAssertEqual(card.mark, .dot(DishTheme.warning))
+        XCTAssertEqual(card.actionsBar.map(\.action), [.pair(serverId: "Den PC")])
+        XCTAssertEqual(card.menu, RowActionsState(actions: [pair]))
+        XCTAssertNil(card.page)
+        XCTAssertNil(card.forget)
     }
 
-    /// A PC typed by its address has no name until it is paired: its row is
+    /// A PC typed by its address has no name until it is paired: its card is
     /// titled by the address and offers Pair like any found PC.
     func testAFoundPCWithNoNameIsTitledByItsAddress() throws {
         let typed = ConnectionFact(id: "wifi:192.168.1.50:9876", name: "", address: "192.168.1.50", kind: .satellite, state: .needsPairing)
         let list = try ConnectionsFixture.list(FactsFixture.shell(found: [typed]))
-        let row = try XCTUnwrap(list.found?.rows.first)
-        XCTAssertEqual(row.name, "192.168.1.50")
-        XCTAssertEqual(row.button, ConnectionRowButton(title: "Pair", action: .pair(serverId: "wifi:192.168.1.50:9876")))
+        let card = try XCTUnwrap(list.found?.cards.first)
+        XCTAssertEqual(card.name, "192.168.1.50")
+        XCTAssertEqual(card.actionsBar.map(\.action), [.pair(serverId: "wifi:192.168.1.50:9876")])
     }
 
-    /// A paired row opens its PC's page; one that is offline offers Connect
-    /// and one whose key the PC revoked offers Pair.
+    /// A paired card opens its PC's page; one that is offline offers Connect
+    /// and one whose key the PC revoked offers Re-pair.
     func testPairedRowsOpenTheirPageAndOfferConnectOrPair() throws {
         let list = try ConnectionsFixture.list(FactsFixture.shell(paired: [
             ConnectionsFixture.pc("Living Room PC", state: .online(latencyMs: 4, controllers: 3)),
             ConnectionsFixture.pc("Office PC", state: .offline(lastSeen: nil)),
             ConnectionsFixture.pc("Den PC", state: .needsPairing)
         ]))
-        let rows = try XCTUnwrap(list.paired?.rows)
-        XCTAssertEqual(rows.map(\.page), [.pcDetail(id: "Living Room PC"), .pcDetail(id: "Office PC"), .pcDetail(id: "Den PC")])
-        XCTAssertEqual(rows.map(\.button), [
-            nil,
-            ConnectionRowButton(title: "Connect", action: .connect(id: "Office PC")),
-            ConnectionRowButton(title: "Pair", action: .pair(serverId: "Den PC"))
-        ])
+        let cards = try XCTUnwrap(list.paired?.cards)
+        XCTAssertEqual(cards.map(\.page), [.pcDetail(id: "Living Room PC"), .pcDetail(id: "Office PC"), .pcDetail(id: "Den PC")])
+        XCTAssertEqual(cards[1].actionsBar.map(\.action), [.connect(id: "Office PC")])
+        XCTAssertEqual(cards[2].actionsBar.map(\.action), [.pair(serverId: "Den PC")])
     }
 
     /// A satellite that never advertised a name is known by its address.
@@ -287,12 +282,12 @@ final class ConnectionsMappersTests: XCTestCase {
             symbol: "xmark",
             destructive: false
         )
-        XCTAssertEqual(row.actions, ConnectionItems.paired(cancel, "Office PC"))
+        XCTAssertEqual(row.actions, ConnectionItems.paired([cancel], "Office PC"))
     }
 
     /// A PC that stopped responding says so with its pads in the error
-    /// colour and offers Reconnect, on the row and under the leading swipe.
-    func testAPCThatStoppedRespondingOffersReconnect() {
+    /// colour and offers Reconnect and Disconnect in Group 2 (`D-49`).
+    func testAPCThatStoppedRespondingOffersReconnectAndDisconnect() {
         let row = connectionRow(
             ConnectionsFixture.pc("Living Room PC", state: .unsteady(latencyMs: 40, controllers: 2)),
             now: FactsFixture.now,
@@ -307,7 +302,10 @@ final class ConnectionsMappersTests: XCTestCase {
             symbol: RowActionSymbol.connect,
             destructive: false
         )
-        XCTAssertEqual(row.actions, ConnectionItems.paired(reconnect, "Living Room PC"))
+        XCTAssertEqual(
+            row.actions,
+            ConnectionItems.paired([reconnect, ConnectionItems.disconnect("Living Room PC")], "Living Room PC")
+        )
     }
 
     /// The person's last attempt that failed is worded on the row in the
@@ -344,34 +342,50 @@ final class ConnectionsMappersTests: XCTestCase {
     func testATypedPCBeingReachedForSpinsAmongTheFound() throws {
         let typed = ConnectionFact(id: "wifi:192.168.1.50:9876", name: "", address: "192.168.1.50", kind: .satellite, state: .connecting)
         let list = try ConnectionsFixture.list(FactsFixture.shell(found: [typed]))
-        let row = try XCTUnwrap(list.found?.rows.first)
-        XCTAssertEqual(row.line, "Connecting…")
-        XCTAssertEqual(row.mark, .busy)
-        XCTAssertNil(row.button)
+        let card = try XCTUnwrap(list.found?.cards.first)
+        XCTAssertEqual(card.statusText, "Connecting…")
+        XCTAssertEqual(card.mark, .busy)
     }
+}
 
-    // MARK: - The long-press menu and the swipes
+/// D-49 3-group context menu and Forget confirmation dialog tests for PC cards.
+final class ConnectionsContextMenuMappersTests: XCTestCase {
 
-    func testAnOnlinePairedRowOffersDisconnectRepairAndForget() {
+    func testAnOnlinePairedRowOffersOpenDisconnectAndForgetWithoutAlwaysShownRepair() {
         let row = connectionRow(
             ConnectionsFixture.pc("Living Room PC", state: .online(latencyMs: 4, controllers: 1)),
             now: FactsFixture.now,
             paired: true
         )
-        XCTAssertEqual(row.actions, ConnectionItems.paired(ConnectionItems.disconnect("Living Room PC"), "Living Room PC"))
+        XCTAssertEqual(row.actions, ConnectionItems.paired([ConnectionItems.disconnect("Living Room PC")], "Living Room PC"))
     }
 
-    func testARestingPairedRowOffersConnectFirst() {
+    func testAnOnlineSatelliteV5WithMouseControlOffersOpenMouseInGroupTwo() {
+        let v5Ready = ConnectionFact(
+            id: "lr",
+            name: "Living Room PC",
+            address: "192.168.1.40",
+            kind: .satellite,
+            state: .online(latencyMs: 3, controllers: 0),
+            protocolVersion: 5,
+            mouseControlGranted: true
+        )
+        let row = connectionRow(v5Ready, now: FactsFixture.now, paired: true)
+        XCTAssertEqual(
+            row.actions,
+            ConnectionItems.paired([ConnectionItems.openMouse("lr"), ConnectionItems.disconnect("lr")], "lr")
+        )
+    }
+
+    func testARestingPairedRowOffersOpenConnectAndForget() {
         let row = connectionRow(ConnectionsFixture.pc("Office PC", state: .offline(lastSeen: nil)), now: FactsFixture.now, paired: true)
-        XCTAssertEqual(row.actions, ConnectionItems.paired(ConnectionItems.connect("Office PC"), "Office PC"))
+        XCTAssertEqual(row.actions, ConnectionItems.paired([ConnectionItems.connect("Office PC")], "Office PC"))
     }
 
-    /// A paired PC that revoked its key offers Re-pair, as its page does.
-    func testARevokedPairedRowOffersRepairAndForget() {
+    /// A paired PC that revoked its key offers Re-pair in Group 2.
+    func testARevokedPairedRowOffersOpenRepairAndForget() {
         let row = connectionRow(ConnectionsFixture.pc("Den PC", state: .needsPairing), now: FactsFixture.now, paired: true)
-        let repair = ConnectionItems.repair("Den PC")
-        let forget = ConnectionItems.forget("Den PC")
-        XCTAssertEqual(row.actions, RowActionsState(menu: [.item(repair), .item(forget)], leading: [repair], trailing: [forget]))
+        XCTAssertEqual(row.actions, ConnectionItems.paired([ConnectionItems.repair("Den PC")], "Den PC"))
     }
 
     /// Forget This PC asks first, in the words of the PC's page: what goes,

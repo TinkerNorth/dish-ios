@@ -10,10 +10,16 @@ import SwiftUI
 struct AddByAddressSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(NavigationStore.self) private var navigation
-    @State private var transport: CustomConnectionTransport = .satellite
-    @State private var draft = ""
-    @State private var udpPortDraft = ""
+    @State private var transport: CustomConnectionTransport
+    @State private var draft: String
+    @State private var udpPortDraft: String
     @State private var rejected = false
+
+    init(prefill: CustomConnectionPrefill = CustomConnectionPrefill()) {
+        _transport = State(initialValue: prefill.transport)
+        _draft = State(initialValue: prefill.address)
+        _udpPortDraft = State(initialValue: prefill.udpPort)
+    }
 
     var body: some View {
         let state = addByAddressSheetState(
@@ -139,6 +145,7 @@ struct AddByAddressSheetBody: View {
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
                     Button(state.cancel, action: cancel)
+                        .keyboardShortcut(.cancelAction)
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(action: connect) {

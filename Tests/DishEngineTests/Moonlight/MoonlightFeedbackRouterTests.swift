@@ -145,4 +145,31 @@ final class MoonlightFeedbackRouterTests: XCTestCase {
         settle()
         XCTAssertEqual(rumbles.count, 2)
     }
+
+    func testTeardownAndReleaseResetStaleRumbleMixes() {
+        conn.receive(.rumbleTriggers(controller: 0, left: 4000, right: 2000))
+        settle()
+        XCTAssertEqual(rumbles.last, .rumble("ds", strong: 4000, weak: 2000, durationMs: 1500))
+
+        conn.teardown()
+        conn.receive(.rumble(controller: 0, low: 500, high: 0))
+        settle()
+        XCTAssertEqual(
+            rumbles.last,
+            .rumble("ds", strong: 500, weak: 0, durationMs: 1500),
+            "teardown must clear stale trigger rumble mix from the prior session"
+        )
+
+        conn.receive(.rumbleTriggers(controller: 0, left: 6000, right: 3000))
+        settle()
+        _ = conn.releasePad("ds")
+        _ = conn.acquirePad("ds", as: playStation)
+        conn.receive(.rumble(controller: 0, low: 100, high: 200))
+        settle()
+        XCTAssertEqual(
+            rumbles.last,
+            .rumble("ds", strong: 100, weak: 200, durationMs: 1500),
+            "releasing and re-acquiring a slot must not inherit stale trigger rumble"
+        )
+    }
 }

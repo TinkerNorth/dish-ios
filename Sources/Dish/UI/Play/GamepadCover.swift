@@ -9,10 +9,11 @@ import SwiftUI
 /// zero-overflow scaling across landscape and upright viewports, independent
 /// L3/R3 click-stick arrangement, mirrored shoulder/trigger offsets, and
 /// `Fingers.swift` multi-touch input.
-struct GamepadCover: View {
+struct GamepadCover<LivePill: View>: View {
     let state: PlayCoverState
     let actions: PlayActions
     var openArrange: @MainActor () -> Void = {}
+    @ViewBuilder let livePill: (CGFloat) -> LivePill
 
     private var labels: GamepadCoverState {
         state.gamepad
@@ -43,20 +44,28 @@ struct GamepadCover: View {
                 .padding(.top, metrics.shoulderHeight + metrics.rowGap)
                 .modifier(ClusterTransform(layout: arrangement.layout(for: .triggers)))
             VStack(spacing: metrics.rowGap) {
-                PlayTopBar(state: state, actions: actions, buttonSize: metrics.roundButton, spacing: metrics.clusterGap) {
-                    ShoulderButton(title: labels.leftShoulder, width: metrics.shoulderWidth, height: metrics.shoulderHeight) {
-                        hold(.leftShoulder, $0)
-                    }
-                    .modifier(ClusterTransform(layout: arrangement.layout(for: .shoulders)))
-                } trailing: {
-                    HStack(spacing: metrics.clusterGap) {
-                        arrangeButton
-                        ShoulderButton(title: labels.rightShoulder, width: metrics.shoulderWidth, height: metrics.shoulderHeight) {
-                            hold(.rightShoulder, $0)
+                PlayTopBar(
+                    state: state,
+                    actions: actions,
+                    buttonSize: metrics.roundButton,
+                    spacing: metrics.clusterGap,
+                    pill: { livePill(metrics.roundButton) },
+                    leading: {
+                        ShoulderButton(title: labels.leftShoulder, width: metrics.shoulderWidth, height: metrics.shoulderHeight) {
+                            hold(.leftShoulder, $0)
                         }
-                        .modifier(ClusterTransform(layout: arrangement.layout(for: .shoulders), mirrorX: true))
+                        .modifier(ClusterTransform(layout: arrangement.layout(for: .shoulders)))
+                    },
+                    trailing: {
+                        HStack(spacing: metrics.clusterGap) {
+                            arrangeButton
+                            ShoulderButton(title: labels.rightShoulder, width: metrics.shoulderWidth, height: metrics.shoulderHeight) {
+                                hold(.rightShoulder, $0)
+                            }
+                            .modifier(ClusterTransform(layout: arrangement.layout(for: .shoulders), mirrorX: true))
+                        }
                     }
-                }
+                )
                 HStack(alignment: .top, spacing: 0) {
                     leftHand
                     Spacer(minLength: metrics.columnGap)
@@ -77,11 +86,15 @@ struct GamepadCover: View {
 
     private var uprightBody: some View {
         VStack(spacing: metrics.rowGap) {
-            PlayTopBar(state: state, actions: actions, buttonSize: metrics.roundButton, spacing: metrics.clusterGap) {
-                EmptyView()
-            } trailing: {
-                arrangeButton
-            }
+            PlayTopBar(
+                state: state,
+                actions: actions,
+                buttonSize: metrics.roundButton,
+                spacing: metrics.clusterGap,
+                pill: { livePill(metrics.roundButton) },
+                leading: { EmptyView() },
+                trailing: { arrangeButton }
+            )
             uprightShoulderRow
             uprightTrackpadRow
             Spacer(minLength: 0)
@@ -332,14 +345,36 @@ private struct FaceDiamond: View {
     }
 }
 
+extension GamepadCover where LivePill == StaticPlayPill {
+    init(state: PlayCoverState, actions: PlayActions, openArrange: @escaping @MainActor () -> Void = {}) {
+        self.init(state: state, actions: actions, openArrange: openArrange) { buttonSize in
+            StaticPlayPill(pill: state.pill, buttonSize: buttonSize)
+        }
+    }
+}
+
+/// Static fallback pill renderer for previews and tests.
+struct StaticPlayPill: View {
+    let pill: PlayPillState?
+    let buttonSize: CGFloat
+
+    var body: some View {
+        if let pill {
+            PlayPill(state: pill, symbol: satelliteSymbol, height: buttonSize)
+                .layoutPriority(-1)
+        }
+    }
+}
+
 /// Along the top of every play screen: what sits at its edges, the way out
 /// and the truncatable PC pill (without `.fixedSize()`, so narrow 320 pt Split
 /// View and 375 pt portrait never clip Back or Arrange).
-struct PlayTopBar<Leading: View, Trailing: View>: View {
+struct PlayTopBar<Pill: View, Leading: View, Trailing: View>: View {
     let state: PlayCoverState
     let actions: PlayActions
     var buttonSize: CGFloat = DishSize.padRound
     var spacing: CGFloat = DishSpace.s4
+    @ViewBuilder let pill: () -> Pill
     @ViewBuilder let leading: () -> Leading
     @ViewBuilder let trailing: () -> Trailing
 
@@ -348,10 +383,7 @@ struct PlayTopBar<Leading: View, Trailing: View>: View {
             leading()
             Spacer(minLength: DishSpace.s2)
             PlayBackButton(title: state.back, size: buttonSize, action: actions.stop)
-            if let pill = state.pill {
-                PlayPill(state: pill, symbol: satelliteSymbol, height: buttonSize)
-                    .layoutPriority(-1)
-            }
+            pill()
             Spacer(minLength: DishSpace.s2)
             trailing()
         }

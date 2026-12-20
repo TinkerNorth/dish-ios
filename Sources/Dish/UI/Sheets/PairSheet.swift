@@ -28,19 +28,28 @@ struct PairSheet: View {
     @State private var typed = ""
 
     var body: some View {
+        let state = pairSheetState(
+            pairing: model.openPairing,
+            moonlightPairing: model.openMoonlightPairing,
+            serverId: serverId,
+            deviceName: model.preferencesFacts.deviceName,
+            typed: typed
+        )
+        let feedback = pairSheetFeedback(
+            state,
+            pairing: model.openPairing,
+            serverId: serverId,
+            paired: model.pairedConnectionsWithoutLatency
+        )
         PairSheetBody(
-            state: pairSheetState(
-                pairing: model.openPairing,
-                moonlightPairing: model.openMoonlightPairing,
-                serverId: serverId,
-                deviceName: model.preferencesFacts.deviceName,
-                typed: typed
-            ),
+            state: state,
             sideBySide: pairUsesSideBySide(window),
             autoFocusPin: pairAutoFocusesPin(window),
             typed: $typed,
             actions: PairActions(submit: submit, tryAgain: tryAgain, rename: rename, cancel: cancel)
         )
+        .sensoryFeedback(.error, trigger: feedback.errorKey) { _, error in error != nil }
+        .sensoryFeedback(.success, trigger: feedback.paired) { _, paired in paired }
     }
 
     private func submit(_ pin: String) {
@@ -85,6 +94,7 @@ struct PairSheetBody: View {
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) {
                         Button(card.cancel, systemImage: DishSymbol.close, action: actions.cancel)
+                            .keyboardShortcut(.cancelAction)
                     }
                 }
             case let .moonlight(moonlight):
@@ -95,6 +105,7 @@ struct PairSheetBody: View {
                     .toolbar {
                         ToolbarItem(placement: .topBarLeading) {
                             Button(moonlight.cancel, systemImage: DishSymbol.close, action: actions.cancel)
+                                .keyboardShortcut(.cancelAction)
                         }
                     }
             case .ended:
@@ -182,6 +193,7 @@ private struct PairCard: View {
         .onAppear(perform: applyInitialFocus)
         .onChange(of: typed) { _, raw in typedChanged(raw) }
         .onChange(of: state.pinError) { _, error in rejected(error) }
+        .sensoryFeedback(.impact(weight: .light), trigger: typed.count) { oldCount, newCount in newCount > oldCount }
     }
 
     @ViewBuilder private var contentLayout: some View {

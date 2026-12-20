@@ -9,9 +9,10 @@ import SwiftUI
 /// ErrorBanner on MSG_POINTER_REFUSED 0x0017): proportional side-by-side column
 /// in landscape, or stacked buttons beneath `MovePad` on portrait and narrow
 /// Split View (`width < height || width < 480`, D-80).
-struct MouseCover: View {
+struct MouseCover<LivePill: View>: View {
     let state: PlayCoverState
     let actions: PlayActions
+    @ViewBuilder let livePill: (CGFloat) -> LivePill
 
     private var words: MouseCoverState {
         state.mouse
@@ -19,11 +20,14 @@ struct MouseCover: View {
 
     var body: some View {
         VStack(spacing: DishSpace.s6) {
-            PlayTopBar(state: state, actions: actions, buttonSize: state.pad.metrics.roundButton) {
-                PlayEyebrow(symbol: words.symbol, title: words.eyebrow)
-            } trailing: {
-                EmptyView()
-            }
+            PlayTopBar(
+                state: state,
+                actions: actions,
+                buttonSize: state.pad.metrics.roundButton,
+                pill: { livePill(state.pad.metrics.roundButton) },
+                leading: { PlayEyebrow(symbol: words.symbol, title: words.eyebrow) },
+                trailing: { EmptyView() }
+            )
             if let refusedTitle = words.pointerRefusedTitle {
                 ErrorBanner(tone: .warning, title: refusedTitle, detail: words.pointerRefusedDetail)
             }
@@ -73,6 +77,14 @@ struct MouseCover: View {
 
     private var movePad: some View {
         MovePad(hint: words.hint) { actions.touch(fingerMove(0, $0)) }
+    }
+}
+
+extension MouseCover where LivePill == StaticPlayPill {
+    init(state: PlayCoverState, actions: PlayActions) {
+        self.init(state: state, actions: actions) { buttonSize in
+            StaticPlayPill(pill: state.pill, buttonSize: buttonSize)
+        }
     }
 }
 

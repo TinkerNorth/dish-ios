@@ -245,4 +245,30 @@ final class PairingMappersTests: XCTestCase {
         XCTAssertEqual(failedCard.retry, "Try again")
         XCTAssertNotNil(failedCard.errorTitle)
     }
+
+    func testPairSheetFeedbackTracksRefusalsAndPairingSuccess() {
+        let open = OpenPairing(server: PairFixture.den, attempt: PairFixture.attempt(rejection: .wrongPin, rejections: 1))
+        let rejectedState = pairSheetState(pairing: open, serverId: PairFixture.den.id, deviceName: "", typed: "")
+        let rejectedFeedback = pairSheetFeedback(rejectedState, pairing: open, serverId: PairFixture.den.id, paired: [])
+        XCTAssertNotNil(rejectedFeedback.errorKey)
+        XCTAssertFalse(rejectedFeedback.paired)
+
+        let approved = OpenPairing(server: PairFixture.den, attempt: PairFixture.attempt(phase: .approved))
+        let approvedState = pairSheetState(pairing: approved, serverId: PairFixture.den.id, deviceName: "", typed: "")
+        let approvedFeedback = pairSheetFeedback(approvedState, pairing: approved, serverId: PairFixture.den.id, paired: [])
+        XCTAssertNil(approvedFeedback.errorKey)
+        XCTAssertTrue(approvedFeedback.paired)
+
+        let pairedHost = ConnectionFact(
+            id: PairFixture.den.id,
+            name: "Den PC",
+            address: "192.168.1.40",
+            kind: .satellite,
+            state: .online(latencyMs: 3, controllers: 0)
+        )
+        let endedSuccess = pairSheetFeedback(.ended, pairing: nil, serverId: PairFixture.den.id, paired: [pairedHost])
+        XCTAssertTrue(endedSuccess.paired)
+        let endedCancelled = pairSheetFeedback(.ended, pairing: nil, serverId: PairFixture.den.id, paired: [])
+        XCTAssertFalse(endedCancelled.paired)
+    }
 }

@@ -61,6 +61,8 @@ struct ControllerCardState: Equatable, Identifiable {
     let configure: ControllerCardConfigure?
     let page: Page?
     let actions: RowActionsState<ControllerAction>
+    /// D-71 streaming confirmation vs idle Undo toast state for card-menu Unbind.
+    let unbind: UnbindControlState?
 
     /// True when the action bar renders at least one control (collapses on C15).
     var hasActionBar: Bool {
@@ -110,7 +112,8 @@ func controllerCardState(
         primaryAction: controllerPrimaryAction(controller, paired: paired, words: words),
         configure: controllerConfigureButton(controller, paired: paired, words: words),
         page: controller.supported ? .controller(id: controller.id) : nil,
-        actions: actions
+        actions: actions,
+        unbind: controller.supported ? controllerUnbindControl(controller, words: words) : nil
     )
 }
 

@@ -248,6 +248,73 @@ struct PadDragSession: Equatable {
     let baselineOffsetY: Double
 }
 
+/// Local in-flight drag/slider draft for `PadArrangeView` so 120 Hz gesture
+/// updates stay purely in local `@State` and only persist to `PadArrangeStore`
+/// (`JSONEncoder` + `UserDefaults`) when the drag or slider finishes.
+struct PadArrangeDraft: Equatable {
+    private(set) var session: PadDragSession?
+    private(set) var cluster: PadCluster?
+    private(set) var layout: PadClusterLayout?
+
+    func displayedLayout(for target: PadCluster, committed: PadClusterLayout) -> PadClusterLayout {
+        guard cluster == target, let layout else { return committed }
+        return layout
+    }
+
+    /// Applies one finger change during a cluster drag; returns a layout to
+    /// persist only once the finger lifts with a changed offset.
+    mutating func handleDrag(
+        cluster target: PadCluster,
+        lead: Finger?,
+        committed: PadClusterLayout
+    ) -> (cluster: PadCluster, layout: PadClusterLayout)? {
+        guard let finger = lead else {
+            guard session?.cluster == target else { return nil }
+            session = nil
+            return commit()
+        }
+        let current = displayedLayout(for: target, committed: committed)
+        let active: PadDragSession = if let existing = session, existing.cluster == target, existing.fingerId == finger.id {
+            existing
+        } else {
+            PadDragSession(
+                cluster: target,
+                fingerId: finger.id,
+                baselineOffsetX: current.offsetX,
+                baselineOffsetY: current.offsetY
+            )
+        }
+        session = active
+        let next = arrangedDragOffset(
+            baselineX: active.baselineOffsetX,
+            baselineY: active.baselineOffsetY,
+            deltaX: Double(finger.location.x - finger.origin.x),
+            deltaY: Double(finger.location.y - finger.origin.y)
+        )
+        cluster = target
+        layout = PadClusterLayout(offsetX: next.x, offsetY: next.y, scale: current.scale, visible: current.visible)
+        return nil
+    }
+
+    mutating func updateScale(cluster target: PadCluster, scale: Double, committed: PadClusterLayout) {
+        let current = displayedLayout(for: target, committed: committed)
+        cluster = target
+        layout = PadClusterLayout(offsetX: current.offsetX, offsetY: current.offsetY, scale: scale, visible: current.visible)
+    }
+
+    mutating func commit() -> (cluster: PadCluster, layout: PadClusterLayout)? {
+        defer { clear() }
+        guard let cluster, let layout else { return nil }
+        return (cluster, layout)
+    }
+
+    mutating func clear() {
+        session = nil
+        cluster = nil
+        layout = nil
+    }
+}
+
 /// Computes the clamped canvas position and live visual drag offset for a chip
 /// in `PadArrangeView`, anchoring the `.onFingers` surface at the touch-began
 /// baseline while dragging so touch deltas never oscillate or compound.

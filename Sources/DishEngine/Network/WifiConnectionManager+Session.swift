@@ -236,13 +236,17 @@ extension WifiConnectionManager {
         // echoes 1 whatever was asked, and the 0x000C shape follows the echo.
         let negotiated = settleAccepted(echoedVersion: response.protocolVersion)
         let client = SatelliteClient()
-        let aimed = client.setConnectionParams(
+        let aimed = await client.setConnectionParamsAsync(
             host: server.ip,
             udpPort: udpPort,
             token: material.token,
             sessionKey: material.key,
             protocolVersion: negotiated.settledVersion
         )
+        guard !Task.isCancelled else {
+            client.closeSocketAsync()
+            return
+        }
         guard aimed else {
             conn.markDisconnected()
             emitFailure(id, intent, .sessionLinkFailed)
@@ -405,7 +409,7 @@ extension WifiConnectionManager {
             handleTerminalAuth(id, loud: false)
             return
         }
-        applyRekey(resp, conn: conn, client: client, server: server, pairingKey: pairingKey)
+        await applyRekey(resp, conn: conn, client: client, server: server, pairingKey: pairingKey)
     }
 
     /// A death and reconnect during the PUT's flight replaced the session;
@@ -416,16 +420,16 @@ extension WifiConnectionManager {
         client: SatelliteClient,
         server: DiscoveredServer,
         pairingKey: Data
-    ) {
-        let sameSession = conn.hasLiveSession && conn.client === client
-        guard sameSession,
-              case let .granted(grant) = Self.classifyOpen(resp),
+    ) async {
+        guard case let .granted(grant) = Self.classifyOpen(resp),
               let material = Self.sessionMaterial(tokenHex: grant.tokenHex, saltHex: grant.saltHex, pairingKey: pairingKey),
-              let udpPort = UInt16(exactly: server.udpPort) else { return }
+              let udpPort = UInt16(exactly: server.udpPort),
+              let target = await SendTarget.resolveAsync(host: server.ip, udpPort: udpPort) else { return }
+        let sameSession = conn.hasLiveSession && conn.client === client
+        guard sameSession else { return }
         let negotiated = settleAccepted(echoedVersion: resp.protocolVersion)
         client.setConnectionParams(
-            host: server.ip,
-            udpPort: udpPort,
+            target: target,
             token: material.token,
             sessionKey: material.key,
             protocolVersion: negotiated.settledVersion

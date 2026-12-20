@@ -165,6 +165,7 @@ package extension AppModel {
         playTarget = onScreenSlotId
         cancelPlayGrace()
         pushSlotFlags()
+        syncOnScreenBattery()
         syncContinuousDiscovery()
     }
 
@@ -351,7 +352,20 @@ package extension AppModel {
         syncPlayMotion()
         pushSlotFlags()
         evaluatePlayLinkGuard()
+        syncOnScreenBattery()
         syncContinuousDiscovery()
+    }
+
+    /// Gates the 1 Hz on-screen `DeviceBatteryCadence` timer to active play
+    /// screens or a live bound PC so an idle app triggers zero 1 Hz wakeups.
+    internal func syncOnScreenBattery() {
+        let boundLive = network.hub.bindings[onScreenSlotId].flatMap { network.hub.summary($0)?.live } == .connected
+        let playing = playSource.state != nil
+        if boundLive || playing {
+            onScreenBattery.start(onScreenSlotId)
+        } else {
+            onScreenBattery.stop(onScreenSlotId)
+        }
     }
 
     /// The phone's motion runs while the gamepad is on screen, its Motion

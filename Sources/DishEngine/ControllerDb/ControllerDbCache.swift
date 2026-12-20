@@ -55,13 +55,28 @@ package final class ControllerDbCache: Repository, Sendable {
 
     // MARK: - The set
 
+    /// Reads only the small cached `manifest.json` so callers can compare
+    /// versions before touching or hashing the ~370 KB `controllers.json`.
+    package func cachedManifest() -> ControllerDbManifest? {
+        guard let body = get(ControllerDbFiles.manifest),
+              case let .success(manifest) = decodeControllerDbManifest(body) else { return nil }
+        return manifest
+    }
+
     /// The manifest the cache holds and every file it names, by its path;
     /// empty with no manifest.
-    package func files() -> [String: Data] {
+    package func files(locales: Set<String>? = nil) -> [String: Data] {
         guard let body = get(ControllerDbFiles.manifest) else { return [:] }
         guard case let .success(manifest) = decodeControllerDbManifest(body) else { return [ControllerDbFiles.manifest: body] }
         var files = [ControllerDbFiles.manifest: body]
+        let wanted = locales?.union([ControllerStrings.fallbackLocale])
         for path in manifest.files.keys {
+            if let wanted, path != ControllerDbFiles.controllers {
+                let locale = localeName(forStringsPath: path)
+                if let locale, !wanted.contains(locale) {
+                    continue
+                }
+            }
             files[path] = get(path)
         }
         return files
@@ -69,11 +84,11 @@ package final class ControllerDbCache: Repository, Sendable {
 
     /// The cached set, verified against the manifest stored with it; nil for
     /// none, and for a folder whose files no longer match it.
-    package func load() -> ControllerDbSet? {
-        let files = files()
+    package func load(locales: Set<String>? = nil) -> ControllerDbSet? {
+        let files = files(locales: locales)
         guard let body = files[ControllerDbFiles.manifest],
               case let .success(manifest) = decodeControllerDbManifest(body) else { return nil }
-        return verifiedControllerDbSet(manifest: manifest, files: files)
+        return verifiedControllerDbSet(manifest: manifest, files: files, locales: locales)
     }
 
     /// The whole set replaced at once: written into a sibling folder, then
@@ -138,4 +153,12 @@ package final class ControllerDbCache: Repository, Sendable {
 /// The manifest, which the cache keeps beside the files, or a database path.
 private func isCachePath(_ path: String) -> Bool {
     path == ControllerDbFiles.manifest || isControllerDbPath(path)
+}
+
+/// Extracts `<locale>` from `"strings/<locale>.json"`, nil for other paths.
+private func localeName(forStringsPath path: String) -> String? {
+    let prefix = "strings/"
+    let suffix = ".json"
+    guard path.hasPrefix(prefix), path.hasSuffix(suffix) else { return nil }
+    return String(path.dropFirst(prefix.count).dropLast(suffix.count))
 }

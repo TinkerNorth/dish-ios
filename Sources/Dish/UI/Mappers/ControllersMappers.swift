@@ -12,15 +12,20 @@ enum DestinationLine: Equatable {
     case note(String)
 }
 
-/// What a controller offers: its row's long-press menu and swipes, and its
-/// page's strip under the card and Unbind at the foot.
-enum ControllerAction: Hashable {
+/// What a controller offers: its card's D-49 context menu, its action bar,
+/// and its page's Unbind at the foot.
+enum ControllerAction: Hashable, Sendable {
+    /// Opens the controller's unified detail & binding page.
+    case open(slotId: String)
     /// The on-screen controller's gamepad.
     case openGamepad
     /// The touchpad or the mouse screen the phone lends the pad, over its slot.
     case openSurface(slotId: String, screen: PlayScreen)
     case bind(slotId: String, connectionId: String)
+    /// Immediate/confirmed unbind (streaming confirmation confirmed on card or page).
     case unbind(slotId: String)
+    /// D-71 idle unbind with Undo toast.
+    case unbindIdle(slotId: String, control: UnbindControlState)
     /// Reach for the PC the pad is bound to, which was lost.
     case reconnect(connectionId: String)
     /// Nothing paired to bind to: the Connections tab.
@@ -40,10 +45,9 @@ struct ControllerRowState: Equatable, Identifiable {
     /// The controller's page; nil for a pad Dish cannot read, which has
     /// nothing to set.
     let page: Page?
-    /// The strip under the row: what the controller offers, as Android's
-    /// card carries its buttons; nil with nothing to offer.
-    let strip: [RowMenuEntry<ControllerAction>]?
-    /// The long-press menu and the swipes, which offer the same.
+    /// The state-available actions besides Open and Unbind; nil when none apply.
+    let strip: [RowActionItem<ControllerAction>]?
+    /// The D-49 3-group long-press context menu.
     let actions: RowActionsState<ControllerAction>
 }
 
@@ -64,8 +68,6 @@ struct ControllersHints: Equatable {
 /// Support Dish heart button on the toolbar; Support Dish sits LAST in Settings).
 struct ControllersPageState: Equatable {
     let title: String
-    /// The pads iOS sees, then the on-screen controller, which is always listed.
-    let rows: [ControllerRowState]
     /// Fluid Dish 1.0 controller cards.
     let cards: [ControllerCardState]
     /// Empty C0 card when no controllers exist.
@@ -91,18 +93,19 @@ func controllersPageState(
     port: DevicePort = .usbC,
     words: L10n = .app
 ) -> ControllersPageState {
-    let padListed = controllers.contains { $0.link != .onScreen }
-    let cards = controllers.map { controllerCardState($0, apply: apply, paired: paired, pads: pads, port: port, words: words) }
-    return ControllersPageState(
-        title: words.controllers,
-        rows: controllers.map { controllerRow($0, apply: apply, paired: paired, port: port, words: words) },
-        cards: cards,
-        emptyCard: cards.isEmpty ? emptyControllerCardState(words: words) : nil,
-        addTitle: words.addAController,
-        addHint: words.addAControllerHint,
-        hints: ControllersHints(add: hintState(.addController, port: port, words: words)),
-        adapter: padListed ? nil : adapterNote(port: port, words: words)
-    )
+    DishSignpost.interval("Mapper.controllersPageState") {
+        let padListed = controllers.contains { $0.link != .onScreen }
+        let cards = controllers.map { controllerCardState($0, apply: apply, paired: paired, pads: pads, port: port, words: words) }
+        return ControllersPageState(
+            title: words.controllers,
+            cards: cards,
+            emptyCard: cards.isEmpty ? emptyControllerCardState(words: words) : nil,
+            addTitle: words.addAController,
+            addHint: words.addAControllerHint,
+            hints: ControllersHints(add: hintState(.addController, port: port, words: words)),
+            adapter: padListed ? nil : adapterNote(port: port, words: words)
+        )
+    }
 }
 
 func controllerRow(
@@ -128,23 +131,31 @@ func controllerRow(
     )
 }
 
-/// The row's menu and swipes, which the page's strip and foot are drawn
-/// from too: Open gamepad and the lent screens, Reconnect and Unbind for a
-/// bound controller, Bind to or Find a PC for an unbound one.
+/// The card's D-49 3-group context menu:
+/// (1) `Open`,
+/// (2) state-available actions (hidden-never-dimmed: `Open gamepad`, lent surfaces,
+///     `Reconnect` when lost, or `Manage connections` when unbound with no paired PCs),
+/// (3) destructive `Unbind` when bound.
 func controllerRowActions(
     _ controller: ControllerFact,
     paired: [ConnectionFact],
     words: L10n = .app
 ) -> RowActionsState<ControllerAction> {
     guard controller.supported else { return .none }
-    let open = opensGamepad(controller) ? [openItem(words: words)] : []
+    let openDetail = [RowActionItem(
+        action: ControllerAction.open(slotId: controller.id),
+        title: words.open,
+        symbol: RowActionSymbol.openDetail,
+        destructive: false
+    )]
+    let openPad = opensGamepad(controller) ? [openItem(words: words)] : []
     let screens = controller.surfaces.map { surfaceItem(controller.id, $0, words: words) }
     switch controller.destination {
     case let .some(destination):
-        let lost = destination.health == .lost ? destination.id : nil
-        return boundActions(controller.id, open: open, screens: screens, lost: lost, words: words)
+        let lost = destination.health == .lost && !destination.id.isEmpty ? destination.id : nil
+        return boundActions(controller.id, openDetail: openDetail, actions: openPad + screens, lost: lost, words: words)
     case nil:
-        return unboundActions(controller.id, open: open, paired: paired, words: words)
+        return unboundActions(openDetail: openDetail, actions: openPad, paired: paired, words: words)
     }
 }
 
@@ -172,17 +183,11 @@ func openSurfaceTitle(_ screen: PlayScreen, words: L10n = .app) -> String {
 
 private func boundActions(
     _ slotId: String,
-    open: [RowActionItem<ControllerAction>],
-    screens: [RowActionItem<ControllerAction>],
+    openDetail: [RowActionItem<ControllerAction>],
+    actions: [RowActionItem<ControllerAction>],
     lost connectionId: String?,
     words: L10n
 ) -> RowActionsState<ControllerAction> {
-    let unbind = RowActionItem(
-        action: ControllerAction.unbind(slotId: slotId),
-        title: words.unbind,
-        symbol: RowActionSymbol.unbind,
-        destructive: true
-    )
     let reconnect = connectionId.map { id in
         [RowActionItem(
             action: ControllerAction.reconnect(connectionId: id),
@@ -191,40 +196,34 @@ private func boundActions(
             destructive: false
         )]
     } ?? []
-    return RowActionsState(
-        menu: (open + screens + reconnect + [unbind]).map(RowMenuEntry.item),
-        leading: open,
-        trailing: reconnect + [unbind]
+    let unbind = RowActionItem(
+        action: ControllerAction.unbind(slotId: slotId),
+        title: words.unbind,
+        symbol: RowActionSymbol.unbind,
+        destructive: true
     )
+    return RowActionsState(open: openDetail, actions: actions + reconnect, destructive: [unbind])
 }
 
-/// Bind to is a submenu of the active PCs; with none to bind to, Find a PC.
+/// Unbound controllers open the unified ControllerPage to bind (`D-82`), so no
+/// legacy `Bind to` submenu is offered; with no paired PCs, `Manage connections`
+/// leads straight to the Connections tab.
 private func unboundActions(
-    _ slotId: String,
-    open: [RowActionItem<ControllerAction>],
+    openDetail: [RowActionItem<ControllerAction>],
+    actions: [RowActionItem<ControllerAction>],
     paired: [ConnectionFact],
     words: L10n
 ) -> RowActionsState<ControllerAction> {
-    let active = bindableConnections(paired)
-    guard !active.isEmpty else {
-        let find = RowActionItem(
-            action: ControllerAction.findPC,
-            title: words.manageConnections,
-            symbol: RowActionSymbol.pair,
-            destructive: false
-        )
-        return RowActionsState(menu: (open + [find]).map(RowMenuEntry.item), leading: open, trailing: [find])
+    guard paired.isEmpty else {
+        return RowActionsState(open: openDetail, actions: actions)
     }
-    let choices = active.map { pc in
-        RowActionItem(
-            action: ControllerAction.bind(slotId: slotId, connectionId: pc.id),
-            title: connectionTitle(pc),
-            symbol: connectionSymbol(pc.kind),
-            destructive: false
-        )
-    }
-    let bindTo = [RowMenuEntry.submenu(title: words.bindTo, symbol: RowActionSymbol.bind, items: choices)]
-    return RowActionsState(menu: open.map(RowMenuEntry.item) + bindTo, leading: open, trailing: [])
+    let find = RowActionItem(
+        action: ControllerAction.findPC,
+        title: words.manageConnections,
+        symbol: RowActionSymbol.pair,
+        destructive: false
+    )
+    return RowActionsState(open: openDetail, actions: actions + [find])
 }
 
 /// The PCs a controller can be bound to right now: the ones whose link is

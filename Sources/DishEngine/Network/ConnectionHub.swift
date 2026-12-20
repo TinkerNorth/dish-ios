@@ -18,6 +18,9 @@ package final class ConnectionHub {
 
     /// slotId → connectionId
     package private(set) var bindings: [String: String] = [:]
+    /// Reverse index (`connectionId → slotIds`) kept in sync with `bindings`
+    /// so `summary(_:)` and full summary passes never rescan all bindings per PC.
+    @ObservationIgnored private var slotsByConnection: [String: Set<String>] = [:]
 
     @ObservationIgnored private let wifi: WifiConnectionManager
     @ObservationIgnored private let moonlight: MoonlightConnectionManager?
@@ -59,12 +62,83 @@ package final class ConnectionHub {
     }
 
     private func connections(includeLatency: Bool) -> [ConnectionSummary] {
-        let rows = satelliteSummaries(includeLatency: includeLatency) + moonlightSummaries(includeLatency: includeLatency)
-        return rows.sorted { ($0.recordName, $0.id) < ($1.recordName, $1.id) }
+        DishSignpost.interval("ConnectionHub.connections") {
+            let rows = satelliteSummaries(includeLatency: includeLatency) + moonlightSummaries(includeLatency: includeLatency)
+            return rows.sorted { ($0.recordName, $0.id) < ($1.recordName, $1.id) }
+        }
     }
 
-    package func summary(_ id: String) -> ConnectionSummary? {
-        connections.first { $0.id == id }
+    /// O(1) single-host summary lookup; omits live 1 Hz latency by default so
+    /// structural callers (`controllersFacts`, `playFacts`, `followDiagnostics`)
+    /// never rebuild all connections or subscribe to heartbeat RTT ticks.
+    package func summary(_ id: String, includeLatency: Bool = false) -> ConnectionSummary? {
+        if Self.isMoonlight(id) {
+            return moonlightSummary(id, includeLatency: includeLatency)
+        }
+        return satelliteSummary(id, includeLatency: includeLatency)
+    }
+
+    /// Narrow 1 Hz latency readout for one host, observed exclusively by leaf
+    /// telemetry views (PC card status, `PlayPill`, `PcDetailPage`).
+    package func liveLatencyMs(for connectionId: String) -> Double? {
+        if Self.isMoonlight(connectionId) {
+            guard let conn = moonlight?.connections[connectionId] else { return nil }
+            return conn.telemetry.latencyOneWayMs ?? conn.controlRoundTripMs.map { Double($0) / 2.0 }
+        }
+        return wifi.connections[connectionId]?.telemetry.latencyOneWayMs
+    }
+
+    private func satelliteSummary(_ id: String, includeLatency: Bool) -> ConnectionSummary? {
+        let conn = wifi.connections[id]
+        let remembered = wifi.rememberedServer(id: id)
+        guard let server = conn?.server ?? remembered?.toDiscovered() else { return nil }
+        return buildSatelliteSummary(
+            id: id,
+            server: server,
+            conn: conn,
+            stale: wifi.staleSatelliteIds.contains(id),
+            heard: wifi.isDiscovered(id),
+            includeLatency: includeLatency
+        )
+    }
+
+    private func moonlightSummary(_ id: String, includeLatency: Bool) -> ConnectionSummary? {
+        guard let moonlight else { return nil }
+        let conn = moonlight.connections[id]
+        let record = moonlight.rememberedHost(id: id)
+        guard let host = conn?.host ?? record?.host else { return nil }
+        return MoonlightDesire.summary(
+            host: host,
+            phase: conn?.phase ?? .idle,
+            roundTripMs: includeLatency ? conn?.controlRoundTripMs : nil,
+            paired: record?.paired ?? false,
+            verified: moonlight.verifiedHostIds.contains(id),
+            discovered: moonlight.isDiscovered(id),
+            boundSlotIds: boundSlotSet(for: id).sorted()
+        )
+    }
+
+    private func buildSatelliteSummary(
+        id: String,
+        server: DiscoveredServer,
+        conn: WifiConnection?,
+        stale: Bool,
+        heard: Bool,
+        includeLatency: Bool
+    ) -> ConnectionSummary {
+        let capacity = conn?.maxControllers ?? wifi.capabilities[id]?.maxControllers ?? SatelliteSlots.maxPerSatellite
+        return ConnectionSummary(
+            id: id,
+            name: server.name,
+            address: server.ip,
+            udpPort: server.udpPort,
+            live: linkState(conn?.state, stale: stale, heard: heard),
+            latencyMs: includeLatency ? conn?.telemetry.latencyOneWayMs : nil,
+            compat: conn?.protocolCompat ?? .unknown,
+            boundSlotIds: satelliteSlotIds(id, conn: conn),
+            maxControllers: capacity,
+            otherSlots: conn?.otherSlots ?? 0
+        )
     }
 
     private func satelliteSummaries(includeLatency: Bool) -> [ConnectionSummary] {
@@ -76,18 +150,13 @@ package final class ConnectionHub {
         return ids.compactMap { id -> ConnectionSummary? in
             let conn = pool[id]
             guard let server = conn?.server ?? remembered[id]?.toDiscovered() else { return nil }
-            let capacity = conn?.maxControllers ?? wifi.capabilities[id]?.maxControllers ?? SatelliteSlots.maxPerSatellite
-            return ConnectionSummary(
+            return buildSatelliteSummary(
                 id: id,
-                name: server.name,
-                address: server.ip,
-                udpPort: server.udpPort,
-                live: linkState(conn?.state, stale: staleIds.contains(id), heard: discoveredIds.contains(id)),
-                latencyMs: includeLatency ? conn?.latencyOneWayMs : nil,
-                compat: conn?.protocolCompat ?? .unknown,
-                boundSlotIds: satelliteSlotIds(id, conn: conn),
-                maxControllers: capacity,
-                otherSlots: conn?.otherSlots ?? 0
+                server: server,
+                conn: conn,
+                stale: staleIds.contains(id),
+                heard: discoveredIds.contains(id),
+                includeLatency: includeLatency
             )
         }
     }
@@ -109,17 +178,45 @@ package final class ConnectionHub {
                 paired: records[id]?.paired ?? false,
                 verified: moonlight.verifiedHostIds.contains(id),
                 discovered: discoveredIds.contains(id),
-                boundSlotIds: bindings.filter { $0.value == id }.keys.sorted()
+                boundSlotIds: boundSlotSet(for: id).sorted()
             )
         }
     }
 
+    /// O(1) lookup of slots bound to `connectionId` while registering Observation
+    /// dependency on `bindings`.
+    private func boundSlotSet(for connectionId: String) -> Set<String> {
+        guard !bindings.isEmpty else { return [] }
+        return slotsByConnection[connectionId] ?? []
+    }
+
     /// Every slot bound to a satellite, in the order of the indices it holds there.
     private func satelliteSlotIds(_ id: String, conn: WifiConnection?) -> [String] {
-        let bound = bindings.filter { $0.value == id }.keys.sorted()
+        let bound = boundSlotSet(for: id).sorted()
         let fallback = conn?.maxControllers ?? SatelliteSlots.maxPerSatellite
         let index = { (slotId: String) in conn?.controllerIndex(of: slotId) ?? fallback }
         return bound.sorted { index($0) < index($1) }
+    }
+
+    private func recordBinding(slotId: String, to connectionId: String) {
+        if let prior = bindings[slotId], prior != connectionId {
+            removeSlotFromIndex(slotId, connectionId: prior)
+        }
+        slotsByConnection[connectionId, default: []].insert(slotId)
+        bindings[slotId] = connectionId
+    }
+
+    private func removeBinding(slotId: String) -> String? {
+        guard let connectionId = bindings.removeValue(forKey: slotId) else { return nil }
+        removeSlotFromIndex(slotId, connectionId: connectionId)
+        return connectionId
+    }
+
+    private func removeSlotFromIndex(_ slotId: String, connectionId: String) {
+        slotsByConnection[connectionId]?.remove(slotId)
+        if slotsByConnection[connectionId]?.isEmpty == true {
+            slotsByConnection.removeValue(forKey: connectionId)
+        }
     }
 }
 
@@ -175,7 +272,7 @@ package extension ConnectionHub {
             }
             rememberOnSatellite(slotId: slotId, satelliteId: connectionId)
         }
-        bindings[slotId] = connectionId
+        recordBinding(slotId: slotId, to: connectionId)
         return true
     }
 
@@ -219,7 +316,8 @@ package extension ConnectionHub {
     /// it already carries rebinds in place.
     private func satelliteHasRoom(_ connectionId: String, for slotId: String) -> Bool {
         let limit = wifi.pooledConnection(id: connectionId)?.maxControllers ?? SatelliteSlots.maxPerSatellite
-        let others = bindings.count(where: { $0.value == connectionId && $0.key != slotId })
+        let bound = boundSlotSet(for: connectionId)
+        let others = bound.contains(slotId) ? bound.count - 1 : bound.count
         return others < limit
     }
 
@@ -241,7 +339,7 @@ package extension ConnectionHub {
     /// The pad lets go: it left, or its satellite refused it, and its memory
     /// stays for its return; the user's unbind ends the memory too.
     func release(slotId: String) {
-        guard let connectionId = bindings.removeValue(forKey: slotId) else { return }
+        guard let connectionId = removeBinding(slotId: slotId) else { return }
         releaseSlot(slotId, from: connectionId)
     }
 

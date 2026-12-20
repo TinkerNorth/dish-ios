@@ -24,10 +24,11 @@ package extension AppModel {
         lowPower.handled()
     }
 
-    /// Follows ALL live sessions (M-7 union), the settings and the shell's leave.
+    /// Follows ALL live sessions (M-7 union), the settings and the shell's leave,
+    /// without observing 1 Hz RTT telemetry.
     internal func observeLowPower() {
         withObservationTracking {
-            _ = liveSessions
+            _ = liveSessionsWithoutLatency
             _ = streaming.state.dimAfter
             _ = streaming.state.keepScreenOn
             _ = dimAllowed.state
@@ -44,7 +45,7 @@ package extension AppModel {
     /// The count runs exactly while Dish holds the screen on (M-7 union across
     /// ALL live sessions).
     private func syncLowPower() {
-        let held = screenHeld(sessions: liveSessions, keepScreenOn: streaming.state.keepScreenOn)
+        let held = screenHeld(sessions: liveSessionsWithoutLatency, keepScreenOn: streaming.state.keepScreenOn)
         lowPower.arm(streaming.state.dimAfter, while: held && dimAllowed.state)
     }
 }

@@ -49,19 +49,40 @@ package extension AppModel {
         return attentionIds.count
     }
 
-    /// True once the low-power idle countdown completes; avoids observing per-second countdown ticks at root.
+    /// True once the low-power idle countdown completes; tracks only the narrow
+    /// completion boolean so per-second countdown ticks never invalidate the root.
     var lowPowerDue: Bool {
-        lowPower.state.due
+        lowPower.isDue
+    }
+
+    /// True whenever at least one live or bound session has stopped responding or failed;
+    /// reads structural connection state without observing 1 Hz RTT ticks.
+    var hasTroubledSession: Bool {
+        network.hub.connectionsWithoutLatency.contains { row in
+            let notice = noticeOf(row)
+            guard sessionIsUp(row.live) || (notice != nil && !row.boundSlotIds.isEmpty) else { return false }
+            return isSessionTroubled(sessionPhase(row.live, notice: notice))
+        }
     }
 
     /// All live, reconnecting, and bound-failed sessions across every PC,
     /// sorted worst-first (problems before healthy), then highest active pads,
-    /// then by name. Drives multi-PC `SessionBar` (`S2`–`S8`) AND the `M-7`
-    /// cross-PC union wake lock.
+    /// then by name. Drives multi-PC `SessionBar` (`S2`–`S8`) and `PlayPill`.
     internal var liveSessions: [SessionFact] {
+        buildLiveSessions(from: network.hub.connections)
+    }
+
+    /// Latency-free structural live sessions for `DishScene` idle-timer holding
+    /// and `observeLowPower()` so 1 Hz RTT ticks never invalidate the scene or
+    /// wake the low-power observer.
+    var liveSessionsWithoutLatency: [SessionFact] {
+        buildLiveSessions(from: network.hub.connectionsWithoutLatency)
+    }
+
+    private func buildLiveSessions(from rows: [ConnectionSummary]) -> [SessionFact] {
         let reachedFor = reaching.state
         var items: [SessionFact] = []
-        for row in network.hub.connections {
+        for row in rows {
             if sessionIsUp(row.live) {
                 items.append(SessionFact(
                     id: row.id,
@@ -178,7 +199,7 @@ package extension AppModel {
     /// reconnects every troubled or failed live PC in one tap.
     func reconnectAllFailed() {
         var retriedMoonlight = false
-        for item in liveSessions where isSessionTroubled(item.phase) {
+        for item in liveSessionsWithoutLatency where isSessionTroubled(item.phase) {
             if ConnectionHub.isMoonlight(item.id) {
                 if !retriedMoonlight {
                     network.moonlight.retrySessions()
@@ -188,6 +209,24 @@ package extension AppModel {
                 reconnect(item.id)
             }
         }
+    }
+
+    /// Gracefully disconnects every live or connecting session (used by `StopStreamingIntent`).
+    @discardableResult
+    func disconnectAllSessions() -> Int {
+        var targets: [String] = []
+        var seen: Set<String> = []
+        for row in network.hub.connectionsWithoutLatency
+            where sessionIsUp(row.live) || row.live == .connecting
+        {
+            if seen.insert(row.id).inserted {
+                targets.append(row.id)
+            }
+        }
+        for id in targets {
+            disconnect(id)
+        }
+        return targets.count
     }
 
     /// The app left active focus (app switcher, lock screen, system sheet):
@@ -237,7 +276,9 @@ package extension AppModel {
     /// reaches it; a silent retry is never one.
     private var reconnectingConnection: ConnectionSummary? {
         let reachedFor = reaching.state
-        let reached = network.hub.connections.filter { reachedFor.contains($0.id) && $0.live == .connecting && !$0.boundSlotIds.isEmpty }
+        let reached = network.hub.connectionsWithoutLatency.filter {
+            reachedFor.contains($0.id) && $0.live == .connecting && !$0.boundSlotIds.isEmpty
+        }
         return reached.max { $0.boundSlotIds.count < $1.boundSlotIds.count }
     }
 
@@ -250,7 +291,9 @@ package extension AppModel {
     /// The PC with the most pads bound whose last attempt failed: the
     /// accessory carries the failure to every tab, with Reconnect.
     private var failedLink: FailedLink? {
-        let failed = network.hub.connections.compactMap { row in noticeOf(row).map { FailedLink(row: row, failure: $0) } }
+        let failed = network.hub.connectionsWithoutLatency.compactMap { row in
+            noticeOf(row).map { FailedLink(row: row, failure: $0) }
+        }
         let carrying = failed.filter { !$0.row.boundSlotIds.isEmpty }
         return carrying.max { $0.row.boundSlotIds.count < $1.row.boundSlotIds.count }
     }

@@ -18,7 +18,7 @@ struct PadArrangeView: View {
     let done: @MainActor () -> Void
 
     @State private var selectedCluster: PadCluster = .leftStick
-    @State private var dragSession: PadDragSession?
+    @State private var draft = PadArrangeDraft()
 
     var body: some View {
         ZStack {
@@ -30,6 +30,8 @@ struct PadArrangeView: View {
             }
             .padding(DishSpace.page)
         }
+        .onChange(of: state.orientation) { _, _ in draft.clear() }
+        .onDisappear { commitDraft() }
     }
 
     private var topBar: some View {
@@ -43,13 +45,13 @@ struct PadArrangeView: View {
                 HStack(spacing: DishSpace.s4) {
                     SectionEyebrow(title: state.title, color: DishTheme.primary)
                     Spacer(minLength: DishSpace.s2)
-                    Button(state.doneTitle, action: done)
+                    Button(state.doneTitle, action: finishArrange)
                         .buttonStyle(.borderedProminent)
                         .buttonBorderShape(.capsule)
                 }
                 HStack(spacing: DishSpace.s4) {
                     skinMenu
-                    Button(state.resetTitle, action: reset)
+                    Button(state.resetTitle, action: resetArrange)
                         .buttonStyle(.bordered)
                         .buttonBorderShape(.capsule)
                 }
@@ -60,10 +62,10 @@ struct PadArrangeView: View {
     private var topBarControls: some View {
         HStack(spacing: DishSpace.s4) {
             skinMenu
-            Button(state.resetTitle, action: reset)
+            Button(state.resetTitle, action: resetArrange)
                 .buttonStyle(.bordered)
                 .buttonBorderShape(.capsule)
-            Button(state.doneTitle, action: done)
+            Button(state.doneTitle, action: finishArrange)
                 .buttonStyle(.borderedProminent)
                 .buttonBorderShape(.capsule)
         }
@@ -72,7 +74,7 @@ struct PadArrangeView: View {
     private var skinMenu: some View {
         Menu {
             ForEach(state.skinOptions) { option in
-                Button(option.title) { selectSkin(option.skin) }
+                Button(option.title) { pickSkin(option.skin) }
             }
         } label: {
             Label(state.skinTitle, systemImage: DishSymbol.skin)
@@ -102,14 +104,14 @@ struct PadArrangeView: View {
     }
 
     private func clusterHandle(_ cluster: PadCluster, in canvas: CGSize) -> some View {
-        let layout = state.arrangement.layout(for: cluster)
+        let layout = displayedLayout(for: cluster)
         let origin = arrangeDefaultPosition(for: cluster, in: canvas, orientation: state.orientation)
         let placement = arrangeChipPlacement(
             cluster: cluster,
             layout: layout,
             origin: origin,
             canvas: canvas,
-            drag: dragSession
+            drag: draft.session
         )
         return PadArrangeChip(
             title: state.title(for: cluster),
@@ -125,7 +127,7 @@ struct PadArrangeView: View {
     }
 
     private var inspectorBar: some View {
-        let layout = state.arrangement.layout(for: selectedCluster)
+        let layout = displayedLayout(for: selectedCluster)
         return ViewThatFits(in: .horizontal) {
             HStack(spacing: DishSpace.s6) {
                 inspectorTitle
@@ -160,9 +162,14 @@ struct PadArrangeView: View {
             Slider(
                 value: Binding(
                     get: { layout.scale },
-                    set: { applyScale($0, to: layout) }
+                    set: { applyScale($0) }
                 ),
-                in: PadClusterLayout.minScale ... PadClusterLayout.maxScale
+                in: PadClusterLayout.minScale ... PadClusterLayout.maxScale,
+                onEditingChanged: { editing in
+                    if !editing {
+                        commitDraft()
+                    }
+                }
             )
             .frame(maxWidth: DishSize.mouseColumn)
         }
@@ -179,57 +186,56 @@ struct PadArrangeView: View {
         }
     }
 
-    private func applyScale(_ newScale: Double, to layout: PadClusterLayout) {
-        let updated = PadClusterLayout(
-            offsetX: layout.offsetX,
-            offsetY: layout.offsetY,
-            scale: newScale,
-            visible: layout.visible
-        )
-        updateCluster(selectedCluster, updated)
+    private func displayedLayout(for cluster: PadCluster) -> PadClusterLayout {
+        draft.displayedLayout(for: cluster, committed: state.arrangement.layout(for: cluster))
+    }
+
+    private func applyScale(_ newScale: Double) {
+        let committed = state.arrangement.layout(for: selectedCluster)
+        draft.updateScale(cluster: selectedCluster, scale: newScale, committed: committed)
     }
 
     private func toggleVisibility(of layout: PadClusterLayout) {
+        commitDraft()
         var updated = layout
         updated.visible.toggle()
         updateCluster(selectedCluster, updated)
     }
 
     private func handleFingers(cluster: PadCluster, change: FingerChange) {
-        guard let finger = leadFinger(change.fingers) else {
-            if dragSession?.cluster == cluster {
-                dragSession = nil
-            }
+        if let active = draft.session, active.cluster != cluster {
             return
         }
-        selectedCluster = cluster
-        let current = state.arrangement.layout(for: cluster)
-        let session = activeSession(for: cluster, fingerId: finger.id, current: current)
-        dragSession = session
-        let next = arrangedDragOffset(
-            baselineX: session.baselineOffsetX,
-            baselineY: session.baselineOffsetY,
-            deltaX: Double(finger.location.x - finger.origin.x),
-            deltaY: Double(finger.location.y - finger.origin.y)
-        )
-        let updated = PadClusterLayout(offsetX: next.x, offsetY: next.y, scale: current.scale, visible: current.visible)
-        updateCluster(cluster, updated)
+        let lead = leadFinger(change.fingers)
+        if lead != nil, selectedCluster != cluster {
+            commitDraft()
+            selectedCluster = cluster
+        }
+        let committed = state.arrangement.layout(for: cluster)
+        if let pending = draft.handleDrag(cluster: cluster, lead: lead, committed: committed) {
+            updateCluster(pending.cluster, pending.layout)
+        }
     }
 
-    private func activeSession(for cluster: PadCluster, fingerId: Int, current: PadClusterLayout) -> PadDragSession {
-        if let existing = dragSession {
-            if existing.cluster == cluster {
-                if existing.fingerId == fingerId {
-                    return existing
-                }
-            }
+    private func commitDraft() {
+        if let pending = draft.commit() {
+            updateCluster(pending.cluster, pending.layout)
         }
-        return PadDragSession(
-            cluster: cluster,
-            fingerId: fingerId,
-            baselineOffsetX: current.offsetX,
-            baselineOffsetY: current.offsetY
-        )
+    }
+
+    private func pickSkin(_ skin: PadSkin) {
+        commitDraft()
+        selectSkin(skin)
+    }
+
+    private func resetArrange() {
+        draft.clear()
+        reset()
+    }
+
+    private func finishArrange() {
+        commitDraft()
+        done()
     }
 }
 

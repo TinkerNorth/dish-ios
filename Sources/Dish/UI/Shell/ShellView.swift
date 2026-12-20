@@ -35,7 +35,7 @@ private struct ShellTabsHost: View {
         }
         .tabViewStyle(.sidebarAdaptable)
         .modifier(SessionAccessoryHost(hasLiveSession: model.hasLiveSession))
-        .modifier(DirtyLeaveGuardModifier())
+        .modifier(DirtyLeaveGuardModifier(host: .tabs))
         .tabBarMinimizeBehavior(.onScrollDown)
     }
 }
@@ -47,6 +47,7 @@ private struct ToastHostLayer: View {
 
     var body: some View {
         NotificationToastHost(toast: navigation.activeToast, onUndo: undoToast, onDismiss: navigation.dismissToast)
+            .sensoryFeedback(.success, trigger: toastSuccessTrigger(navigation.activeToast)) { _, id in id != nil }
     }
 
     private func undoToast(_ toast: ToastMessage) {
@@ -71,6 +72,7 @@ private struct ShellObserversLayer: View {
             .onChange(of: dimAllowed(navigation.state), initial: true) { _, allowed in model.setDimAllowed(allowed) }
             .onChange(of: navigation.state.dimmed, initial: true) { _, dimmed in model.setDimCoverActive(dimmed) }
             .onChange(of: isPlayCover(navigation.state.cover), initial: true) { _, active in model.setPlayCoverActive(active) }
+            .sensoryFeedback(.impact(flexibility: .soft), trigger: navigation.state.dimmed)
     }
 
     private func lowPowerMoved(_ due: Bool) {
@@ -91,16 +93,23 @@ private struct TabStack: View {
 
     @Environment(NavigationStore.self) private var navigation
     @Environment(\.windowFacts) private var window
+    @Namespace private var cardZoomNamespace
 
     var body: some View {
         switch tabLayout(tab, window: window) {
         case .stack:
             NavigationStack(path: navigation.path(of: tab)) {
-                root.navigationDestination(for: Page.self) { PageView(page: $0) }
+                root.navigationDestination(for: Page.self) { PageView(page: $0, zoomNamespace: cardZoomNamespace) }
             }
+            .environment(\.cardZoomNamespace, cardZoomNamespace)
         case .split:
             NavigationSplitView {
                 root
+                    .navigationSplitViewColumnWidth(
+                        min: DishSize.iPadHomeColumn,
+                        ideal: DishSize.iPadHomeColumn,
+                        max: DishSize.iPadSplitColumnMax
+                    )
             } detail: {
                 TabDetail(tab: tab)
             }
@@ -134,7 +143,7 @@ private struct TabDetail: View {
                 tab,
                 opened: opened,
                 controllers: model.controllersFacts.controllers,
-                paired: model.connectionsFacts.paired
+                paired: model.pairedConnectionsWithoutLatency
             ))
             .id(opened)
             .navigationDestination(for: Page.self) { PageView(page: $0) }
@@ -161,15 +170,20 @@ private struct TabDetailRoot: View {
     }
 }
 
-/// A pushed page.
+/// A pushed page. Matched `.zoom` transitions apply strictly to `PcDetailPage`
+/// in `.stack` mode (`zoomNamespace != nil`); `ControllerPage` keeps standard
+/// push transitions so iOS 26 interactive zoom-dismiss never bypasses `N-14`.
 private struct PageView: View {
     let page: Page
+    var zoomNamespace: Namespace.ID?
 
     var body: some View {
         switch page {
         case .deviceName: DeviceNamePage()
         case let .controller(id): ControllerPage(id: id)
-        case let .pcDetail(id): PcDetailPage(id: id)
+        case let .pcDetail(id):
+            PcDetailPage(id: id)
+                .modifier(ZoomTransitionDestination(sourceId: Page.pcDetail(id: id), namespace: zoomNamespace))
         case .help: HelpPage()
         case .licenses: LicensesPage()
         case .support: SupportPage()
@@ -177,6 +191,21 @@ private struct PageView: View {
         case let .deadZones(id): DeadZonesPage(id: id)
         case let .report(start): ReportPage(start: start)
         case let .bench(id): BenchPage(id: id)
+        }
+    }
+}
+
+/// Attaches `.navigationTransition(.zoom(sourceID:in:))` only when a `.stack`
+/// namespace is present (gated OFF in iPad `.split` mode).
+private struct ZoomTransitionDestination: ViewModifier {
+    let sourceId: Page
+    let namespace: Namespace.ID?
+
+    func body(content: Content) -> some View {
+        if let namespace {
+            content.navigationTransition(.zoom(sourceID: sourceId, in: namespace))
+        } else {
+            content
         }
     }
 }
@@ -228,15 +257,17 @@ private struct SessionAccessoryContent: View {
     }
 }
 
-/// Presents `N-14` discard confirmation for any blocked navigation leaving a dirty `ControllerPage`
-/// across Back, same-tab tap, or iPad split-view switching.
-private struct DirtyLeaveGuardModifier: ViewModifier {
+/// Presents `N-14` discard confirmation for any blocked navigation leaving a dirty
+/// `ControllerPage` or an in-progress Setup walk past Stage 1 (`D-86` Rule 4).
+struct DirtyLeaveGuardModifier: ViewModifier {
+    let host: SheetHost
+
     @Environment(NavigationStore.self) private var navigation
     @State private var activeEvent: NavigationEvent?
     @State private var presenting = false
 
     func body(content: Content) -> some View {
-        let dialog = discardChangesDialogState()
+        let dialog = leaveGuardDialogState(for: host)
         content
             .onChange(of: navigation.pendingNavigation) { _, pending in syncPending(pending) }
             .confirmationDialog(
@@ -251,10 +282,11 @@ private struct DirtyLeaveGuardModifier: ViewModifier {
                 Text(dialog.message)
             }
             .onChange(of: presenting) { _, shown in syncDismissed(shown) }
+            .sensoryFeedback(.warning, trigger: presenting) { _, shown in shown }
     }
 
     private func syncPending(_ pending: NavigationEvent?) {
-        guard let pending else { return }
+        guard let pending, sheetHost(navigation.state) == host else { return }
         activeEvent = pending
         presenting = true
     }
@@ -272,10 +304,18 @@ private struct DirtyLeaveGuardModifier: ViewModifier {
     }
 
     private func syncDismissed(_ shown: Bool) {
-        guard !shown else { return }
+        guard shouldCancelLeaveGuardOnDismiss(shown: shown, activeEvent: activeEvent) else { return }
         activeEvent = nil
         navigation.keepEditing()
     }
+}
+
+/// Only user-cancelled or backdrop dismissals (where `activeEvent` was not
+/// already cleared by `confirmDiscard` / `keepEditing`) should clear `pendingNavigation`,
+/// preventing a dismissed Setup guard from wiping a chained dirty `ControllerPage` guard.
+func shouldCancelLeaveGuardOnDismiss(shown: Bool, activeEvent: NavigationEvent?) -> Bool {
+    guard !shown else { return false }
+    return activeEvent != nil
 }
 
 /// What covers the tabs.
