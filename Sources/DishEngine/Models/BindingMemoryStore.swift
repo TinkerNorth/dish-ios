@@ -63,6 +63,19 @@ final class BindingMemoryStore {
         write(updated)
     }
 
+    func migrateSatellite(from oldId: String, to newId: String) {
+        guard oldId != newId else { return }
+        let current = bindings()
+        var changed = false
+        let updated = current.map { binding -> RememberedSatelliteBinding in
+            guard binding.satelliteId == oldId else { return binding }
+            changed = true
+            return RememberedSatelliteBinding(slotId: binding.slotId, satelliteId: newId)
+        }
+        guard changed else { return }
+        write(updated)
+    }
+
     private func write(_ bindings: [RememberedSatelliteBinding]) {
         cached = bindings
         defaults.set(try? JSONEncoder().encode(bindings), forKey: Self.bindingsKey)

@@ -108,11 +108,32 @@ extension MoonlightConnectionManager {
 
     /// Updates a remembered Moonlight host's address and HTTP port while preserving
     /// pairing trust, unique id, remembered app, emulated type, and standing bindings.
-    /// Returns the resulting host id (which may change when the host address moves).
+    /// Rejects duplicate target ids, migrates TLS pins safely, resets live verification
+    /// so fresh mTLS runs, and tears down any pooled connection when the endpoint changes.
     @discardableResult
     func updateRememberedAddress(id: String, address: String, httpPort: UInt16) -> String? {
         guard var record = store.host(id: id) else { return nil }
         let newId = MoonlightHostStore.hostId(address: address)
+        if newId != id, store.host(id: newId) != nil {
+            return nil
+        }
+        let endpointChanged = record.address != address || record.httpPort != httpPort
+        if newId != id, !gateway.migratePin(from: id, to: newId) {
+            gateway.forgetPin(hostId: id)
+        }
+        verifiedHostIds.remove(id)
+        if newId != id {
+            verifiedHostIds.remove(newId)
+        }
+        if endpointChanged {
+            epochs[id, default: 0] += 1
+            if let pooled = connections.removeValue(forKey: id) {
+                pooled.teardown()
+            }
+            attempts.removeValue(forKey: id)
+            discoveredHosts.removeAll { $0.id == id || $0.id == newId }
+            publishSessionHosts()
+        }
         record.id = newId
         record.address = address
         record.httpPort = httpPort
@@ -125,16 +146,12 @@ extension MoonlightConnectionManager {
                     controllerType: binding.controllerType
                 ))
             }
-            if verifiedHostIds.remove(id) != nil {
-                verifiedHostIds.insert(newId)
-            }
             if let apps = hostApps.removeValue(forKey: id) {
                 hostApps[newId] = apps
             }
             if let facts = hostFacts.removeValue(forKey: id) {
                 hostFacts[newId] = facts
             }
-            connections.removeValue(forKey: id)
         }
         store.put(record)
         publishBindings()

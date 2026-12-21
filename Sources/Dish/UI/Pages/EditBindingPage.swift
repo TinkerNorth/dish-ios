@@ -61,12 +61,19 @@ struct EditBindingPage: View {
     @Environment(AppModel.self) private var model
     @Environment(NavigationStore.self) private var navigation
     @Environment(\.windowFacts) private var window
+    @State private var activePreselectedPcId: String?
     @State private var draftInitializedForKey: EditBindingSeedKey?
     @State private var draftDestinationId: String?
     @State private var draftEmulateAs: EmulatedPad = .xboxWireless
     @State private var draftHostEmulateType: Int?
     @State private var userEditedDraft = false
     @State private var selectionPickCount = 0
+
+    init(controllerId: String, preselectedPcId: String? = nil) {
+        self.controllerId = controllerId
+        self.preselectedPcId = preselectedPcId
+        _activePreselectedPcId = State(initialValue: preselectedPcId)
+    }
 
     var body: some View {
         let pageState = currentPageState
@@ -139,21 +146,25 @@ struct EditBindingPage: View {
 
     private func disappeared() {
         model.pageDisappeared(.editBinding)
-        navigation.setBindingDirty(controllerId, isDirty: false)
+        if !navigation.containsEditBinding(controllerId: controllerId) {
+            navigation.setBindingDirty(controllerId, isDirty: false)
+        }
     }
 
     private func seedKeyChanged(from oldKey: EditBindingSeedKey) {
         navigation.setBindingDirty(oldKey.controllerId, isDirty: false)
+        activePreselectedPcId = preselectedPcId
         seedDraft()
     }
 
     private func seedDraftIfNeeded() {
         guard draftInitializedForKey != seedKey else { return }
+        activePreselectedPcId = preselectedPcId
         seedDraft()
     }
 
     private func seedDraft() {
-        let seed = model.unifiedBindingDraftSeed(slotId: controllerId, preselectedPcId: preselectedPcId)
+        let seed = model.unifiedBindingDraftSeed(slotId: controllerId, preselectedPcId: activePreselectedPcId)
         draftInitializedForKey = seedKey
         draftDestinationId = seed.destinationId
         draftEmulateAs = seed.emulateAs
@@ -222,6 +233,7 @@ struct EditBindingPage: View {
     }
 
     private func onApplyDone(_ toast: String) {
+        activePreselectedPcId = nil
         seedDraft()
         model.dismissApply()
         navigation.showToast(ToastMessage(message: toast))
@@ -252,12 +264,14 @@ struct EditBindingPage: View {
     }
 
     private func unbindConfirmed() {
+        activePreselectedPcId = nil
         model.unbind(slotId: controllerId)
         navigation.setBindingDirty(controllerId, isDirty: false)
         seedDraft()
     }
 
     private func unbindIdle(_ control: UnbindControlState) {
+        activePreselectedPcId = nil
         model.unbind(slotId: controllerId)
         navigation.setBindingDirty(controllerId, isDirty: false)
         seedDraft()

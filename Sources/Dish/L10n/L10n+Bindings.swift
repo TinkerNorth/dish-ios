@@ -172,6 +172,10 @@ extension L10n {
         catalog.text("Edit address")
     }
 
+    var copyAddress: String {
+        catalog.text("Copy address")
+    }
+
     var saveAddress: String {
         catalog.text("Save address")
     }

@@ -97,7 +97,8 @@ final class ControllersMappersTests: XCTestCase {
 
         let offlineBound = controllerCardState(ControllerFixture.pad(connected: false))
         XCTAssertEqual(offlineBound.facts.bindingValue, "Waiting · Living Room PC")
-        XCTAssertEqual(offlineBound.action?.title, "Open binding", "bound offline pad still offers Open binding")
+        XCTAssertNil(offlineBound.action, "offline C15 controller card collapses action bar cleanly")
+        XCTAssertFalse(offlineBound.hasActionBar)
 
         let checking = controllerCardState(ControllerFixture.pad(
             destination: DestinationFact(id: "lr", name: "Living Room PC", health: .connecting)

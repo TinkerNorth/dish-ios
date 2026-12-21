@@ -313,7 +313,7 @@ private func buildHardwareControllerPadState(
             unsupportedNote: controller.supported ? nil : words.cantBeReadOnIPhone
         ),
         deadZones: hasDeadZones(controller.link) ? words.deadZones : nil,
-        benchTitle: hasBenchTests(controller) ? words.controllerTests : nil,
+        benchTitle: hasBenchTests(controller) ? words.testThisController : nil,
         telemetry: telemetryState(controller, readings: pads, words: words),
         record: controllerRecordState(controller, strings: strings, words: words),
         forget: controllerForgetState(controller, words: words)

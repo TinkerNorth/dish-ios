@@ -11,7 +11,7 @@ import Observation
 /// Local Network permission is denied or not yet primed.
 package extension AppModel {
 
-    internal var hasActiveStreamingSession: Bool {
+    var hasActiveStreamingSession: Bool {
         network.hub.connectionsWithoutLatency.contains { row in
             switch row.kind {
             case .satellite, .bluetooth:

@@ -235,4 +235,47 @@ final class EditBindingMappersTests: XCTestCase {
         let gone = editBindingPageState(controllers: [], controllerId: "missing")
         XCTAssertEqual(gone.content, .gone(message: "This controller isn’t connected to your iPhone."))
     }
+
+    func testFullMoonlightHostShowsNoFreeSlotsBlockerForUnboundController() {
+        let fullMoonlight = ConnectionFact(
+            id: "ml-full",
+            name: "Apollo PC",
+            address: "192.168.1.90",
+            kind: .moonlight,
+            state: .online(latencyMs: 6, controllers: 4),
+            boundControllerIds: ["p1", "p2", "p3", "p4"]
+        )
+        let state = editBindingPageState(controllers: [samplePad], paired: [fullMoonlight], controllerId: "ds")
+        guard case let .draft(draft) = state.content else { return XCTFail("draft state") }
+        XCTAssertEqual(draft.destinations.first?.blocker, "No free slots")
+        XCTAssertEqual(draft.destinations.first?.selectable, false)
+    }
+
+    @MainActor
+    func testContainsEditBindingPreservesDirtyStateWhileControllerSettingsIsPushedAbove() throws {
+        let suite = "com.tinkernorth.dish.ios.tests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        addTeardownBlock { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
+        let onboarding = OnboardingPreferenceStore(defaults: defaults)
+        onboarding.markWelcomeComplete()
+        let store = NavigationStore(onboarding: onboarding, startSetup: { _ in }, endSetup: {})
+
+        store.send(.push(.editBinding(controllerId: "ds", preselectedPcId: nil)))
+        store.setBindingDirty("ds", isDirty: true)
+        XCTAssertTrue(store.containsEditBinding(controllerId: "ds"))
+
+        store.send(.push(.controller(id: "ds")))
+        XCTAssertTrue(store.containsEditBinding(controllerId: "ds"))
+        XCTAssertEqual(store.dirtyControllerId, "ds")
+
+        store.send(.pop)
+        XCTAssertTrue(store.containsEditBinding(controllerId: "ds"))
+        XCTAssertEqual(store.dirtyControllerId, "ds")
+
+        store.send(.pop)
+        XCTAssertEqual(store.pendingNavigation, .pop, "N-14 guard still active after returning from Controller settings")
+        store.confirmDiscardAndProceed()
+        XCTAssertFalse(store.containsEditBinding(controllerId: "ds"))
+        XCTAssertNil(store.dirtyControllerId)
+    }
 }

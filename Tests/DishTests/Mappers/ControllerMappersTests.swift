@@ -122,7 +122,7 @@ final class ControllerMappersTests: XCTestCase {
 
         let connected = try XCTUnwrap(PadFixture.page(PadFixture.dualSense()))
         XCTAssertNil(connected.forget)
-        XCTAssertEqual(connected.benchTitle, "Controller tests")
+        XCTAssertEqual(connected.benchTitle, "Test this controller")
     }
 
     func testGoneAndLightningAndFamilyNamesRemainExact() {

@@ -71,7 +71,6 @@ package extension AppModel {
     private func selectableBindingPCs(slotId: String) -> [ConnectionFact] {
         pairedFacts.filter { pc in
             guard pc.state != .needsPairing else { return false }
-            guard pc.kind == .satellite else { return true }
             return pc.boundControllerIds.contains(slotId) || pc.boundControllerIds.count + pc.otherSlots < pc.maxControllers
         }
     }

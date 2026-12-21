@@ -53,6 +53,25 @@ package final class PerPcEmulationStore {
         defaults?.set(entries, forKey: Self.key)
     }
 
+    package func migrateConnection(from oldId: String, to newId: String) {
+        guard oldId != newId else { return }
+        let suffix = "|\(oldId)"
+        var next = entries
+        var changed = false
+        for (key, value) in entries where key.hasSuffix(suffix) {
+            let slotId = String(key.dropLast(suffix.count))
+            let newKey = Self.pairKey(slotId: slotId, connectionId: newId)
+            next.removeValue(forKey: key)
+            if next[newKey] == nil {
+                next[newKey] = value
+            }
+            changed = true
+        }
+        guard changed else { return }
+        entries = next
+        defaults?.set(entries, forKey: Self.key)
+    }
+
     private static func pairKey(slotId: String, connectionId: String) -> String {
         "\(slotId)|\(connectionId)"
     }

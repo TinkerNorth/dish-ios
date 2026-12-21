@@ -83,25 +83,30 @@ package extension AppModel {
         follow(path, slotId: slotId, connectionId: connectionId)
     }
 
-    /// Atomic apply from unified `ControllerPage` (D-70, D-82, M-2): sets the emulated
-    /// type (including Moonlight protocol override when applicable), remembers it per-PC
-    /// (D-5), and binds the controller to `connectionId`.
+    /// Atomic apply from `EditBindingPage` (D-70, D-82, D-88): guards bindability
+    /// before mutating any preferences, sets the emulated type (including Moonlight
+    /// protocol override when applicable), remembers it per-PC (D-5), and binds.
     func applyBindingDraft(
         slotId: String,
         connectionId: String,
         emulateAs: EmulatedPad,
         hostEmulateType: Int? = nil
     ) {
+        guard let pad = bindablePad(slotId) else {
+            applyTarget = ApplyTarget(slotId: slotId, connectionId: connectionId)
+            applyRollback = nil
+            advanceApply(.padGone)
+            return
+        }
         pendingApplyRollback = captureApplyRollback(slotId: slotId, targetConnectionId: connectionId)
-        let family = pads.slots.first { $0.id == slotId }?.family.emulatedPad
-        if emulateAs == family {
+        if emulateAs == pad.family {
             pads.types.clear(slotId)
         } else {
             pads.types.setType(emulateAs, for: slotId)
         }
         pads.perPcEmulation.remember(emulateAs, slotId: slotId, connectionId: connectionId)
         bind(slotId: slotId, to: connectionId)
-        if ConnectionHub.isMoonlight(connectionId) {
+        if ConnectionHub.isMoonlight(connectionId), network.hub.bindings[slotId] == connectionId {
             network.hub.setMoonlightEmulatedType(slotId: slotId, hostEmulateType)
             refreshRouting()
         }

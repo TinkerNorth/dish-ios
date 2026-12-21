@@ -13,6 +13,8 @@ protocol MoonlightHostGateway: AnyObject, Sendable {
     func getSecureTrusting(_ request: MoonlightHttpRequest, certificateDER: Data) async -> MoonlightHttpReply
     func pinProven(hostId: String, certificateDER: Data)
     func forgetPin(hostId: String)
+    @discardableResult
+    func migratePin(from fromHostId: String, to toHostId: String) -> Bool
 }
 
 extension MoonlightGateway: MoonlightHostGateway {}

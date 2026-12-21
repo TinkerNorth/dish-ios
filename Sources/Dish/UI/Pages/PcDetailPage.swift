@@ -51,6 +51,7 @@ struct PcDetailPage: View {
     private func act(_ action: PcAction) {
         switch action {
         case .editAddress: openEditAddress()
+        case .copyAddress: copyAddress()
         case .repair: navigation.send(.openSheet(.pair(serverId: id)))
         case .connect: model.connect(id)
         case .reconnect: model.reconnect(id)
@@ -60,6 +61,11 @@ struct PcDetailPage: View {
             model.openMouse(for: id)
             navigation.send(.openPlay(.mouse))
         }
+    }
+
+    private func copyAddress() {
+        guard let address = model.connectionAddressInfo(id: id)?.address else { return }
+        model.copyToPasteboard(address)
     }
 
     private func openEditAddress() {

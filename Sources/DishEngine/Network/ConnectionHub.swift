@@ -423,11 +423,21 @@ package extension ConnectionHub {
         return summary(connectionId)
     }
 
+    /// Re-keys active bindings and remembered satellite bindings from `oldId` to `newId`.
+    func migrateSatelliteId(from oldId: String, to newId: String) {
+        guard oldId != newId else { return }
+        rekeyActiveBindings(from: oldId, to: newId)
+        memory.migrateSatellite(from: oldId, to: newId)
+    }
+
     /// Re-keys any active bindings from `oldId` to `newId` when a Moonlight host's address is edited.
     func migrateMoonlightHostId(from oldId: String, to newId: String) {
         guard oldId != newId else { return }
-        let affected = Array(boundSlotSet(for: oldId))
-        for slotId in affected {
+        rekeyActiveBindings(from: oldId, to: newId)
+    }
+
+    private func rekeyActiveBindings(from oldId: String, to newId: String) {
+        for slotId in Array(boundSlotSet(for: oldId)) {
             recordBinding(slotId: slotId, to: newId)
         }
     }

@@ -170,6 +170,12 @@ final class NavigationStore {
         scrollToTopTokens[tab, default: 0]
     }
 
+    func containsEditBinding(controllerId: String) -> Bool {
+        state.paths.values.contains { path in
+            path.contains { isGuardedEditBinding($0, controllerId: controllerId) }
+        }
+    }
+
     func setBindingDirty(_ slotId: String, isDirty: Bool) {
         if isDirty {
             dirtyControllerId = slotId

@@ -23,10 +23,6 @@ extension L10n {
         catalog.text("Settings")
     }
 
-    var configureBinding: String {
-        catalog.text("Configure binding")
-    }
-
     var open: String {
         catalog.text("Open")
     }

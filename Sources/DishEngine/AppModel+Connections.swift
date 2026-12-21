@@ -187,6 +187,19 @@ package extension AppModel {
         attemptNotices.updateState { $0.filter { $0.key != id } }
     }
 
+    internal func migrateNotice(from oldId: String, to newId: String) {
+        guard oldId != newId else { return }
+        attemptNotices.updateState { current in
+            guard let notice = current[oldId] else { return current }
+            var next = current
+            next.removeValue(forKey: oldId)
+            if next[newId] == nil {
+                next[newId] = notice
+            }
+            return next
+        }
+    }
+
     /// A PC whose session is up with its acks flowing has nothing left to
     /// word; one that opened and hears nothing back keeps its word.
     internal func clearNoticesOfLiveRows() {

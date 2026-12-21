@@ -216,4 +216,70 @@ extension WifiConnectionManager {
         }
         autoReconnectAll()
     }
+
+    /// Updates a remembered satellite's address and ports cleanly, preserving
+    /// its pairing key, migrating legacy `wifi:<ip>:<udpPort>` ids and cached
+    /// pool/slot/catalog state, pruning stale Bonjour entries, and reconnecting
+    /// if a session was active. Returns the resulting connection id or nil on conflict.
+    @discardableResult
+    func updateRememberedAddress(id: String, ip: String, httpPort: Int, pairPort: Int, udpPort: Int) -> String? {
+        guard let updated = store.updateAddress(id: id, ip: ip, httpPort: httpPort, pairPort: pairPort, udpPort: udpPort) else {
+            return nil
+        }
+        let newId = updated.id
+        refreshRemembered()
+        discoveredServers.removeAll { $0.id == id || $0.id == newId }
+        let server = updated.toDiscovered()
+        if newId != id {
+            migrateRememberedConnection(from: id, to: newId, server: server)
+        } else if let existing = connections[id] {
+            let wasUp = existing.hasSession
+            if wasUp {
+                disconnect(id: id)
+            } else {
+                cancelConnectTask(id)
+                clearRetry(id)
+            }
+            existing.updateServer(server)
+            if wasUp {
+                connect(to: server, intent: .userInitiated)
+            }
+        } else {
+            cancelConnectTask(id)
+            clearRetry(id)
+        }
+        onPoolChanged?()
+        return newId
+    }
+
+    private func migrateRememberedConnection(from oldId: String, to newId: String, server: DiscoveredServer) {
+        let existing = connections[oldId]
+        let wasUp = existing?.hasSession ?? false
+        if wasUp {
+            disconnect(id: oldId)
+        } else {
+            cancelConnectTask(oldId)
+            dropPairing(oldId)
+            clearRetry(oldId)
+        }
+        if staleSatelliteIds.remove(oldId) != nil {
+            staleSatelliteIds.insert(newId)
+        }
+        if let catalog = catalogs.removeValue(forKey: oldId) {
+            catalogs[newId] = catalog
+        }
+        if let caps = capabilities.removeValue(forKey: oldId) {
+            capabilities[newId] = caps
+        }
+        motionStatus.migrateConnection(from: oldId, to: newId)
+        if let existing {
+            connections.removeValue(forKey: oldId)
+            let fresh = WifiConnection(id: newId, server: server, tickIntervalNs: tickIntervalNs)
+            fresh.adoptMigratedState(from: existing)
+            register(fresh)
+            if wasUp {
+                connect(to: server, intent: .userInitiated)
+            }
+        }
+    }
 }

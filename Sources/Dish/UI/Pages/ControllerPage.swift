@@ -107,6 +107,14 @@ struct ControllerPage: View {
     }
 
     private func openEditBinding(_ page: Page) {
+        let path = navigation.state.path(of: navigation.state.tab)
+        if path.count >= 2,
+           path.last == .controller(id: id),
+           isGuardedEditBinding(path[path.count - 2], controllerId: id)
+        {
+            navigation.send(.pop)
+            return
+        }
         navigation.send(.push(page))
     }
 

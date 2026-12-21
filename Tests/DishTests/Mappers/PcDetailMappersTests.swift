@@ -93,13 +93,13 @@ final class PcDetailMappersTests: XCTestCase {
                 id: "pad",
                 name: "DualSense",
                 slot: "Slot 1",
-                editPage: .editBinding(controllerId: "pad", preselectedPcId: "lr")
+                editPage: .editBinding(controllerId: "pad", preselectedPcId: nil)
             ),
             CarriedControllerState(
                 id: onScreenSlotId,
                 name: "On-screen gamepad",
                 slot: "Slot 2",
-                editPage: .editBinding(controllerId: onScreenSlotId, preselectedPcId: "lr")
+                editPage: .editBinding(controllerId: onScreenSlotId, preselectedPcId: nil)
             )
         ])
         XCTAssertNil(detail.carrying.empty)
@@ -126,7 +126,7 @@ final class PcDetailMappersTests: XCTestCase {
                 id: "ghost",
                 name: "Controller",
                 slot: "Slot 1",
-                editPage: .editBinding(controllerId: "ghost", preselectedPcId: "lr")
+                editPage: .editBinding(controllerId: "ghost", preselectedPcId: nil)
             )
         ])
 
@@ -171,26 +171,31 @@ final class PcDetailMappersTests: XCTestCase {
     func testTheActionsFollowTheLink() {
         XCTAssertEqual(PcFixture.detail(PcFixture.pc())?.actions, [
             PcActionState(action: .editAddress, title: "Edit address"),
+            PcActionState(action: .copyAddress, title: "Copy address"),
             PcActionState(action: .repair, title: "Re-pair"),
             PcActionState(action: .disconnect, title: "Disconnect")
         ])
         XCTAssertEqual(PcFixture.detail(PcFixture.pc(state: .unsteady(latencyMs: 40, controllers: 2)))?.actions, [
             PcActionState(action: .editAddress, title: "Edit address"),
+            PcActionState(action: .copyAddress, title: "Copy address"),
             PcActionState(action: .repair, title: "Re-pair"),
             PcActionState(action: .reconnect, title: "Reconnect")
         ])
         XCTAssertEqual(PcFixture.detail(PcFixture.pc(state: .connecting))?.actions, [
             PcActionState(action: .editAddress, title: "Edit address"),
+            PcActionState(action: .copyAddress, title: "Copy address"),
             PcActionState(action: .repair, title: "Re-pair"),
             PcActionState(action: .cancel, title: "Cancel")
         ])
         XCTAssertEqual(PcFixture.detail(PcFixture.pc(state: .offline(lastSeen: nil)))?.actions, [
             PcActionState(action: .editAddress, title: "Edit address"),
+            PcActionState(action: .copyAddress, title: "Copy address"),
             PcActionState(action: .repair, title: "Re-pair"),
             PcActionState(action: .connect, title: "Connect")
         ])
         XCTAssertEqual(PcFixture.detail(PcFixture.pc(state: .needsPairing))?.actions, [
             PcActionState(action: .editAddress, title: "Edit address"),
+            PcActionState(action: .copyAddress, title: "Copy address"),
             PcActionState(action: .repair, title: "Re-pair")
         ])
     }
@@ -218,7 +223,7 @@ final class PcDetailMappersTests: XCTestCase {
         XCTAssertEqual(detail.status.line, "Couldn’t reach Living Room PC. Make sure it’s on and on your network.")
         XCTAssertEqual(detail.status.lineColor, DishTheme.error)
         XCTAssertEqual(detail.status.mark, .dot(DishTheme.error))
-        XCTAssertEqual(detail.actions.map(\.action), [.editAddress, .repair, .connect], "Connect tries again")
+        XCTAssertEqual(detail.actions.map(\.action), [.editAddress, .copyAddress, .repair, .connect], "Connect tries again")
     }
 
     func testForgetAsksFirstAndNamesWhatStops() throws {
@@ -264,6 +269,18 @@ final class PcDetailMappersTests: XCTestCase {
         XCTAssertEqual(detail.carrying.title, "Carrying · 1 of 4")
         XCTAssertEqual(detail.carrying.slotMeter?.maxSlots, 4)
         XCTAssertNil(detail.carries)
-        XCTAssertEqual(detail.actions.map(\.action), [.editAddress, .repair, .disconnect])
+        XCTAssertEqual(detail.actions.map(\.action), [.editAddress, .copyAddress, .repair, .disconnect])
+
+        let fullHost = ConnectionFact(
+            id: "moonlight:192.168.1.40",
+            name: "Apollo PC",
+            address: "192.168.1.40",
+            kind: .moonlight,
+            state: .online(latencyMs: 6, controllers: 4),
+            boundControllerIds: ["p1", "p2", "p3", "p4"]
+        )
+        let fullDetail = try XCTUnwrap(PcFixture.detail(fullHost))
+        XCTAssertNil(fullDetail.carrying.bindTitle, "full 4-of-4 Moonlight host hides Bind a controller")
+        XCTAssertTrue(fullDetail.carrying.bindCandidates.isEmpty)
     }
 }

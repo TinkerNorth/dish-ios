@@ -37,7 +37,7 @@ struct HomePage: View {
             state: homePageState(
                 controllers: model.controllersFacts,
                 connections: model.connectionsFacts,
-                hasLiveSession: model.hasLiveSession,
+                hasLiveSession: model.hasActiveStreamingSession,
                 settingsURL: settingsURL,
                 window: window
             ),

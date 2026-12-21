@@ -208,4 +208,36 @@ final class BindingCardMappersTests: XCTestCase {
         XCTAssertEqual(formatLiveBindingRates(rateHz: nil, latencyMs: 4, fallback: "Streaming"), "4 ms")
         XCTAssertEqual(formatLiveBindingRates(rateHz: nil, latencyMs: nil, fallback: "Streaming"), "Streaming")
     }
+
+    func testMoonlightBindingCardFormatsAutoAndExplicitHostControllerTypes() throws {
+        let host = ConnectionFact(
+            id: "moonlight:192.168.1.40",
+            name: "Apollo PC",
+            address: "192.168.1.40",
+            kind: .moonlight,
+            state: .online(latencyMs: 6, controllers: 1),
+            boundControllerIds: ["ds"]
+        )
+        let cases: [(UInt8, Bool, String)] = [
+            (MoonlightControllerType.auto, false, "Auto"),
+            (MoonlightControllerType.xbox, true, "Xbox"),
+            (MoonlightControllerType.playStation, false, "PlayStation"),
+            (MoonlightControllerType.nintendo, true, "Nintendo")
+        ]
+        for (rawType, isOverride, expected) in cases {
+            let controller = ControllerFact(
+                id: "ds",
+                name: "DualSense",
+                link: .usbC,
+                batteryPercent: 80,
+                destination: DestinationFact(id: host.id, name: host.name, health: .online),
+                family: .dualSense,
+                emulateAs: .dualSense,
+                hostEmulation: HostEmulationFact(type: Int(rawType), isOverride: isOverride)
+            )
+            let card = try XCTUnwrap(bindingCardState(controller, paired: [host]))
+            XCTAssertEqual(card.emulateValue, expected)
+            XCTAssertEqual(card.slotValue, "1 of 4")
+        }
+    }
 }

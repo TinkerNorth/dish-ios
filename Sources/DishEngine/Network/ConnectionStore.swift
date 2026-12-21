@@ -115,21 +115,41 @@ package final class ConnectionStore {
         }
     }
 
-    /// Updates a remembered satellite's address and ports in place without
-    /// altering its stable id, pairing key, or corrupting its TLS TOFU pin.
-    /// When the IP/host changes, the stored TOFU pin migrates cleanly.
+    /// Updates a remembered satellite's address and ports cleanly, preserving
+    /// its pairing key and migrating its TLS TOFU pin when safe. Legacy rows
+    /// without a `machineId` derive their id from `wifi:<ip>:<udpPort>` and
+    /// migrate their pairing key and last sighting to the new id.
     @discardableResult
     func updateAddress(id: String, ip: String, httpPort: Int, pairPort: Int, udpPort: Int) -> RememberedWifi? {
         var list = remembered()
         guard let index = list.firstIndex(where: { $0.id == id }) else { return nil }
         let old = list[index]
-        var updated = old
-        updated.ip = ip
-        updated.httpPort = httpPort
-        updated.pairPort = pairPort
-        updated.udpPort = udpPort
+        let newId = isBlank(old.machineId) ? "wifi:\(ip):\(udpPort)" : old.id
+        if newId != id, list.contains(where: { $0.id == newId }) {
+            return nil
+        }
+        let updated = RememberedWifi(
+            id: newId,
+            name: old.name,
+            ip: ip,
+            udpPort: udpPort,
+            pairPort: pairPort,
+            httpPort: httpPort,
+            machineId: old.machineId
+        )
         if old.ip != ip {
-            migratePinOnAddressChange(oldIp: old.ip, newIp: ip)
+            let otherUsesOldIp = list.enumerated().contains { $0.offset != index && $0.element.ip == old.ip }
+            migratePinOnEditedAddress(oldIp: old.ip, newIp: ip, otherUsesOldIp: otherUsesOldIp)
+        }
+        if newId != id {
+            if let key = sharedKey(for: id) {
+                setSharedKey(key, for: newId)
+            }
+            keyStore.removePairingKey(for: id)
+            if let seen = lastSeen(id) {
+                markSeen(newId, at: seen)
+            }
+            defaults.removeObject(forKey: Self.lastSeenPrefix + id)
         }
         list[index] = updated
         persist(list)
@@ -197,6 +217,21 @@ package final class ConnectionStore {
             setCertPin(host: newIp, fingerprintHex: oldPin)
         }
         forgetCertPin(host: oldIp)
+    }
+
+    /// Migrates a pin on manual `Edit address`: never overwrites a different pin at
+    /// `newIp` and only drops `oldIp`'s pin when no other remembered satellite uses
+    /// `oldIp` and `newIp` did not already hold a different pin.
+    private func migratePinOnEditedAddress(oldIp: String, newIp: String, otherUsesOldIp: Bool) {
+        guard oldIp != newIp else { return }
+        let oldPin = certPin(host: oldIp)
+        let existingNewPin = certPin(host: newIp)
+        if existingNewPin == nil, let oldPin {
+            setCertPin(host: newIp, fingerprintHex: oldPin)
+        }
+        if !otherUsesOldIp, existingNewPin == nil || existingNewPin == oldPin {
+            forgetCertPin(host: oldIp)
+        }
     }
 
     private func isBlank(_ string: String) -> Bool {

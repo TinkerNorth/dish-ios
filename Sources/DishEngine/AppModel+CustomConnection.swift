@@ -32,7 +32,7 @@ package extension AppModel {
             )
             return ConnectionAddressInfo(kind: .moonlight, address: formatted, udpPort: "")
         }
-        guard let server = network.wifi.knownServer(id) else { return nil }
+        guard let server = network.wifi.rememberedServer(id: id)?.toDiscovered() ?? network.wifi.knownServer(id) else { return nil }
         let formatted = formatEditableAddress(host: server.ip, port: server.httpPort, defaultPort: defaultSatelliteClientPort)
         let udp = server.udpPort == defaultSatelliteUdpPort ? "" : String(server.udpPort)
         return ConnectionAddressInfo(kind: .satellite, address: formatted, udpPort: udp)
@@ -40,7 +40,7 @@ package extension AppModel {
 
     /// Updates a remembered Satellite or Moonlight connection's saved address and ports
     /// without corrupting pairing credentials or TLS pins. Returns the resulting connection id
-    /// on success (which stays identical for Satellite), or nil if validation failed.
+    /// on success (migrating legacy satellite or Moonlight ids cleanly), or nil on invalid input/conflict.
     @discardableResult
     func updateConnectionAddress(id: String, address: String, udpPort: String = "") -> String? {
         if ConnectionHub.isMoonlight(id) {
@@ -52,22 +52,34 @@ package extension AppModel {
             }
             if nextId != id {
                 network.hub.migrateMoonlightHostId(from: id, to: nextId)
+                pads.perPcEmulation.migrateConnection(from: id, to: nextId)
+                migrateNotice(from: id, to: nextId)
+            } else {
+                clearNotice(id)
             }
+            lastDesired = [:]
             refreshRouting()
+            network.moonlight.retrySessions()
             return nextId
         }
-        guard let manual = DiscoveredServer.manual(from: address, udpPortText: udpPort) else { return nil }
-        clearNotice(id)
-        let ok = network.wifi.updateRememberedAddress(
+        guard let manual = DiscoveredServer.manual(from: address, udpPortText: udpPort), let nextId = network.wifi.updateRememberedAddress(
             id: id,
             ip: manual.ip,
             httpPort: manual.httpPort,
             pairPort: manual.pairPort,
             udpPort: manual.udpPort
-        )
-        guard ok else { return nil }
+        ) else {
+            return nil
+        }
+        if nextId != id {
+            network.hub.migrateSatelliteId(from: id, to: nextId)
+            pads.perPcEmulation.migrateConnection(from: id, to: nextId)
+            migrateNotice(from: id, to: nextId)
+        } else {
+            clearNotice(id)
+        }
         refreshRouting()
-        return id
+        return nextId
     }
 
     /// The PC typed by its address: whether the pool reaches for it now, and
@@ -230,9 +242,7 @@ package extension AppModel {
 }
 
 private func formatEditableAddress(host: String, port: Int, defaultPort: Int) -> String {
-    guard port != defaultPort else { return host }
-    if host.contains(":"), !host.hasPrefix("[") {
-        return "[\(host)]:\(port)"
-    }
-    return "\(host):\(port)"
+    let displayHost = (host.contains(":") && !host.hasPrefix("[")) ? "[\(host)]" : host
+    guard port != defaultPort else { return displayHost }
+    return "\(displayHost):\(port)"
 }

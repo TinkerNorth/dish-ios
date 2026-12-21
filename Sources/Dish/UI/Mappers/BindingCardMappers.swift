@@ -327,10 +327,12 @@ private func isDestinationFull(controller: ControllerFact, pc: ConnectionFact?) 
 // MARK: - Facts (Emulate as, Slot, Rates)
 
 private func bindingEmulateValue(_ controller: ControllerFact, pc: ConnectionFact?, words: L10n) -> String {
-    if pc?.kind == .moonlight, let host = controller.hostEmulation, !host.isOverride,
-       host.type == Int(MoonlightControllerType.auto)
-    {
-        return words.moonlightAuto
+    if pc?.kind == .moonlight, let host = controller.hostEmulation {
+        let raw = UInt8(truncatingIfNeeded: host.type)
+        if raw == MoonlightControllerType.auto {
+            return words.moonlightAuto
+        }
+        return moonlightTypeName(raw, words: words)
     }
     return emulatedPadName(controller.emulateAs, words: words)
 }

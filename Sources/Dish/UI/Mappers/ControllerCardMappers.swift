@@ -195,7 +195,7 @@ private func controllerHardwareFacts(
 }
 
 private func controllerHardwareAction(_ controller: ControllerFact, words: L10n) -> ControllerCardAction? {
-    guard controller.supported else { return nil }
+    guard controller.supported, controller.connected else { return nil }
     let editPage = Page.editBinding(controllerId: controller.id, preselectedPcId: nil)
     if controller.destination != nil {
         return ControllerCardAction(
@@ -205,7 +205,6 @@ private func controllerHardwareAction(_ controller: ControllerFact, words: L10n)
             page: editPage
         )
     }
-    guard controller.connected else { return nil }
     return ControllerCardAction(
         title: words.setupBind,
         symbol: DishSymbol.link,

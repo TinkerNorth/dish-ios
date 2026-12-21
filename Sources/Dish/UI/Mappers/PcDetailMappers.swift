@@ -83,6 +83,7 @@ struct PcMouseActionState: Equatable {
 /// The page's actions besides Forget.
 enum PcAction: Equatable {
     case editAddress
+    case copyAddress
     case repair
     case connect
     /// A PC that stopped responding: its session closes and opens again.
@@ -296,7 +297,7 @@ private func carrying(_ pc: ConnectionFact, controllers: [ControllerFact], words
             id: slotId,
             name: carriedName(slotId, controllers: controllers, words: words),
             slot: words.slot(index + 1),
-            editPage: .editBinding(controllerId: slotId, preselectedPcId: pc.id)
+            editPage: .editBinding(controllerId: slotId, preselectedPcId: nil)
         )
     }
     let limit = max(pc.maxControllers, 1)
@@ -306,7 +307,7 @@ private func carrying(_ pc: ConnectionFact, controllers: [ControllerFact], words
         ? words.slotsBreakdown(totalUsed, limit, rows.count, elsewhere)
         : words.countOf(rows.count, limit)
     let title = [words.carrying, headerCount].joined(separator: lineSeparator)
-    let hasRoom = pc.kind == .moonlight || totalUsed < limit
+    let hasRoom = totalUsed < limit
     let canBindHere = pc.state != .needsPairing && hasRoom
     let candidates: [BindableControllerOption] = canBindHere
         ? controllers
@@ -359,10 +360,12 @@ private func carries(_ features: SatelliteFeaturesFact, protocolVersion: Int?, w
     )
 }
 
-/// Edit address and Re-pair for paired PCs (Satellite and Moonlight); Disconnect/Reconnect/Cancel/Connect according to state.
+/// Edit address, Copy address, and Re-pair for paired PCs (Satellite and Moonlight); Disconnect/Reconnect/Cancel/Connect according to
+/// state.
 private func pcActions(_ pc: ConnectionFact, words: L10n) -> [PcActionState] {
     let base = [
         PcActionState(action: .editAddress, title: words.editAddress),
+        PcActionState(action: .copyAddress, title: words.copyAddress),
         PcActionState(action: .repair, title: words.repair)
     ]
     switch pc.state {

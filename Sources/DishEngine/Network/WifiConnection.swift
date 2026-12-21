@@ -139,6 +139,14 @@ package final class WifiConnection: Identifiable, FeedbackRouteTarget {
         }
     }
 
+    /// Carries slot assignments, protocol offer, and feedback routes onto a
+    /// freshly keyed connection when a legacy satellite's id migrates.
+    func adoptMigratedState(from old: WifiConnection) {
+        slotTable = old.slotTable
+        offeredProtocolVersion = old.offeredProtocolVersion
+        feedbackRoutes = old.feedbackRoutes
+    }
+
     func markConnecting() {
         if hasLiveSession {
             return

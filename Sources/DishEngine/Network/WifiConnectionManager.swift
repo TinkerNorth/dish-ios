@@ -72,8 +72,8 @@ enum ConnectIntent {
 @Observable
 package final class WifiConnectionManager {
 
-    package private(set) var connections: [String: WifiConnection] = [:]
-    package private(set) var discoveredServers: [DiscoveredServer] = [] {
+    package internal(set) var connections: [String: WifiConnection] = [:]
+    package internal(set) var discoveredServers: [DiscoveredServer] = [] {
         didSet {
             discoveredIdSet = Set(discoveredServers.map(\.id))
         }
@@ -89,7 +89,7 @@ package final class WifiConnectionManager {
     package private(set) var pairingInFlight: Set<String> = []
     /// Satellites that revoked this device's key, or never had one, and so
     /// read "Needs pairing" until a user-initiated pair succeeds.
-    package private(set) var staleSatelliteIds: Set<String> = []
+    package internal(set) var staleSatelliteIds: Set<String> = []
     /// The store's rows, mirrored so a change re-derives the rows.
     package private(set) var rememberedServers: [RememberedWifi] = [] {
         didSet {
@@ -467,30 +467,5 @@ package final class WifiConnectionManager {
 
     package func remembered() -> [RememberedWifi] {
         rememberedServers
-    }
-}
-
-extension WifiConnectionManager {
-    /// Updates a remembered satellite's address and ports cleanly, preserving
-    /// its pairing key and migrating its TLS pin without dropping identity.
-    @discardableResult
-    func updateRememberedAddress(id: String, ip: String, httpPort: Int, pairPort: Int, udpPort: Int) -> Bool {
-        guard let updated = store.updateAddress(id: id, ip: ip, httpPort: httpPort, pairPort: pairPort, udpPort: udpPort) else {
-            return false
-        }
-        refreshRemembered()
-        let server = updated.toDiscovered()
-        if let existing = connections[id] {
-            let wasUp = existing.hasSession
-            if wasUp {
-                disconnect(id: id)
-            }
-            existing.updateServer(server)
-            if wasUp {
-                connect(to: server, intent: .userInitiated)
-            }
-        }
-        onPoolChanged?()
-        return true
     }
 }

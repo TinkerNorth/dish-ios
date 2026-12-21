@@ -35,7 +35,7 @@ final class ControllerBindingTests: XCTestCase {
         XCTAssertEqual(page.functions?.lightbar?.selection, .off)
         XCTAssertEqual(page.functions?.lightbar?.disabledReason, "Off in Settings")
         XCTAssertEqual(page.thisControllerTitle, "This controller")
-        XCTAssertEqual(page.benchTitle, "Controller tests")
+        XCTAssertEqual(page.benchTitle, "Test this controller")
 
         let onScreen = ControllerFact(id: onScreenSlotId, name: "", link: .onScreen, batteryPercent: nil, destination: nil)
         guard case let .pad(onScreenPage) = controllerPageState(controllers: [onScreen], id: onScreenSlotId).content else {
