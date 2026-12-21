@@ -83,7 +83,7 @@ struct ServerCapabilitiesDTO: Decodable, Equatable {
             ?? ProtocolConstants.maxControllersPerConnection
         let backend = try container.decodeIfPresent(BackendBlock.self, forKey: .backend)
         backendId = nonEmpty(backend?.id)
-        backendAvailable = backend?.available
+        backendAvailable = backendId != nil ? backend?.available : nil
         motionAvailable = try container.decodeIfPresent(Availability.self, forKey: .motion)?.available ?? false
         host = try container.decodeIfPresent(ServerHostFeatures.self, forKey: .host) ?? ServerHostFeatures()
         let audio = try container.decodeIfPresent(ServerControllerAudio.self, forKey: .controllerAudio)

@@ -70,4 +70,27 @@ final class ServerCapabilitiesTests: XCTestCase {
         XCTAssertNil(nullBackend.backendId)
         XCTAssertNil(nullBackend.backendAvailable)
     }
+
+    func testEmptyOrAbsentBackendIdGatesBackendAvailableToNil() throws {
+        let emptyIdFalse = try JSONDecoder().decode(
+            ServerCapabilitiesDTO.self,
+            from: Data(#"{"backend":{"id":"","available":false}}"#.utf8)
+        )
+        XCTAssertNil(emptyIdFalse.backendId)
+        XCTAssertNil(emptyIdFalse.backendAvailable)
+
+        let emptyIdTrue = try JSONDecoder().decode(
+            ServerCapabilitiesDTO.self,
+            from: Data(#"{"backend":{"id":"","available":true}}"#.utf8)
+        )
+        XCTAssertNil(emptyIdTrue.backendId)
+        XCTAssertNil(emptyIdTrue.backendAvailable)
+
+        let missingIdFalse = try JSONDecoder().decode(
+            ServerCapabilitiesDTO.self,
+            from: Data(#"{"backend":{"available":false}}"#.utf8)
+        )
+        XCTAssertNil(missingIdFalse.backendId)
+        XCTAssertNil(missingIdFalse.backendAvailable)
+    }
 }

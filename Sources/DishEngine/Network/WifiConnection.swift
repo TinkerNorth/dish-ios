@@ -64,11 +64,20 @@ package final class WifiConnection: Identifiable, FeedbackRouteTarget {
     package private(set) var client: SatelliteClient?
     /// What the last negotiation said about the satellite's version.
     private(set) var protocolCompat: ProtocolCompat = .unknown
-    /// Whether the satellite's capabilities probe (or a `.backendUnavailable`
-    /// apply result) reported the virtual-controller backend available: `true`
-    /// (known available), `false` (known unavailable), or `nil` (unprobed or
-    /// legacy satellite).
-    package private(set) var capabilitiesBackendAvailable: Bool?
+    /// Whether `/api/server/capabilities` reported the virtual-controller
+    /// backend available for this session: `true`, `false`, or `nil` (unprobed
+    /// or legacy satellite). Cleared on teardown.
+    private(set) var probedBackendAvailable: Bool?
+    /// Latched `true` while this session saw a `.backendUnavailable` apply
+    /// denial, so a concurrent capabilities probe reporting `available: true`
+    /// cannot clobber it; cleared on a live slot apply or teardown.
+    private(set) var backendApplyUnavailable = false
+
+    /// Effective capabilities-side backend availability for this session.
+    package var capabilitiesBackendAvailable: Bool? {
+        backendApplyUnavailable ? false : probedBackendAvailable
+    }
+
     /// The version the live session speaks; the floor while no session.
     private(set) var settledProtocolVersion = ProtocolConstants.protocolVersionMin
     /// The version the next pairing or session PUT offers. A 409 whose range
@@ -149,7 +158,6 @@ package final class WifiConnection: Identifiable, FeedbackRouteTarget {
     func adoptMigratedState(from old: WifiConnection) {
         slotTable = old.slotTable
         offeredProtocolVersion = old.offeredProtocolVersion
-        capabilitiesBackendAvailable = old.capabilitiesBackendAvailable
         feedbackRoutes = old.feedbackRoutes
     }
 
@@ -208,9 +216,24 @@ package final class WifiConnection: Identifiable, FeedbackRouteTarget {
         protocolCompat = compat
     }
 
-    func setCapabilitiesBackendAvailable(_ available: Bool?) {
-        if capabilitiesBackendAvailable != available {
-            capabilitiesBackendAvailable = available
+    func setProbedBackendAvailable(_ available: Bool?) {
+        if probedBackendAvailable != available {
+            probedBackendAvailable = available
+        }
+    }
+
+    func markBackendApplyUnavailable() {
+        if !backendApplyUnavailable {
+            backendApplyUnavailable = true
+        }
+    }
+
+    func markBackendApplySucceeded() {
+        if backendApplyUnavailable {
+            backendApplyUnavailable = false
+        }
+        if probedBackendAvailable == false {
+            probedBackendAvailable = true
         }
     }
 
@@ -372,6 +395,7 @@ package final class WifiConnection: Identifiable, FeedbackRouteTarget {
     private func teardown(parkedOn endState: SessionState) {
         let existing = client
         let nothingToTearDown = state == .idle && existing == nil && endState == .idle
+            && probedBackendAvailable == nil && !backendApplyUnavailable
         if nothingToTearDown {
             return
         }
@@ -382,6 +406,8 @@ package final class WifiConnection: Identifiable, FeedbackRouteTarget {
         client = nil
         connectionId = nil
         lastHeartbeatAck = nil
+        probedBackendAvailable = nil
+        backendApplyUnavailable = false
         otherSlots = 0
         pointerRefused = false
         mouseControlGranted = false

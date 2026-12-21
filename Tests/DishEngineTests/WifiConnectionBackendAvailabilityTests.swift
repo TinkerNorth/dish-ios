@@ -212,4 +212,119 @@ final class WifiConnectionBackendAvailabilityTests: XCTestCase {
         XCTAssertTrue(live)
         XCTAssertEqual(conn.capabilitiesBackendAvailable, false)
     }
+
+    func testTeardownResetsBackendAvailabilityToMatchRestingFacts() async throws {
+        satellite.capabilitiesBackend = .present(id: "vigem", supported: true, available: false, errorCode: "DRIVER_NOT_INSTALLED")
+        let conn = try await connectAndAwaitLive()
+        XCTAssertEqual(conn.capabilitiesBackendAvailable, false)
+
+        manager.disconnect(id: server.id)
+        XCTAssertNil(conn.probedBackendAvailable)
+        XCTAssertFalse(conn.backendApplyUnavailable)
+        XCTAssertNil(conn.capabilitiesBackendAvailable)
+        XCTAssertEqual(
+            hostSessionFacts(of: conn).capabilitiesBackendAvailable,
+            HostSessionFacts.resting(id: conn.id).capabilitiesBackendAvailable
+        )
+
+        // Death-path teardown after a `.backendUnavailable` apply denial also clears both latches.
+        satellite.capabilitiesBackend = .present(id: "fake", supported: true, available: true, errorCode: nil)
+        let reconnected = try await connectAndAwaitLive()
+        reconnected.markBackendApplyUnavailable()
+        XCTAssertEqual(reconnected.capabilitiesBackendAvailable, false)
+        reconnected.parkStaleAwaitingRetry()
+        XCTAssertNil(reconnected.probedBackendAvailable)
+        XCTAssertFalse(reconnected.backendApplyUnavailable)
+        XCTAssertNil(reconnected.capabilitiesBackendAvailable)
+    }
+
+    func testMigrationDoesNotCarryStaleBackendAvailability() throws {
+        let legacy = DiscoveredServer(
+            name: "Legacy",
+            ip: "127.0.0.1",
+            udpPort: Int(ports.udp),
+            pairPort: Int(ports.rest),
+            httpPort: Int(ports.rest),
+            machineId: ""
+        )
+        store.remember(legacy)
+        manager.refreshRemembered()
+        let oldConn = manager.pooledConnection(for: legacy)
+        oldConn.setProbedBackendAvailable(false)
+        oldConn.markBackendApplyUnavailable()
+        XCTAssertEqual(oldConn.capabilitiesBackendAvailable, false)
+
+        let direct = WifiConnection(id: "wifi:127.0.0.2:\(ports.udp)", server: legacy)
+        direct.adoptMigratedState(from: oldConn)
+        XCTAssertNil(direct.probedBackendAvailable)
+        XCTAssertFalse(direct.backendApplyUnavailable)
+        XCTAssertNil(direct.capabilitiesBackendAvailable)
+
+        let newId = try XCTUnwrap(manager.updateRememberedAddress(
+            id: legacy.id,
+            ip: "127.0.0.2",
+            httpPort: Int(ports.rest),
+            pairPort: Int(ports.rest),
+            udpPort: Int(ports.udp)
+        ))
+        let migrated = try XCTUnwrap(manager.get(newId))
+        XCTAssertNil(migrated.probedBackendAvailable)
+        XCTAssertFalse(migrated.backendApplyUnavailable)
+        XCTAssertNil(migrated.capabilitiesBackendAvailable)
+    }
+
+    func testAsyncCapabilitiesProbeCannotClobberBackendUnavailableApplyDenial() async throws {
+        let conn = try await connectAndAwaitLive()
+        var failedSlots: [String] = []
+        manager.onSlotRegistrationFailed = { failedSlots.append($0) }
+
+        satellite.controllerApplyFailure = "backendUnavailable"
+        conn.attachSlot("slot-a", controllerType: 0, capabilities: .none, emulateAs: .xboxWireless)
+        let failed = await waitUntil { failedSlots == ["slot-a"] }
+        XCTAssertTrue(failed)
+        XCTAssertTrue(conn.backendApplyUnavailable)
+        XCTAssertEqual(conn.capabilitiesBackendAvailable, false)
+
+        // A late/concurrent capabilities fetch reporting available=true must not clear the latch.
+        await manager.fetchCapabilities(id: server.id, server: server)
+        XCTAssertEqual(conn.probedBackendAvailable, true)
+        XCTAssertTrue(conn.backendApplyUnavailable)
+        XCTAssertEqual(conn.capabilitiesBackendAvailable, false)
+    }
+
+    func testSuccessfulApplyHealsProbedUnavailableAndLatchedApplyDenial() async throws {
+        // Case 1: probedBackendAvailable == false alone heals on live slot apply.
+        satellite.capabilitiesBackend = .present(id: "vigem", supported: true, available: false, errorCode: "DRIVER_NOT_INSTALLED")
+        let conn = try await connectAndAwaitLive()
+        XCTAssertEqual(conn.probedBackendAvailable, false)
+        XCTAssertFalse(conn.backendApplyUnavailable)
+        XCTAssertEqual(conn.capabilitiesBackendAvailable, false)
+
+        conn.attachSlot("slot-a", controllerType: 0, capabilities: .none, emulateAs: .xboxWireless)
+        let firstHealed = await waitUntil { self.satellite.appliedControllers.count == 1 }
+        XCTAssertTrue(firstHealed)
+        XCTAssertEqual(conn.probedBackendAvailable, true)
+        XCTAssertFalse(conn.backendApplyUnavailable)
+        XCTAssertEqual(conn.capabilitiesBackendAvailable, true)
+
+        // Case 2: both probedBackendAvailable == false AND backendApplyUnavailable == true heal together.
+        conn.setProbedBackendAvailable(false)
+        var failedSlots: [String] = []
+        manager.onSlotRegistrationFailed = { failedSlots.append($0) }
+        satellite.controllerApplyFailure = "backendUnavailable"
+        conn.attachSlot("slot-b", controllerType: 0, capabilities: .none, emulateAs: .xboxWireless)
+        let denied = await waitUntil { failedSlots == ["slot-b"] }
+        XCTAssertTrue(denied)
+        XCTAssertEqual(conn.probedBackendAvailable, false)
+        XCTAssertTrue(conn.backendApplyUnavailable)
+        XCTAssertEqual(conn.capabilitiesBackendAvailable, false)
+
+        satellite.controllerApplyFailure = nil
+        conn.attachSlot("slot-b", controllerType: 0, capabilities: .none, emulateAs: .xboxWireless)
+        let secondHealed = await waitUntil { self.satellite.appliedControllers.count == 2 }
+        XCTAssertTrue(secondHealed)
+        XCTAssertEqual(conn.probedBackendAvailable, true)
+        XCTAssertFalse(conn.backendApplyUnavailable)
+        XCTAssertEqual(conn.capabilitiesBackendAvailable, true)
+    }
 }

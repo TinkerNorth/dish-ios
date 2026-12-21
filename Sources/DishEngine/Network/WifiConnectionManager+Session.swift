@@ -287,7 +287,7 @@ extension WifiConnectionManager {
         await fetchCapabilities(id: id, server: server)
         guard !Task.isCancelled else { return }
         if response.controllers.contains(where: { $0.resultCode == .backendUnavailable }) {
-            conn.setCapabilitiesBackendAvailable(false)
+            conn.markBackendApplyUnavailable()
         }
         conn.markConnected(client: client, connectionId: opened.grant.connectionId, epoch: response.epoch, hooks: makeHooks(id: id))
     }
@@ -311,15 +311,13 @@ extension WifiConnectionManager {
             conn.recordSlotApply(SlotApply(appliedType: applied.appliedType, backend: applied.backend, result: applied.result), for: slotId)
         }
         if let applied, applied.slotIsLive {
-            if conn.capabilitiesBackendAvailable == false {
-                conn.setCapabilitiesBackendAvailable(true)
-            }
+            conn.markBackendApplySucceeded()
             conn.markSlotApplied(slotId)
             recordMotionStatus(applied, connectionId: conn.id, slotId: slotId)
             onSlotApplied?(conn.id, slotId)
         } else {
             if applied?.resultCode == .backendUnavailable {
-                conn.setCapabilitiesBackendAvailable(false)
+                conn.markBackendApplyUnavailable()
             }
             reportSlotNotApplied(slotId, on: conn.id)
         }
@@ -399,7 +397,7 @@ extension WifiConnectionManager {
         guard probe.reachable else { return }
         capabilities[id] = probe
         guard let conn = get(id) else { return }
-        conn.setCapabilitiesBackendAvailable(probe.backendAvailable)
+        conn.setProbedBackendAvailable(probe.backendAvailable)
         conn.setMaxControllers(probe.maxControllers)
         let mouse = probe.host.mouseControl
         conn.setHostMouseControl(mouse.supported && mouse.available)
