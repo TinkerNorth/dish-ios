@@ -26,6 +26,10 @@ package enum ShownPage: Hashable {
     case diagnostics
     /// The controller page reads the rates Diagnostics does, ticking while it shows.
     case controller
+    /// Dedicated Edit binding page: runs live discovery for the destination picker.
+    case editBinding
+    /// PC detail page: runs clock for last-seen and 1 Hz diagnostics for live telemetry.
+    case pcDetail
     /// The Add a PC by address / Custom connection sheet words only its own attempt's failure.
     case addByAddress
 }
@@ -37,7 +41,10 @@ package extension AppModel {
     @discardableResult
     func pageAppeared(_ page: ShownPage) -> Task<Void, Never>? {
         visiblePages.insert(page)
-        defer { syncContinuousDiscovery() }
+        defer {
+            syncContinuousDiscovery()
+            syncDiagnosticsRunning()
+        }
         switch page {
         case .home:
             syncClockRunning()
@@ -45,6 +52,12 @@ package extension AppModel {
         case .connections:
             syncClockRunning()
             scanIfPrimed()
+            return nil
+        case .editBinding:
+            scanIfPrimed()
+            return nil
+        case .pcDetail:
+            syncClockRunning()
             return nil
         case .setupPickPC:
             scanIfPrimed()
@@ -58,7 +71,6 @@ package extension AppModel {
         case .support:
             return loadTips()
         case .diagnostics, .controller:
-            syncDiagnosticsRunning()
             return nil
         case .addByAddress:
             clearAddedByAddressNotice()
@@ -69,23 +81,22 @@ package extension AppModel {
     func pageDisappeared(_ page: ShownPage) {
         visiblePages.remove(page)
         switch page {
-        case .home, .connections:
+        case .home, .connections, .pcDetail:
             syncClockRunning()
         case .dim:
             syncClockRunning()
             dimDrift.stop()
         case .addByAddress:
             cancelCustomConnection()
-        case .play, .setupPickPC, .support:
+        case .play, .setupPickPC, .editBinding, .support, .diagnostics, .controller:
             break
-        case .diagnostics, .controller:
-            syncDiagnosticsRunning()
         }
         syncContinuousDiscovery()
+        syncDiagnosticsRunning()
     }
 
     private func syncClockRunning() {
-        let needsClock = !visiblePages.isDisjoint(with: [.home, .connections, .dim])
+        let needsClock = !visiblePages.isDisjoint(with: [.home, .connections, .pcDetail, .dim])
         if needsClock {
             clock.start()
         } else {
@@ -93,8 +104,9 @@ package extension AppModel {
         }
     }
 
-    private func syncDiagnosticsRunning() {
-        let needsDiagnostics = !visiblePages.isDisjoint(with: [.diagnostics, .controller])
+    internal func syncDiagnosticsRunning() {
+        let onLiveHome = visiblePages.contains(.home) && hasActiveStreamingSession
+        let needsDiagnostics = !visiblePages.isDisjoint(with: [.diagnostics, .controller, .pcDetail]) || onLiveHome
         if needsDiagnostics {
             diagnostics.start()
         } else {

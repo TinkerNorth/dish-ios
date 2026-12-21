@@ -5,14 +5,19 @@ import DishCore
 import DishEngine
 import SwiftUI
 
+/// 100% immediate-apply sections of `ControllerPage` (D-88):
+/// status + rename, top Binding summary card/row (`Open binding ›` / `Bind`),
+/// On-screen layout (skin + `Arrange controls`), per-controller features
+/// (including symmetric `Light bar` picker), capabilities readout, tuning tools,
+/// live telemetry, controller DB record, and `Forget controller` for offline pads.
 struct ControllerPadSections<LiveTelemetry: View>: View {
     let state: ControllerPadState
     let actions: ControllerActions
-    var useLiveLatency = false
     @ViewBuilder let liveTelemetry: () -> LiveTelemetry
 
     @State private var renaming = false
     @State private var renameDraft = ""
+    @State private var forgetAsked = false
 
     var body: some View {
         Section {
@@ -32,48 +37,24 @@ struct ControllerPadSections<LiveTelemetry: View>: View {
             }
         }
         .listRowBackground(DishTheme.surface)
-        if let errorBanner = state.errorBanner {
-            Section {
-                ErrorBanner(
-                    tone: .error,
-                    title: errorBanner,
-                    actionTitle: state.failedConnectionId == nil ? nil : state.tryAgainTitle,
-                    action: retryFailedBind
-                )
-                .listRowInsets(EdgeInsets())
-            }
-            .listRowBackground(EmptyView())
+
+        ControllerBindingSummarySection(state: state.binding, openEditBinding: actions.openEditBinding)
+
+        if let layout = state.onScreenLayout {
+            ControllerOnScreenLayoutSection(
+                state: layout,
+                setSkin: actions.setPadSkin,
+                openArrange: actions.openArrange
+            )
         }
-        ControllerDestinationsSection(
-            bindingTitle: state.bindingTitle,
-            destinationTitle: state.destinationTitle,
-            destinations: state.destinations,
-            updating: state.updating,
-            manageConnectionsTitle: state.manageConnectionsTitle,
-            customConnectionTitle: state.customConnectionTitle,
-            bindingHint: state.bindingHint,
-            moonlight: state.moonlightDestination,
-            useLiveLatency: useLiveLatency,
-            selectDestination: actions.selectDestination,
-            manageConnections: manageConnections,
-            customConnection: actions.customConnection,
-            pickMoonlightApp: actions.pickMoonlightApp,
-            performMoonlight: actions.performMoonlight,
-            cancelMoonlightPairing: actions.cancelMoonlightPairing,
-            newMoonlightCode: actions.newMoonlightCode
-        )
-        ControllerEmulateSection(
-            state: state.emulate,
-            selectEmulateAs: actions.selectEmulateAs,
-            selectHostEmulateAs: actions.selectHostEmulateAs
-        )
-        ControllerCapabilitiesSection(title: state.capabilitiesTitle, rows: state.capabilities)
+
         if let functions = state.functions {
             ControllerFunctionsSection(
                 sectionTitle: state.thisControllerTitle,
                 state: functions,
                 footnote: state.footnote,
                 setFeature: actions.setFeature,
+                setLightbar: actions.setLightbar,
                 setTrackpads: actions.setTrackpads
             )
         } else {
@@ -85,6 +66,9 @@ struct ControllerPadSections<LiveTelemetry: View>: View {
             }
             .listRowBackground(DishTheme.surface)
         }
+
+        ControllerCapabilitiesReadoutSection(state: state.hardwareCapabilities)
+
         if showsTuningSection {
             ControllerTuningSection(
                 sectionHeader: nil,
@@ -94,20 +78,19 @@ struct ControllerPadSections<LiveTelemetry: View>: View {
                 openBench: actions.openBench
             )
         }
+
         if let telemetry = state.telemetry {
             ControllerTelemetrySection(state: telemetry)
         } else {
             liveTelemetry()
         }
+
         if let record = state.record {
             ControllerRecordSection(state: record)
         }
-        if let unbindControl = state.unbindControl {
-            ControllerUnbindSection(
-                control: unbindControl,
-                unbindStreamingConfirmed: actions.unbindConfirmed,
-                unbindIdleWithUndo: { actions.unbindIdle(unbindControl) }
-            )
+
+        if let forget = state.forget {
+            ControllerForgetSection(state: forget, isPresented: $forgetAsked, confirm: actions.forgetController)
         }
     }
 
@@ -122,12 +105,140 @@ struct ControllerPadSections<LiveTelemetry: View>: View {
         renameDraft = currentName
         renaming = true
     }
+}
 
-    private func retryFailedBind() {
-        actions.applyDraft()
+/// Top Binding summary row on `ControllerPage` navigating directly to `EditBindingPage`.
+private struct ControllerBindingSummarySection: View {
+    let state: ControllerBindingSummaryState
+    let openEditBinding: @MainActor (Page) -> Void
+
+    var body: some View {
+        Section {
+            HStack(spacing: DishSpace.s4) {
+                if let mark = state.mark {
+                    StatusMarkView(mark: mark)
+                }
+                Text(state.statusText)
+                    .font(DishFont.body)
+                    .foregroundStyle(state.statusColor)
+            }
+            if let actionTitle = state.actionTitle {
+                if state.actionProminent {
+                    Button { openEditBinding(state.editPage) } label: {
+                        Label(actionTitle, systemImage: DishSymbol.link)
+                    }
+                    .buttonStyle(DishCardActionStyle(emphasis: .prominent))
+                    .listRowInsets(EdgeInsets(top: DishSpace.s3, leading: DishSpace.s6, bottom: DishSpace.s3, trailing: DishSpace.s6))
+                } else {
+                    RowButton { openEditBinding(state.editPage) } label: {
+                        HStack(spacing: DishSpace.s4) {
+                            Label(actionTitle, systemImage: DishSymbol.arrange)
+                                .foregroundStyle(DishTheme.primary)
+                            Spacer()
+                            Image(systemName: DishSymbol.disclosure)
+                                .font(DishFont.detail)
+                                .foregroundStyle(DishTheme.muted)
+                        }
+                    }
+                }
+            }
+        } header: {
+            SectionEyebrow(title: state.sectionTitle, color: DishTheme.muted)
+        }
+        .listRowBackground(DishTheme.surface)
     }
+}
 
-    private func manageConnections() {
-        actions.act(.findPC)
+/// On-screen controller ONLY section: 5-skin picker + `Arrange controls` launcher.
+private struct ControllerOnScreenLayoutSection: View {
+    let state: ControllerOnScreenLayoutState
+    let setSkin: @MainActor (PadSkin) -> Void
+    let openArrange: @MainActor () -> Void
+
+    var body: some View {
+        Section {
+            Picker(selection: Binding(get: { state.selectedSkin }, set: { setSkin($0) })) {
+                ForEach(state.skinOptions) { Text($0.title).tag($0.skin) }
+            } label: {
+                Label {
+                    Text(state.skinTitle).foregroundStyle(DishTheme.onSurface)
+                } icon: {
+                    Image(systemName: DishSymbol.skin).foregroundStyle(DishTheme.primary)
+                }
+            }
+            .pickerStyle(.menu)
+
+            RowButton(action: openArrange) {
+                HStack(spacing: DishSpace.s4) {
+                    Label {
+                        Text(state.arrangeTitle).foregroundStyle(DishTheme.onSurface)
+                    } icon: {
+                        Image(systemName: DishSymbol.arrange).foregroundStyle(DishTheme.primary)
+                    }
+                    Spacer()
+                    Image(systemName: DishSymbol.disclosure)
+                        .font(DishFont.detail)
+                        .foregroundStyle(DishTheme.muted)
+                }
+            }
+        } header: {
+            SectionEyebrow(title: state.sectionTitle, color: DishTheme.primary)
+        }
+        .listRowBackground(DishTheme.surface)
+    }
+}
+
+/// Read-only hardware capabilities supported on iOS for this controller.
+private struct ControllerCapabilitiesReadoutSection: View {
+    let state: ControllerHardwareCapabilitiesState
+
+    var body: some View {
+        Section {
+            if let note = state.unsupportedNote {
+                Text(note)
+                    .font(DishFont.detail)
+                    .foregroundStyle(DishTheme.error)
+            } else if state.items.isEmpty {
+                Text(state.fallbackText)
+                    .font(DishFont.detail)
+                    .foregroundStyle(DishTheme.muted)
+            } else {
+                ForEach(state.items) { item in
+                    Label {
+                        Text(item.label).foregroundStyle(DishTheme.onSurface)
+                    } icon: {
+                        Image(systemName: item.symbol).foregroundStyle(DishTheme.muted)
+                    }
+                }
+            }
+        } header: {
+            SectionEyebrow(title: state.sectionTitle, color: DishTheme.muted)
+        }
+        .listRowBackground(DishTheme.surface)
+    }
+}
+
+/// Destructive `Forget controller` row for remembered offline physical pads.
+private struct ControllerForgetSection: View {
+    let state: ControllerForgetState
+    @Binding var isPresented: Bool
+    let confirm: @MainActor () -> Void
+
+    var body: some View {
+        Section {
+            RowButton { isPresented = true } label: {
+                Text(state.buttonTitle)
+                    .font(DishFont.body)
+                    .foregroundStyle(DishTheme.error)
+            }
+            .confirmationDialog(state.confirmTitle, isPresented: $isPresented, titleVisibility: .visible) {
+                Button(state.confirmButton, role: .destructive, action: confirm)
+                Button(state.cancelButton, role: .cancel) {}
+            } message: {
+                Text(state.confirmMessage)
+            }
+            .sensoryFeedback(.warning, trigger: isPresented) { _, shown in shown }
+        }
+        .listRowBackground(DishTheme.surface)
     }
 }

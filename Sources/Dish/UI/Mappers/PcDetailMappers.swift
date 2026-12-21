@@ -21,10 +21,18 @@ struct CarriedControllerState: Equatable, Identifiable {
     let id: String
     let name: String
     let slot: String
+    let editPage: Page
+}
+
+/// One controller eligible to be bound to this PC from `PcDetailPage`.
+struct BindableControllerOption: Equatable, Identifiable {
+    let id: String
+    let name: String
+    let page: Page
 }
 
 /// CARRYING: adaptive slot meter, bound controllers owned by this device,
-/// privacy-isolated elsewhere count, or empty hint.
+/// privacy-isolated elsewhere count, `+ Bind a controller` candidates, or empty hint.
 struct CarryingState: Equatable {
     let title: String
     let slotMeter: SlotMeterState?
@@ -32,6 +40,21 @@ struct CarryingState: Equatable {
     let rows: [CarriedControllerState]
     /// Nil while something is bound.
     let empty: String?
+    /// `+ Bind a controller` action title when at least one controller can bind to this PC.
+    let bindTitle: String?
+    let bindCandidates: [BindableControllerOption]
+}
+
+/// Compact live connection telemetry rendered by an isolated 1 Hz leaf on `PcDetailPage`.
+struct PcTelemetryRowState: Equatable, Identifiable {
+    let id: String
+    let label: String
+    let value: String
+}
+
+struct PcTelemetryState: Equatable {
+    let title: String
+    let rows: [PcTelemetryRowState]
 }
 
 /// WHAT CARRIES: each way, from the satellite's capabilities.
@@ -59,6 +82,7 @@ struct PcMouseActionState: Equatable {
 
 /// The page's actions besides Forget.
 enum PcAction: Equatable {
+    case editAddress
     case repair
     case connect
     /// A PC that stopped responding: its session closes and opens again.
@@ -90,6 +114,7 @@ struct ForgetPcState: Equatable {
 /// A paired PC's page (D2, D-69, D-70, D-75) unified for Satellite and Moonlight.
 struct PcDetailState: Equatable {
     let id: String
+    let backendName: String?
     let status: PcStatusState
     /// True when online with no failure notice so `PcStatusCard` reads 1 Hz RTT directly.
     let showsLiveLatency: Bool
@@ -150,6 +175,7 @@ func pcDetailPageState(
 private func pcDetailState(_ pc: ConnectionFact, controllers: [ControllerFact], now: Date, words: L10n) -> PcDetailState {
     PcDetailState(
         id: pc.id,
+        backendName: pc.backendName,
         status: PcStatusState(
             symbol: connectionSymbol(pc.kind),
             line: statusLine(pc, now: now, words: words),
@@ -221,12 +247,57 @@ private func statusDetail(_ pc: ConnectionFact, words: L10n) -> String {
     return (version + protocolVersion + backend + [pc.address]).joined(separator: lineSeparator)
 }
 
+/// Maps live 1 Hz host diagnostics into compact telemetry rows for `PcDetailPage`;
+/// returns nil while the connection has no live session.
+func pcLiveTelemetryState(
+    host: HostDiagnostics?,
+    backendName: String?,
+    locale: Locale = .current,
+    words: L10n = .app
+) -> PcTelemetryState? {
+    guard let host else { return nil }
+    if let moonlight = host.moonlight {
+        guard moonlight.phase == .streaming else { return nil }
+        var rows: [PcTelemetryRowState] = []
+        if let rtt = moonlight.controlRoundTripMs {
+            rows.append(PcTelemetryRowState(id: "rtt", label: words.controlRoundTrip, value: words.latency(Int(clamping: rtt))))
+        }
+        if let app = moonlight.appName, !app.isEmpty {
+            rows.append(PcTelemetryRowState(id: "app", label: words.runningApp, value: app))
+        }
+        guard !rows.isEmpty else { return nil }
+        return PcTelemetryState(title: words.telemetry, rows: rows)
+    }
+    guard host.facts.live else { return nil }
+    var rows: [PcTelemetryRowState] = []
+    rows.append(PcTelemetryRowState(
+        id: "rtt",
+        label: words.roundTrip,
+        value: roundTripText(host.facts.latency, locale: locale, words: words)
+    ))
+    rows.append(PcTelemetryRowState(id: "proto", label: words.protocolKey, value: protocolText(host.facts, words: words)))
+    if let backendName, !backendName.isEmpty {
+        rows.append(PcTelemetryRowState(id: "backend", label: words.virtualControllers, value: backendName))
+    }
+    rows.append(PcTelemetryRowState(id: "sent", label: words.sent, value: countText(host.counters.sent, locale: locale)))
+    rows.append(PcTelemetryRowState(id: "recv", label: words.received, value: countText(host.counters.received, locale: locale)))
+    if host.counters.dropped > 0 {
+        rows.append(PcTelemetryRowState(id: "drop", label: words.dropped, value: countText(host.counters.dropped, locale: locale)))
+    }
+    return PcTelemetryState(title: words.telemetry, rows: rows)
+}
+
 /// Each bound controller by the name its row carries, on its index; dynamically
 /// capped by `pc.maxControllers` (up to 16 on Satellite, 4 on Moonlight) and
-/// showing privacy-isolated `otherSlots` ("Y used elsewhere").
+/// showing privacy-isolated `otherSlots` ("Y used elsewhere"), plus `+ Bind a controller`.
 private func carrying(_ pc: ConnectionFact, controllers: [ControllerFact], words: L10n) -> CarryingState {
     let rows = pc.boundControllerIds.enumerated().map { index, slotId in
-        CarriedControllerState(id: slotId, name: carriedName(slotId, controllers: controllers, words: words), slot: words.slot(index + 1))
+        CarriedControllerState(
+            id: slotId,
+            name: carriedName(slotId, controllers: controllers, words: words),
+            slot: words.slot(index + 1),
+            editPage: .editBinding(controllerId: slotId, preselectedPcId: pc.id)
+        )
     }
     let limit = max(pc.maxControllers, 1)
     let elsewhere = max(0, pc.otherSlots)
@@ -235,12 +306,27 @@ private func carrying(_ pc: ConnectionFact, controllers: [ControllerFact], words
         ? words.slotsBreakdown(totalUsed, limit, rows.count, elsewhere)
         : words.countOf(rows.count, limit)
     let title = [words.carrying, headerCount].joined(separator: lineSeparator)
+    let hasRoom = pc.kind == .moonlight || totalUsed < limit
+    let canBindHere = pc.state != .needsPairing && hasRoom
+    let candidates: [BindableControllerOption] = canBindHere
+        ? controllers
+        .filter { $0.supported && $0.connected && !pc.boundControllerIds.contains($0.id) }
+        .map { controller in
+            BindableControllerOption(
+                id: controller.id,
+                name: controllerCardName(controller, words: words),
+                page: .editBinding(controllerId: controller.id, preselectedPcId: pc.id)
+            )
+        }
+        : []
     return CarryingState(
         title: title,
         slotMeter: pcSlotMeter(pc, words: words),
         elsewhereNote: elsewhere > 0 ? words.usedElsewhere(elsewhere) : nil,
         rows: rows,
-        empty: rows.isEmpty && elsewhere == 0 ? words.nothingBoundYet : nil
+        empty: rows.isEmpty && elsewhere == 0 ? words.nothingBoundYet : nil,
+        bindTitle: candidates.isEmpty ? nil : words.bindAController,
+        bindCandidates: candidates
     )
 }
 
@@ -273,15 +359,18 @@ private func carries(_ features: SatelliteFeaturesFact, protocolVersion: Int?, w
     )
 }
 
-/// Re-pair for paired PCs (Satellite and Moonlight); Disconnect/Reconnect/Cancel/Connect according to state.
+/// Edit address and Re-pair for paired PCs (Satellite and Moonlight); Disconnect/Reconnect/Cancel/Connect according to state.
 private func pcActions(_ pc: ConnectionFact, words: L10n) -> [PcActionState] {
-    let repair = [PcActionState(action: .repair, title: words.repair)]
+    let base = [
+        PcActionState(action: .editAddress, title: words.editAddress),
+        PcActionState(action: .repair, title: words.repair)
+    ]
     switch pc.state {
-    case .online: return repair + [PcActionState(action: .disconnect, title: words.disconnect)]
-    case .unsteady: return repair + [PcActionState(action: .reconnect, title: words.reconnect)]
-    case .connecting: return repair + [PcActionState(action: .cancel, title: words.cancel)]
-    case .offline: return repair + [PcActionState(action: .connect, title: words.connect)]
-    case .needsPairing: return repair
+    case .online: return base + [PcActionState(action: .disconnect, title: words.disconnect)]
+    case .unsteady: return base + [PcActionState(action: .reconnect, title: words.reconnect)]
+    case .connecting: return base + [PcActionState(action: .cancel, title: words.cancel)]
+    case .offline: return base + [PcActionState(action: .connect, title: words.connect)]
+    case .needsPairing: return base
     }
 }
 

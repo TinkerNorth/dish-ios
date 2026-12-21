@@ -8,11 +8,40 @@ import Foundation
 /// link-loss guard overlay (5 s disconnect grace).
 let playDisconnectGraceNs: UInt64 = 5_000_000_000
 
+/// Persisted on-screen gamepad appearance and layout state exposed directly on
+/// the On-screen controller's hardware detail page (`ControllerPage`, D-88).
+package struct OnScreenPadPreferencesFact: Equatable {
+    package let skin: PadSkin
+    package let landscapeArrangement: PadSkinArrangement
+    package let uprightArrangement: PadSkinArrangement
+
+    package init(
+        skin: PadSkin = .xbox,
+        landscapeArrangement: PadSkinArrangement = PadSkinArrangement(),
+        uprightArrangement: PadSkinArrangement = PadSkinArrangement()
+    ) {
+        self.skin = skin
+        self.landscapeArrangement = landscapeArrangement
+        self.uprightArrangement = uprightArrangement
+    }
+}
+
 /// The play screens' facts and intents: a screen opens on the on-screen
 /// controller, lends the phone's touchpad to a bound pad, or opens the
 /// session-scoped Protocol 5 mouse directly on a PC (working with 0 bound
 /// controllers on v5 while preserving v1–v4 slot fallback).
 package extension AppModel {
+
+    /// Current skin and PadArrange layouts for the on-screen controller, readable
+    /// even while no full-screen play cover is open.
+    var onScreenPadPreferences: OnScreenPadPreferencesFact {
+        let skin = activePadSkin
+        return OnScreenPadPreferencesFact(
+            skin: skin,
+            landscapeArrangement: padArrange.arrangement(skin: skin, orientation: .landscape),
+            uprightArrangement: padArrange.arrangement(skin: skin, orientation: .upright)
+        )
+    }
 
     /// The screen on display, the slot or PC it serves, UIPI refusal, link
     /// guard, 5 canonical skins, PadArrange layouts, and switches; nil while closed.

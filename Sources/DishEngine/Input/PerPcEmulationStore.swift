@@ -45,6 +45,14 @@ package final class PerPcEmulationStore {
         defaults?.set(entries, forKey: Self.key)
     }
 
+    package func forgetAll(slotId: String) {
+        let prefix = "\(slotId)|"
+        let before = entries.count
+        entries = entries.filter { !$0.key.hasPrefix(prefix) }
+        guard entries.count != before else { return }
+        defaults?.set(entries, forKey: Self.key)
+    }
+
     private static func pairKey(slotId: String, connectionId: String) -> String {
         "\(slotId)|\(connectionId)"
     }

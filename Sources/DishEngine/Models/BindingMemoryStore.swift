@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Dish contributors.
 
 import Foundation
+import Observation
 
 /// A pad's standing binding to a satellite, as kept across restarts: the
 /// satellite's remembered id (its machine id). dish-mac also keeps the pick
@@ -16,10 +17,11 @@ struct RememberedSatelliteBinding: Equatable, Codable {
 /// Cached in memory after the first read so repeated lookups never re-decode
 /// JSON from `UserDefaults`; writes update both the cache and defaults.
 @MainActor
+@Observable
 final class BindingMemoryStore {
     static let bindingsKey = "wifi_binding_list"
 
-    private let defaults: UserDefaults
+    @ObservationIgnored private let defaults: UserDefaults
     private var cached: [RememberedSatelliteBinding]?
 
     init(defaults: UserDefaults) {

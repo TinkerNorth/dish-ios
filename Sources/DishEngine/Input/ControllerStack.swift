@@ -20,6 +20,7 @@ package struct ControllerStack {
     let deadzones: DeadzonePreferenceStore
     let names: ControllerNameStore
     let perPcEmulation: PerPcEmulationStore
+    let remembered: RememberedControllerStore
 
     package init(
         source: any ControllerSource,
@@ -31,10 +32,12 @@ package struct ControllerStack {
         trackpads: TrackpadPickStore,
         deadzones: DeadzonePreferenceStore,
         names: ControllerNameStore? = nil,
-        perPcEmulation: PerPcEmulationStore? = nil
+        perPcEmulation: PerPcEmulationStore? = nil,
+        remembered: RememberedControllerStore? = nil
     ) {
         let names = names ?? ControllerNameStore()
         let perPcEmulation = perPcEmulation ?? PerPcEmulationStore()
+        let remembered = remembered ?? RememberedControllerStore()
         self.source = source
         self.steam = steam
         self.steamSetting = steamSetting
@@ -45,6 +48,7 @@ package struct ControllerStack {
         self.deadzones = deadzones
         self.names = names
         self.perPcEmulation = perPcEmulation
+        self.remembered = remembered
     }
 
     /// Every store over the same defaults; the Steam Controllers share the
@@ -60,7 +64,8 @@ package struct ControllerStack {
             trackpads: TrackpadPickStore(defaults: defaults),
             deadzones: DeadzonePreferenceStore(defaults: defaults),
             names: ControllerNameStore(defaults: defaults),
-            perPcEmulation: PerPcEmulationStore(defaults: defaults)
+            perPcEmulation: PerPcEmulationStore(defaults: defaults),
+            remembered: RememberedControllerStore(defaults: defaults)
         )
     }
 

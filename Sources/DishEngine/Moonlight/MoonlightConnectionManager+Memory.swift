@@ -106,6 +106,42 @@ extension MoonlightConnectionManager {
         publishRemembered()
     }
 
+    /// Updates a remembered Moonlight host's address and HTTP port while preserving
+    /// pairing trust, unique id, remembered app, emulated type, and standing bindings.
+    /// Returns the resulting host id (which may change when the host address moves).
+    @discardableResult
+    func updateRememberedAddress(id: String, address: String, httpPort: UInt16) -> String? {
+        guard var record = store.host(id: id) else { return nil }
+        let newId = MoonlightHostStore.hostId(address: address)
+        record.id = newId
+        record.address = address
+        record.httpPort = httpPort
+        if newId != id {
+            store.removeHost(id: id)
+            for binding in store.bindings(forHost: id) {
+                store.putBinding(RememberedMoonlightBinding(
+                    slotId: binding.slotId,
+                    hostId: newId,
+                    controllerType: binding.controllerType
+                ))
+            }
+            if verifiedHostIds.remove(id) != nil {
+                verifiedHostIds.insert(newId)
+            }
+            if let apps = hostApps.removeValue(forKey: id) {
+                hostApps[newId] = apps
+            }
+            if let facts = hostFacts.removeValue(forKey: id) {
+                hostFacts[newId] = facts
+            }
+            connections.removeValue(forKey: id)
+        }
+        store.put(record)
+        publishBindings()
+        publishRemembered()
+        return newId
+    }
+
     /// The records as the rows read them; a changed list moves the routes
     /// and the desire too, since the hosts known are among its inputs.
     func publishRemembered() {

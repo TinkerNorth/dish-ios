@@ -469,3 +469,28 @@ package final class WifiConnectionManager {
         rememberedServers
     }
 }
+
+extension WifiConnectionManager {
+    /// Updates a remembered satellite's address and ports cleanly, preserving
+    /// its pairing key and migrating its TLS pin without dropping identity.
+    @discardableResult
+    func updateRememberedAddress(id: String, ip: String, httpPort: Int, pairPort: Int, udpPort: Int) -> Bool {
+        guard let updated = store.updateAddress(id: id, ip: ip, httpPort: httpPort, pairPort: pairPort, udpPort: udpPort) else {
+            return false
+        }
+        refreshRemembered()
+        let server = updated.toDiscovered()
+        if let existing = connections[id] {
+            let wasUp = existing.hasSession
+            if wasUp {
+                disconnect(id: id)
+            }
+            existing.updateServer(server)
+            if wasUp {
+                connect(to: server, intent: .userInitiated)
+            }
+        }
+        onPoolChanged?()
+        return true
+    }
+}

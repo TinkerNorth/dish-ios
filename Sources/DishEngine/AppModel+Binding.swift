@@ -41,26 +41,6 @@ private struct BindablePad {
     let family: EmulatedPad
 }
 
-/// Initial draft seed for the unified `ControllerPage` binding flow (M-2, D-5, D-82).
-package struct BindingDraftSeed: Equatable {
-    package let destinationId: String?
-    package let emulateAs: EmulatedPad
-    package let hostEmulateType: Int?
-    package let autoPreselected: Bool
-
-    package init(
-        destinationId: String?,
-        emulateAs: EmulatedPad,
-        hostEmulateType: Int?,
-        autoPreselected: Bool
-    ) {
-        self.destinationId = destinationId
-        self.emulateAs = emulateAs
-        self.hostEmulateType = hostEmulateType
-        self.autoPreselected = autoPreselected
-    }
-}
-
 /// Binding a pad to a satellite: the binding, the pick and the switches go
 /// out with the session PUT (or the per-slot PUT while live), and the apply
 /// follows the satellite until it carries the pad, refuses it, or the
@@ -97,6 +77,7 @@ package extension AppModel {
             return advanceApply(.hostRejected)
         }
         applyRollback = applyInFlight(bindingProgress) ? rollback : nil
+        rememberPhysicalControllerIfPresent(slotId)
         pads.perPcEmulation.remember(resolvedEmulation, slotId: slotId, connectionId: connectionId)
         refreshRouting()
         follow(path, slotId: slotId, connectionId: connectionId)
@@ -135,59 +116,6 @@ package extension AppModel {
             priorTargetRememberedEmulation: pads.perPcEmulation.remembered(slotId: slotId, connectionId: targetConnectionId),
             priorMoonlightType: network.hub.hostEmulation(slotId: slotId)?.type
         )
-    }
-
-    /// Remembered per-PC `EmulatedPad` map keyed by connection id for `slotId` (D-5).
-    func rememberedEmulations(slotId: String) -> [String: EmulatedPad] {
-        pads.perPcEmulation.allRemembered(slotId: slotId)
-    }
-
-    /// Initial unified draft values for `ControllerPage` (D-82): keeps the current
-    /// binding when bound, or pre-selects a single ready/selectable PC plus its
-    /// remembered `EmulatedPad` (D-5) when unbound.
-    func unifiedBindingDraftSeed(slotId: String) -> BindingDraftSeed {
-        let controller = controllerFacts.first { $0.id == slotId }
-        let fallback = controller?.emulateAs ?? InputKind.onScreen.defaultEmulation
-        if let currentDestination = controller?.destination?.id {
-            let hostType = controller?.hostEmulation.flatMap { $0.isOverride ? $0.type : nil }
-            return BindingDraftSeed(
-                destinationId: currentDestination,
-                emulateAs: fallback,
-                hostEmulateType: hostType,
-                autoPreselected: false
-            )
-        }
-        let selectable = pairedFacts.filter { pc in
-            guard pc.state != .needsPairing else { return false }
-            guard pc.kind == .satellite else { return true }
-            return pc.boundControllerIds.contains(slotId) || pc.boundControllerIds.count + pc.otherSlots < pc.maxControllers
-        }
-        let ready = selectable.filter { pc in
-            switch pc.state {
-            case .online, .unsteady: true
-            case .connecting, .offline, .needsPairing: false
-            }
-        }
-        let preselected: ConnectionFact? = if ready.count == 1 {
-            ready.first
-        } else if ready.isEmpty, selectable.count == 1 {
-            selectable.first
-        } else {
-            nil
-        }
-        let emulateAs = preselected.flatMap { pads.perPcEmulation.remembered(slotId: slotId, connectionId: $0.id) } ?? fallback
-        return BindingDraftSeed(
-            destinationId: preselected?.id,
-            emulateAs: emulateAs,
-            hostEmulateType: nil,
-            autoPreselected: preselected != nil
-        )
-    }
-
-    /// Initial draft values for binding state tests (current destination & emulated pad).
-    func bindingDraftSeed(slotId: String) -> (destinationId: String?, emulateAs: EmulatedPad) {
-        let controller = controllersFacts.controllers.first { $0.id == slotId }
-        return (controller?.destination?.id, controller?.emulateAs ?? InputKind.onScreen.defaultEmulation)
     }
 
     /// A pad iOS lists, or the on-screen gamepad, which is always one of
@@ -292,6 +220,12 @@ package extension AppModel {
         guard let row = network.hub.boundConnection(slotId: slotId) else { return nil }
         let updating = network.wifi.get(row.id)?.isRegisteringController ?? false
         return DestinationFact(id: row.id, name: row.name, health: linkHealth(row.live), updating: updating)
+    }
+
+    /// The standing remembered destination for an offline physical controller.
+    internal func standingDestination(slotId: String) -> DestinationFact? {
+        guard let row = network.hub.standingBoundConnection(slotId: slotId) else { return nil }
+        return DestinationFact(id: row.id, name: row.name, health: linkHealth(row.live), updating: false)
     }
 
     // MARK: - Routes

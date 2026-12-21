@@ -295,13 +295,14 @@ struct BusyRow: View {
     }
 }
 
-/// FUNCTIONS: one switch per feature the pad has, disabled when off in Settings,
-/// a Steam Controller's trackpads, and why mic/speaker are absent on iOS.
+/// FUNCTIONS: immediate-apply switches per feature the pad has, symmetric per-controller
+/// `Light bar` (`Follow game` / `Off`) picker, Steam Controller trackpads, and iOS audio note.
 struct ControllerFunctionsSection: View {
     let sectionTitle: String
     let state: ControllerFunctionsState
     let footnote: String
     let setFeature: @MainActor (SlotSwitch, Bool) -> Void
+    let setLightbar: @MainActor (LightbarMode) -> Void
     let setTrackpads: @MainActor (TouchpadPick) -> Void
 
     var body: some View {
@@ -323,6 +324,26 @@ struct ControllerFunctionsSection: View {
                 }
                 .tint(DishTheme.success)
                 .disabled(row.disabledBySettings)
+            }
+            if let lightbar = state.lightbar {
+                VStack(alignment: .leading, spacing: DishSpace.s1) {
+                    Picker(selection: Binding(get: { lightbar.selection }, set: { setLightbar($0) })) {
+                        ForEach(lightbar.options) { Text($0.title).tag($0.mode) }
+                    } label: {
+                        Label {
+                            Text(lightbar.title).foregroundStyle(DishTheme.onSurface)
+                        } icon: {
+                            Image(systemName: lightbar.symbol).foregroundStyle(DishTheme.primary)
+                        }
+                    }
+                    .pickerStyle(.menu)
+                    .disabled(lightbar.disabledBySettings)
+                    if let reason = lightbar.disabledReason {
+                        Text(reason)
+                            .font(DishFont.detail)
+                            .foregroundStyle(DishTheme.muted)
+                    }
+                }
             }
             if let trackpads = state.trackpads {
                 VStack(alignment: .leading, spacing: DishSpace.s1) {
@@ -440,39 +461,5 @@ struct ControllerRecordSection: View {
             }
         }
         .listRowBackground(DishTheme.surface)
-    }
-}
-
-/// Unbind, alone at the foot of the page (D-71: streaming confirmation dialog vs
-/// idle immediate unbind + Undo toast).
-struct ControllerUnbindSection: View {
-    let control: UnbindControlState
-    let unbindStreamingConfirmed: @MainActor () -> Void
-    let unbindIdleWithUndo: @MainActor () -> Void
-
-    @State private var confirmAsked = false
-
-    var body: some View {
-        Section {
-            RowButton(action: handleTap) {
-                Text(control.title).font(DishFont.body).foregroundStyle(DishTheme.error)
-            }
-            .confirmationDialog(control.confirmTitle, isPresented: $confirmAsked, titleVisibility: .visible) {
-                Button(control.confirmButton, role: .destructive, action: unbindStreamingConfirmed)
-                Button(control.cancelButton, role: .cancel) {}
-            } message: {
-                Text(control.confirmMessage)
-            }
-            .sensoryFeedback(.warning, trigger: confirmAsked) { _, shown in shown }
-        }
-        .listRowBackground(DishTheme.surface)
-    }
-
-    private func handleTap() {
-        if control.isStreaming {
-            confirmAsked = true
-        } else {
-            unbindIdleWithUndo()
-        }
     }
 }

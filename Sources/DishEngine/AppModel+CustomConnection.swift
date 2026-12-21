@@ -4,9 +4,71 @@
 import DishCore
 import Foundation
 
+/// Prefill fields for editing an existing connection's saved host and ports.
+package struct ConnectionAddressInfo: Equatable {
+    package let kind: ConnectionKind
+    package let address: String
+    package let udpPort: String
+
+    package init(kind: ConnectionKind, address: String, udpPort: String) {
+        self.kind = kind
+        self.address = address
+        self.udpPort = udpPort
+    }
+}
+
 /// Custom connection sheet (`AddByAddressSheet`) facts and intents for both
 /// Satellite (`host[:port]` + optional UDP port) and Moonlight (`host[:port]`).
 package extension AppModel {
+
+    /// Current saved host and ports for a remembered connection, for prefilling `Edit address`.
+    func connectionAddressInfo(id: String) -> ConnectionAddressInfo? {
+        if ConnectionHub.isMoonlight(id) {
+            guard let host = network.moonlight.rememberedHost(id: id) else { return nil }
+            let formatted = formatEditableAddress(
+                host: host.address,
+                port: Int(host.httpPort),
+                defaultPort: Int(MoonlightProtocol.httpPort)
+            )
+            return ConnectionAddressInfo(kind: .moonlight, address: formatted, udpPort: "")
+        }
+        guard let server = network.wifi.knownServer(id) else { return nil }
+        let formatted = formatEditableAddress(host: server.ip, port: server.httpPort, defaultPort: defaultSatelliteClientPort)
+        let udp = server.udpPort == defaultSatelliteUdpPort ? "" : String(server.udpPort)
+        return ConnectionAddressInfo(kind: .satellite, address: formatted, udpPort: udp)
+    }
+
+    /// Updates a remembered Satellite or Moonlight connection's saved address and ports
+    /// without corrupting pairing credentials or TLS pins. Returns the resulting connection id
+    /// on success (which stays identical for Satellite), or nil if validation failed.
+    @discardableResult
+    func updateConnectionAddress(id: String, address: String, udpPort: String = "") -> String? {
+        if ConnectionHub.isMoonlight(id) {
+            guard let normalized = moonlightAddress(from: address),
+                  case let .valid(parsed) = parseHostAddress(normalized) else { return nil }
+            let port = parsed.httpPort.map { UInt16(truncatingIfNeeded: $0) } ?? MoonlightProtocol.httpPort
+            guard let nextId = network.moonlight.updateRememberedAddress(id: id, address: parsed.host, httpPort: port) else {
+                return nil
+            }
+            if nextId != id {
+                network.hub.migrateMoonlightHostId(from: id, to: nextId)
+            }
+            refreshRouting()
+            return nextId
+        }
+        guard let manual = DiscoveredServer.manual(from: address, udpPortText: udpPort) else { return nil }
+        clearNotice(id)
+        let ok = network.wifi.updateRememberedAddress(
+            id: id,
+            ip: manual.ip,
+            httpPort: manual.httpPort,
+            pairPort: manual.pairPort,
+            udpPort: manual.udpPort
+        )
+        guard ok else { return nil }
+        refreshRouting()
+        return id
+    }
 
     /// The PC typed by its address: whether the pool reaches for it now, and
     /// what the attempt left.
@@ -165,4 +227,12 @@ package extension AppModel {
         }
         return true
     }
+}
+
+private func formatEditableAddress(host: String, port: Int, defaultPort: Int) -> String {
+    guard port != defaultPort else { return host }
+    if host.contains(":"), !host.hasPrefix("[") {
+        return "[\(host)]:\(port)"
+    }
+    return "\(host):\(port)"
 }

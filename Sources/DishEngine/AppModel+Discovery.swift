@@ -11,7 +11,7 @@ import Observation
 /// Local Network permission is denied or not yet primed.
 package extension AppModel {
 
-    private var hasActiveStreamingSession: Bool {
+    internal var hasActiveStreamingSession: Bool {
         network.hub.connectionsWithoutLatency.contains { row in
             switch row.kind {
             case .satellite, .bluetooth:
@@ -23,7 +23,7 @@ package extension AppModel {
     }
 
     private var isOnDiscoverySurface: Bool {
-        !visiblePages.isDisjoint(with: [.connections, .setupPickPC]) || setup?.step == .pickPC
+        !visiblePages.isDisjoint(with: [.connections, .setupPickPC, .editBinding]) || setup?.step == .pickPC
     }
 
     private var isDimOrPlayPresented: Bool {
@@ -78,6 +78,7 @@ package extension AppModel {
     }
 
     internal func syncContinuousDiscovery() {
+        syncDiagnosticsRunning()
         if shouldRunContinuousDiscovery {
             network.wifi.startContinuousDiscovery()
             network.moonlight.startContinuousDiscovery()

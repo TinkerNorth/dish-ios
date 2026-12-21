@@ -408,6 +408,29 @@ package extension ConnectionHub {
         guard let connectionId = bindings[slotId] else { return nil }
         return summary(connectionId)
     }
+
+    /// Standing remembered connection id for an offline or currently-detached slot.
+    func standingConnectionId(slotId: String) -> String? {
+        if let satellite = memory.bindings().first(where: { $0.slotId == slotId }) {
+            return satellite.satelliteId
+        }
+        return moonlight?.rememberedBindings.first(where: { $0.slotId == slotId })?.hostId
+    }
+
+    /// Summary of the standing destination for a detached remembered slot.
+    func standingBoundConnection(slotId: String) -> ConnectionSummary? {
+        guard let connectionId = standingConnectionId(slotId: slotId) else { return nil }
+        return summary(connectionId)
+    }
+
+    /// Re-keys any active bindings from `oldId` to `newId` when a Moonlight host's address is edited.
+    func migrateMoonlightHostId(from oldId: String, to newId: String) {
+        guard oldId != newId else { return }
+        let affected = Array(boundSlotSet(for: oldId))
+        for slotId in affected {
+            recordBinding(slotId: slotId, to: newId)
+        }
+    }
 }
 
 // MARK: - Memory across restarts

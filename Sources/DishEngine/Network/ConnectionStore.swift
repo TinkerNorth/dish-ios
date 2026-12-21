@@ -115,6 +115,27 @@ package final class ConnectionStore {
         }
     }
 
+    /// Updates a remembered satellite's address and ports in place without
+    /// altering its stable id, pairing key, or corrupting its TLS TOFU pin.
+    /// When the IP/host changes, the stored TOFU pin migrates cleanly.
+    @discardableResult
+    func updateAddress(id: String, ip: String, httpPort: Int, pairPort: Int, udpPort: Int) -> RememberedWifi? {
+        var list = remembered()
+        guard let index = list.firstIndex(where: { $0.id == id }) else { return nil }
+        let old = list[index]
+        var updated = old
+        updated.ip = ip
+        updated.httpPort = httpPort
+        updated.pairPort = pairPort
+        updated.udpPort = udpPort
+        if old.ip != ip {
+            migratePinOnAddressChange(oldIp: old.ip, newIp: ip)
+        }
+        list[index] = updated
+        persist(list)
+        return updated
+    }
+
     /// The row, its key, its pin and its last sighting all go.
     func forget(_ id: String) {
         var list = remembered()

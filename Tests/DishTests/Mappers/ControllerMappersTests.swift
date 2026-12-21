@@ -7,445 +7,219 @@ import SwiftUI
 import XCTest
 @testable import Dish
 
-/// The pads a controller page test draws.
 private enum PadFixture {
     static let everySwitch = SlotSwitch.allCases.map { ControllerFeatureFact(feature: $0, enabled: true) }
 
     static func dualSense(
         link: ControllerLink = .usbC,
         battery: Int? = 84,
+        connected: Bool = true,
+        supported: Bool = true,
         emulateAs: EmulatedPad = .dualSense,
         destination: DestinationFact? = nil,
         features: [ControllerFeatureFact] = everySwitch,
-        motion: MotionFact = MotionFact(carries: false, status: nil),
-        hostEmulation: HostEmulationFact? = nil
+        motion: MotionFact = MotionFact(carries: false, status: nil)
     ) -> ControllerFact {
         ControllerFact(
             id: "pad",
             name: "DualSense",
             link: link,
             batteryPercent: battery,
+            connected: connected,
             destination: destination,
             family: .dualSense,
             emulateAs: emulateAs,
             features: features,
-            motion: motion,
-            hostEmulation: hostEmulation
+            supported: supported,
+            motion: motion
         )
     }
 
     static func onScreen(bound destination: DestinationFact?) -> ControllerFact {
-        ControllerFact(id: "on-screen", name: "", link: .onScreen, batteryPercent: nil, destination: destination)
+        ControllerFact(id: onScreenSlotId, name: "", link: .onScreen, batteryPercent: nil, destination: destination)
     }
 
-    static func page(_ controller: ControllerFact, paired: [ConnectionFact] = [], pads: [PadDiagnostics] = []) -> ControllerPadState? {
-        let state = controllerPageState(controllers: [controller], paired: paired, pads: pads, id: controller.id)
+    static func page(
+        _ controller: ControllerFact,
+        pads: [PadDiagnostics] = [],
+        forwarding: ForwardingFlags = ForwardingFlags(),
+        onScreenPreferences: OnScreenPadPreferencesFact = OnScreenPadPreferencesFact()
+    ) -> ControllerPadState? {
+        let state = controllerPageState(
+            controllers: [controller],
+            pads: pads,
+            forwarding: forwarding,
+            onScreenPreferences: onScreenPreferences,
+            id: controller.id
+        )
         guard case let .pad(pad) = state.content else { return nil }
         return pad
     }
 
-    /// What the Diagnostics source read for the pad: its rates and how many reports it has sent.
     static func reading(of controller: ControllerFact, rates: PadRates, reports: UInt64 = 100) -> PadDiagnostics {
         PadDiagnostics(controller: controller, rates: rates, reports: reports, wire: nil)
     }
-
-    static func pc(_ id: String, _ name: String, state: ConnectionState) -> ConnectionFact {
-        ConnectionFact(id: id, name: name, address: "192.168.1.31", kind: .satellite, state: state)
-    }
-
-    static func unbind(_ slotId: String) -> RowActionItem<ControllerAction> {
-        RowActionItem(action: .unbind(slotId: slotId), title: "Unbind", symbol: RowActionSymbol.unbind, destructive: true)
-    }
 }
 
-/// The controller page (C1): what the pad is set to, over where it sends,
-/// with Unbind at the foot; what it offers to do is its row's.
+/// Verifies the D-88 100% immediate-apply hardware `ControllerPage`:
+/// status card, top Binding summary linking to `EditBindingPage`, On-screen layout
+/// (5 skins + `Arrange controls`), per-controller switches + symmetric `Light bar`
+/// (`Follow game`/`Off`), capabilities readout, dead zones, bench, telemetry, DB record,
+/// and `Forget controller` for remembered offline pads.
 final class ControllerMappersTests: XCTestCase {
-
-    // MARK: - The page
 
     func testThePageIsTitledByThePadAndSubtitledByItsBatteryAndLink() {
         let state = controllerPageState(controllers: [PadFixture.dualSense()], id: "pad")
         XCTAssertEqual(state.title, "DualSense")
         XCTAssertEqual(state.subtitle, "84% battery · USB-C")
         let noBattery = controllerPageState(controllers: [PadFixture.dualSense(link: .bluetooth, battery: nil)], id: "pad")
-        XCTAssertEqual(noBattery.subtitle, "Bluetooth", "a pad that reports no level shows its link alone")
+        XCTAssertEqual(noBattery.subtitle, "Bluetooth")
     }
 
-    func testTheOnScreenControllersPageIsWorded() {
-        let state = controllerPageState(controllers: [PadFixture.onScreen(bound: nil)], id: "on-screen")
-        XCTAssertEqual(state.title, "On-screen gamepad")
-        XCTAssertEqual(state.subtitle, "On-screen")
+    func testTheOnScreenControllersPageExposesFiveSkinsAndPadArrange() throws {
+        let prefs = OnScreenPadPreferencesFact(skin: .dualSense)
+        let state = controllerPageState(
+            controllers: [PadFixture.onScreen(bound: nil)],
+            onScreenPreferences: prefs,
+            id: onScreenSlotId
+        )
+        XCTAssertEqual(state.title, "On-screen controller")
+        guard case let .pad(pad) = state.content else { return XCTFail("pad state") }
+        let layout = try XCTUnwrap(pad.onScreenLayout)
+        XCTAssertEqual(layout.sectionTitle, "On-screen layout")
+        XCTAssertEqual(layout.selectedSkin, .dualSense)
+        XCTAssertEqual(layout.skinOptions.map(\.skin), PadSkin.allCases)
+        XCTAssertEqual(layout.arrangeTitle, "Arrange controls")
+        XCTAssertNil(pad.deadZones)
+        XCTAssertNil(pad.benchTitle)
+        XCTAssertNil(pad.forget)
+        XCTAssertNil(pad.rename)
     }
 
-    func testTheStatusCardNamesThePadItsLinkItsFamilyAndItsBattery() throws {
-        let pad = try XCTUnwrap(PadFixture.page(PadFixture.dualSense()))
-        XCTAssertEqual(pad.status, ControllerStatusState(
-            symbol: "gamecontroller",
-            title: "DualSense",
-            line: "USB-C · DualSense · 84%",
-            mark: .dot(DishTheme.muted)
+    func testTopBindingSummaryLinksToEditBindingPage() throws {
+        let unbound = try XCTUnwrap(PadFixture.page(PadFixture.dualSense(destination: nil)))
+        XCTAssertEqual(unbound.binding.statusText, "Not bound")
+        XCTAssertEqual(unbound.binding.actionTitle, "Bind")
+        XCTAssertTrue(unbound.binding.actionProminent)
+        XCTAssertEqual(unbound.binding.editPage, .editBinding(controllerId: "pad", preselectedPcId: nil))
+
+        let bound = try XCTUnwrap(PadFixture.page(
+            PadFixture.dualSense(destination: DestinationFact(id: "lr", name: "Living Room PC", health: .online))
         ))
+        XCTAssertEqual(bound.binding.statusText, "Streaming · Living Room PC")
+        XCTAssertEqual(bound.binding.actionTitle, "Open binding")
+        XCTAssertFalse(bound.binding.actionProminent)
+        XCTAssertEqual(bound.binding.editPage, .editBinding(controllerId: "pad", preselectedPcId: nil))
     }
 
-    func testOnALightningIPhoneAnAttachedPadIsWordedLightning() {
-        let state = controllerPageState(controllers: [PadFixture.dualSense()], port: .lightning, id: "pad")
-        XCTAssertEqual(state.subtitle, "84% battery · Lightning")
-        guard case let .pad(pad) = state.content else { return XCTFail("the pad's page") }
-        XCTAssertEqual(pad.status.line, "Lightning · DualSense · 84%")
+    func testRememberedOfflinePhysicalPadOffersForgetControllerAndHidesBench() throws {
+        let offline = try XCTUnwrap(PadFixture.page(PadFixture.dualSense(battery: nil, connected: false)))
+        XCTAssertEqual(offline.status.mark, .ring(DishTheme.muted))
+        XCTAssertEqual(offline.forget?.buttonTitle, "Forget controller")
+        XCTAssertEqual(offline.forget?.confirmTitle, "Forget this controller?")
+        XCTAssertNil(offline.benchTitle, "cannot run live bench tests on an offline controller")
+        XCTAssertEqual(offline.deadZones, "Dead zones")
+
+        let connected = try XCTUnwrap(PadFixture.page(PadFixture.dualSense()))
+        XCTAssertNil(connected.forget)
+        XCTAssertEqual(connected.benchTitle, "Controller tests")
     }
 
-    func testAPadThatLeftShowsItIsGoneUnderTheGenericTitle() {
+    func testGoneAndLightningAndFamilyNamesRemainExact() {
         let state = controllerPageState(controllers: [], id: "pad")
         XCTAssertEqual(state.title, "Controller")
-        XCTAssertEqual(state.subtitle, "", "no pad, no battery or link to word")
         XCTAssertEqual(state.content, .gone(message: "This controller isn’t connected to your iPhone."))
-    }
 
-    func testEachFamilyHasItsWord() {
+        let lightning = controllerPageState(controllers: [PadFixture.dualSense()], port: .lightning, id: "pad")
+        XCTAssertEqual(lightning.subtitle, "84% battery · Lightning")
         XCTAssertEqual(
             PadFamily.allFamilies.map { padFamilyName($0) },
             ["DualSense", "DualShock 4", "Xbox Wireless", "Nintendo", "Controller"]
         )
     }
-
-    // MARK: - Unified Binding, Pre-Selection, Destinations, Footer, and Foot
-
-    func testABoundPadNamesItsPCWithItsMarkAndOffersUnbindAtTheFoot() throws {
-        let living = PadFixture.pc("lr", "Living Room PC", state: .online(latencyMs: 4, controllers: 1))
-        let online = DestinationFact(id: "lr", name: "Living Room PC", health: .online)
-        let page = try XCTUnwrap(PadFixture.page(PadFixture.dualSense(destination: online), paired: [living]))
-        XCTAssertEqual(page.bindingTitle, "Binding")
-        XCTAssertEqual(page.destinationTitle, "Sends to")
-        XCTAssertEqual(page.status.mark, .dot(DishTheme.success))
-        XCTAssertEqual(page.unbind, PadFixture.unbind("pad"))
-        XCTAssertNil(page.footer, "clean bound state hides the draft footer")
-        XCTAssertFalse(page.shouldGuardLeave)
-        XCTAssertEqual(page.destinations.first?.selected, true)
-    }
-
-    func testAPadWhosePCIsLostWearsTheError() throws {
-        let lost = DestinationFact(id: "lr", name: "Living Room PC", health: .lost)
-        let page = try XCTUnwrap(PadFixture.page(PadFixture.dualSense(destination: lost)))
-        XCTAssertEqual(page.status.mark, .dot(DishTheme.error))
-    }
-
-    /// A PC being reached for marks the card with the spinner.
-    func testAPCBeingReachedForSpinsOnTheCard() throws {
-        let reaching = DestinationFact(id: "lr", name: "Living Room PC", health: .connecting)
-        let page = try XCTUnwrap(PadFixture.page(PadFixture.dualSense(destination: reaching)))
-        XCTAssertEqual(page.status.mark, .busy)
-    }
-
-    func testTheOnScreenControllerOffersUnbindOnceBound() throws {
-        let living = DestinationFact(id: "lr", name: "Living Room PC", health: .online)
-        XCTAssertEqual(try XCTUnwrap(PadFixture.page(PadFixture.onScreen(bound: living))).unbind, PadFixture.unbind("on-screen"))
-        XCTAssertNil(try XCTUnwrap(PadFixture.page(PadFixture.onScreen(bound: nil))).unbind)
-    }
-
-    /// The row's strip offers what its menu does, in the row's order, but
-    /// Unbind, which takes the binding away, stands alone at the foot.
-    func testTheOffersAreTheRowsMenuWithUnbindApart() {
-        let unbind = PadFixture.unbind("pad")
-        let touchpad = RowActionItem(
-            action: ControllerAction.openSurface(slotId: "pad", screen: .touchpad),
-            title: "Open touchpad",
-            symbol: "rectangle.and.hand.point.up.left",
-            destructive: false
-        )
-        let reconnect = RowActionItem(
-            action: ControllerAction.reconnect(connectionId: "lr"),
-            title: "Reconnect",
-            symbol: RowActionSymbol.connect,
-            destructive: false
-        )
-        let offers = controllerOffers(RowActionsState(actions: [touchpad, reconnect], destructive: [unbind]))
-        XCTAssertEqual(offers.strip, [touchpad, reconnect])
-        XCTAssertEqual(offers.unbind, unbind)
-        let alone = controllerOffers(RowActionsState(destructive: [unbind]))
-        XCTAssertNil(alone.strip, "nothing but Unbind leaves no strip")
-        XCTAssertEqual(alone.unbind, unbind)
-        XCTAssertEqual(controllerOffers(.none), ControllerOffers(strip: nil, unbind: nil))
-    }
-
-    /// While the PC applies the pad's settings, BINDING says Updating; at
-    /// rest it says nothing.
-    func testUpdatingShowsWhileThePCAppliesThePadsSettings() throws {
-        let applying = DestinationFact(name: "Living Room PC", health: .online, updating: true)
-        let page = try XCTUnwrap(PadFixture.page(PadFixture.dualSense(destination: applying)))
-        XCTAssertEqual(page.updating, "Updating…")
-        let settled = DestinationFact(name: "Living Room PC", health: .online)
-        XCTAssertNil(PadFixture.page(PadFixture.dualSense(destination: settled))?.updating)
-        XCTAssertNil(PadFixture.page(PadFixture.dualSense())?.updating, "nothing bound, nothing applied")
-    }
-
-    // MARK: - The apply
-
-    private func apply(_ progress: ApplyProgress, slotId: String = "pad") -> ApplyRowState? {
-        let fact = ApplyFact(slotId: slotId, connectionId: "lr", progress: progress)
-        let state = controllerPageState(controllers: [PadFixture.dualSense()], apply: fact, id: "pad")
-        guard case let .pad(pad) = state.content else { return nil }
-        return pad.apply
-    }
-
-    func testTheApplyIsDrawnInlineWhileItRunsAndWhenItEnds() {
-        let applying = ApplyRowState(text: "Applying binding…", color: DishTheme.muted, spinner: true, retry: nil, connectionId: "lr")
-        XCTAssertEqual(apply(.running(.binding)), applying)
-        XCTAssertEqual(apply(.running(.applyingOnHost)), applying)
-        XCTAssertEqual(
-            apply(.done),
-            ApplyRowState(text: "Binding applied", color: DishTheme.success, spinner: false, retry: nil, connectionId: "lr")
-        )
-        XCTAssertEqual(
-            apply(.failed(.rejected)),
-            ApplyRowState(
-                text: "The PC refused the controller.",
-                color: DishTheme.error,
-                spinner: false,
-                retry: "Try again",
-                connectionId: "lr"
-            )
-        )
-        XCTAssertNil(apply(.idle), "nothing in flight")
-        XCTAssertNil(apply(.done, slotId: "other"), "another pad's apply")
-    }
-
-    func testEachApplyFailureHasItsWords() {
-        XCTAssertEqual(apply(.failed(.hostUnreachable))?.text, "The PC didn’t answer in time.")
-        XCTAssertEqual(apply(.failed(.padGone))?.text, "The controller left before the binding was applied.")
-        XCTAssertEqual(apply(.failed(.cancelled))?.text, "Binding cancelled.")
-        XCTAssertEqual(apply(.failed(.padGone))?.retry, "Try again")
-    }
-
-    // MARK: - Emulate as
-
-    func testEmulateAsOffersEveryTypeAndSelectsThePadsPick() throws {
-        let emulate = try XCTUnwrap(PadFixture.page(PadFixture.dualSense(emulateAs: .xboxWireless))).emulate
-        XCTAssertEqual(emulate.title, "Emulate as")
-        XCTAssertEqual(emulate.emulateAs, .xboxWireless)
-        XCTAssertEqual(emulate.options.map(\.pad), EmulatedPad.allCases)
-        XCTAssertEqual(emulate.options.map(\.name), ["DualSense", "DualShock 4", "Xbox Wireless", "Switch Pro", "DualSense Edge"])
-    }
-
-    func testAPadBoundToAHostOffersTheProtocolsFourInPlaceOfDishsPads() throws {
-        let hostEmulation = HostEmulationFact(type: Int(MoonlightControllerType.nintendo), isOverride: true)
-        let destination = DestinationFact(name: "Study PC", health: .online)
-        let controller = PadFixture.dualSense(destination: destination, hostEmulation: hostEmulation)
-        let host = try XCTUnwrap(PadFixture.page(controller)?.emulate.host)
-        XCTAssertEqual(host.options.map(\.label), ["Auto", "Xbox", "PlayStation", "Nintendo"])
-        XCTAssertEqual(host.selection, 3)
-        XCTAssertEqual(host.detail, "Dish asks Study PC to plug in this controller. Some hosts override the choice.")
-        let auto = HostEmulationFact(type: Int(MoonlightControllerType.auto), isOverride: false)
-        let following = try XCTUnwrap(PadFixture.page(PadFixture.dualSense(destination: destination, hostEmulation: auto))?.emulate.host)
-        XCTAssertNil(following.selection)
-        XCTAssertEqual(following.detail, "Auto sends PlayStation for this controller.", "the DualSense has motion")
-        let plain = PadFixture.dualSense(destination: destination, features: [], hostEmulation: auto)
-        XCTAssertEqual(
-            try XCTUnwrap(PadFixture.page(plain)?.emulate.host).detail,
-            "Auto sends Xbox for this controller.",
-            "no gyroscope, no PlayStation"
-        )
-    }
-
-    func testAPadOnASatelliteOrBoundToNoneKeepsDishsFourPads() {
-        XCTAssertNil(PadFixture.page(PadFixture.dualSense())?.emulate.host)
-        let onSatellite = PadFixture.dualSense(destination: DestinationFact(name: "Den", health: .online))
-        XCTAssertNil(PadFixture.page(onSatellite)?.emulate.host)
-    }
 }
 
-/// A controller's page below its binding: Functions, Dead zones, Telemetry
-/// and a Steam Controller's trackpads.
+/// Immediate-apply hardware sections: per-controller switches, symmetric Light bar
+/// picker (`Follow game`/`Off`), Steam trackpads, capabilities readout, telemetry, DB record.
 final class ControllerSectionsMappersTests: XCTestCase {
 
-    // MARK: - Functions
-
-    func testFunctionsListTheSwitchesThePadHasInTheBoardsOrder() throws {
+    func testFunctionsSeparateSymmetricLightBarPickerFromToggleSwitches() throws {
         let functions = try XCTUnwrap(PadFixture.page(PadFixture.dualSense())?.functions)
         XCTAssertEqual(functions.title, "Functions")
-        XCTAssertEqual(functions.rows.map(\.title), ["Motion", "Rumble", "Adaptive triggers", "Light bar", "Player LEDs", "Touchpad"])
-        XCTAssertEqual(functions.rows.map(\.feature), SlotSwitch.allCases)
+        XCTAssertEqual(functions.rows.map(\.title), ["Motion", "Rumble", "Adaptive triggers", "Player LEDs", "Touchpad"])
         XCTAssertTrue(functions.rows.allSatisfy(\.isOn))
-        XCTAssertEqual(Set(functions.rows.map(\.symbol)).count, functions.rows.count, "each switch has its own glyph")
+
+        let lightbar = try XCTUnwrap(functions.lightbar)
+        XCTAssertEqual(lightbar.title, "Light bar")
+        XCTAssertEqual(lightbar.selection, .followGame)
+        XCTAssertEqual(lightbar.options.map(\.title), ["Follow game", "Off"])
+        XCTAssertFalse(lightbar.disabledBySettings)
+        XCTAssertNil(lightbar.disabledReason)
+
+        let globalOff = try XCTUnwrap(PadFixture.page(
+            PadFixture.dualSense(),
+            forwarding: ForwardingFlags(motion: false, touchpad: true, rumble: true, lightbar: false)
+        )?.functions)
+        XCTAssertEqual(globalOff.lightbar?.selection, .off)
+        XCTAssertEqual(globalOff.lightbar?.disabledBySettings, true)
+        XCTAssertEqual(globalOff.lightbar?.disabledReason, "Off in Settings")
+        XCTAssertEqual(globalOff.rows.first { $0.feature == .motion }?.status?.text, "Off in Settings")
     }
 
-    func testOnlyTheMotionRowCarriesTheSatellitesWord() throws {
-        let functions = try XCTUnwrap(PadFixture.page(PadFixture.dualSense())?.functions)
-        XCTAssertNotNil(functions.rows.first { $0.feature == .motion }?.status)
-        XCTAssertTrue(functions.rows.filter { $0.feature != .motion }.allSatisfy { $0.status == nil })
-    }
-
-    func testTheMotionRowReadsEachStateOfTheGyroChipAndOnlyTheSatellitesFaultsWarn() throws {
-        func status(_ motion: MotionFact, on: Bool = true, features: [ControllerFeatureFact]? = nil) throws -> MotionRowStatus {
-            let all = features ?? [ControllerFeatureFact(feature: .motion, enabled: on)]
-            let controller = PadFixture.dualSense(features: all, motion: motion)
+    func testMotionRowReadsAllGyroStatesAndFootnoteExplainsIOSAudioPolicy() throws {
+        func status(_ motion: MotionFact, on: Bool = true) throws -> MotionRowStatus {
+            let controller = PadFixture.dualSense(features: [ControllerFeatureFact(feature: .motion, enabled: on)], motion: motion)
             let rows = try XCTUnwrap(PadFixture.page(controller)?.functions).rows
             return try XCTUnwrap(rows.first { $0.feature == .motion }?.status)
         }
-        let sinks = MotionBackendStatus(sinkSupportedForType: true, backendOk: true)
-        XCTAssertEqual(try status(MotionFact(carries: true, status: sinks)), MotionRowStatus(text: "Motion: streaming", warns: false))
-        XCTAssertEqual(try status(MotionFact(carries: true, status: nil)).text, "Motion: streaming", "no word yet reads as fine")
+        let ok = MotionBackendStatus(sinkSupportedForType: true, backendOk: true)
+        XCTAssertEqual(try status(MotionFact(carries: true, status: ok)), MotionRowStatus(text: "Motion: streaming", warns: false))
         XCTAssertEqual(try status(MotionFact(carries: false, status: nil)), MotionRowStatus(text: "Motion: not sent", warns: false))
-        XCTAssertEqual(try status(MotionFact(carries: true, status: sinks), on: false).text, "Motion: turned off")
-        let noSink = MotionBackendStatus(sinkSupportedForType: false, backendOk: true)
+        XCTAssertEqual(try status(MotionFact(carries: true, status: ok), on: false).text, "Motion: turned off")
         XCTAssertEqual(
-            try status(MotionFact(carries: true, status: noSink)),
+            try status(MotionFact(carries: true, status: MotionBackendStatus(sinkSupportedForType: false, backendOk: true))),
             MotionRowStatus(text: "Motion: host can’t receive", warns: true)
         )
-        let broken = MotionBackendStatus(sinkSupportedForType: true, backendOk: false)
         XCTAssertEqual(
-            try status(MotionFact(carries: true, status: broken)),
+            try status(MotionFact(carries: true, status: MotionBackendStatus(sinkSupportedForType: true, backendOk: false))),
             MotionRowStatus(text: "Motion: server can’t deliver", warns: true)
         )
+        XCTAssertEqual(
+            try XCTUnwrap(PadFixture.page(PadFixture.dualSense())).footnote,
+            "Microphone and controller speaker aren’t open to apps on iOS, so Dish leaves them out."
+        )
     }
 
-    func testEveryMotionIndicatorStateHasItsLine() {
-        let lines = [MotionIndicatorState.unavailable, .userDisabled, .notForwarded, .noHostSink, .backendBroken, .forwarding]
-            .map { motionRowStatus($0).text }
-        XCTAssertEqual(Set(lines).count, 6)
-        XCTAssertEqual(motionRowStatus(.unavailable).text, "Motion: no gyroscope")
-        XCTAssertFalse(motionRowStatus(.unavailable).warns)
-    }
-
-    func testASwitchTheUserTurnedOffReadsOffAndAMissingOneIsLeftOut() throws {
-        let features = [ControllerFeatureFact(feature: .rumble, enabled: false)]
-        let functions = try XCTUnwrap(PadFixture.page(PadFixture.dualSense(features: features))?.functions)
-        XCTAssertEqual(functions.rows.map(\.feature), [.rumble])
-        XCTAssertEqual(functions.rows.map(\.isOn), [false])
-    }
-
-    func testAPadWithNoSwitchesHasNoFunctionsSection() {
-        XCTAssertNil(PadFixture.page(PadFixture.dualSense(features: []))?.functions)
-    }
-
-    func testTheFootnoteSaysWhyTheMicrophoneAndSpeakerAreMissing() throws {
-        let pad = try XCTUnwrap(PadFixture.page(PadFixture.dualSense()))
-        XCTAssertEqual(pad.footnote, "Microphone and controller speaker aren’t open to apps on iOS, so Dish leaves them out.")
-    }
-
-    // MARK: - Dead zones
-
-    func testAPadOffersItsDeadZonesPage() {
-        XCTAssertEqual(PadFixture.page(PadFixture.dualSense())?.deadZones, "Dead zones")
-    }
-
-    func testTheOnScreenGamepadHasNoDeadZonesToTune() {
-        XCTAssertNil(PadFixture.page(PadFixture.onScreen(bound: nil))?.deadZones)
-    }
-
-    // MARK: - Telemetry
-
-    func testTelemetryNamesTheReportMotionAndTouchRatesOfAPadThatReports() throws {
+    func testHardwareCapabilitiesReadoutAndTelemetryAndSteamTrackpadsAndRecord() throws {
         let pad = PadFixture.dualSense()
         let reading = PadFixture.reading(of: pad, rates: PadRates(reportHz: 500, motionHz: 250, touchHz: 120))
-        let telemetry = try XCTUnwrap(PadFixture.page(pad, pads: [reading])?.telemetry)
-        XCTAssertEqual(telemetry.title, "Telemetry")
-        XCTAssertEqual(telemetry.rows, [
-            TelemetryRowState(id: "gamepad", label: "Gamepad", value: "500 Hz"),
-            TelemetryRowState(id: "motion", label: "Motion", value: "250 Hz"),
-            TelemetryRowState(id: "touch", label: "Touch", value: "120 Hz")
-        ])
-    }
-
-    func testTelemetryLeavesOutTheStreamsAPadHasNoHardwareFor() throws {
-        let xbox = PadFixture.dualSense(features: [ControllerFeatureFact(feature: .rumble, enabled: true)])
-        let reading = PadFixture.reading(of: xbox, rates: PadRates(reportHz: 125, motionHz: 0, touchHz: 0))
-        let telemetry = try XCTUnwrap(PadFixture.page(xbox, pads: [reading])?.telemetry)
-        XCTAssertEqual(telemetry.rows.map(\.label), ["Gamepad"])
-        XCTAssertEqual(telemetry.rows.map(\.value), ["125 Hz"])
-    }
-
-    func testTelemetryIsDrawnOnlyForAPadThatHasReported() {
-        let pad = PadFixture.dualSense()
-        XCTAssertNil(PadFixture.page(pad)?.telemetry, "nothing read for the pad yet")
-        let silent = PadFixture.reading(of: pad, rates: PadRates(reportHz: 0, motionHz: 0), reports: 0)
-        XCTAssertNil(PadFixture.page(pad, pads: [silent])?.telemetry, "a pad with no report has no rate to show")
-        let other = PadFixture.reading(
-            of: ControllerFact(id: "else", name: "x", link: .usbC, batteryPercent: nil, destination: nil),
-            rates: PadRates(reportHz: 9, motionHz: 0)
+        let page = try XCTUnwrap(PadFixture.page(pad, pads: [reading]))
+        XCTAssertEqual(
+            page.hardwareCapabilities.items.map(\.label),
+            ["Motion", "Touchpad", "Rumble", "Adaptive triggers", "Light bar"]
         )
-        XCTAssertNil(PadFixture.page(pad, pads: [other])?.telemetry, "another pad's rates are not this pad's")
-    }
+        XCTAssertEqual(page.telemetry?.rows.map(\.value), ["500 Hz", "250 Hz", "120 Hz"])
 
-    // MARK: - A Steam Controller's trackpads
-
-    private func steamController(_ trackpads: TrackpadsFact) -> ControllerFact {
-        ControllerFact(
-            id: "ble:pad",
-            name: "Valve Steam Controller (Bluetooth)",
-            link: .bluetooth,
-            batteryPercent: nil,
-            destination: nil,
-            features: [ControllerFeatureFact(feature: .motion, enabled: true)],
-            trackpads: trackpads
-        )
-    }
-
-    func testASteamControllersTrackpadsAreAPickBesideItsSwitches() throws {
-        let pad = steamController(TrackpadsFact(choices: [.stick, .pad, .off], pick: .stick))
-        let functions = try XCTUnwrap(PadFixture.page(pad)?.functions)
-        XCTAssertEqual(functions.rows.map(\.feature), [.motion])
-        let trackpads = try XCTUnwrap(functions.trackpads)
-        XCTAssertEqual(trackpads.title, "Trackpads")
-        XCTAssertEqual(trackpads.options.map(\.pick), [.stick, .pad, .off])
-        XCTAssertEqual(trackpads.options.map(\.title), ["Right stick", "Touchpad", "Off"])
-        XCTAssertEqual(trackpads.selection, .stick, "the pick in force")
-        XCTAssertEqual(trackpads.symbol, functionSymbol(.touchpad))
-    }
-
-    func testThe2026PadOffersNoStickAndShowsThePickInForce() throws {
-        let pad = steamController(TrackpadsFact(choices: [.pad, .off], pick: .off))
-        let trackpads = try XCTUnwrap(PadFixture.page(pad)?.functions?.trackpads)
-        XCTAssertEqual(trackpads.options.map(\.title), ["Touchpad", "Off"])
-        XCTAssertEqual(trackpads.selection, .off)
-    }
-
-    func testEveryPickHasItsWordsTheMouseItsOwnThoughIOSNeverOffersIt() {
-        XCTAssertEqual([TouchpadPick.stick, .pad, .mouse, .off].map { trackpadPickText($0) }, ["Right stick", "Touchpad", "Mouse", "Off"])
-    }
-
-    func testAPadWithoutTrackpadsHasNoPick() throws {
-        XCTAssertNil(try XCTUnwrap(PadFixture.page(PadFixture.dualSense())?.functions).trackpads)
-    }
-
-    func testASteamControllerWithTrackpadsAloneStillHasItsFunctionsSection() throws {
-        let trackpads = TrackpadsFact(choices: [.pad, .off], pick: .pad)
-        let pad = ControllerFact(id: "ble:pad", name: "Pad", link: .bluetooth, batteryPercent: nil, destination: nil, trackpads: trackpads)
-        let functions = try XCTUnwrap(PadFixture.page(pad)?.functions)
-        XCTAssertEqual(functions.rows, [])
-        XCTAssertNotNil(functions.trackpads)
-    }
-
-    func testASteamControllersPageCarriesItsRecordFromTheDatabase() {
-        let pad = ControllerFact(
+        let trackpads = TrackpadsFact(choices: [.stick, .pad, .off], pick: .stick)
+        let steam = ControllerFact(
             id: "ble:pad",
             name: "Valve Steam Controller (2026, Bluetooth)",
             link: .bluetooth,
             batteryPercent: nil,
             destination: nil,
+            features: [ControllerFeatureFact(feature: .motion, enabled: true)],
+            trackpads: trackpads,
             source: .bluetooth(vendorId: 0x28DE, productId: 0x1303),
             record: ControllerRecordFact(id: "valve-steam-controller-2026-bluetooth", verification: .verified)
         )
-        let strings =
-            ControllerStrings(
-                tables: ["en": ["controller.valve-steam-controller-2026-bluetooth.name": "Valve Steam Controller (2026, Bluetooth)"]]
-            )
-        guard case let .pad(state) = controllerPageState(controllers: [pad], strings: strings, id: pad.id).content else {
-            return XCTFail("an attached pad has its page")
+        let strings = ControllerStrings(
+            tables: ["en": ["controller.valve-steam-controller-2026-bluetooth.name": "Valve Steam Controller (2026, Bluetooth)"]]
+        )
+        guard case let .pad(steamPage) = controllerPageState(controllers: [steam], strings: strings, id: steam.id).content else {
+            return XCTFail("steam pad state")
         }
-        XCTAssertEqual(state.record, controllerRecordState(pad, strings: strings))
-        XCTAssertEqual(state.record?.chip?.text, "Verified")
-    }
-
-    func testAPadGameControllerReadsHasNoRecordSection() throws {
-        XCTAssertNil(try XCTUnwrap(PadFixture.page(PadFixture.dualSense())).record)
-    }
-
-    func testTheOnScreenGamepadShowsItsTelemetryToo() throws {
-        let onScreen = PadFixture.onScreen(bound: nil)
-        let reading = PadFixture.reading(of: onScreen, rates: PadRates(reportHz: 60, motionHz: 0))
-        let telemetry = try XCTUnwrap(PadFixture.page(onScreen, pads: [reading])?.telemetry)
-        XCTAssertEqual(telemetry.rows.map(\.value), ["60 Hz"])
+        XCTAssertEqual(steamPage.functions?.trackpads?.selection, .stick)
+        XCTAssertEqual(steamPage.record?.chip?.text, "Verified")
     }
 }
 

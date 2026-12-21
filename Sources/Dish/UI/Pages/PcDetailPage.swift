@@ -35,8 +35,13 @@ struct PcDetailPage: View {
             actions: PcActions(act: act, open: openPage, forget: forget),
             liveStatus: { pc in
                 PcLiveOnlineStatusLabel(connectionId: pc.id, font: DishFont.headline, color: pc.status.lineColor)
+            },
+            liveTelemetry: { pc in
+                PcLiveTelemetryObserver(connectionId: pc.id, backendName: pc.backendName)
             }
         )
+        .onAppear { model.pageAppeared(.pcDetail) }
+        .onDisappear { model.pageDisappeared(.pcDetail) }
     }
 
     private func openPage(_ page: Page) {
@@ -45,6 +50,7 @@ struct PcDetailPage: View {
 
     private func act(_ action: PcAction) {
         switch action {
+        case .editAddress: openEditAddress()
         case .repair: navigation.send(.openSheet(.pair(serverId: id)))
         case .connect: model.connect(id)
         case .reconnect: model.reconnect(id)
@@ -56,6 +62,18 @@ struct PcDetailPage: View {
         }
     }
 
+    private func openEditAddress() {
+        guard let info = model.connectionAddressInfo(id: id) else { return }
+        let transport: CustomConnectionTransport = info.kind == .moonlight ? .moonlight : .satellite
+        let prefill = CustomConnectionPrefill(
+            transport: transport,
+            address: info.address,
+            udpPort: info.udpPort,
+            editingConnectionId: id
+        )
+        navigation.send(.openSheet(.addByAddressPrefilled(prefill)))
+    }
+
     /// The page pops before the PC goes, so it never reads gone.
     private func forget() {
         navigation.send(.pop)
@@ -63,16 +81,17 @@ struct PcDetailPage: View {
     }
 }
 
-struct PcDetailPageBody<LiveStatus: View>: View {
+struct PcDetailPageBody<LiveStatus: View, LiveTelemetry: View>: View {
     let state: PcDetailPageState
     let actions: PcActions
     @ViewBuilder let liveStatus: (PcDetailState) -> LiveStatus
+    @ViewBuilder let liveTelemetry: (PcDetailState) -> LiveTelemetry
 
     var body: some View {
         List {
             switch state.content {
             case let .pc(pc):
-                PcSections(state: pc, actions: actions, liveStatus: liveStatus)
+                PcSections(state: pc, actions: actions, liveStatus: liveStatus, liveTelemetry: liveTelemetry)
             case let .gone(message):
                 ContentUnavailableView(state.title, systemImage: satelliteSymbol, description: Text(message))
                     .listRowBackground(EmptyView())
@@ -86,18 +105,24 @@ struct PcDetailPageBody<LiveStatus: View>: View {
     }
 }
 
-extension PcDetailPageBody where LiveStatus == Text {
+extension PcDetailPageBody where LiveStatus == Text, LiveTelemetry == EmptyView {
     init(state: PcDetailPageState, actions: PcActions) {
-        self.init(state: state, actions: actions) { pc in
-            Text(pc.status.line).font(DishFont.headline).foregroundStyle(pc.status.lineColor)
-        }
+        self.init(
+            state: state,
+            actions: actions,
+            liveStatus: { pc in
+                Text(pc.status.line).font(DishFont.headline).foregroundStyle(pc.status.lineColor)
+            },
+            liveTelemetry: { _ in EmptyView() }
+        )
     }
 }
 
-private struct PcSections<LiveStatus: View>: View {
+private struct PcSections<LiveStatus: View, LiveTelemetry: View>: View {
     let state: PcDetailState
     let actions: PcActions
     @ViewBuilder let liveStatus: (PcDetailState) -> LiveStatus
+    @ViewBuilder let liveTelemetry: (PcDetailState) -> LiveTelemetry
 
     @State private var forgetAsked = false
 
@@ -128,10 +153,14 @@ private struct PcSections<LiveStatus: View>: View {
             if let elsewhere = state.carrying.elsewhereNote {
                 Text(elsewhere).font(DishFont.detail).foregroundStyle(DishTheme.muted)
             }
+            if let bindTitle = state.carrying.bindTitle {
+                bindControllerRow(title: bindTitle, candidates: state.carrying.bindCandidates)
+            }
         } header: {
             SectionEyebrow(title: state.carrying.title, color: DishTheme.muted)
         }
         .listRowBackground(DishTheme.surface)
+        liveTelemetry(state)
         if let carries = state.carries {
             Section {
                 CarryColumnsView(sends: carries.sends, getsBack: carries.getsBack)
@@ -164,7 +193,7 @@ private struct PcSections<LiveStatus: View>: View {
     }
 
     private func carriedRow(_ row: CarriedControllerState) -> some View {
-        RowButton { actions.open(.controller(id: row.id)) } label: {
+        RowButton { actions.open(row.editPage) } label: {
             HStack(spacing: DishSpace.s3) {
                 Text(row.name).font(DishFont.body).foregroundStyle(DishTheme.onSurface)
                 Spacer()
@@ -172,6 +201,28 @@ private struct PcSections<LiveStatus: View>: View {
                 Image(systemName: DishSymbol.disclosure)
                     .font(DishFont.detail)
                     .foregroundStyle(DishTheme.muted)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func bindControllerRow(title: String, candidates: [BindableControllerOption]) -> some View {
+        if candidates.count == 1, let only = candidates.first {
+            RowButton { actions.open(only.page) } label: {
+                Label(title, systemImage: DishSymbol.add)
+                    .font(DishFont.body)
+                    .foregroundStyle(DishTheme.primary)
+            }
+        } else {
+            Menu {
+                ForEach(candidates) { option in
+                    Button(option.name) { actions.open(option.page) }
+                }
+            } label: {
+                Label(title, systemImage: DishSymbol.add)
+                    .font(DishFont.body)
+                    .foregroundStyle(DishTheme.primary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
     }

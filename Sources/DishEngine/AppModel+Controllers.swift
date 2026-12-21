@@ -12,9 +12,39 @@ import Foundation
 package extension AppModel {
 
     /// Every pad iOS lists, readable or not, with its switches, its pick and
-    /// the PC it is bound to, then the on-screen controller once it is listed.
+    /// the PC it is bound to, then the on-screen controller once it is listed,
+    /// followed by any remembered offline physical controllers.
     internal var controllerFacts: [ControllerFact] {
-        pads.slots.map(controllerFact) + onScreenFact
+        let liveIds = Set(pads.slots.map(\.id))
+        let offline = pads.remembered.controllers
+            .filter { !liveIds.contains($0.id) }
+            .map(offlineControllerFact)
+        return pads.slots.map(controllerFact) + onScreenFact + offline
+    }
+
+    /// Remembers an attached physical controller's metadata once the user binds
+    /// or configures it so it remains inspectable and forgettable when offline.
+    internal func rememberPhysicalControllerIfPresent(_ slotId: String) {
+        guard slotId != onScreenSlotId,
+              let slot = pads.slots.first(where: { $0.id == slotId }),
+              slot.readable else { return }
+        pads.remembered.remember(slot)
+    }
+
+    /// Forgets a remembered physical controller, clearing its standing binding,
+    /// custom name, switches, dead zones, trackpad pick, and emulation memory.
+    func forgetController(slotId: String) {
+        guard slotId != onScreenSlotId else { return }
+        unbind(slotId: slotId)
+        pads.remembered.forget(slotId: slotId)
+        pads.names.setName("", for: slotId)
+        pads.switches.forget(slotId: slotId)
+        pads.types.clear(slotId)
+        pads.trackpads.forget(slotId: slotId)
+        pads.deadzones.reset(slotId)
+        pads.perPcEmulation.forgetAll(slotId: slotId)
+        applyDeadzones(slotId: slotId)
+        refreshRouting()
     }
 
     /// The pads setup can offer: the ones Dish can read.
@@ -60,6 +90,7 @@ package extension AppModel {
     /// A Steam Controller's trackpads from now on: its route, its
     /// descriptor and its link's router follow.
     func setTrackpadPick(slotId: String, _ pick: TouchpadPick) {
+        rememberPhysicalControllerIfPresent(slotId)
         pads.trackpads.setPick(pick, for: slotId)
         refreshRouting()
     }
@@ -90,12 +121,14 @@ package extension AppModel {
 
     /// A switch moves the pad's route and, while bound, its descriptor.
     func setControllerFeature(slotId: String, _ feature: SlotSwitch, enabled: Bool) {
+        rememberPhysicalControllerIfPresent(slotId)
         pads.switches.set(feature, enabled, for: slotId)
         refreshRouting()
     }
 
     /// Custom user-assigned name for a controller; empty restores hardware name.
     func setControllerName(_ name: String, for slotId: String) {
+        rememberPhysicalControllerIfPresent(slotId)
         pads.names.setName(name, for: slotId)
     }
 
@@ -108,6 +141,7 @@ package extension AppModel {
     /// follows its family again. A pad on a Moonlight host is re-announced
     /// by the converge the routing refresh asks for.
     func setEmulatedType(slotId: String, _ pad: EmulatedPad) {
+        rememberPhysicalControllerIfPresent(slotId)
         network.hub.setEmulatedType(slotId: slotId, pad)
         if let connectionId = network.hub.bindings[slotId] {
             pads.perPcEmulation.remember(pad, slotId: slotId, connectionId: connectionId)
@@ -143,12 +177,14 @@ package extension AppModel {
     }
 
     func setStickDeadzone(percent: Int, slotId: String) {
+        rememberPhysicalControllerIfPresent(slotId)
         let current = pads.deadzones.zones(for: slotId)
         pads.deadzones.setZones(current.withStickPercent(percent), for: slotId)
         applyDeadzones(slotId: slotId)
     }
 
     func setTriggerDeadzone(percent: Int, slotId: String) {
+        rememberPhysicalControllerIfPresent(slotId)
         let current = pads.deadzones.zones(for: slotId)
         pads.deadzones.setZones(current.withTriggerPercent(percent), for: slotId)
         applyDeadzones(slotId: slotId)
@@ -174,12 +210,14 @@ package extension AppModel {
 
     private func controllerFact(_ slot: ControllerSlot) -> ControllerFact {
         let switches = slotPreferencesInForce(slot.id)
-        let carried = offeredSwitches(slot)
+        let carried = offeredSwitches(capabilities: slot.capabilities, trackpads: slot.trackpads)
         return ControllerFact(
             id: slot.id,
             name: pads.names.name(for: slot.id) ?? slot.name,
             link: controllerLink(slot.link),
             batteryPercent: slot.battery?.level,
+            batteryCharging: slot.battery?.state == .charging,
+            connected: true,
             destination: destination(slotId: slot.id),
             family: slot.family,
             emulateAs: pads.types.typeFor(slot.id) ?? slot.family.emulatedPad,
@@ -194,11 +232,46 @@ package extension AppModel {
         )
     }
 
+    private func offlineControllerFact(_ saved: RememberedController) -> ControllerFact {
+        let switches = pads.switches.preferences(for: saved.id)
+        let carried = offeredSwitches(capabilities: saved.capabilities, trackpads: saved.steamTrackpads)
+        let emulated = pads.types.typeFor(saved.id) ?? saved.padFamily.emulatedPad
+        let trackpads: TrackpadsFact? = saved.steamTrackpads == .none
+            ? nil
+            : TrackpadsFact(
+                choices: trackpadPickChoices(saved.steamTrackpads),
+                pick: effectiveTrackpadPick(
+                    stored: pads.trackpads.pick(for: saved.id),
+                    trackpads: saved.steamTrackpads,
+                    typeOffersDs4: emulated.hasTouchpad
+                )
+            )
+        return ControllerFact(
+            id: saved.id,
+            name: pads.names.name(for: saved.id) ?? saved.name,
+            link: saved.padLink,
+            batteryPercent: nil,
+            batteryCharging: false,
+            connected: false,
+            destination: standingDestination(slotId: saved.id),
+            family: saved.padFamily,
+            emulateAs: emulated,
+            features: carried.map { ControllerFeatureFact(feature: $0, enabled: switches.isOn($0)) },
+            supported: true,
+            motion: MotionFact(carries: false, status: nil),
+            hostEmulation: nil,
+            surfaces: [],
+            trackpads: trackpads,
+            source: nil,
+            record: nil
+        )
+    }
+
     /// The switches the pad has the hardware for; a Steam Controller's
     /// trackpads are its pick instead of the Touchpad switch.
-    private func offeredSwitches(_ slot: ControllerSlot) -> [SlotSwitch] {
-        let carried = SlotSwitch.allCases.filter { $0.isCarried(by: slot.capabilities) }
-        guard slot.trackpads != .none else { return carried }
+    private func offeredSwitches(capabilities: ControllerCapabilities, trackpads: SteamTrackpads) -> [SlotSwitch] {
+        let carried = SlotSwitch.allCases.filter { $0.isCarried(by: capabilities) }
+        guard trackpads != .none else { return carried }
         return carried.filter { $0 != .touchpad }
     }
 

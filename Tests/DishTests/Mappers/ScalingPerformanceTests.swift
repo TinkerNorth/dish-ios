@@ -76,8 +76,8 @@ final class ScalingPerformanceTests: XCTestCase {
         let controllersPage = controllersPageState(controllers: controllers, paired: paired, port: .usbC)
         let elapsed = ContinuousClock.now - started
 
-        XCTAssertEqual(home.pcCards.count, 100)
-        XCTAssertEqual(home.controllerCards.count, 100)
+        XCTAssertEqual(home.bindingCards.count, 34)
+        XCTAssertFalse(home.readinessPills.isEmpty)
         XCTAssertEqual(controllersPage.cards.count, 100)
         if case let .list(list) = connections.content {
             XCTAssertEqual(list.paired?.cards.count, 80)

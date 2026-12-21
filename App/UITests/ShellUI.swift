@@ -96,7 +96,7 @@ enum ShellUI {
     /// Opens an iPad's tabs into their sidebar from the bar along the top,
     /// unless iPadOS kept the sidebar open from an earlier launch.
     static func openTheSidebar(in app: XCUIApplication) {
-        XCTAssertTrue(element("Add a controller", in: app).waitForExistence(timeout: patience))
+        XCTAssertTrue(element("Add a binding", in: app).waitForExistence(timeout: patience))
         let alreadyOpen = sidebarTab("Controllers", in: app).exists
         guard !alreadyOpen else { return }
         let toggle = app.buttons.matching(NSPredicate(format: "label == %@", "Toggle sidebar")).firstMatch
@@ -122,7 +122,7 @@ enum ShellUI {
     /// yet, the PC on the pick step, then Bind, which lands on Controllers
     /// with the gamepad listed and bound.
     static func bindTheOnScreenGamepad(in app: XCUIApplication) {
-        let add = element("Add a controller", in: app)
+        let add = element("Add a binding", in: app)
         XCTAssertTrue(add.waitForExistence(timeout: patience))
         add.tap()
         XCTAssertTrue(element("How do you want to play?", in: app).waitForExistence(timeout: patience))

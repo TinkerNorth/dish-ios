@@ -89,22 +89,70 @@ final class PcDetailMappersTests: XCTestCase {
         let detail = try XCTUnwrap(PcFixture.detail(PcFixture.pc()))
         XCTAssertEqual(detail.carrying.title, "Carrying · 2 of 16")
         XCTAssertEqual(detail.carrying.rows, [
-            CarriedControllerState(id: "pad", name: "DualSense", slot: "Slot 1"),
-            CarriedControllerState(id: onScreenSlotId, name: "On-screen gamepad", slot: "Slot 2")
+            CarriedControllerState(
+                id: "pad",
+                name: "DualSense",
+                slot: "Slot 1",
+                editPage: .editBinding(controllerId: "pad", preselectedPcId: "lr")
+            ),
+            CarriedControllerState(
+                id: onScreenSlotId,
+                name: "On-screen gamepad",
+                slot: "Slot 2",
+                editPage: .editBinding(controllerId: onScreenSlotId, preselectedPcId: "lr")
+            )
         ])
         XCTAssertNil(detail.carrying.empty)
+        XCTAssertNil(detail.carrying.bindTitle, "all controllers are already bound to this PC")
         XCTAssertEqual(detail.carrying.slotMeter?.maxSlots, 16)
         XCTAssertEqual(detail.carrying.slotMeter?.usedByYou, 2)
         XCTAssertEqual(detail.carrying.slotMeter?.usedElsewhere, 0)
     }
 
-    func testCarryingNothingSaysSoAndAControllerDishNoLongerListsIsAPlainController() throws {
+    func testCarryingOffersBindAControllerTargetingThisPCAndLiveTelemetry() throws {
         let empty = try XCTUnwrap(PcFixture.detail(PcFixture.pc(bound: [])))
         XCTAssertEqual(empty.carrying.title, "Carrying · 0 of 16")
         XCTAssertEqual(empty.carrying.rows, [])
         XCTAssertEqual(empty.carrying.empty, "Nothing bound yet")
+        XCTAssertEqual(empty.carrying.bindTitle, "Bind a controller")
+        XCTAssertEqual(empty.carrying.bindCandidates.map(\.page), [
+            .editBinding(controllerId: "pad", preselectedPcId: "lr"),
+            .editBinding(controllerId: onScreenSlotId, preselectedPcId: "lr")
+        ])
+
         let gone = try XCTUnwrap(PcFixture.detail(PcFixture.pc(bound: ["ghost"]), controllers: []))
-        XCTAssertEqual(gone.carrying.rows, [CarriedControllerState(id: "ghost", name: "Controller", slot: "Slot 1")])
+        XCTAssertEqual(gone.carrying.rows, [
+            CarriedControllerState(
+                id: "ghost",
+                name: "Controller",
+                slot: "Slot 1",
+                editPage: .editBinding(controllerId: "ghost", preselectedPcId: "lr")
+            )
+        ])
+
+        let liveHost = HostDiagnostics(
+            summary: ConnectionSummary(id: "lr", name: "Living Room PC", address: "192.168.1.24", udpPort: 9876, live: .connected),
+            facts: HostSessionFacts(
+                id: "lr",
+                live: true,
+                offeredProtocol: 5,
+                settledProtocol: 5,
+                compat: .current,
+                appliedEpoch: 1,
+                hostEpoch: 1,
+                hostBitmap: 1,
+                confirmedBitmap: 1,
+                backendAvailable: true,
+                activeControllers: 1,
+                missedAcks: 0,
+                latency: LatencySummary(p50RttMs: 4.0, p99RttMs: 8.0, samples: 10, capacity: 60)
+            ),
+            counters: SessionCounters(sent: 100, received: 99, dropped: 1, replayGuard: 99)
+        )
+        let telemetry = try XCTUnwrap(pcLiveTelemetryState(host: liveHost, backendName: "hidmaestro"))
+        XCTAssertEqual(telemetry.title, "Telemetry")
+        XCTAssertEqual(telemetry.rows.map(\.id), ["rtt", "proto", "backend", "sent", "recv", "drop"])
+        XCTAssertEqual(telemetry.rows.first { $0.id == "backend" }?.value, "hidmaestro")
     }
 
     func testWhatCarriesFollowsTheSatellitesCapabilities() throws {
@@ -122,22 +170,29 @@ final class PcDetailMappersTests: XCTestCase {
 
     func testTheActionsFollowTheLink() {
         XCTAssertEqual(PcFixture.detail(PcFixture.pc())?.actions, [
+            PcActionState(action: .editAddress, title: "Edit address"),
             PcActionState(action: .repair, title: "Re-pair"),
             PcActionState(action: .disconnect, title: "Disconnect")
         ])
         XCTAssertEqual(PcFixture.detail(PcFixture.pc(state: .unsteady(latencyMs: 40, controllers: 2)))?.actions, [
+            PcActionState(action: .editAddress, title: "Edit address"),
             PcActionState(action: .repair, title: "Re-pair"),
             PcActionState(action: .reconnect, title: "Reconnect")
         ])
         XCTAssertEqual(PcFixture.detail(PcFixture.pc(state: .connecting))?.actions, [
+            PcActionState(action: .editAddress, title: "Edit address"),
             PcActionState(action: .repair, title: "Re-pair"),
             PcActionState(action: .cancel, title: "Cancel")
         ])
         XCTAssertEqual(PcFixture.detail(PcFixture.pc(state: .offline(lastSeen: nil)))?.actions, [
+            PcActionState(action: .editAddress, title: "Edit address"),
             PcActionState(action: .repair, title: "Re-pair"),
             PcActionState(action: .connect, title: "Connect")
         ])
-        XCTAssertEqual(PcFixture.detail(PcFixture.pc(state: .needsPairing))?.actions, [PcActionState(action: .repair, title: "Re-pair")])
+        XCTAssertEqual(PcFixture.detail(PcFixture.pc(state: .needsPairing))?.actions, [
+            PcActionState(action: .editAddress, title: "Edit address"),
+            PcActionState(action: .repair, title: "Re-pair")
+        ])
     }
 
     /// The card words each step of the link: being reached for with the
@@ -163,7 +218,7 @@ final class PcDetailMappersTests: XCTestCase {
         XCTAssertEqual(detail.status.line, "Couldn’t reach Living Room PC. Make sure it’s on and on your network.")
         XCTAssertEqual(detail.status.lineColor, DishTheme.error)
         XCTAssertEqual(detail.status.mark, .dot(DishTheme.error))
-        XCTAssertEqual(detail.actions.map(\.action), [.repair, .connect], "Connect tries again")
+        XCTAssertEqual(detail.actions.map(\.action), [.editAddress, .repair, .connect], "Connect tries again")
     }
 
     func testForgetAsksFirstAndNamesWhatStops() throws {
@@ -209,6 +264,6 @@ final class PcDetailMappersTests: XCTestCase {
         XCTAssertEqual(detail.carrying.title, "Carrying · 1 of 4")
         XCTAssertEqual(detail.carrying.slotMeter?.maxSlots, 4)
         XCTAssertNil(detail.carries)
-        XCTAssertEqual(detail.actions.map(\.action), [.repair, .disconnect])
+        XCTAssertEqual(detail.actions.map(\.action), [.editAddress, .repair, .disconnect])
     }
 }
