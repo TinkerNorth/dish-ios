@@ -136,7 +136,7 @@ final class AppModelD88Tests: XCTestCase {
         XCTAssertEqual(model.network.hub.bindings["pad-ds"], nextId)
         XCTAssertEqual(model.network.hub.standingConnectionId(slotId: "pad-ds"), nextId)
         XCTAssertEqual(model.pads.perPcEmulation.remembered(slotId: "pad-ds", connectionId: nextId), .switchPro)
-        XCTAssertEqual(model.attemptNotices.state[nextId], .unreachable(detail: "timeout"))
+        XCTAssertNil(model.attemptNotices.state[nextId], "stale DHCP unreachable notice must not follow an IP edit")
         XCTAssertNil(model.attemptNotices.state[legacy.id])
         XCTAssertNil(model.network.wifi.connections[legacy.id])
         let migratedConn = try XCTUnwrap(model.network.wifi.connections[nextId])
@@ -231,7 +231,7 @@ final class AppModelD88Tests: XCTestCase {
         XCTAssertFalse(moonlight.verifiedHostIds.contains(movedId), "address move requires fresh mTLS verification")
         XCTAssertEqual(model.network.hub.bindings["pad-ds"], movedId)
         XCTAssertEqual(model.pads.perPcEmulation.remembered(slotId: "pad-ds", connectionId: movedId), .xboxWireless)
-        XCTAssertEqual(model.attemptNotices.state[movedId], .unreachable(detail: "offline"))
+        XCTAssertNil(model.attemptNotices.state[movedId], "stale host unreachable notice must not follow an IP edit")
         XCTAssertNil(model.attemptNotices.state[hostA.id])
         let scripted = try XCTUnwrap(moonlight.gateway as? ScriptedMoonlightGateway)
         XCTAssertEqual(scripted.provenPins[movedId], Data([0x01, 0x02]))
@@ -267,5 +267,32 @@ final class AppModelD88Tests: XCTestCase {
         )
 
         XCTAssertFalse(model.hasActiveStreamingSession, "idle remembered PC has no active streaming session")
+    }
+
+    func testActiveSatelliteCollisionDoesNotTearDownAndIpMoveReconnectsCleanly() throws {
+        let (model, _, _, _) = try makeModel(pads: [dualSense])
+        let store = model.network.wifi.store
+        let legacy = DiscoveredServer(name: "Box 1", ip: "192.0.2.10", udpPort: 9876, httpPort: 9443, machineId: "")
+        let other = DiscoveredServer(name: "Box 2", ip: "192.0.2.20", udpPort: 9876, httpPort: 9443, machineId: "")
+        store.remember(legacy)
+        store.remember(other)
+        store.setSharedKey(String(repeating: "ef", count: 32), for: legacy.id)
+        store.setCertPin(host: "192.0.2.10", fingerprintHex: "pin-box1")
+        model.network.wifi.refreshRemembered()
+
+        let conn = model.network.wifi.pooledConnection(for: legacy)
+        conn.markConnecting()
+        XCTAssertTrue(conn.hasSession)
+
+        XCTAssertNil(model.updateConnectionAddress(id: legacy.id, address: "192.0.2.20:9443", udpPort: "9876"))
+        XCTAssertTrue(conn.hasSession, "rejected collision must not tear down the active session")
+
+        let nextId = try XCTUnwrap(model.updateConnectionAddress(id: legacy.id, address: "192.0.2.30:9443", udpPort: "9876"))
+        XCTAssertEqual(nextId, "wifi:192.0.2.30:9876")
+        XCTAssertEqual(conn.state, .idle, "old connection torn down before migration")
+        XCTAssertNil(store.certPin(host: "192.0.2.10"))
+        XCTAssertEqual(store.certPin(host: "192.0.2.30"), "pin-box1")
+        XCTAssertEqual(model.network.wifi.connections[nextId]?.state, .linking, "migrated connection reconnects")
+        model.network.wifi.disconnect(id: nextId)
     }
 }

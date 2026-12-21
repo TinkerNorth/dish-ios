@@ -217,12 +217,24 @@ extension WifiConnectionManager {
         autoReconnectAll()
     }
 
-    /// Updates a remembered satellite's address and ports cleanly, preserving
-    /// its pairing key, migrating legacy `wifi:<ip>:<udpPort>` ids and cached
-    /// pool/slot/catalog state, pruning stale Bonjour entries, and reconnecting
-    /// if a session was active. Returns the resulting connection id or nil on conflict.
+    /// Updates a remembered satellite's address and ports cleanly, pre-checking
+    /// target id collisions, tearing down any active session before mutating the
+    /// store (without firing a TOFU-pinning DELETE to an evicted host IP),
+    /// migrating legacy `wifi:<ip>:<udpPort>` state, pruning stale Bonjour
+    /// entries, and reconnecting if a session was active.
     @discardableResult
     func updateRememberedAddress(id: String, ip: String, httpPort: Int, pairPort: Int, udpPort: Int) -> String? {
+        let list = store.remembered()
+        guard let old = list.first(where: { $0.id == id }) else { return nil }
+        let targetId = old.machineId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? "wifi:\(ip):\(udpPort)"
+            : old.id
+        if targetId != id, list.contains(where: { $0.id == targetId }) {
+            return nil
+        }
+        let existing = connections[id]
+        let wasUp = existing?.hasSession ?? false
+        tearDownBeforeAddressEdit(id: id, oldIp: old.ip, newIp: ip, existing: existing, wasUp: wasUp)
         guard let updated = store.updateAddress(id: id, ip: ip, httpPort: httpPort, pairPort: pairPort, udpPort: udpPort) else {
             return nil
         }
@@ -231,37 +243,46 @@ extension WifiConnectionManager {
         discoveredServers.removeAll { $0.id == id || $0.id == newId }
         let server = updated.toDiscovered()
         if newId != id {
-            migrateRememberedConnection(from: id, to: newId, server: server)
-        } else if let existing = connections[id] {
-            let wasUp = existing.hasSession
-            if wasUp {
-                disconnect(id: id)
-            } else {
-                cancelConnectTask(id)
-                clearRetry(id)
-            }
-            existing.updateServer(server)
+            migrateRememberedConnection(from: id, to: newId, server: server, existing: existing, wasUp: wasUp)
+        } else {
+            existing?.updateServer(server)
             if wasUp {
                 connect(to: server, intent: .userInitiated)
             }
-        } else {
-            cancelConnectTask(id)
-            clearRetry(id)
         }
         onPoolChanged?()
         return newId
     }
 
-    private func migrateRememberedConnection(from oldId: String, to newId: String, server: DiscoveredServer) {
-        let existing = connections[oldId]
-        let wasUp = existing?.hasSession ?? false
-        if wasUp {
-            disconnect(id: oldId)
-        } else {
-            cancelConnectTask(oldId)
-            dropPairing(oldId)
-            clearRetry(oldId)
+    private func tearDownBeforeAddressEdit(
+        id: String,
+        oldIp: String,
+        newIp: String,
+        existing: WifiConnection?,
+        wasUp: Bool
+    ) {
+        if wasUp, oldIp == newIp {
+            disconnect(id: id)
+            return
         }
+        cancelConnectTask(id)
+        dropPairing(id)
+        if wasUp, let existing {
+            if existing.hasLiveSession {
+                store.markSeen(id, at: now())
+            }
+            existing.markDisconnected()
+        }
+        clearRetry(id)
+    }
+
+    private func migrateRememberedConnection(
+        from oldId: String,
+        to newId: String,
+        server: DiscoveredServer,
+        existing: WifiConnection?,
+        wasUp: Bool
+    ) {
         if staleSatelliteIds.remove(oldId) != nil {
             staleSatelliteIds.insert(newId)
         }

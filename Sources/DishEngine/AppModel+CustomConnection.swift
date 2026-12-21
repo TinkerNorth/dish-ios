@@ -53,10 +53,9 @@ package extension AppModel {
             if nextId != id {
                 network.hub.migrateMoonlightHostId(from: id, to: nextId)
                 pads.perPcEmulation.migrateConnection(from: id, to: nextId)
-                migrateNotice(from: id, to: nextId)
-            } else {
-                clearNotice(id)
             }
+            clearNotice(id)
+            clearNotice(nextId)
             lastDesired = [:]
             refreshRouting()
             network.moonlight.retrySessions()
@@ -74,10 +73,9 @@ package extension AppModel {
         if nextId != id {
             network.hub.migrateSatelliteId(from: id, to: nextId)
             pads.perPcEmulation.migrateConnection(from: id, to: nextId)
-            migrateNotice(from: id, to: nextId)
-        } else {
-            clearNotice(id)
         }
+        clearNotice(id)
+        clearNotice(nextId)
         refreshRouting()
         return nextId
     }
