@@ -273,6 +273,9 @@ package final class WifiConnectionManager {
             return existing
         }
         let fresh = WifiConnection(id: id, server: server, tickIntervalNs: tickIntervalNs)
+        if let probe = capabilities[id] {
+            fresh.setCapabilitiesBackendAvailable(probe.backendAvailable)
+        }
         register(fresh)
         return fresh
     }

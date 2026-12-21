@@ -55,16 +55,50 @@ public func streamingOf(hostBitmap: UInt16?, controllerIndex: Int) -> Streaming 
     return bitmapHasIndex(hostBitmap, controllerIndex) ? .yes : .no
 }
 
-/// The ack's backend byte: whether the host can create virtual controllers.
+/// Whether the host's virtual-controller backend is unavailable: known
+/// unavailable from `/api/server/capabilities` (missing driver, macOS stub
+/// `"none"`, or a `.backendUnavailable` apply), or its bus closed while
+/// controllers were active. An idle bus with zero active controllers is
+/// healthy, not unavailable.
+public func isSatelliteBackendUnavailable(
+    capabilitiesBackendAvailable: Bool?,
+    ackBackendAvailable: Bool?,
+    ackActiveControllers: Int?
+) -> Bool {
+    if capabilitiesBackendAvailable == false {
+        return true
+    }
+    return ackBackendAvailable == false && (ackActiveControllers ?? 0) > 0
+}
+
+/// The host's virtual-controller backend standing, combining the capabilities
+/// probe with the enriched heartbeat ack's live bus flag and active count.
 public enum HostBackend: Equatable, Sendable {
     case unknown
     case available
+    case idle
     case unavailable
 }
 
-public func hostBackendOf(_ backendAvailable: Bool?) -> HostBackend {
-    guard let backendAvailable else { return .unknown }
-    return backendAvailable ? .available : .unavailable
+public func hostBackendOf(
+    ackBackendAvailable: Bool?,
+    activeControllers: Int?,
+    capabilitiesBackendAvailable: Bool? = nil
+) -> HostBackend {
+    if isSatelliteBackendUnavailable(
+        capabilitiesBackendAvailable: capabilitiesBackendAvailable,
+        ackBackendAvailable: ackBackendAvailable,
+        ackActiveControllers: activeControllers
+    ) {
+        return .unavailable
+    }
+    if ackBackendAvailable == true {
+        return .available
+    }
+    if ackBackendAvailable == false, (activeControllers ?? 0) == 0 {
+        return .idle
+    }
+    return .unknown
 }
 
 /// A capability a descriptor's caps word can advertise, in wire-bit order.

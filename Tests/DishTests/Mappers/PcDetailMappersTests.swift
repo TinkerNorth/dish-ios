@@ -155,6 +155,43 @@ final class PcDetailMappersTests: XCTestCase {
         XCTAssertEqual(telemetry.rows.first { $0.id == "backend" }?.value, "hidmaestro")
     }
 
+    func testLiveTelemetryVirtualControllersRowMatchesBackendAvailability() throws {
+        func host(caps: Bool?, ack: Bool?, active: Int?) -> HostDiagnostics {
+            HostDiagnostics(
+                summary: ConnectionSummary(id: "lr", name: "Living Room PC", address: "192.168.1.24", udpPort: 9876, live: .connected),
+                facts: HostSessionFacts(
+                    id: "lr",
+                    live: true,
+                    offeredProtocol: 5,
+                    settledProtocol: 5,
+                    compat: .current,
+                    appliedEpoch: 1,
+                    hostEpoch: 1,
+                    hostBitmap: 0,
+                    confirmedBitmap: 0,
+                    backendAvailable: ack,
+                    activeControllers: active,
+                    capabilitiesBackendAvailable: caps,
+                    missedAcks: 0,
+                    latency: LatencySummary(p50RttMs: 4.0, p99RttMs: 8.0, samples: 10, capacity: 60)
+                ),
+                counters: SessionCounters(sent: 10, received: 10, dropped: 0, replayGuard: 10)
+            )
+        }
+        func backendValue(caps: Bool?, ack: Bool?, active: Int?, name: String?) throws -> String? {
+            let state = try XCTUnwrap(pcLiveTelemetryState(host: host(caps: caps, ack: ack, active: active), backendName: name))
+            return state.rows.first { $0.id == "backend" }?.value
+        }
+
+        XCTAssertEqual(try backendValue(caps: true, ack: false, active: 0, name: "hidmaestro"), "hidmaestro")
+        XCTAssertEqual(try backendValue(caps: true, ack: true, active: 1, name: "hidmaestro"), "hidmaestro")
+        XCTAssertEqual(try backendValue(caps: false, ack: false, active: 0, name: nil), "unavailable")
+        XCTAssertEqual(try backendValue(caps: false, ack: nil, active: nil, name: nil), "unavailable")
+        XCTAssertEqual(try backendValue(caps: true, ack: false, active: 1, name: "hidmaestro"), "hidmaestro · unavailable")
+        XCTAssertNil(try backendValue(caps: nil, ack: false, active: 0, name: nil))
+        XCTAssertEqual(try backendValue(caps: nil, ack: false, active: 1, name: nil), "unavailable")
+    }
+
     func testWhatCarriesFollowsTheSatellitesCapabilities() throws {
         let both = try XCTUnwrap(PcFixture.detail(PcFixture.pc())?.carries)
         XCTAssertEqual(both.title, "What carries")

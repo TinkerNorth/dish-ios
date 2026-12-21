@@ -64,6 +64,11 @@ package final class WifiConnection: Identifiable, FeedbackRouteTarget {
     package private(set) var client: SatelliteClient?
     /// What the last negotiation said about the satellite's version.
     private(set) var protocolCompat: ProtocolCompat = .unknown
+    /// Whether the satellite's capabilities probe (or a `.backendUnavailable`
+    /// apply result) reported the virtual-controller backend available: `true`
+    /// (known available), `false` (known unavailable), or `nil` (unprobed or
+    /// legacy satellite).
+    package private(set) var capabilitiesBackendAvailable: Bool?
     /// The version the live session speaks; the floor while no session.
     private(set) var settledProtocolVersion = ProtocolConstants.protocolVersionMin
     /// The version the next pairing or session PUT offers. A 409 whose range
@@ -144,6 +149,7 @@ package final class WifiConnection: Identifiable, FeedbackRouteTarget {
     func adoptMigratedState(from old: WifiConnection) {
         slotTable = old.slotTable
         offeredProtocolVersion = old.offeredProtocolVersion
+        capabilitiesBackendAvailable = old.capabilitiesBackendAvailable
         feedbackRoutes = old.feedbackRoutes
     }
 
@@ -200,6 +206,12 @@ package final class WifiConnection: Identifiable, FeedbackRouteTarget {
     /// A terminal 409: the row keeps saying which end must update.
     func setProtocolCompat(_ compat: ProtocolCompat) {
         protocolCompat = compat
+    }
+
+    func setCapabilitiesBackendAvailable(_ available: Bool?) {
+        if capabilitiesBackendAvailable != available {
+            capabilitiesBackendAvailable = available
+        }
     }
 
     // MARK: - Session lifecycle

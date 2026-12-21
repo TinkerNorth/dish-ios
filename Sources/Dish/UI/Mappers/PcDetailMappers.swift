@@ -277,8 +277,8 @@ func pcLiveTelemetryState(
         value: roundTripText(host.facts.latency, locale: locale, words: words)
     ))
     rows.append(PcTelemetryRowState(id: "proto", label: words.protocolKey, value: protocolText(host.facts, words: words)))
-    if let backendName, !backendName.isEmpty {
-        rows.append(PcTelemetryRowState(id: "backend", label: words.virtualControllers, value: backendName))
+    if let backendValue = pcTelemetryBackendValue(facts: host.facts, backendName: backendName, words: words) {
+        rows.append(PcTelemetryRowState(id: "backend", label: words.virtualControllers, value: backendValue))
     }
     rows.append(PcTelemetryRowState(id: "sent", label: words.sent, value: countText(host.counters.sent, locale: locale)))
     rows.append(PcTelemetryRowState(id: "recv", label: words.received, value: countText(host.counters.received, locale: locale)))
@@ -286,6 +286,19 @@ func pcLiveTelemetryState(
         rows.append(PcTelemetryRowState(id: "drop", label: words.dropped, value: countText(host.counters.dropped, locale: locale)))
     }
     return PcTelemetryState(title: words.telemetry, rows: rows)
+}
+
+private func pcTelemetryBackendValue(facts: HostSessionFacts, backendName: String?, words: L10n) -> String? {
+    let unavailable = isSatelliteBackendUnavailable(
+        capabilitiesBackendAvailable: facts.capabilitiesBackendAvailable,
+        ackBackendAvailable: facts.backendAvailable,
+        ackActiveControllers: facts.activeControllers
+    )
+    let named = backendName.flatMap { $0.isEmpty ? nil : $0 }
+    if unavailable {
+        return named.map { dotted($0, words.unavailable) } ?? words.unavailable
+    }
+    return named
 }
 
 /// Each bound controller by the name its row carries, on its index; dynamically

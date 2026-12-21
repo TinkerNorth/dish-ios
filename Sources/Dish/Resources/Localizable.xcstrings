@@ -29571,6 +29571,41 @@
         }
       }
     },
+    "idle": {
+      "comment": "Diagnostics, a Satellite host's card: virtual controller bus is idle with no active controllers.",
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "neaktivno"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "inaktiv"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "inactivo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "inactif"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "inativo"
+          }
+        }
+      }
+    },
     "in step": {
       "localizations": {
         "bs": {

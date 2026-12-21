@@ -255,6 +255,24 @@ extension WifiConnectionManager {
             }
             return
         }
+        await refreshMetadataAndConnect(
+            opened: opened,
+            negotiated: negotiated,
+            client: client,
+            conn: conn,
+            server: server
+        )
+    }
+
+    private func refreshMetadataAndConnect(
+        opened: OpenedSession,
+        negotiated: ProtocolOutcome,
+        client: SatelliteClient,
+        conn: WifiConnection,
+        server: DiscoveredServer
+    ) async {
+        let id = conn.id
+        let response = opened.response
         conn.adoptProtocol(negotiated)
         conn.setMaxControllers(response.maxControllers)
         store.remember(server)
@@ -268,7 +286,10 @@ extension WifiConnectionManager {
         await fetchCatalog(id: id, server: server)
         await fetchCapabilities(id: id, server: server)
         guard !Task.isCancelled else { return }
-        conn.markConnected(client: client, connectionId: grant.connectionId, epoch: response.epoch, hooks: makeHooks(id: id))
+        if response.controllers.contains(where: { $0.resultCode == .backendUnavailable }) {
+            conn.setCapabilitiesBackendAvailable(false)
+        }
+        conn.markConnected(client: client, connectionId: opened.grant.connectionId, epoch: response.epoch, hooks: makeHooks(id: id))
     }
 
     /// Partial success is a 200: each requested slot reports its own apply
@@ -290,10 +311,16 @@ extension WifiConnectionManager {
             conn.recordSlotApply(SlotApply(appliedType: applied.appliedType, backend: applied.backend, result: applied.result), for: slotId)
         }
         if let applied, applied.slotIsLive {
+            if conn.capabilitiesBackendAvailable == false {
+                conn.setCapabilitiesBackendAvailable(true)
+            }
             conn.markSlotApplied(slotId)
             recordMotionStatus(applied, connectionId: conn.id, slotId: slotId)
             onSlotApplied?(conn.id, slotId)
         } else {
+            if applied?.resultCode == .backendUnavailable {
+                conn.setCapabilitiesBackendAvailable(false)
+            }
             reportSlotNotApplied(slotId, on: conn.id)
         }
     }
@@ -372,6 +399,7 @@ extension WifiConnectionManager {
         guard probe.reachable else { return }
         capabilities[id] = probe
         guard let conn = get(id) else { return }
+        conn.setCapabilitiesBackendAvailable(probe.backendAvailable)
         conn.setMaxControllers(probe.maxControllers)
         let mouse = probe.host.mouseControl
         conn.setHostMouseControl(mouse.supported && mouse.available)

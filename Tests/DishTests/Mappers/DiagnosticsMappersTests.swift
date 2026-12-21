@@ -25,6 +25,7 @@ final class DiagnosticsMappersTests: XCTestCase {
         hostBitmap: UInt16? = 0b1,
         backend: Bool? = true,
         active: Int? = 1,
+        capabilitiesBackendAvailable: Bool? = true,
         latency: LatencySummary = noSamples
     ) -> HostSessionFacts {
         HostSessionFacts(
@@ -39,6 +40,7 @@ final class DiagnosticsMappersTests: XCTestCase {
             confirmedBitmap: 0b1,
             backendAvailable: backend,
             activeControllers: active,
+            capabilitiesBackendAvailable: capabilitiesBackendAvailable,
             missedAcks: 0,
             latency: latency
         )
@@ -103,7 +105,7 @@ final class DiagnosticsMappersTests: XCTestCase {
     }
 
     func testBeforeTheFirstAckThePCSaysSo() {
-        let facts = liveFacts(hostEpoch: nil, hostBitmap: nil, backend: nil, active: nil)
+        let facts = liveFacts(hostEpoch: nil, hostBitmap: nil, backend: nil, active: nil, capabilitiesBackendAvailable: nil)
         XCTAssertEqual(epochText(facts), "applied: 4 · waiting for the first heartbeat")
         XCTAssertEqual(controllersText(facts), "confirmed: 0 · waiting for the first heartbeat")
         XCTAssertEqual(backendText(facts), "unknown")
@@ -310,5 +312,42 @@ final class DiagnosticsMappersTests: XCTestCase {
         XCTAssertEqual(shown.count, 30)
         XCTAssertEqual(shown.first?.sequence, 40)
         XCTAssertEqual(shown.last?.sequence, 11)
+    }
+}
+
+final class BackendDiagnosticsMappersTests: XCTestCase {
+
+    private static let noSamples = LatencySummary(p50RttMs: nil, p99RttMs: nil, samples: 0, capacity: 64)
+
+    private func facts(ack: Bool?, active: Int?, caps: Bool?) -> HostSessionFacts {
+        HostSessionFacts(
+            id: "sat",
+            live: true,
+            offeredProtocol: 5,
+            settledProtocol: 5,
+            compat: .current,
+            appliedEpoch: 1,
+            hostEpoch: ack == nil ? nil : 1,
+            hostBitmap: ack == nil ? nil : 0,
+            confirmedBitmap: 0,
+            backendAvailable: ack,
+            activeControllers: active,
+            capabilitiesBackendAvailable: caps,
+            missedAcks: 0,
+            latency: Self.noSamples
+        )
+    }
+
+    func testBackendTextDistinguishesIdleActiveUnavailableCrashLegacyAndPreAck() {
+        XCTAssertEqual(backendText(facts(ack: false, active: 0, caps: true)), "idle · 0 in use")
+        XCTAssertEqual(backendText(facts(ack: true, active: 1, caps: true)), "available · 1 in use")
+        XCTAssertEqual(backendText(facts(ack: false, active: 0, caps: false)), "unavailable · 0 in use")
+        XCTAssertEqual(backendText(facts(ack: nil, active: nil, caps: false)), "unavailable")
+        XCTAssertEqual(backendText(facts(ack: false, active: 1, caps: true)), "unavailable · 1 in use")
+        XCTAssertEqual(backendText(facts(ack: false, active: 0, caps: nil)), "idle · 0 in use")
+        XCTAssertEqual(backendText(facts(ack: true, active: 2, caps: nil)), "available · 2 in use")
+        XCTAssertEqual(backendText(facts(ack: false, active: 1, caps: nil)), "unavailable · 1 in use")
+        XCTAssertEqual(backendText(facts(ack: nil, active: nil, caps: true)), "unknown")
+        XCTAssertEqual(backendText(facts(ack: nil, active: nil, caps: nil)), "unknown")
     }
 }

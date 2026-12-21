@@ -195,6 +195,10 @@ extension L10n {
         catalog.text("available")
     }
 
+    var idle: String {
+        catalog.text("idle")
+    }
+
     var unavailable: String {
         catalog.text("unavailable")
     }

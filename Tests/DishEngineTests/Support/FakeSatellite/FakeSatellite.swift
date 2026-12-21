@@ -460,3 +460,11 @@ final class FakeSatellite: @unchecked Sendable {
         store.wait(timeout: timeout) { $0.unknownTokenDrops >= atLeast }
     }
 }
+
+extension FakeSatellite {
+    /// What `/api/server/capabilities` reports in its singular `backend` block.
+    var capabilitiesBackend: FakeCapabilitiesBackend {
+        get { store.with { $0.capabilitiesBackend } }
+        set { store.with { $0.capabilitiesBackend = newValue } }
+    }
+}

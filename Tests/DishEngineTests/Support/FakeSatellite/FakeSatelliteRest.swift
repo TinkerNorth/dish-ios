@@ -161,8 +161,8 @@ final class FakeSatelliteRest: @unchecked Sendable {
         case ("DELETE", "/api/pair"): return selfUnpair(request)
         case ("PUT", "/api/connections"): return putSession(request, on: connection)
         case ("GET", "/api/server/capabilities"):
-            let (audio, version) = store.with { ($0.controllerAudioEnabled, $0.serverVersion) }
-            return FakeSatelliteHttp.json(200, raw: Self.capabilitiesJSON(controllerAudio: audio, serverVersion: version))
+            let (audio, version, backend) = store.with { ($0.controllerAudioEnabled, $0.serverVersion, $0.capabilitiesBackend) }
+            return FakeSatelliteHttp.json(200, raw: Self.capabilitiesJSON(controllerAudio: audio, serverVersion: version, backend: backend))
         case ("GET", "/api/catalog"): return catalog(request)
         default:
             if request.plainPath.hasPrefix("/api/connections/") {
