@@ -106,6 +106,59 @@ extension MoonlightConnectionManager {
         publishRemembered()
     }
 
+    /// Updates a remembered Moonlight host's address and HTTP port while preserving
+    /// pairing trust, unique id, remembered app, emulated type, and standing bindings.
+    /// Rejects duplicate target ids, migrates TLS pins safely, resets live verification
+    /// so fresh mTLS runs, and tears down any pooled connection when the endpoint changes.
+    @discardableResult
+    func updateRememberedAddress(id: String, address: String, httpPort: UInt16) -> String? {
+        guard var record = store.host(id: id) else { return nil }
+        let newId = MoonlightHostStore.hostId(address: address)
+        if newId != id, store.host(id: newId) != nil {
+            return nil
+        }
+        let endpointChanged = record.address != address || record.httpPort != httpPort
+        if newId != id, !gateway.migratePin(from: id, to: newId) {
+            gateway.forgetPin(hostId: id)
+        }
+        verifiedHostIds.remove(id)
+        if newId != id {
+            verifiedHostIds.remove(newId)
+        }
+        if endpointChanged {
+            epochs[id, default: 0] += 1
+            if let pooled = connections.removeValue(forKey: id) {
+                pooled.teardown()
+            }
+            attempts.removeValue(forKey: id)
+            discoveredHosts.removeAll { $0.id == id || $0.id == newId }
+            publishSessionHosts()
+        }
+        record.id = newId
+        record.address = address
+        record.httpPort = httpPort
+        if newId != id {
+            store.removeHost(id: id)
+            for binding in store.bindings(forHost: id) {
+                store.putBinding(RememberedMoonlightBinding(
+                    slotId: binding.slotId,
+                    hostId: newId,
+                    controllerType: binding.controllerType
+                ))
+            }
+            if let apps = hostApps.removeValue(forKey: id) {
+                hostApps[newId] = apps
+            }
+            if let facts = hostFacts.removeValue(forKey: id) {
+                hostFacts[newId] = facts
+            }
+        }
+        store.put(record)
+        publishBindings()
+        publishRemembered()
+        return newId
+    }
+
     /// The records as the rows read them; a changed list moves the routes
     /// and the desire too, since the hosts known are among its inputs.
     func publishRemembered() {

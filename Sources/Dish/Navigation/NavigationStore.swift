@@ -154,7 +154,7 @@ final class NavigationStore {
         }
         let step = reduceNavigation(before, event)
         if let guarded = dirtyControllerId,
-           !step.state.paths.values.contains(where: { $0.contains(.controller(id: guarded)) })
+           !step.state.paths.values.contains(where: { $0.contains { isGuardedEditBinding($0, controllerId: guarded) } })
         {
             dirtyControllerId = nil
         }
@@ -170,13 +170,23 @@ final class NavigationStore {
         scrollToTopTokens[tab, default: 0]
     }
 
-    func setControllerDirty(_ slotId: String, isDirty: Bool) {
+    func containsEditBinding(controllerId: String) -> Bool {
+        state.paths.values.contains { path in
+            path.contains { isGuardedEditBinding($0, controllerId: controllerId) }
+        }
+    }
+
+    func setBindingDirty(_ slotId: String, isDirty: Bool) {
         if isDirty {
             dirtyControllerId = slotId
         } else if dirtyControllerId == slotId {
             dirtyControllerId = nil
             keepEditing()
         }
+    }
+
+    func setControllerDirty(_ slotId: String, isDirty: Bool) {
+        setBindingDirty(slotId, isDirty: isDirty)
     }
 
     func keepEditing() {

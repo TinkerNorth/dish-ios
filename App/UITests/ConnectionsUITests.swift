@@ -33,12 +33,18 @@ final class ConnectionsUITests: XCTestCase {
         return app
     }
 
-    /// The empty page, once it is drawn: no PC answers the simulator.
-    private func emptyPage(of app: XCUIApplication) -> XCUIElement {
-        let predicate = NSPredicate(format: "label == %@ OR label == %@", Self.noPCsFoundYet, "Looking for PCs on your network…")
-        let empty = app.staticTexts.matching(predicate).firstMatch
-        XCTAssertTrue(empty.waitForExistence(timeout: ShellUI.patience), "the page is empty when no PC answers")
-        return empty
+    /// The scanned Connections page, once drawn: either the empty canvas when
+    /// no PC answers (CI) or `Found on network` when a real LAN host answers.
+    private func scannedPage(of app: XCUIApplication) -> XCUIElement {
+        let predicate = NSPredicate(
+            format: "label == %@ OR label == %@ OR label == %@",
+            Self.noPCsFoundYet,
+            "Looking for PCs on your network…",
+            "Found on network"
+        )
+        let page = app.staticTexts.matching(predicate).firstMatch
+        XCTAssertTrue(page.waitForExistence(timeout: ShellUI.patience), "Connections finished drawing after scan")
+        return page
     }
 
     /// The Local Network's status as Diagnostics lists it, opened from
@@ -69,7 +75,7 @@ final class ConnectionsUITests: XCTestCase {
         let continueButton = app.buttons["Continue"].firstMatch
         XCTAssertTrue(continueButton.waitForExistence(timeout: ShellUI.patience))
         continueButton.tap()
-        XCTAssertTrue(emptyPage(of: app).exists)
+        XCTAssertTrue(scannedPage(of: app).exists)
         XCTAssertTrue(app.buttons[Self.scanAgain].firstMatch.isEnabled)
         let allowed = localNetworkOnDiagnostics(Self.localNetworkAllowed, in: app)
         XCTAssertTrue(allowed.waitForExistence(timeout: ShellUI.patience), "Continue primed Local Network")
@@ -80,14 +86,14 @@ final class ConnectionsUITests: XCTestCase {
     /// leaves the Local Network allowed.
     func testTheTabScansAsItOpensOnceThePrimerWasSeen() {
         let app = launchOnConnections(primed: true)
-        XCTAssertTrue(emptyPage(of: app).exists, "the scan ended with no PC answering")
+        XCTAssertTrue(scannedPage(of: app).exists, "the opening scan drew Connections")
         let allowed = localNetworkOnDiagnostics(Self.localNetworkAllowed, in: app)
         XCTAssertTrue(allowed.waitForExistence(timeout: ShellUI.patience), "the opening scan ran")
     }
 
     func testThePlusOnConnectionsOpensAddAPCByAddressAndCancelLowersIt() {
         let app = launchOnConnections(primed: true)
-        XCTAssertTrue(emptyPage(of: app).exists, "the page is drawn before its toolbar is tapped")
+        XCTAssertTrue(scannedPage(of: app).exists, "the page is drawn before its toolbar is tapped")
         let add = app.buttons[Self.customConnection].firstMatch
         XCTAssertTrue(add.waitForExistence(timeout: ShellUI.patience))
         add.tap()
@@ -125,12 +131,12 @@ final class ConnectionsUITests: XCTestCase {
             "an iPad's list column does not take a pull to refresh on iPadOS 26; its Scan button is tested instead"
         )
         let app = launchOnConnections(primed: true)
-        let empty = emptyPage(of: app)
-        // From the empty state itself: on an iPad the list is a column beside
+        let target = scannedPage(of: app)
+        // From the scrolled content itself: on an iPad the list is a column beside
         // the PC's page, and the window's middle is that page.
-        let start = empty.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        let start = target.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
         start.press(forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: 0, dy: 360)))
-        XCTAssertTrue(empty.waitForExistence(timeout: ShellUI.patience), "the page came back as it was")
+        XCTAssertTrue(target.waitForExistence(timeout: ShellUI.patience), "the page came back as it was")
         XCTAssertEqual(app.state, .runningForeground)
         XCTAssertTrue(ShellUI.tab("Connections", in: app).isSelected)
         let allowed = localNetworkOnDiagnostics(Self.localNetworkAllowed, in: app)
@@ -143,22 +149,22 @@ final class ConnectionsUITests: XCTestCase {
     func testOnAnIPadScanBesideTheListLooksForPCsAgain() throws {
         try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "the phone's list takes a pull instead")
         let app = launchOnConnections(primed: true)
-        let empty = emptyPage(of: app)
+        let target = scannedPage(of: app)
         let scan = app.buttons[Self.scanAgain].firstMatch
         XCTAssertTrue(scan.waitForExistence(timeout: ShellUI.patience))
         scan.tap()
-        XCTAssertTrue(empty.waitForExistence(timeout: ShellUI.patience), "the page came back as it was")
+        XCTAssertTrue(target.waitForExistence(timeout: ShellUI.patience), "the page came back as it was")
         let allowed = localNetworkOnDiagnostics(Self.localNetworkAllowed, in: app)
         XCTAssertTrue(allowed.waitForExistence(timeout: ShellUI.patience), "Scan ran a scan")
     }
 
-    /// Empty Home hides Manage connections and + menu while keeping PCs header and Custom connection,
-    /// and Connections omits redundant Moonlight hosts doorway and duplicate Get Satellite link.
-    func testHomeThreeWayCtasAndConnectionsEmptyReachability() {
+    /// Empty D-88 Home shows pure Bindings only (no PCs primer or Manage connections),
+    /// while Connections keeps its Local Network primer, Custom connection, and single Get Satellite link.
+    func testHomeShowsPureBindingsEmptyStateAndConnectionsKeepsEmptyReachability() {
         let app = ShellUI.launch(welcomeCompleted: true, localNetworkPrimed: false)
-        XCTAssertTrue(ShellUI.element("Let Dish find your PC", in: app).waitForExistence(timeout: ShellUI.patience))
-        XCTAssertTrue(app.buttons["Continue"].firstMatch.exists)
-        XCTAssertTrue(app.buttons[Self.customConnection].firstMatch.exists)
+        XCTAssertTrue(ShellUI.element("No active bindings", in: app).waitForExistence(timeout: ShellUI.patience))
+        XCTAssertTrue(app.buttons["Add a binding"].firstMatch.exists)
+        XCTAssertFalse(ShellUI.element("Let Dish find your PC", in: app).exists, "D-88 Home shows pure Bindings only")
         XCTAssertFalse(app.buttons["Manage connections"].firstMatch.exists, "empty Home hides Manage connections")
 
         let connectionsTab = ShellUI.tab("Connections", in: app)
@@ -177,17 +183,24 @@ final class ConnectionsUITests: XCTestCase {
         app.buttons["Cancel"].firstMatch.tap()
 
         app.buttons["Continue"].firstMatch.tap()
-        XCTAssertTrue(emptyPage(of: app).exists)
+        XCTAssertTrue(scannedPage(of: app).exists)
         XCTAssertEqual(app.buttons.matching(identifier: "Get Satellite").count, 1)
         XCTAssertTrue(app.buttons[Self.scanAgain].firstMatch.exists)
     }
 
-    /// Primed empty Home offers prominent Add a connection routing directly to the Connections tab.
-    func testPrimedHomeAddAConnectionRoutesToConnectionsTab() {
-        let app = ShellUI.launch(welcomeCompleted: true, localNetworkPrimed: true)
-        let addConnection = app.buttons["Add a connection"].firstMatch
-        XCTAssertTrue(addConnection.waitForExistence(timeout: ShellUI.patience))
-        addConnection.tap()
-        XCTAssertTrue(ShellUI.tab("Connections", in: app).isSelected)
+    /// Remembered PC detail offers D-88 Edit address prefilled with the PC's host.
+    func testRememberedPCDetailOffersEditAddress() {
+        let app = launchOnConnections(["-wifi_list", ShellUI.plistData(ShellUI.remembered)])
+        let card = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "\(ShellUI.rememberedName),")).firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: ShellUI.patience))
+        card.tap()
+
+        let editAddress = ShellUI.scrolled(to: app.buttons["Edit address"].firstMatch, in: app)
+        XCTAssertTrue(editAddress.waitForExistence(timeout: ShellUI.patience))
+        editAddress.tap()
+
+        XCTAssertTrue(app.buttons["Save address"].firstMatch.waitForExistence(timeout: ShellUI.patience))
+        app.buttons["Cancel"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Save address"].firstMatch.waitForNonExistence(timeout: ShellUI.patience))
     }
 }

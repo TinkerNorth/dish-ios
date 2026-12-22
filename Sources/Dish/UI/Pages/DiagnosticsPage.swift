@@ -266,6 +266,7 @@ private struct EmptyNote: View {
         confirmedBitmap: 0b1,
         backendAvailable: true,
         activeControllers: 1,
+        capabilitiesBackendAvailable: true,
         missedAcks: 0,
         latency: LatencySummary(p50RttMs: 8.4, p99RttMs: 15.1, samples: 12, capacity: 64)
     )

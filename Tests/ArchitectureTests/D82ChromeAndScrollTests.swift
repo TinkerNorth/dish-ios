@@ -60,10 +60,17 @@ final class D82ChromeAndScrollTests: XCTestCase {
     }
 
     func testOpenGamepadUsesTonalEmphasisAndLeaveGuardCoversSplitAndSameTab() throws {
-        let cardMappers = try RepoFiles.read("Sources/Dish/UI/Mappers/ControllerCardMappers.swift")
-        let gamepadBlockStart = try XCTUnwrap(cardMappers.range(of: "if opensGamepad(controller)"))
-        let nextBlock = cardMappers[gamepadBlockStart.upperBound...].prefix(220)
-        XCTAssertTrue(nextBlock.contains("emphasis: .tonal"), "Open gamepad uses .tonal emphasis per iphone.md")
+        let bindingMappers = try RepoFiles.read("Sources/Dish/UI/Mappers/BindingCardMappers.swift")
+        let gamepadBlockStart = try XCTUnwrap(bindingMappers.range(of: "opensGamepad(controller)"))
+        let nextBlock = bindingMappers[gamepadBlockStart.upperBound...].prefix(260)
+        XCTAssertTrue(nextBlock.contains("emphasis: .tonal"), "Open gamepad on BindingCard uses .tonal emphasis")
+
+        let controllerMappers = try RepoFiles.read("Sources/Dish/UI/Mappers/ControllerCardMappers.swift")
+        XCTAssertFalse(controllerMappers.contains("openGamepad"), "D-88 hardware-only ControllerCard must not offer Open gamepad")
+        XCTAssertTrue(controllerMappers.contains("words.openBinding"), "D-88 bound ControllerCard offers Open binding")
+
+        let bindingCard = try RepoFiles.read("Sources/Dish/UI/Kit/BindingCardView.swift")
+        XCTAssertFalse(bindingCard.contains("ViewThatFits"), "BindingCardView switches Slot/Rates via dynamicTypeSize, never ViewThatFits")
 
         let machine = try RepoFiles.read("Sources/Dish/Navigation/NavigationMachine.swift")
         XCTAssertTrue(machine.contains("func shouldBlockNavigation("))

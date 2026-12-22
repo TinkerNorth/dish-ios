@@ -19,6 +19,8 @@ enum Page: Hashable {
     case deviceName
     /// Controllers › a controller's own page, by its slot id.
     case controller(id: String)
+    /// Dedicated Draft + Apply binding editor for a controller, optionally pre-targeting a PC.
+    case editBinding(controllerId: String, preselectedPcId: String? = nil)
     /// Connections › a paired PC's page, by its connection id.
     case pcDetail(id: String)
     /// Settings › Setup & help › Help & FAQ.
@@ -189,21 +191,29 @@ func reduceNavigation(_ state: NavigationState, _ event: NavigationEvent) -> Nav
     }
 }
 
-/// True when `event` would unwind, pop, or replace a dirty `ControllerPage` draft (`N-14`).
+/// True when `page` is the guarded `EditBindingPage` for `controllerId`.
+func isGuardedEditBinding(_ page: Page, controllerId: String) -> Bool {
+    if case let .editBinding(id, _) = page {
+        return id == controllerId
+    }
+    return false
+}
+
+/// True when `event` would unwind, pop, or replace a dirty `EditBindingPage` draft (`N-14`).
 func shouldBlockNavigation(from state: NavigationState, guardedControllerId: String?, event: NavigationEvent) -> Bool {
     guard let id = guardedControllerId else { return false }
-    let route = Page.controller(id: id)
+    let containsGuarded: ([Page]) -> Bool = { $0.contains { isGuardedEditBinding($0, controllerId: id) } }
     switch event {
     case let .select(tab):
-        return state.tab == tab && state.path(of: tab).contains(route)
+        return state.tab == tab && containsGuarded(state.path(of: tab))
     case let .show(page, tab):
-        return state.path(of: tab).contains(route) && page != route
+        return containsGuarded(state.path(of: tab)) && !isGuardedEditBinding(page, controllerId: id)
     case let .pathChanged(tab, path):
-        return state.path(of: tab).contains(route) && !path.contains(route)
+        return containsGuarded(state.path(of: tab)) && !containsGuarded(path)
     case .pop:
-        return state.path(of: state.tab).last == route
+        return state.path(of: state.tab).last.map { isGuardedEditBinding($0, controllerId: id) } ?? false
     case .connectTo:
-        return state.cover == nil && state.path(of: .connections).contains(route)
+        return state.cover == nil && containsGuarded(state.path(of: .connections))
     case .push, .openSetup, .setupEnded, .openPlay, .closePlay, .dim, .wake,
          .coverDismissed, .openSheet, .closeSheet, .addByAddressCompleted, .pairingChanged:
         return false

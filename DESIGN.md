@@ -138,6 +138,9 @@ Points. Every size a kit component sets is one of these names.
 | `DishSize.sessionButton` | 44 | The session accessory's round Dim button |
 | `DishSize.sessionButtonSymbol` | 16 | The glyph inside a session accessory button |
 | `DishSize.statusDot` | 8 | The small coloured status dot |
+| `DishSize.ringStroke` | 1.5 | Stroke width of a hollow status ring (`Connected`, `Waiting`, `Not connected`) |
+| `DishSize.statusMarkGlyph` | 12 | Warning triangle or error cross glyph inside a card status line |
+| `DishSize.capabilityGlyph` | 15 | Monochrome capability SF Symbol size in a controller card's Supports strip |
 | `DishSize.welcomeMark` | 112 | The brand mark on the welcome |
 | `DishSize.featureSymbol` | 32 | A welcome feature's symbol column |
 | `DishSize.carryMark` | 16 | The check or dash column of a review carry row |
@@ -296,6 +299,9 @@ mapper, and the tab bar's from `tabSymbol` in `ShellMappers.swift`.
 | `DishSymbol.phone` | `iphone` | The phone over the Local Network primer |
 | `DishSymbol.pc` | `desktopcomputer` | The PC over the Local Network primer |
 | `DishSymbol.linkArrow` | `arrow.down` | From the pad down to the PC on the review card |
+| `DishSymbol.routeArrow` | `arrow.right` | Route arrow between controller and destination on a binding card |
+| `DishSymbol.link` | `link` | Binding glyph for the empty binding card and bind actions |
+| `DishSymbol.statusCross` | `xmark.circle.fill` | Error cross status mark on binding and controller cards |
 | `DishSymbol.diagnostics` | `waveform.path.ecg` | The glyph of Settings › Setup & help › Diagnostics |
 | `DishSymbol.add` | `plus` | Add a PC by address, on the Connections toolbar and Pick your PC |
 | `DishSymbol.rescan` | `arrow.clockwise` | Scan beside the Connections list on an iPad |

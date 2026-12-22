@@ -231,6 +231,7 @@ package extension AppModel {
     /// Forget This PC for a host: every pad bound there lets go, then the
     /// record, the pin and a live session's app go with it.
     func forgetMoonlightHost(_ hostId: String) {
+        forgetApply(on: hostId)
         network.hub.forgetBindings(of: hostId)
         network.moonlight.forget(hostId: hostId)
         refreshRouting()

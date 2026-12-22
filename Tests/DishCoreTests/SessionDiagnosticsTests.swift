@@ -35,10 +35,51 @@ final class SessionDiagnosticsTests: XCTestCase {
         XCTAssertEqual(streamingOf(hostBitmap: 0b1, controllerIndex: 1), .no)
     }
 
-    func testTheBackendByteHasThreeAnswers() {
-        XCTAssertEqual(hostBackendOf(nil), .unknown)
-        XCTAssertEqual(hostBackendOf(true), .available)
-        XCTAssertEqual(hostBackendOf(false), .unavailable)
+    func testHostBackendAndUnavailableHelperCoverFullTruthTable() {
+        struct Case {
+            let caps: Bool?
+            let ack: Bool?
+            let active: Int?
+            let backend: HostBackend
+            let unavailable: Bool
+            let label: String
+        }
+        let cases: [Case] = [
+            Case(caps: true, ack: false, active: 0, backend: .idle, unavailable: false, label: "healthy idle"),
+            Case(caps: true, ack: true, active: 1, backend: .available, unavailable: false, label: "healthy active"),
+            Case(caps: true, ack: true, active: 0, backend: .available, unavailable: false, label: "bus open with zero count"),
+            Case(caps: false, ack: false, active: 0, backend: .unavailable, unavailable: true, label: "missing driver idle"),
+            Case(caps: false, ack: nil, active: nil, backend: .unavailable, unavailable: true, label: "missing driver pre-ack"),
+            Case(caps: false, ack: true, active: 1, backend: .unavailable, unavailable: true, label: "capabilities unavailable wins"),
+            Case(caps: true, ack: false, active: 1, backend: .unavailable, unavailable: true, label: "live bus crash"),
+            Case(caps: nil, ack: false, active: 2, backend: .unavailable, unavailable: true, label: "legacy live bus crash"),
+            Case(caps: nil, ack: false, active: 0, backend: .idle, unavailable: false, label: "legacy healthy idle"),
+            Case(caps: nil, ack: true, active: 1, backend: .available, unavailable: false, label: "legacy healthy active"),
+            Case(caps: true, ack: nil, active: nil, backend: .unknown, unavailable: false, label: "pre-ack healthy"),
+            Case(caps: nil, ack: nil, active: nil, backend: .unknown, unavailable: false, label: "pre-ack legacy"),
+            Case(caps: nil, ack: false, active: nil, backend: .idle, unavailable: false, label: "ack false without count")
+        ]
+        for row in cases {
+            XCTAssertEqual(
+                hostBackendOf(
+                    ackBackendAvailable: row.ack,
+                    activeControllers: row.active,
+                    capabilitiesBackendAvailable: row.caps
+                ),
+                row.backend,
+                row.label
+            )
+            XCTAssertEqual(
+                isSatelliteBackendUnavailable(
+                    capabilitiesBackendAvailable: row.caps,
+                    ackBackendAvailable: row.ack,
+                    ackActiveControllers: row.active
+                ),
+                row.unavailable,
+                row.label
+            )
+        }
+        XCTAssertEqual(hostBackendOf(ackBackendAvailable: false, activeControllers: 0), .idle)
     }
 
     func testTheAdvertisedCapsComeBackInWireBitOrder() {

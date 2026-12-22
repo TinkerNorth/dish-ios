@@ -14,6 +14,20 @@ package extension AppModel {
     func copyToPasteboard(_ text: String) {
         pasteboard.copy(text)
     }
+
+    /// Narrow 1 Hz input report rate (Hz) for one controller slot, observed
+    /// exclusively by isolated leaf readouts on `BindingCardView`.
+    func livePadRateHz(for slotId: String) -> Int? {
+        guard let rate = diagnostics.state.pads.first(where: { $0.controller.id == slotId })?.rates.reportHz,
+              rate > 0 else { return nil }
+        return rate
+    }
+
+    /// Narrow 1 Hz live host diagnostics for one PC, observed exclusively by
+    /// the isolated telemetry leaf inside `PcDetailPage`.
+    func liveHostDiagnostics(for connectionId: String) -> HostDiagnostics? {
+        diagnostics.state.hosts.first { $0.summary.id == connectionId }
+    }
 }
 
 extension AppModel {

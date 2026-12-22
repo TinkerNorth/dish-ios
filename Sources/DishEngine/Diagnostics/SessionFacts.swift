@@ -24,6 +24,10 @@ package struct HostSessionFacts: Equatable {
     package let confirmedBitmap: UInt16
     package let backendAvailable: Bool?
     package let activeControllers: Int?
+    /// Whether the capabilities probe (or a `.backendUnavailable` apply)
+    /// reported the host's virtual-controller backend available; nil while
+    /// unprobed or on a legacy satellite.
+    package let capabilitiesBackendAvailable: Bool?
     package let missedAcks: Int
     package let latency: LatencySummary
 
@@ -39,6 +43,7 @@ package struct HostSessionFacts: Equatable {
         confirmedBitmap: UInt16,
         backendAvailable: Bool?,
         activeControllers: Int?,
+        capabilitiesBackendAvailable: Bool? = nil,
         missedAcks: Int,
         latency: LatencySummary
     ) {
@@ -53,6 +58,7 @@ package struct HostSessionFacts: Equatable {
         self.confirmedBitmap = confirmedBitmap
         self.backendAvailable = backendAvailable
         self.activeControllers = activeControllers
+        self.capabilitiesBackendAvailable = capabilitiesBackendAvailable
         self.missedAcks = missedAcks
         self.latency = latency
     }
@@ -71,6 +77,7 @@ package struct HostSessionFacts: Equatable {
             confirmedBitmap: 0,
             backendAvailable: nil,
             activeControllers: nil,
+            capabilitiesBackendAvailable: nil,
             missedAcks: 0,
             latency: LatencySummary(p50RttMs: nil, p99RttMs: nil, samples: 0, capacity: LatencyWindow.capacity)
         )
@@ -93,6 +100,7 @@ package func hostSessionFacts(of conn: WifiConnection) -> HostSessionFacts {
         confirmedBitmap: expectedBitmap(conn.slotTable.appliedSlots()),
         backendAvailable: ack?.backendAvailable,
         activeControllers: ack.map { Int($0.activeCount) },
+        capabilitiesBackendAvailable: conn.capabilitiesBackendAvailable,
         missedAcks: conn.client?.missedAcks.get() ?? 0,
         latency: conn.client?.latencySummary() ?? resting.latency
     )

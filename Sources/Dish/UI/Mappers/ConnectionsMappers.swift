@@ -429,8 +429,13 @@ func connectionSymbol(_ kind: ConnectionKind) -> String {
 /// is being reached for, when it was last seen, or that it wants a PIN at
 /// its address.
 func connectionLine(_ connection: ConnectionFact, now: Date, words: L10n = .app) -> String {
-    guard let notice = connection.notice else { return stateLine(connection, now: now, words: words) }
-    return connectionFailureText(notice, name: connectionTitle(connection), words: words)
+    if let notice = connection.notice {
+        return connectionFailureText(notice, name: connectionTitle(connection), words: words)
+    }
+    if connection.backendUnavailable {
+        return dotted(words.virtualControllers, words.unavailable)
+    }
+    return stateLine(connection, now: now, words: words)
 }
 
 private func stateLine(_ connection: ConnectionFact, now: Date, words: L10n) -> String {
@@ -448,13 +453,17 @@ private func stateLine(_ connection: ConnectionFact, now: Date, words: L10n) -> 
 
 /// The line wears the error colour while it words a failure.
 func connectionLineColor(_ connection: ConnectionFact) -> Color {
-    connection.notice == nil ? DishTheme.muted : DishTheme.error
+    guard connection.notice == nil else { return DishTheme.error }
+    return connection.backendUnavailable ? DishTheme.warning : DishTheme.muted
 }
 
 /// The state's dot, the error's while a failure is worded, and the spinner
 /// while the PC is being reached for.
 func connectionMark(_ connection: ConnectionFact) -> StatusMark {
     guard connection.notice == nil else { return .dot(DishTheme.error) }
+    if connection.backendUnavailable {
+        return .dot(DishTheme.warning)
+    }
     return stateMark(connection.state)
 }
 

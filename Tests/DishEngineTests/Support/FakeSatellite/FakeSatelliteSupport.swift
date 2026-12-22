@@ -9,6 +9,12 @@ import Foundation
 import Network
 import Security
 
+/// What `GET /api/server/capabilities` puts in its `backend` block.
+enum FakeCapabilitiesBackend: Equatable {
+    case present(id: String, supported: Bool, available: Bool, errorCode: String?)
+    case omitted
+}
+
 /// Close-notify reasons (contract §UDP messages, opcode 0x000F).
 enum FakeSatelliteCloseReason: UInt8 {
     case shutdown = 0
@@ -208,8 +214,7 @@ final class FakeSatelliteStore: @unchecked Sendable {
         var settledProtocolVersion = 1
         /// Every offer the range refused, in order.
         var rejectedOffers: [Int] = []
-        var holdNextSessionPut = false
-        var heldSessionPuts = 0
+        var holdNextResponse: FakeSatellite.ResponseTarget?
         var holdNextPair = false
         var heldPairs = 0
         var shuttingDown = false
@@ -220,6 +225,8 @@ final class FakeSatelliteStore: @unchecked Sendable {
         var ackBackendAvailableOverride: Bool?
         /// Version 3: the probe grants the mic, the speaker and the haptics lanes.
         var controllerAudioEnabled = false
+        /// What `/api/server/capabilities` reports in its singular `backend` block.
+        var capabilitiesBackend = FakeCapabilitiesBackend.present(id: "fake", supported: true, available: true, errorCode: nil)
         /// How the connection's diagnostics route answers: absent, as a
         /// satellite older than 2.3.0, until a test says otherwise.
         var diagnosticsRoute = FakeDiagnosticsRoute.absent

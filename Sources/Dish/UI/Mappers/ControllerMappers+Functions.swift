@@ -70,10 +70,23 @@ struct TrackpadsRowState: Equatable {
     let disabledReason: String?
 }
 
-/// FUNCTIONS: the switches the pad has the hardware for, and a Steam Controller's trackpads.
+/// FUNCTIONS › Light bar: per-controller `Follow game` / `Off` picker symmetric
+/// with Settings §3 global Light bar master switch (D-88).
+struct ControllerLightbarRowState: Equatable {
+    let title: String
+    let symbol: String
+    let selection: LightbarMode
+    let options: [LightBarOptionState]
+    let disabledBySettings: Bool
+    let disabledReason: String?
+}
+
+/// FUNCTIONS: the switches the pad has the hardware for, its Light bar picker,
+/// and a Steam Controller's trackpads.
 struct ControllerFunctionsState: Equatable {
     let title: String
     let rows: [ControllerFunctionRowState]
+    let lightbar: ControllerLightbarRowState?
     let trackpads: TrackpadsRowState?
 }
 
@@ -114,7 +127,7 @@ func hasDeadZones(_ link: ControllerLink) -> Bool {
 }
 
 func hasBenchTests(_ controller: ControllerFact) -> Bool {
-    guard controller.supported else { return false }
+    guard controller.supported, controller.connected else { return false }
     switch controller.link {
     case .usbC, .bluetooth: return true
     case .onScreen: return false
@@ -152,10 +165,30 @@ func controllerFunctionsSection(
     forwarding: ForwardingFlags,
     words: L10n
 ) -> ControllerFunctionsState? {
-    let rows = controller.features.map { functionRow($0, of: controller, forwarding: forwarding, words: words) }
+    let toggleFeatures = controller.features.filter { $0.feature != .lightbar }
+    let rows = toggleFeatures.map { functionRow($0, of: controller, forwarding: forwarding, words: words) }
+    let lightbarFact = controller.features.first { $0.feature == .lightbar }
+    let lightbar = lightbarFact.map { lightbarRow($0, forwarding: forwarding, words: words) }
     let trackpads = trackpadsRow(controller.trackpads, forwarding: forwarding, words: words)
-    guard !rows.isEmpty || trackpads != nil else { return nil }
-    return ControllerFunctionsState(title: words.functions, rows: rows, trackpads: trackpads)
+    guard !rows.isEmpty || lightbar != nil || trackpads != nil else { return nil }
+    return ControllerFunctionsState(title: words.functions, rows: rows, lightbar: lightbar, trackpads: trackpads)
+}
+
+private func lightbarRow(
+    _ fact: ControllerFeatureFact,
+    forwarding: ForwardingFlags,
+    words: L10n
+) -> ControllerLightbarRowState {
+    let disabled = !forwarding.lightbar
+    let mode: LightbarMode = (!disabled && fact.enabled) ? .followGame : .off
+    return ControllerLightbarRowState(
+        title: words.lightBar,
+        symbol: functionSymbol(.lightbar),
+        selection: mode,
+        options: LightbarMode.allCases.map { LightBarOptionState(mode: $0, title: lightbarModeText($0, words: words)) },
+        disabledBySettings: disabled,
+        disabledReason: disabled ? words.offInSettings : nil
+    )
 }
 
 private func functionRow(

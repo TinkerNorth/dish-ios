@@ -375,8 +375,10 @@ What `AppModel` publishes today:
 The machine is a pure function, `reduceNavigation(_:_:) -> NavigationStep`, over
 `NavigationState` (the selected `Tab`, a `[Page]` per tab, the `Cover?`). Its
 events and effects are the table in [UI_CONTRACT.md](UI_CONTRACT.md); the
-shape is the dish-mac machine's, with the rail replaced by a tab bar and the
-leave guard and the window gone.
+store also tracks the controller with a dirty Edit binding draft. It holds
+a navigation event that would remove that editor until the person decides
+whether to discard the draft. A push to Controller settings keeps the draft
+on the stack. Hardware preferences take effect as they change.
 
 - A tap on the tab already on screen pops it to its root, as iOS does.
 - A page pushes onto the tab on screen; a pop the stack makes itself (the back
@@ -391,7 +393,7 @@ leave guard and the window gone.
   (`NavigationState.dimmed`), which each presentation lays over its own
   content, so a play screen left alone dims without ending.
 - Leaving setup by any road, Skip, Bind or the system lowering the cover,
-  lands on Controllers and completes the welcome, or it would rise again on the
+  lands on Home and completes the welcome, or it would rise again on the
   next launch. A cover the system lowers ends what it showed: setup as a skip,
   play as a close.
 - On a first run the store raises the setup cover before anything is drawn and
@@ -621,7 +623,7 @@ Codified invariants pinned by `PerformanceGuardTests`, `ScalingPerformanceTests`
    keys in memory and pre-warms off `@MainActor`; `SendTarget.resolveAsync`
    keeps `getaddrinfo()` off `@MainActor`.
 5. **120 Hz UI, Equatable cards, flat lazy stacks, and cached formatters.**
-   `PcCardView` and `ControllerCardView` are `Equatable` with deterministic
+   `BindingCardView`, `PcCardView` and `ControllerCardView` are `Equatable` with deterministic
    Dynamic Type reflow for headers, status rows, and facts strips (retaining
    `ViewThatFits` only on 2-button action bars for 320 pt Split View and long
    localized labels), pages use flat single-level `LazyVStack`s, `PadArrangeView`

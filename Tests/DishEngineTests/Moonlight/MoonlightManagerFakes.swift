@@ -18,6 +18,7 @@ final class ScriptedMoonlightGateway: MoonlightHostGateway, @unchecked Sendable 
         case trusting
         case pinProven
         case forgetPin
+        case migratePin
     }
 
     struct Call: Equatable {
@@ -166,7 +167,7 @@ final class ScriptedMoonlightGateway: MoonlightHostGateway, @unchecked Sendable 
         switch kind {
         case .plain: return (holds["plain:" + path], plainAnswers[path])
         case .secure: return (holds[path], secureAnswers[path])
-        case .trusting, .pinProven, .forgetPin: return (nil, trustingAnswer)
+        case .trusting, .pinProven, .forgetPin, .migratePin: return (nil, trustingAnswer)
         }
     }
 
@@ -208,6 +209,24 @@ final class ScriptedMoonlightGateway: MoonlightHostGateway, @unchecked Sendable 
         lock.lock()
         provenPinLog.removeValue(forKey: hostId)
         lock.unlock()
+    }
+
+    @discardableResult
+    func migratePin(from fromHostId: String, to toHostId: String) -> Bool {
+        record(.migratePin, nil)
+        guard fromHostId != toHostId else { return true }
+        lock.lock()
+        defer { lock.unlock() }
+        let moving = provenPinLog[fromHostId]
+        let existing = provenPinLog[toHostId]
+        if let moving, let existing, moving != existing {
+            return false
+        }
+        if let moving, existing == nil {
+            provenPinLog[toHostId] = moving
+        }
+        provenPinLog.removeValue(forKey: fromHostId)
+        return true
     }
 }
 

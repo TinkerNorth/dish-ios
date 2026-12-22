@@ -10,12 +10,14 @@ import SwiftUI
 struct AddByAddressSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(NavigationStore.self) private var navigation
+    private let editingConnectionId: String?
     @State private var transport: CustomConnectionTransport
     @State private var draft: String
     @State private var udpPortDraft: String
     @State private var rejected = false
 
     init(prefill: CustomConnectionPrefill = CustomConnectionPrefill()) {
+        editingConnectionId = prefill.editingConnectionId
         _transport = State(initialValue: prefill.transport)
         _draft = State(initialValue: prefill.address)
         _udpPortDraft = State(initialValue: prefill.udpPort)
@@ -28,7 +30,8 @@ struct AddByAddressSheet: View {
             udpPortDraft: udpPortDraft,
             rejected: rejected,
             added: model.connectionsFacts.addedByAddress,
-            addedMoonlight: model.connectionsFacts.addedMoonlightByAddress
+            addedMoonlight: model.connectionsFacts.addedMoonlightByAddress,
+            isEditing: editingConnectionId != nil
         )
         AddByAddressSheetBody(
             state: state,
@@ -47,11 +50,26 @@ struct AddByAddressSheet: View {
     }
 
     private func connect() {
+        if let editId = editingConnectionId {
+            saveEditedAddress(editId)
+            return
+        }
         let accepted = switch transport {
         case .satellite: model.addByAddress(draft, udpPort: udpPortDraft)
         case .moonlight: model.connectCustomMoonlight(draft)
         }
         rejected = !accepted
+    }
+
+    private func saveEditedAddress(_ editId: String) {
+        guard let nextId = model.updateConnectionAddress(id: editId, address: draft, udpPort: udpPortDraft) else {
+            rejected = true
+            return
+        }
+        navigation.send(.closeSheet)
+        if nextId != editId {
+            navigation.send(.show(.pcDetail(id: nextId), in: .connections))
+        }
     }
 
     private func switchTransport() {
@@ -94,16 +112,18 @@ struct AddByAddressSheetBody: View {
     var body: some View {
         NavigationStack {
             List {
-                Section {
-                    Picker(state.transportLabel, selection: $transport) {
-                        ForEach(state.transportOptions) { option in
-                            Text(option.title).tag(option.transport)
+                if state.showsTransportPicker {
+                    Section {
+                        Picker(state.transportLabel, selection: $transport) {
+                            ForEach(state.transportOptions) { option in
+                                Text(option.title).tag(option.transport)
+                            }
                         }
+                        .pickerStyle(.segmented)
                     }
-                    .pickerStyle(.segmented)
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets())
                 }
-                .listRowBackground(Color.clear)
-                .listRowInsets(EdgeInsets())
 
                 Section {
                     TextField(state.placeholder, text: $draft)

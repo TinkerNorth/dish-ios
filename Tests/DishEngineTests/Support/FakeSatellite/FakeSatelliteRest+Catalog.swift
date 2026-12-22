@@ -20,11 +20,16 @@ extension FakeSatelliteRest {
     static let catalogETag = "\"1.6.0+en\""
 
     /// The probe; the `controllerAudio` block grants everything or nothing.
-    static func capabilitiesJSON(controllerAudio: Bool, serverVersion: String = "1.6.0") -> String {
+    static func capabilitiesJSON(
+        controllerAudio: Bool,
+        serverVersion: String = "1.6.0",
+        backend: FakeCapabilitiesBackend = .present(id: "fake", supported: true, available: true, errorCode: nil)
+    ) -> String {
         let audio = controllerAudio ? "true" : "false"
+        let backendField = Self.capabilitiesBackendField(backend)
         return """
         {"protocolVersion":5,"serverVersion":"\(serverVersion)","maxControllers":16,
-         "backend":{"id":"fake","supported":true,"available":true,"errorCode":null},
+         \(backendField)
          "motion":{"available":true},
          "host":{"catalog":{"supported":true},
                  "mouseControl":{"supported":true,"available":true},
@@ -32,6 +37,16 @@ extension FakeSatelliteRest {
                  "rumble":{"supported":true,"available":true}},
          "controllerAudio":{"enabled":\(audio),"mic":\(audio),"speaker":\(audio),"hapticAudio":\(audio)}}
         """
+    }
+
+    private static func capabilitiesBackendField(_ backend: FakeCapabilitiesBackend) -> String {
+        switch backend {
+        case .omitted:
+            return ""
+        case let .present(id, supported, available, errorCode):
+            let err = errorCode.map { "\"\($0)\"" } ?? "null"
+            return "\"backend\":{\"id\":\"\(id)\",\"supported\":\(supported),\"available\":\(available),\"errorCode\":\(err)},"
+        }
     }
 
     /// The version-2 catalog: five types in id order, the DualSense Edge

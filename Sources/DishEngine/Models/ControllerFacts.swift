@@ -108,6 +108,10 @@ package struct ControllerFact: Equatable, Identifiable {
     package let link: ControllerLink
     /// Nil when the pad does not report a level (the on-screen gamepad).
     package let batteryPercent: Int?
+    /// True while a physical controller reports its battery is charging.
+    package let batteryCharging: Bool
+    /// False for a remembered physical controller that is currently powered off or disconnected.
+    package let connected: Bool
     /// Nil while the controller is bound to no PC.
     package let destination: DestinationFact?
     package let family: PadFamily
@@ -140,6 +144,8 @@ package struct ControllerFact: Equatable, Identifiable {
         name: String,
         link: ControllerLink,
         batteryPercent: Int?,
+        batteryCharging: Bool = false,
+        connected: Bool = true,
         destination: DestinationFact?,
         family: PadFamily = .other,
         emulateAs: EmulatedPad = .xboxWireless,
@@ -156,6 +162,8 @@ package struct ControllerFact: Equatable, Identifiable {
         self.name = name
         self.link = link
         self.batteryPercent = batteryPercent
+        self.batteryCharging = batteryCharging
+        self.connected = connected
         self.destination = destination
         self.family = family
         self.emulateAs = emulateAs

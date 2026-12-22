@@ -13,8 +13,13 @@ struct ServerCapabilitiesDTO: Decodable, Equatable {
     var protocolVersion = ProtocolConstants.protocolVersionWhenAbsent
     var serverVersion = ""
     var maxControllers = ProtocolConstants.maxControllersPerConnection
-    /// The preferred backend is up enough to accept controllers.
-    var backendAvailable = false
+    /// The preferred backend's id (e.g. `"hidmaestro"`, `"vigem"`, `"uinput"`,
+    /// `"machid"`, `"none"`), or nil when omitted by a legacy satellite.
+    var backendId: String?
+    /// Whether the preferred backend can create virtual controllers: `true`
+    /// when available, `false` when known unavailable (missing driver or
+    /// macOS stub `"none"`), or `nil` when omitted by a legacy satellite.
+    var backendAvailable: Bool?
     /// The motion backend works right now.
     var motionAvailable = false
     var host = ServerHostFeatures()
@@ -37,6 +42,11 @@ struct ServerCapabilitiesDTO: Decodable, Equatable {
     }
 
     private struct Availability: Decodable {
+        var available: Bool?
+    }
+
+    private struct BackendBlock: Decodable {
+        var id: String?
         var available: Bool?
     }
 
@@ -71,7 +81,9 @@ struct ServerCapabilitiesDTO: Decodable, Equatable {
         serverVersion = try container.decodeIfPresent(String.self, forKey: .serverVersion) ?? ""
         maxControllers = try container.decodeIfPresent(Int.self, forKey: .maxControllers)
             ?? ProtocolConstants.maxControllersPerConnection
-        backendAvailable = try container.decodeIfPresent(Availability.self, forKey: .backend)?.available ?? false
+        let backend = try container.decodeIfPresent(BackendBlock.self, forKey: .backend)
+        backendId = nonEmpty(backend?.id)
+        backendAvailable = backendId != nil ? backend?.available : nil
         motionAvailable = try container.decodeIfPresent(Availability.self, forKey: .motion)?.available ?? false
         host = try container.decodeIfPresent(ServerHostFeatures.self, forKey: .host) ?? ServerHostFeatures()
         let audio = try container.decodeIfPresent(ServerControllerAudio.self, forKey: .controllerAudio)

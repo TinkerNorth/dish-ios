@@ -42,4 +42,19 @@ package final class MotionBackendStatusStore {
             current.filter { $0.key.connectionId != connectionId }
         }
     }
+
+    package func migrateConnection(from oldId: String, to newId: String) {
+        guard oldId != newId else { return }
+        source.updateState { current in
+            var next: [SlotKey: MotionBackendStatus] = [:]
+            for (key, value) in current {
+                if key.connectionId == oldId {
+                    next[SlotKey(connectionId: newId, slotId: key.slotId)] = value
+                } else {
+                    next[key] = value
+                }
+            }
+            return next
+        }
+    }
 }

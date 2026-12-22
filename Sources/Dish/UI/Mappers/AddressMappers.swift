@@ -32,6 +32,7 @@ struct AddByAddressSheetState: Equatable {
     let transportLabel: String
     let transport: CustomConnectionTransport
     let transportOptions: [CustomTransportOption]
+    let showsTransportPicker: Bool
     let showsUdpAdvanced: Bool
     let prompt: String
     let placeholder: String
@@ -60,27 +61,36 @@ func addByAddressSheetState(
     rejected: Bool,
     added: AddedByAddressFact?,
     addedMoonlight: AddedMoonlightByAddressFact? = nil,
+    isEditing: Bool = false,
     words: L10n = .app
 ) -> AddByAddressSheetState {
     let typed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-    let outcome = addressAttemptOutcome(
-        transport: transport,
-        typed: typed,
-        udpPortDraft: udpPortDraft,
-        rejected: rejected,
-        added: added,
-        addedMoonlight: addedMoonlight,
-        words: words
-    )
+    let outcome = isEditing
+        ? AddressAttemptOutcome(
+            waiting: false,
+            completed: false,
+            error: rejected ? addressValidationText(draft: typed, udpPortDraft: transport == .satellite ? udpPortDraft : "", words: words) :
+                nil
+        )
+        : addressAttemptOutcome(
+            transport: transport,
+            typed: typed,
+            udpPortDraft: udpPortDraft,
+            rejected: rejected,
+            added: added,
+            addedMoonlight: addedMoonlight,
+            words: words
+        )
     let defaultPort = transport == .satellite ? String(defaultSatelliteClientPort) : String(MoonlightProtocol.httpPort)
     return AddByAddressSheetState(
-        title: words.customConnection,
+        title: isEditing ? words.editAddress : words.customConnection,
         transportLabel: words.connectionType,
         transport: transport,
         transportOptions: [
             CustomTransportOption(transport: .satellite, title: words.setupSatellite),
             CustomTransportOption(transport: .moonlight, title: words.moonlightHost)
         ],
+        showsTransportPicker: !isEditing,
         showsUdpAdvanced: transport == .satellite,
         prompt: words.enterHostAddressPrompt,
         placeholder: words.addressExample,
@@ -88,7 +98,7 @@ func addByAddressSheetState(
         advancedTitle: words.advanced,
         udpPortTitle: words.udpPort,
         udpPortPlaceholder: words.defaultPortPlaceholder,
-        connect: words.connect,
+        connect: isEditing ? words.saveAddress : words.connect,
         connectEnabled: !typed.isEmpty && !outcome.waiting,
         connecting: outcome.waiting,
         completed: outcome.completed,

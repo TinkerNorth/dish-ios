@@ -6,6 +6,8 @@ import DishEngine
 import XCTest
 @testable import Dish
 
+/// Verifies D-88 Place 1 Home (Pure Bindings ONLY, calm N-1 readiness pills,
+/// B0 empty card, Content-Space 2-column iPad grid) plus PcCard and SlotMeter invariants.
 final class HomeMappersTests: XCTestCase {
 
     func testHomeUsesTwoColumnsOnRegularIPadAndOneColumnOnCompactPhone() {
@@ -16,8 +18,11 @@ final class HomeMappersTests: XCTestCase {
         )
         XCTAssertFalse(phone.twoColumns)
         XCTAssertEqual(phone.title, "Home")
-        XCTAssertNotNil(phone.emptyControllers)
-        XCTAssertNotNil(phone.emptyPCs)
+        XCTAssertEqual(phone.bindingsTitle, "Bindings")
+        XCTAssertNil(phone.addBindingTitle, "0-binding Home hides trailing + Add a binding")
+        XCTAssertNotNil(phone.emptyBindings)
+        XCTAssertEqual(phone.emptyBindings?.title, "No active bindings")
+        XCTAssertEqual(phone.emptyBindings?.addTitle, "Add a binding")
 
         let ipad = homePageState(
             controllers: ControllersFacts(controllers: [], apply: nil, port: .usbC),
@@ -35,7 +40,6 @@ final class HomeMappersTests: XCTestCase {
         XCTAssertEqual(gridColumnCount(availableCanvasWidth: 668, maxColumns: 2), 2)
         XCTAssertEqual(gridColumnCount(availableCanvasWidth: 1440, maxColumns: 2), 2, "explicit 2-column cap prevents dead 3rd track")
 
-        // iPad mini 744 pt with sidebar closed (744 - 48 = 696 >= 668 -> 2 cols) vs sidebar open (484 - 48 = 436 < 668 -> 1 col).
         XCTAssertTrue(homeUsesTwoColumns(containerWidth: 744, pageInset: DishSpace.pageMedium))
         XCTAssertFalse(homeUsesTwoColumns(containerWidth: 484, pageInset: DishSpace.pageMedium))
         XCTAssertFalse(homeResolvedTwoColumns(measuredWidth: 574, fallback: true, pageInset: DishSpace.pageMedium))
@@ -51,7 +55,50 @@ final class HomeMappersTests: XCTestCase {
         XCTAssertEqual(state.titleDisplayMode, .inline)
     }
 
-    func testHomeSurfacesOfflineAndCellularBanners() {
+    func testCalmReadinessPillsShowPCsWhenIdleAndUnboundPhysicalPadsAlways() {
+        let den = sampleSatellite(id: "den", name: "Den PC", protocolVersion: 5, mouseControlGranted: true)
+        let office = sampleSatellite(id: "office", name: "Office PC", protocolVersion: 5, mouseControlGranted: true)
+        let unboundPad = ControllerFact(id: "ds", name: "DualSense", link: .usbC, batteryPercent: 84, destination: nil)
+        let onScreen = ControllerFact(id: onScreenSlotId, name: "", link: .onScreen, batteryPercent: nil, destination: nil)
+
+        let onePcIdle = homePageState(
+            controllers: ControllersFacts(controllers: [unboundPad, onScreen], apply: nil, port: .usbC),
+            connections: ConnectionsFacts(paired: [den], found: [], scanning: false, localNetwork: .allowed, now: .distantPast),
+            hasLiveSession: false
+        )
+        XCTAssertEqual(onePcIdle.readinessPills.map(\.title), ["Ready · Den PC", "1 controller ready to bind"])
+        XCTAssertEqual(onePcIdle.readinessPills.map(\.targetTab), [.connections, .controllers])
+
+        let twoPcsIdle = homePageState(
+            controllers: ControllersFacts(controllers: [unboundPad, onScreen], apply: nil, port: .usbC),
+            connections: ConnectionsFacts(paired: [den, office], found: [], scanning: false, localNetwork: .allowed, now: .distantPast),
+            hasLiveSession: false
+        )
+        XCTAssertEqual(twoPcsIdle.readinessPills.map(\.title), ["2 PCs ready", "1 controller ready to bind"])
+
+        let boundOnScreen = ControllerFact(
+            id: onScreenSlotId,
+            name: "",
+            link: .onScreen,
+            batteryPercent: nil,
+            destination: DestinationFact(id: "den", name: "Den PC", health: .online)
+        )
+        let streaming = homePageState(
+            controllers: ControllersFacts(controllers: [unboundPad, boundOnScreen], apply: nil, port: .usbC),
+            connections: ConnectionsFacts(paired: [den, office], found: [], scanning: false, localNetwork: .allowed, now: .distantPast),
+            hasLiveSession: true
+        )
+        XCTAssertEqual(
+            streaming.readinessPills.map(\.title),
+            ["1 controller ready to bind"],
+            "while streaming, SessionBar carries live PCs; Home keeps only the unbound physical pad pill"
+        )
+        XCTAssertEqual(streaming.bindingCards.map(\.id), [onScreenSlotId])
+        XCTAssertEqual(streaming.addBindingTitle, "Add a binding")
+        XCTAssertNil(streaming.emptyBindings)
+    }
+
+    func testHomeSurfacesOfflineCellularAndDeniedLocalNetwork() {
         let offline = homePageState(
             controllers: ControllersFacts(controllers: [], apply: nil, port: .usbC),
             connections: ConnectionsFacts(
@@ -79,6 +126,21 @@ final class HomeMappersTests: XCTestCase {
         )
         XCTAssertEqual(cellular.networkBanner?.tone, .warning)
         XCTAssertEqual(cellular.networkBanner?.title, "On cellular")
+
+        let denied = homePageState(
+            controllers: ControllersFacts(controllers: [], apply: nil, port: .usbC),
+            connections: ConnectionsFacts(
+                paired: [],
+                found: [],
+                scanning: false,
+                localNetwork: .denied,
+                localNetworkPrimed: true,
+                now: .distantPast
+            ),
+            settingsURL: URL(string: "app-settings:")
+        )
+        XCTAssertNotNil(denied.denied)
+        XCTAssertFalse(denied.canRefresh)
     }
 
     func testPcCardHandlesProtocolV5ZeroPadMouseAndSixteenSlots() {
@@ -115,207 +177,6 @@ final class HomeMappersTests: XCTestCase {
             mouseControlGranted: false
         )
         XCTAssertEqual(pcCardState(notSupported, now: now, paired: true).pointerValue, "Mouse control not supported")
-    }
-
-    func testUnsupportedControllerCardCollapsesActionBarAndUsesDeviceCopy() {
-        let unsupported = ControllerFact(
-            id: "u1",
-            name: "Generic Stick",
-            link: .bluetooth,
-            batteryPercent: nil,
-            destination: nil,
-            supported: false
-        )
-        let card = controllerCardState(unsupported)
-        XCTAssertFalse(card.hasActionBar)
-        XCTAssertNil(card.facts)
-        XCTAssertNil(card.page)
-        XCTAssertEqual(card.statusText, "Can’t be read on iPhone")
-    }
-
-    func testUnboundControllerWithPairedPCOpensUnifiedControllerPageForBinding() {
-        let pc = ConnectionFact(
-            id: "lr",
-            name: "Living Room PC",
-            address: "192.168.1.10",
-            kind: .satellite,
-            state: .online(latencyMs: 3, controllers: 0)
-        )
-        let pad = ControllerFact(id: "ds", name: "DualSense", link: .bluetooth, batteryPercent: 75, destination: nil)
-        let card = controllerCardState(pad, paired: [pc])
-        XCTAssertEqual(card.page, .controller(id: "ds"))
-        XCTAssertEqual(card.primaryAction?.title, "Bind")
-        XCTAssertEqual(card.primaryAction?.action, .open(.controller(id: "ds")))
-        XCTAssertNil(card.configure, "no duplicate second configure button when Bind opens ControllerPage")
-
-        let noPcCard = controllerCardState(pad, paired: [])
-        XCTAssertEqual(noPcCard.primaryAction?.title, "Add a connection")
-        XCTAssertEqual(noPcCard.primaryAction?.action, .perform(.findPC))
-        XCTAssertEqual(noPcCard.configure?.page, .controller(id: "ds"))
-    }
-
-    func testHomeSurfacesLiveDiscoveredSatellitesAndMoonlightHostsBelowPairedAndCalmWhenSettled() {
-        let pairedSat = sampleSatellite(id: "sat-paired", name: "Office PC", protocolVersion: 5, mouseControlGranted: true)
-        let foundSat = ConnectionFact(id: "sat-found", name: "Den PC", address: "192.168.1.40", kind: .satellite, state: .needsPairing)
-        let foundMoonlight = ConnectionFact(
-            id: "moonlight:192.168.1.50",
-            name: "Stream Rig",
-            address: "192.168.1.50",
-            kind: .moonlight,
-            state: .needsPairing
-        )
-        let state = homePageState(
-            controllers: ControllersFacts(controllers: [], apply: nil, port: .usbC),
-            connections: ConnectionsFacts(
-                paired: [pairedSat],
-                found: [foundSat, foundMoonlight],
-                scanning: true,
-                localNetwork: .allowed,
-                localNetworkPrimed: true,
-                now: .distantPast
-            )
-        )
-        XCTAssertFalse(state.scanning, "settled non-empty Home keeps scanning loader quiet")
-        XCTAssertNil(state.emptyPCs)
-        XCTAssertEqual(state.pcsTitle, "PCs")
-        XCTAssertEqual(state.manageConnectionsTitle, "Manage connections")
-        XCTAssertEqual(
-            state.connectionsMenu,
-            HomeConnectionsMenuState(manageTitle: "Manage connections", customTitle: "Custom connection")
-        )
-        XCTAssertNil(state.addControllerTitle, "toolbar Add a controller hides when EmptyControllerCard already offers it")
-        XCTAssertEqual(state.pcCards.map(\.id), ["sat-paired", "sat-found", "moonlight:192.168.1.50"])
-        XCTAssertEqual(state.pcCards[1].statusText, "Found")
-        XCTAssertEqual(state.pcCards[1].actionsBar.first?.action, .pair(serverId: "sat-found"))
-        XCTAssertEqual(state.pcCards[2].detail, "Moonlight host · 192.168.1.50")
-        XCTAssertEqual(state.pcCards[2].statusText, "Found")
-        XCTAssertEqual(state.pcCards[2].actionsBar.first?.action, .pair(serverId: "moonlight:192.168.1.50"))
-    }
-
-    func testHomeEmptyStatesDifferentiateScanningAndPrimer() {
-        let scanningEmpty = homePageState(
-            controllers: ControllersFacts(controllers: [], apply: nil, port: .usbC),
-            connections: ConnectionsFacts(
-                paired: [],
-                found: [],
-                scanning: true,
-                localNetwork: .allowed,
-                localNetworkPrimed: true,
-                now: .distantPast
-            )
-        )
-        XCTAssertTrue(scanningEmpty.scanning)
-        XCTAssertFalse(scanningEmpty.needsLocalNetworkPrimer)
-        XCTAssertFalse(scanningEmpty.localNetworkDenied)
-        XCTAssertTrue(scanningEmpty.canRefresh, "primed Home allows pull-to-refresh")
-        XCTAssertEqual(scanningEmpty.emptyPCs?.scanningText, "Looking for PCs on your network…")
-        XCTAssertEqual(scanningEmpty.emptyPCs?.primaryAction, .addConnection)
-        XCTAssertEqual(scanningEmpty.emptyPCs?.primaryTitle, "Add a connection")
-        XCTAssertEqual(scanningEmpty.emptyPCs?.customTitle, "Custom connection")
-
-        let unprimed = homePageState(
-            controllers: ControllersFacts(controllers: [], apply: nil, port: .usbC),
-            connections: ConnectionsFacts(
-                paired: [],
-                found: [],
-                scanning: true,
-                localNetwork: .unknown,
-                localNetworkPrimed: false,
-                now: .distantPast
-            )
-        )
-        XCTAssertFalse(unprimed.scanning, "unprimed Home must not fake an active scanning loader")
-        XCTAssertTrue(unprimed.needsLocalNetworkPrimer)
-        XCTAssertFalse(unprimed.canRefresh, "unprimed Home gates pull-to-refresh behind the D-67/D-83.1 primer")
-        XCTAssertNil(unprimed.emptyPCs?.scanningText)
-        XCTAssertEqual(unprimed.emptyPCs?.primaryAction, .continuePrimer)
-        XCTAssertEqual(unprimed.emptyPCs?.primaryTitle, "Continue")
-        XCTAssertEqual(unprimed.emptyPCs?.customTitle, "Custom connection")
-    }
-
-    func testHomeEmptyStateSurfacesLocalNetworkDeniedWithCustomConnection() {
-        let settingsURL = URL(string: "app-settings:")
-        let denied = homePageState(
-            controllers: ControllersFacts(controllers: [], apply: nil, port: .usbC),
-            connections: ConnectionsFacts(
-                paired: [],
-                found: [],
-                scanning: false,
-                localNetwork: .denied,
-                localNetworkPrimed: true,
-                now: .distantPast
-            ),
-            settingsURL: settingsURL
-        )
-        XCTAssertFalse(denied.scanning)
-        XCTAssertFalse(denied.needsLocalNetworkPrimer)
-        XCTAssertTrue(denied.localNetworkDenied)
-        XCTAssertFalse(denied.canRefresh, "denied Local Network disables pull-to-refresh on Home")
-        XCTAssertNil(denied.denied, "empty Home surfaces denial inline inside emptyPCs without duplicate blocker")
-        XCTAssertEqual(denied.emptyPCs?.primaryAction, .openSettings)
-        XCTAssertEqual(denied.emptyPCs?.primaryTitle, "Open Settings")
-        XCTAssertEqual(denied.emptyPCs?.customTitle, "Custom connection")
-    }
-
-    func testEmptyHomeHidesManageConnectionsAndToolbarMenuAndPopulatedControllersRestoreToolbarButton() {
-        let fullyEmpty = homePageState(
-            controllers: ControllersFacts(controllers: [], apply: nil, port: .usbC),
-            connections: ConnectionsFacts(
-                paired: [],
-                found: [],
-                scanning: false,
-                localNetwork: .allowed,
-                localNetworkPrimed: true,
-                now: .distantPast
-            )
-        )
-        XCTAssertEqual(fullyEmpty.pcsTitle, "PCs")
-        XCTAssertNil(fullyEmpty.manageConnectionsTitle, "0-PC Home hides Manage connections link")
-        XCTAssertNil(fullyEmpty.connectionsMenu, "0-PC Home omits duplicate + menu")
-        XCTAssertNil(fullyEmpty.addControllerTitle, "0-controller Home omits duplicate toolbar button")
-
-        let pad = ControllerFact(id: "ds", name: "DualSense", link: .usbC, batteryPercent: 80, destination: nil)
-        let withControllerOnly = homePageState(
-            controllers: ControllersFacts(controllers: [pad], apply: nil, port: .usbC),
-            connections: ConnectionsFacts(
-                paired: [],
-                found: [],
-                scanning: false,
-                localNetwork: .allowed,
-                localNetworkPrimed: true,
-                now: .distantPast
-            )
-        )
-        XCTAssertEqual(withControllerOnly.addControllerTitle, "Add a controller")
-        XCTAssertNil(withControllerOnly.manageConnectionsTitle)
-        XCTAssertNil(withControllerOnly.connectionsMenu)
-    }
-
-    func testPlaySurfaceCardsKeepOneTapPlayActionPlusUnifiedTuneDestination() {
-        let onScreen = ControllerFact(
-            id: onScreenSlotId,
-            name: "",
-            link: .onScreen,
-            batteryPercent: nil,
-            destination: DestinationFact(id: "lr", name: "Living Room PC", health: .online)
-        )
-        let onScreenCard = controllerCardState(onScreen)
-        XCTAssertEqual(onScreenCard.primaryAction?.action, .perform(.openGamepad))
-        XCTAssertEqual(onScreenCard.primaryAction?.emphasis, .tonal)
-        XCTAssertEqual(onScreenCard.configure?.page, .controller(id: onScreenSlotId))
-
-        let ds = ControllerFact(
-            id: "ds",
-            name: "DualSense",
-            link: .usbC,
-            batteryPercent: 80,
-            destination: DestinationFact(id: "lr", name: "Living Room PC", health: .online),
-            surfaces: [.touchpad]
-        )
-        let dsCard = controllerCardState(ds)
-        XCTAssertEqual(dsCard.primaryAction?.action, .perform(.openSurface(slotId: "ds", screen: .touchpad)))
-        XCTAssertEqual(dsCard.primaryAction?.emphasis, .tonal)
-        XCTAssertEqual(dsCard.configure?.page, .controller(id: "ds"))
     }
 
     func testSlotMeterFractionsAdaptAcrossPipAndProportionalModes() {

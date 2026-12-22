@@ -152,6 +152,15 @@ package final class SlotPreferenceStore {
         write(all)
     }
 
+    /// Removes stored switches for `slotId` when the controller is forgotten.
+    package func forget(slotId: String) {
+        guard state[slotId] != nil else { return }
+        var all = state
+        all.removeValue(forKey: slotId)
+        source.setState(all)
+        write(all)
+    }
+
     private func write(_ all: [String: SlotPreferences]) {
         for (toggle, key) in Self.keys {
             defaults.set(Self.rows(all, toggle), forKey: key)

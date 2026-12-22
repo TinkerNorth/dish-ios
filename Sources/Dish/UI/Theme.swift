@@ -95,6 +95,12 @@ enum DishSymbol {
     static let pc = "desktopcomputer"
     /// From the pad down to the PC on the review card.
     static let linkArrow = "arrow.down"
+    /// Route arrow between controller and destination on a binding card.
+    static let routeArrow = "arrow.right"
+    /// Binding glyph for empty binding cards and bind actions.
+    static let link = "link"
+    /// Error status mark cross glyph on cards.
+    static let statusCross = "xmark.circle.fill"
     /// Add a PC by address.
     static let add = "plus"
     /// Scan beside the Connections list on an iPad.
@@ -194,6 +200,12 @@ enum DishSize {
     static let sessionButtonSymbol: CGFloat = DishTokens.DishSize.glyphSm
     /// The small coloured status dot.
     static let statusDot: CGFloat = DishTokens.DishSize.statusDot
+    /// Stroke width of hollow status rings (`Connected`, `Waiting`, `Not connected`).
+    static let ringStroke: CGFloat = 1.5
+    /// Warning triangle or error cross status glyph size.
+    static let statusMarkGlyph: CGFloat = 12
+    /// Monochrome capability SF Symbol size on a controller card.
+    static let capabilityGlyph: CGFloat = 15
     /// The brand mark on the welcome.
     static let welcomeMark: CGFloat = 112
     /// A welcome feature's symbol column.

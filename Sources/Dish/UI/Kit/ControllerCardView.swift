@@ -3,9 +3,12 @@
 
 import SwiftUI
 
-/// Fluid Dish 1.0 controller card (D-62, D-63): 26 pt continuous corners,
-/// 0.5 pt hairline border, adaptive Dynamic Type header and facts strip, gated
-/// action bar that collapses cleanly on unsupported controllers (C15).
+/// Fluid D-88 hardware-focused controller card (`controller-card.json`):
+/// 26 pt continuous corners, 0.5 pt hairline border, hardware readiness status
+/// ONLY (`Connected`, `Can't be read`, `Not connected`), 2 hardware facts
+/// (`Supports` monochrome SF Symbol strip + `Binding` finite-first readout),
+/// and a hardware/navigation-only action bar (`Bind` or `Open binding`, zero
+/// play buttons, collapsing cleanly on `C13` and unbound `C15`).
 struct ControllerCardView: View, Equatable {
     let state: ControllerCardState
     var selected = false
@@ -23,9 +26,12 @@ struct ControllerCardView: View, Equatable {
     var body: some View {
         VStack(alignment: .leading, spacing: DishSpace.s4) {
             cardInfo
-            if state.hasActionBar {
-                actionBar
-                    .padding(.top, DishSpace.s4)
+            if let action = state.action {
+                Button { open(action.page) } label: {
+                    Label(action.title, systemImage: action.symbol)
+                }
+                .buttonStyle(DishCardActionStyle(emphasis: action.emphasis))
+                .padding(.top, DishSpace.s4)
             }
         }
         .padding(DishSpace.cardInset)
@@ -52,49 +58,23 @@ struct ControllerCardView: View, Equatable {
     }
 
     @ViewBuilder private var cardInfo: some View {
-        if let page = state.page, state.fix == nil {
-            Button { open(page) } label: {
-                VStack(alignment: .leading, spacing: DishSpace.s4) {
-                    headerContent(showsDisclosure: showsDisclosure)
-                    statusLabel
-                    if let facts = state.facts {
-                        ControllerFactsStrip(facts: facts)
-                            .equatable()
-                    }
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.card)
-        } else {
-            cardHeader
-            statusRow
-            if let facts = state.facts {
-                cardFacts(facts)
-            }
-        }
-    }
-
-    @ViewBuilder private var cardHeader: some View {
         if let page = state.page {
             Button { open(page) } label: {
-                headerContent(showsDisclosure: showsDisclosure)
-            }
-            .buttonStyle(.card)
-        } else {
-            headerContent(showsDisclosure: false)
-        }
-    }
-
-    @ViewBuilder
-    private func cardFacts(_ facts: ControllerCardFacts) -> some View {
-        if let page = state.page {
-            Button { open(page) } label: {
-                ControllerFactsStrip(facts: facts)
+                infoContent(showsDisclosure: showsDisclosure)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.card)
         } else {
-            ControllerFactsStrip(facts: facts)
+            infoContent(showsDisclosure: false)
+        }
+    }
+
+    private func infoContent(showsDisclosure: Bool) -> some View {
+        VStack(alignment: .leading, spacing: DishSpace.s4) {
+            headerContent(showsDisclosure: showsDisclosure)
+            statusLabel
+            ControllerHardwareFactsStrip(facts: state.facts)
+                .equatable()
         }
     }
 
@@ -161,27 +141,6 @@ struct ControllerCardView: View, Equatable {
         }
     }
 
-    @ViewBuilder private var statusRow: some View {
-        if let fix = state.fix {
-            if dynamicTypeSize.isAccessibilitySize {
-                VStack(alignment: .leading, spacing: DishSpace.s2) {
-                    statusLabel
-                    Button(fix.title) { act(fix.action) }
-                        .buttonStyle(DishFixButtonStyle(tint: fix.tint))
-                }
-            } else {
-                HStack(alignment: .firstTextBaseline, spacing: DishSpace.s4) {
-                    statusLabel
-                    Button(fix.title) { act(fix.action) }
-                        .buttonStyle(DishFixButtonStyle(tint: fix.tint))
-                        .fixedSize()
-                }
-            }
-        } else {
-            statusLabel
-        }
-    }
-
     private var statusLabel: some View {
         HStack(alignment: .firstTextBaseline, spacing: DishSpace.s4) {
             StatusMarkView(mark: state.mark)
@@ -192,56 +151,12 @@ struct ControllerCardView: View, Equatable {
         }
     }
 
-    @ViewBuilder private var actionBar: some View {
-        if state.primaryAction == nil || state.configure == nil {
-            actionControls(compactConfigure: false)
-        } else {
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: DishSpace.s6) {
-                    actionControls(compactConfigure: true)
-                }
-                VStack(spacing: DishSpace.s4) {
-                    actionControls(compactConfigure: false)
-                }
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func actionControls(compactConfigure: Bool) -> some View {
-        if let primary = state.primaryAction {
-            Button { trigger(primary.action) } label: {
-                Label(primary.title, systemImage: primary.symbol)
-            }
-            .buttonStyle(DishCardActionStyle(emphasis: primary.emphasis))
-        }
-        if let configure = state.configure {
-            if compactConfigure {
-                Button { open(configure.page) } label: {
-                    Image(systemName: DishSymbol.arrange)
-                }
-                .buttonStyle(DishCardActionStyle(emphasis: .circle))
-                .accessibilityLabel(Text(configure.title))
-            } else {
-                Button { open(configure.page) } label: {
-                    Label(configure.title, systemImage: DishSymbol.arrange)
-                }
-                .buttonStyle(DishCardActionStyle(emphasis: .tonal))
-            }
-        }
-    }
-
-    private func trigger(_ action: ControllerCardButtonAction) {
-        switch action {
-        case let .perform(controllerAction): act(controllerAction)
-        case let .open(page): open(page)
-        }
-    }
-
     private func performMenu(_ action: ControllerAction) {
         switch action {
         case let .open(slotId):
             open(.controller(id: slotId))
+        case let .openBinding(slotId):
+            open(.editBinding(controllerId: slotId, preselectedPcId: nil))
         case let .unbind(slotId):
             handleUnbind(slotId)
         case .openGamepad, .openSurface, .bind, .unbindIdle, .reconnect, .findPC:
@@ -283,74 +198,57 @@ private struct ControllerCardUnbindModifier: ViewModifier {
     }
 }
 
-/// Caption-over-subheadline facts strip with deterministic Dynamic Type reflow.
-private struct ControllerFactsStrip: View, Equatable {
+/// 2 hardware facts (`Supports` monochrome capability glyphs + `Binding` finite-first readout).
+private struct ControllerHardwareFactsStrip: View, Equatable {
     let facts: ControllerCardFacts
-
-    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
-
-    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.facts == rhs.facts
-    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: DishSpace.s4) {
-            VStack(alignment: .leading, spacing: DishSpace.s1) {
-                Text(facts.destinationLabel)
-                    .font(DishFont.caption)
-                    .foregroundStyle(DishTheme.muted)
-                HStack(spacing: DishSpace.s3) {
-                    StatusMarkView(mark: facts.destinationMark)
-                    Text(facts.destinationValue)
-                        .font(facts.destinationMono ? DishFont.monoDetail : DishFont.subheadline)
-                        .foregroundStyle(DishTheme.onSurface)
-                }
-            }
-            emulateAndRates
+            supportsCell
+            bindingCell
         }
     }
 
-    @ViewBuilder private var emulateAndRates: some View {
-        if facts.ratesLabel == nil || facts.ratesValue == nil {
-            emulateCell
-        } else if dynamicTypeSize.isAccessibilitySize {
-            VStack(alignment: .leading, spacing: DishSpace.s4) {
-                emulateCell
-                ratesCell
-            }
-        } else {
-            HStack(alignment: .top, spacing: DishSpace.s6) {
-                emulateCell
-                Spacer(minLength: DishSpace.s4)
-                ratesCell
-            }
-        }
-    }
-
-    private var emulateCell: some View {
-        VStack(alignment: .leading, spacing: DishSpace.s1) {
-            Text(facts.emulateLabel)
+    private var supportsCell: some View {
+        VStack(alignment: .leading, spacing: DishSpace.s2) {
+            Text(facts.supportsLabel)
                 .font(DishFont.caption)
                 .foregroundStyle(DishTheme.muted)
-            Text(facts.emulateValue)
-                .font(DishFont.subheadline)
-                .foregroundStyle(DishTheme.onSurface)
+            if facts.capabilities.isEmpty {
+                Text(facts.fallbackSupportsText)
+                    .font(DishFont.subheadline)
+                    .foregroundStyle(DishTheme.muted)
+            } else {
+                HStack(spacing: DishSpace.s4) {
+                    ForEach(facts.capabilities) { cap in
+                        Image(systemName: cap.symbol)
+                            .font(DishFont.subheadline)
+                            .foregroundStyle(DishTheme.muted)
+                            .frame(width: DishSize.capabilityGlyph, height: DishSize.capabilityGlyph)
+                            .accessibilityHidden(true)
+                    }
+                }
+            }
         }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(facts.supportsAccessibilityLabel))
     }
 
-    @ViewBuilder private var ratesCell: some View {
-        if let label = facts.ratesLabel, let value = facts.ratesValue {
-            VStack(alignment: .leading, spacing: DishSpace.s1) {
-                Text(label)
-                    .font(DishFont.caption)
-                    .foregroundStyle(DishTheme.muted)
-                Text(value)
-                    .font(DishFont.monoDetail)
-                    .monospacedDigit()
-                    .foregroundStyle(DishTheme.onSurface)
+    private var bindingCell: some View {
+        VStack(alignment: .leading, spacing: DishSpace.s1) {
+            Text(facts.bindingLabel)
+                .font(DishFont.caption)
+                .foregroundStyle(DishTheme.muted)
+            HStack(spacing: DishSpace.s3) {
+                if let mark = facts.bindingMark {
+                    StatusMarkView(mark: mark)
+                }
+                Text(facts.bindingValue)
+                    .font(DishFont.subheadline)
+                    .foregroundStyle(facts.bindingColor)
             }
-            .accessibilityElement(children: .combine)
         }
+        .accessibilityElement(children: .combine)
     }
 }
 

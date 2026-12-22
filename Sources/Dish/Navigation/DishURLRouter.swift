@@ -5,17 +5,24 @@ import DishCore
 import DishEngine
 import Foundation
 
-/// Prefill fields for `dish://custom-connection` (`N-12`, `D-86.1`): strictly
-/// prefill-only, never auto-submitted or auto-connected.
+/// Prefill fields for `dish://custom-connection` (`N-12`, `D-86.1`) and
+/// `PcDetailPage`'s `Edit address` sheet: prefill-only, never auto-submitted.
 struct CustomConnectionPrefill: Hashable, Sendable {
     let transport: CustomConnectionTransport
     let address: String
     let udpPort: String
+    let editingConnectionId: String?
 
-    init(transport: CustomConnectionTransport = .satellite, address: String = "", udpPort: String = "") {
+    init(
+        transport: CustomConnectionTransport = .satellite,
+        address: String = "",
+        udpPort: String = "",
+        editingConnectionId: String? = nil
+    ) {
         self.transport = transport
         self.address = address
         self.udpPort = udpPort
+        self.editingConnectionId = editingConnectionId
     }
 }
 
@@ -24,6 +31,7 @@ struct CustomConnectionPrefill: Hashable, Sendable {
 /// auto-connects a custom address, or bypasses the Local Network primer (`D-67`, `D-83.1`).
 enum DishURLRoute: Equatable, Sendable {
     case home
+    case binding(id: String)
     case controllers
     case controller(id: String)
     case connections
@@ -83,6 +91,8 @@ func parseDishURL(_ url: URL) -> DishURLRoute? {
 private func routeFor(host: String, segments: [String], queryItems: [URLQueryItem]) -> DishURLRoute? {
     switch host {
     case "home": segments.isEmpty ? .home : nil
+    case "bindings": segments.isEmpty ? .home : singleIdentifier(segments).map(DishURLRoute.binding)
+    case "binding": singleIdentifier(segments).map(DishURLRoute.binding)
     case "controllers": segments.isEmpty ? .controllers : singleIdentifier(segments).map(DishURLRoute.controller)
     case "controller": singleIdentifier(segments).map(DishURLRoute.controller)
     case "connections": segments.isEmpty ? .connections : singleIdentifier(segments).map(DishURLRoute.pc)
@@ -228,6 +238,8 @@ func dishURLPlan(
     switch route {
     case .home:
         return DishURLPlan(events: [.wake, .closePlay, .closeSheet, .select(.home)])
+    case let .binding(id):
+        return bindingRoutePlan(id: id, controllers: controllers, words: words)
     case .controllers:
         return DishURLPlan(events: [.wake, .closePlay, .closeSheet, .select(.controllers)])
     case let .controller(id):
@@ -252,6 +264,18 @@ func dishURLPlan(
     case .dim:
         return DishURLPlan(events: [.dim])
     }
+}
+
+private func bindingRoutePlan(id: String, controllers: [ControllerFact], words: L10n) -> DishURLPlan {
+    guard controllers.contains(where: { $0.id == id && $0.supported }) else {
+        return DishURLPlan(
+            events: [.wake, .closePlay, .closeSheet, .select(.home)],
+            toastMessage: words.bindingNotFound
+        )
+    }
+    return DishURLPlan(
+        events: [.wake, .closePlay, .closeSheet, .select(.home), .show(.editBinding(controllerId: id, preselectedPcId: nil), in: .home)]
+    )
 }
 
 private func controllerRoutePlan(id: String, controllers: [ControllerFact], words: L10n) -> DishURLPlan {
@@ -311,7 +335,7 @@ func mousePlayPlan(targetId: String?, paired: [ConnectionFact], words: L10n = .a
 
 /// Avoids sending a redundant `.select(tab)` + `.show(page, in: tab)` when the
 /// requested detail page is already the sole page on the active tab (so opening
-/// a deep link to a dirty `ControllerPage` already on screen does not spuriously
+/// a deep link to a dirty `EditBindingPage` already on screen does not spuriously
 /// trigger `N-14`).
 func adjustedDeepLinkEvents(_ events: [NavigationEvent], state: NavigationState) -> [NavigationEvent] {
     guard events.count >= 2,
@@ -319,9 +343,18 @@ func adjustedDeepLinkEvents(_ events: [NavigationEvent], state: NavigationState)
           case let .show(page, showTab) = events[events.count - 1],
           tab == showTab,
           state.tab == tab,
-          state.path(of: tab) == [page] else
+          let current = state.path(of: tab).first,
+          state.path(of: tab).count == 1,
+          sameDeepLinkDestination(current, page) else
     {
         return events
     }
     return Array(events.dropLast(2))
+}
+
+private func sameDeepLinkDestination(_ lhs: Page, _ rhs: Page) -> Bool {
+    if case let .editBinding(leftId, _) = lhs, case let .editBinding(rightId, _) = rhs {
+        return leftId == rightId
+    }
+    return lhs == rhs
 }

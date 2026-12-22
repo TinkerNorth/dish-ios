@@ -48,9 +48,7 @@ package final class WifiConnection: Identifiable, FeedbackRouteTarget {
     private(set) var isRegisteringController = false
     /// Dedicated narrow 1 Hz RTT holder observed only by leaf latency readouts.
     @ObservationIgnored package let telemetry = ConnectionTelemetry()
-    /// The median heartbeat round trip halved, to 0.1 ms; nil until the first
-    /// paired ack of the session. Reads narrow `telemetry` without coupling to
-    /// structural connection fields.
+    /// Half the median round trip to 0.1 ms, nil until the first paired ack.
     package var latencyOneWayMs: Double? {
         telemetry.latencyOneWayMs
     }
@@ -60,10 +58,22 @@ package final class WifiConnection: Identifiable, FeedbackRouteTarget {
     package private(set) var hasReached = false
     @ObservationIgnored private(set) var latencySamples = 0
     private(set) var connectionId: String?
+    /// A renewal can keep both the connection ID and the UDP client.
+    @ObservationIgnored private(set) var sessionRevision: UInt64 = 0
     /// The live client, which every bound pad's route holds.
     package private(set) var client: SatelliteClient?
     /// What the last negotiation said about the satellite's version.
     private(set) var protocolCompat: ProtocolCompat = .unknown
+    /// This session's capabilities verdict, nil for an unprobed or legacy Satellite.
+    private(set) var probedBackendAvailable: Bool?
+    /// A refusal outranks a concurrent probe until a successful apply or teardown.
+    private(set) var backendApplyUnavailable = false
+
+    /// Effective capabilities-side backend availability for this session.
+    package var capabilitiesBackendAvailable: Bool? {
+        backendApplyUnavailable ? false : probedBackendAvailable
+    }
+
     /// The version the live session speaks; the floor while no session.
     private(set) var settledProtocolVersion = ProtocolConstants.protocolVersionMin
     /// The version the next pairing or session PUT offers. A 409 whose range
@@ -88,7 +98,21 @@ package final class WifiConnection: Identifiable, FeedbackRouteTarget {
     /// Last authenticated close-notify reason, if the session was closed remotely.
     package private(set) var lastCloseReason: CloseReason?
 
-    @ObservationIgnored private(set) var lastHeartbeatAck: HeartbeatAck?
+    /// Publish only a change in bus health to the cards. Keep the raw ack for diagnostics.
+    private(set) var activeBusClosed = false
+    @ObservationIgnored private(set) var lastHeartbeatAck: HeartbeatAck? {
+        didSet {
+            let closed = isSatelliteBackendUnavailable(
+                capabilitiesBackendAvailable: nil,
+                ackBackendAvailable: lastHeartbeatAck?.backendAvailable,
+                ackActiveControllers: lastHeartbeatAck.map { Int($0.activeCount) }
+            )
+            if closed != activeBusClosed {
+                activeBusClosed = closed
+            }
+        }
+    }
+
     /// The epoch of the topology last applied; -1 while no session.
     @ObservationIgnored private(set) var lastAppliedEpoch = -1
     /// Set when the manager's reconcile GET launches, cleared when it lands.
@@ -96,6 +120,8 @@ package final class WifiConnection: Identifiable, FeedbackRouteTarget {
     /// The controller indices whose descriptor changed while live and wait
     /// for the manager's per-slot PUT or DELETE.
     @ObservationIgnored private var pendingIndices: Set<Int> = []
+    @ObservationIgnored private var syncingIndices: [Int: UInt64] = [:]
+    @ObservationIgnored private var slotSyncRevision: UInt64 = 0
     /// A bound slot changed while live; the manager converges over REST.
     @ObservationIgnored var onTopologyChanged: (@MainActor () -> Void)?
     /// The send counter crossed the re-key threshold; fires once per approach.
@@ -139,6 +165,14 @@ package final class WifiConnection: Identifiable, FeedbackRouteTarget {
         }
     }
 
+    /// Carries slot assignments, protocol offer, and feedback routes onto a
+    /// freshly keyed connection when a legacy satellite's id migrates.
+    func adoptMigratedState(from old: WifiConnection) {
+        slotTable = old.slotTable
+        offeredProtocolVersion = old.offeredProtocolVersion
+        feedbackRoutes = old.feedbackRoutes
+    }
+
     func markConnecting() {
         if hasLiveSession {
             return
@@ -162,21 +196,6 @@ package final class WifiConnection: Identifiable, FeedbackRouteTarget {
         return result
     }
 
-    /// Queue the indices for the manager's per-slot routes; nothing while no
-    /// session, whose next PUT carries the whole set.
-    func convergeIndices(_ indices: Set<Int>) {
-        guard hasLiveSession, !indices.isEmpty else { return }
-        pendingIndices.formUnion(indices)
-        onTopologyChanged?()
-    }
-
-    /// The indices waiting for the manager, handed over once.
-    func takePendingIndices() -> Set<Int> {
-        let taken = pendingIndices
-        pendingIndices = []
-        return taken
-    }
-
     // MARK: - Protocol version
 
     func setOfferedProtocolVersion(_ version: Int) {
@@ -194,12 +213,34 @@ package final class WifiConnection: Identifiable, FeedbackRouteTarget {
         protocolCompat = compat
     }
 
+    func setProbedBackendAvailable(_ available: Bool?) {
+        if probedBackendAvailable != available {
+            probedBackendAvailable = available
+        }
+    }
+
+    func markBackendApplyUnavailable() {
+        if !backendApplyUnavailable {
+            backendApplyUnavailable = true
+        }
+    }
+
+    func markBackendApplySucceeded() {
+        if backendApplyUnavailable {
+            backendApplyUnavailable = false
+        }
+        if probedBackendAvailable == false {
+            probedBackendAvailable = true
+        }
+    }
+
     // MARK: - Session lifecycle
 
     /// Go live: start the receive loop, the heartbeat and the alive tick.
     /// `epoch` is the PUT response's epoch, the reconcile baseline.
     func markConnected(client: SatelliteClient, connectionId: String, epoch: Int, hooks: SessionHooks) {
         guard state == .linking else { return }
+        sessionRevision &+= 1
         self.client = client
         self.connectionId = connectionId
         self.hooks = hooks
@@ -352,9 +393,11 @@ package final class WifiConnection: Identifiable, FeedbackRouteTarget {
     private func teardown(parkedOn endState: SessionState) {
         let existing = client
         let nothingToTearDown = state == .idle && existing == nil && endState == .idle
+            && probedBackendAvailable == nil && !backendApplyUnavailable
         if nothingToTearDown {
             return
         }
+        sessionRevision &+= 1
         aliveTask?.cancel()
         aliveTask = nil
         isRegisteringController = false
@@ -362,12 +405,15 @@ package final class WifiConnection: Identifiable, FeedbackRouteTarget {
         client = nil
         connectionId = nil
         lastHeartbeatAck = nil
+        probedBackendAvailable = nil
+        backendApplyUnavailable = false
         otherSlots = 0
         pointerRefused = false
         mouseControlGranted = false
         lastAppliedEpoch = -1
         reconcileInFlight = false
         pendingIndices = []
+        syncingIndices = [:]
         slotTable.clearApplied()
         hooks = SessionHooks()
         telemetry.reset()
@@ -380,8 +426,62 @@ package final class WifiConnection: Identifiable, FeedbackRouteTarget {
             onClientChanged?()
         }
     }
+}
 
-    // MARK: - Reconcile state
+// MARK: - Controller requests
+
+extension WifiConnection {
+
+    /// Queue the indices for the manager's per-slot routes; nothing while no
+    /// session, whose next PUT carries the whole set.
+    func convergeIndices(_ indices: Set<Int>) {
+        guard hasLiveSession, !indices.isEmpty else { return }
+        for index in indices {
+            syncingIndices[index] = nil
+        }
+        pendingIndices.formUnion(indices)
+        onTopologyChanged?()
+    }
+
+    /// Reapplying the same pad can send an identical descriptor. Only the
+    /// latest request for its index can complete the current apply.
+    func takeSlotRequests() -> [SlotRequest] {
+        slotSyncRevision &+= 1
+        let requests = pendingIndices.sorted().map { SlotRequest(index: $0, revision: slotSyncRevision) }
+        pendingIndices = []
+        for request in requests {
+            syncingIndices[request.index] = request.revision
+        }
+        return requests
+    }
+
+    func isCurrent(_ request: SlotRequest) -> Bool {
+        syncingIndices[request.index] == request.revision
+    }
+
+    func finishSlotSync(_ request: SlotRequest) {
+        if isCurrent(request) {
+            syncingIndices[request.index] = nil
+        }
+    }
+}
+
+// MARK: - Reconcile state
+
+extension WifiConnection {
+
+    /// A new grant replaces the outstanding slot requests. Hand their
+    /// registrations to the grant before dropping replies to the old session.
+    func adoptRenewal(epoch: Int) -> Set<Int> {
+        let registering = pendingIndices.union(syncingIndices.keys)
+        syncingIndices = [:]
+        pendingIndices = []
+        sessionRevision &+= 1
+        isRegisteringController = false
+        reconcileInFlight = false
+        lastAppliedEpoch = epoch
+        return registering
+    }
 
     func setLastAppliedEpoch(_ epoch: Int) {
         lastAppliedEpoch = epoch
@@ -392,6 +492,6 @@ package final class WifiConnection: Identifiable, FeedbackRouteTarget {
     }
 
     func setSlotSyncInFlight(_ inFlight: Bool) {
-        isRegisteringController = inFlight
+        isRegisteringController = inFlight || !syncingIndices.isEmpty
     }
 }

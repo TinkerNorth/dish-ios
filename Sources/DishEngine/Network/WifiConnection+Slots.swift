@@ -4,11 +4,16 @@
 import DishCore
 import Foundation
 
-/// The pads one satellite session carries, up to four, each on its own
+/// The pads one satellite session carries, each on its own
 /// controller index. Every edit goes through `editSlots`, so a change that
 /// moves a descriptor converges that index alone over the per-slot routes
 /// while live, and the next session PUT carries the whole set.
 extension WifiConnection {
+
+    struct SlotRequest {
+        let index: Int
+        let revision: UInt64
+    }
 
     var maxControllers: Int {
         slotTable.maxControllers
@@ -63,7 +68,7 @@ extension WifiConnection {
     // MARK: - Binding
 
     /// The slot's index, the lowest free one for a new slot; nil when the
-    /// satellite already carries four. An attach always asks the satellite
+    /// satellite is full. An attach always asks the satellite
     /// again for that index, even when nothing it declares changed.
     @discardableResult
     func attachSlot(_ slotId: String, controllerType: Int, capabilities: ControllerCapabilities, emulateAs: EmulatedPad) -> Int? {

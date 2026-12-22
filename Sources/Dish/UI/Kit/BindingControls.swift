@@ -149,61 +149,98 @@ struct DishFlowLayout: Layout {
     }
 }
 
-/// Pinned floating bottom draft footer on unified `ControllerPage` (D-82):
-/// renders floating chrome with `Discard` + filled `Bind`/`Apply`.
+/// Pinned floating bottom draft footer on `EditBindingPage` (D-82, D-88):
+/// renders floating chrome with `Cancel`/`Discard`, optional `Unbind`, and filled `Bind`/`Apply`.
 struct BindingDraftFooterState: Equatable {
     let discardTitle: String?
+    let unbindTitle: String?
     let applyTitle: String
     let canApply: Bool
     let applying: Bool
+
+    init(
+        discardTitle: String?,
+        unbindTitle: String? = nil,
+        applyTitle: String,
+        canApply: Bool,
+        applying: Bool
+    ) {
+        self.discardTitle = discardTitle
+        self.unbindTitle = unbindTitle
+        self.applyTitle = applyTitle
+        self.canApply = canApply
+        self.applying = applying
+    }
 }
 
 struct BindingDraftFooter: View {
     let state: BindingDraftFooterState
     let discard: @MainActor () -> Void
+    var unbind: (@MainActor () -> Void)?
     let apply: @MainActor () -> Void
 
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
     var body: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: DishSpace.s4) {
+        footerButtons
+            .padding(.horizontal, DishSpace.s6)
+            .padding(.vertical, DishSpace.s4)
+            .frame(maxWidth: DishSize.floatingBarMaxWidth)
+            .background(
+                RoundedRectangle(cornerRadius: DishSize.floatingCorner, style: .continuous)
+                    .fill(DishTheme.surfaceFloating)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: DishSize.floatingCorner, style: .continuous)
+                    .strokeBorder(DishTheme.cardStroke, lineWidth: DishSize.cardHairline)
+            )
+            .shadow(
+                color: DishTheme.floatingShadow.color,
+                radius: DishTheme.floatingShadow.blur / 2,
+                x: DishTheme.floatingShadow.x,
+                y: DishTheme.floatingShadow.y
+            )
+            .padding(.horizontal, DishSpace.page)
+            .padding(.bottom, DishSpace.s3)
+    }
+
+    @ViewBuilder private var footerButtons: some View {
+        if dynamicTypeSize.isAccessibilitySize {
+            VStack(spacing: DishSpace.s3) {
+                applyButton
                 if let discardTitle = state.discardTitle {
                     Button(discardTitle, action: discard)
                         .buttonStyle(DishCardActionStyle(emphasis: .tonal))
                         .disabled(state.applying)
                 }
-                Button(state.applyTitle, action: apply)
-                    .buttonStyle(DishCardActionStyle(emphasis: .prominent))
-                    .disabled(!state.canApply)
+                if let unbindTitle = state.unbindTitle, let unbind {
+                    Button(unbindTitle, role: .destructive, action: unbind)
+                        .buttonStyle(DishFixButtonStyle(tint: DishTheme.error))
+                        .disabled(state.applying)
+                }
             }
-            VStack(spacing: DishSpace.s3) {
-                Button(state.applyTitle, action: apply)
-                    .buttonStyle(DishCardActionStyle(emphasis: .prominent))
-                    .disabled(!state.canApply)
-                if let discardTitle = state.discardTitle {
-                    Button(discardTitle, action: discard)
-                        .buttonStyle(DishCardActionStyle(emphasis: .tonal))
+        } else {
+            VStack(spacing: DishSpace.s2) {
+                HStack(spacing: DishSpace.s4) {
+                    if let discardTitle = state.discardTitle {
+                        Button(discardTitle, action: discard)
+                            .buttonStyle(DishCardActionStyle(emphasis: .tonal))
+                            .disabled(state.applying)
+                    }
+                    applyButton
+                }
+                if let unbindTitle = state.unbindTitle, let unbind {
+                    Button(unbindTitle, role: .destructive, action: unbind)
+                        .buttonStyle(DishFixButtonStyle(tint: DishTheme.error))
                         .disabled(state.applying)
                 }
             }
         }
-        .padding(.horizontal, DishSpace.s6)
-        .padding(.vertical, DishSpace.s4)
-        .frame(maxWidth: DishSize.floatingBarMaxWidth)
-        .background(
-            RoundedRectangle(cornerRadius: DishSize.floatingCorner, style: .continuous)
-                .fill(DishTheme.surfaceFloating)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: DishSize.floatingCorner, style: .continuous)
-                .strokeBorder(DishTheme.cardStroke, lineWidth: DishSize.cardHairline)
-        )
-        .shadow(
-            color: DishTheme.floatingShadow.color,
-            radius: DishTheme.floatingShadow.blur / 2,
-            x: DishTheme.floatingShadow.x,
-            y: DishTheme.floatingShadow.y
-        )
-        .padding(.horizontal, DishSpace.page)
-        .padding(.bottom, DishSpace.s3)
+    }
+
+    private var applyButton: some View {
+        Button(state.applyTitle, action: apply)
+            .buttonStyle(DishCardActionStyle(emphasis: .prominent))
+            .disabled(!state.canApply)
     }
 }

@@ -214,6 +214,31 @@ func playCoverState(
     )
 }
 
+/// Builds `PadArrangeState` directly from persisted `OnScreenPadPreferencesFact`
+/// so the On-screen controller's hardware detail page (`ControllerPage`) can
+/// open `PadArrangeView` without opening a live play cover (D-88).
+func onScreenPadArrangeState(
+    preferences: OnScreenPadPreferencesFact,
+    orientation: PadArrangeOrientation = .landscape,
+    words: L10n = .app
+) -> PadArrangeState {
+    let arrangement = orientation == .landscape ? preferences.landscapeArrangement : preferences.uprightArrangement
+    return PadArrangeState(
+        title: words.arrangeControls,
+        skinTitle: words.padSkinTitle,
+        doneTitle: words.done,
+        resetTitle: words.resetLayout,
+        sizeLabel: words.sizeLabel,
+        showTitle: words.showControl,
+        hideTitle: words.hideControl,
+        skin: preferences.skin,
+        skinOptions: PadSkin.allCases.map { PadSkinOption(skin: $0, title: padSkinTitle($0, words: words)) },
+        orientation: orientation,
+        arrangement: arrangement,
+        clusterTitles: clusterTitles(words: words)
+    )
+}
+
 private func padArrangeState(
     play: PlayFacts?,
     skin: PadSkin,

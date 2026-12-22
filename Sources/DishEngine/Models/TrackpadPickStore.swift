@@ -38,6 +38,14 @@ package final class TrackpadPickStore {
         source.setState(next)
     }
 
+    package func forget(slotId: String) {
+        guard state[slotId] != nil else { return }
+        var next = state
+        next.removeValue(forKey: slotId)
+        defaults.set(Self.rows(next), forKey: Self.picksKey)
+        source.setState(next)
+    }
+
     private static func rows(_ picks: [String: TouchpadPick]) -> String {
         let rows = picks.keys.sorted().map { ["slotId": $0, "mode": (picks[$0] ?? .off).wireName] }
         let data = try? JSONSerialization.data(withJSONObject: rows, options: [.sortedKeys])

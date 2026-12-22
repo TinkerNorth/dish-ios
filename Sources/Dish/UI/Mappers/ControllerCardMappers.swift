@@ -5,46 +5,40 @@ import DishCore
 import DishEngine
 import SwiftUI
 
-/// Inline fix link beside a controller card's status line.
-struct ControllerCardFix: Equatable {
-    let title: String
-    let tint: Color
-    let action: ControllerAction
+/// One hardware capability icon in a controller card's `Supports` strip (D-66, D-88).
+struct ControllerCapabilityGlyph: Equatable, Identifiable {
+    let id: String
+    let symbol: String
+    let label: String
 }
 
-/// Action taken when tapping a controller card's primary button.
-enum ControllerCardButtonAction: Equatable {
-    case perform(ControllerAction)
-    case open(Page)
-}
-
-/// Primary button in a controller card's action bar.
-struct ControllerCardButton: Equatable {
+/// Hardware/navigation action button at the foot of a controller card (`Bind` or `Open binding`).
+/// Zero play buttons (`Open gamepad` lives strictly on `BindingCardView` and `EditBindingPage`).
+struct ControllerCardAction: Equatable {
     let title: String
     let symbol: String
     let emphasis: CardActionEmphasis
-    let action: ControllerCardButtonAction
-}
-
-/// Secondary Configure binding control on a controller card.
-struct ControllerCardConfigure: Equatable {
-    let title: String
     let page: Page
 }
 
-/// Fact strip of a controller card: destination, emulation type, and optional rates.
+/// Two hardware-focused facts on a D-88 controller card (`controller-card.json`):
+/// `Supports` (monochrome OS-reachable hardware capability glyphs, max 5 on iOS,
+/// fallback `Sticks & buttons`) and `Binding` (V-14 finite-first status & destination).
 struct ControllerCardFacts: Equatable {
-    let destinationLabel: String
-    let destinationValue: String
-    let destinationMono: Bool
-    let destinationMark: StatusMark
-    let emulateLabel: String
-    let emulateValue: String
-    let ratesLabel: String?
-    let ratesValue: String?
+    let supportsLabel: String
+    let capabilities: [ControllerCapabilityGlyph]
+    let fallbackSupportsText: String
+    let supportsAccessibilityLabel: String
+    let bindingLabel: String
+    let bindingValue: String
+    let bindingColor: Color
+    let bindingMark: StatusMark?
 }
 
-/// Dish 1.0 fluid controller card state (D-62, D-63; covers C0–C32 minus iOS-impossible states).
+/// Dish D-88 hardware-focused controller card state (`controller-card.json`):
+/// Slot 2 carries hardware readiness ONLY (`Connected`, `Can't be read`, `Not connected`);
+/// facts carry `Supports` + `Binding`; action bar offers at most one hardware/navigation
+/// action (`Bind` or `Open binding`) and collapses cleanly on `C13` and unbound `C15`.
 struct ControllerCardState: Equatable, Identifiable {
     let id: String
     let symbol: String
@@ -55,18 +49,15 @@ struct ControllerCardState: Equatable, Identifiable {
     let mark: StatusMark
     let statusText: String
     let statusColor: Color
-    let fix: ControllerCardFix?
-    let facts: ControllerCardFacts?
-    let primaryAction: ControllerCardButton?
-    let configure: ControllerCardConfigure?
+    let facts: ControllerCardFacts
+    let action: ControllerCardAction?
     let page: Page?
     let actions: RowActionsState<ControllerAction>
     /// D-71 streaming confirmation vs idle Undo toast state for card-menu Unbind.
     let unbind: UnbindControlState?
 
-    /// True when the action bar renders at least one control (collapses on C15).
     var hasActionBar: Bool {
-        primaryAction != nil || configure != nil
+        action != nil
     }
 }
 
@@ -91,162 +82,150 @@ func controllerCardState(
     _ controller: ControllerFact,
     apply: ApplyFact? = nil,
     paired: [ConnectionFact] = [],
-    pads: [PadDiagnostics] = [],
     port: DevicePort = .usbC,
     words: L10n = .app
 ) -> ControllerCardState {
-    let status = controllerCardStatus(controller, apply: apply, words: words)
-    let actions = controllerRowActions(controller, paired: paired, words: words)
+    let status = controllerHardwareStatus(controller, words: words)
+    let facts = controllerHardwareFacts(controller, apply: apply, words: words)
     return ControllerCardState(
         id: controller.id,
         symbol: cardControllerSymbol(controller.link),
-        name: controllerName(controller, words: words),
-        detail: linkWord(controller.link, port: port, words: words),
-        battery: controller.batteryPercent.map(words.batteryPercent),
+        name: controllerCardName(controller, words: words),
+        detail: controllerCardConnectionDetail(controller.link, port: port, words: words),
+        battery: controller.connected ? controller.batteryPercent.map(words.batteryPercent) : nil,
         batteryColor: cardBatteryColor(controller.batteryPercent),
         mark: status.mark,
         statusText: status.text,
         statusColor: status.color,
-        fix: status.fix,
-        facts: controller.supported ? controllerCardFacts(controller, pads: pads, words: words) : nil,
-        primaryAction: controllerPrimaryAction(controller, paired: paired, words: words),
-        configure: controllerConfigureButton(controller, paired: paired, words: words),
+        facts: facts,
+        action: controllerHardwareAction(controller, words: words),
         page: controller.supported ? .controller(id: controller.id) : nil,
-        actions: actions,
+        actions: controllerRowActions(controller, paired: paired, words: words),
         unbind: controller.supported ? controllerUnbindControl(controller, words: words) : nil
     )
 }
 
-private struct CardStatusSummary {
+/// Hardware capabilities in canonical `controller-card.json` order (D-66 honest on iOS:
+/// Motion, Touchpad, Rumble, Adaptive triggers, Light bar — NEVER Mic or Speaker).
+func controllerSupportCapabilities(_ controller: ControllerFact, words: L10n = .app) -> [ControllerCapabilityGlyph] {
+    guard controller.supported else { return [] }
+    let switches = Set(controller.features.map(\.feature))
+    var items: [ControllerCapabilityGlyph] = []
+    if switches.contains(.motion) {
+        items.append(ControllerCapabilityGlyph(id: "motion", symbol: functionSymbol(.motion), label: words.setupMotion))
+    }
+    if switches.contains(.touchpad) || controller.trackpads != nil || controller.link == .onScreen {
+        items.append(ControllerCapabilityGlyph(id: "touchpad", symbol: functionSymbol(.touchpad), label: words.carriesTouchpad))
+    }
+    if switches.contains(.rumble) {
+        items.append(ControllerCapabilityGlyph(id: "rumble", symbol: functionSymbol(.rumble), label: words.carriesRumble))
+    }
+    if switches.contains(.triggerEffects) {
+        items.append(ControllerCapabilityGlyph(
+            id: "triggers",
+            symbol: functionSymbol(.triggerEffects),
+            label: words.adaptiveTriggers
+        ))
+    }
+    if switches.contains(.lightbar) {
+        items.append(ControllerCapabilityGlyph(id: "lightbar", symbol: functionSymbol(.lightbar), label: words.lightBar))
+    }
+    return items
+}
+
+/// Finite-first (`V-14`) binding summary shared by `ControllerCardView` and `ControllerPage`.
+func controllerBindingReadout(
+    _ controller: ControllerFact,
+    apply: ApplyFact? = nil,
+    words: L10n = .app
+) -> (value: String, color: Color, mark: StatusMark?) {
+    guard let destination = controller.destination else {
+        return (words.notBound, DishTheme.muted, nil)
+    }
+    let applyRunning = if let apply, apply.slotId == controller.id, case .running = apply.progress {
+        true
+    } else {
+        false
+    }
+    if applyRunning || destination.updating || destination.health == .connecting {
+        return (words.checkingWith(destination.name), DishTheme.muted, .busy)
+    }
+    if controller.connected, destination.health == .online {
+        return (words.streamingTo(destination.name), DishTheme.onSurface, .dot(DishTheme.success))
+    }
+    return (words.waitingWithTimeLeft(destination.name), DishTheme.muted, .ring(DishTheme.muted))
+}
+
+private struct HardwareStatusSummary {
     let mark: StatusMark
     let text: String
     let color: Color
-    let fix: ControllerCardFix?
 }
 
-private func controllerCardStatus(
+private func controllerHardwareStatus(_ controller: ControllerFact, words: L10n) -> HardwareStatusSummary {
+    if !controller.supported {
+        return HardwareStatusSummary(mark: .cross(DishTheme.error), text: words.cantBeRead, color: DishTheme.error)
+    }
+    if !controller.connected {
+        return HardwareStatusSummary(mark: .ring(DishTheme.muted), text: words.notConnected, color: DishTheme.muted)
+    }
+    return HardwareStatusSummary(mark: .ring(DishTheme.primary), text: words.setupConnected, color: DishTheme.onSurface)
+}
+
+private func controllerHardwareFacts(
     _ controller: ControllerFact,
     apply: ApplyFact?,
     words: L10n
-) -> CardStatusSummary {
-    if let apply, apply.slotId == controller.id {
-        switch apply.progress {
-        case .running:
-            return CardStatusSummary(mark: .busy, text: words.applyingBinding, color: DishTheme.muted, fix: nil)
-        case let .failed(failure):
-            let fix = ControllerCardFix(
-                title: words.tryAgain,
-                tint: DishTheme.error,
-                action: .bind(slotId: controller.id, connectionId: apply.connectionId)
-            )
-            return CardStatusSummary(
-                mark: .dot(DishTheme.error),
-                text: applyFailureText(failure, words: words),
-                color: DishTheme.error,
-                fix: fix
-            )
-        case .idle, .done:
-            break
-        }
-    }
-    guard controller.supported else {
-        return CardStatusSummary(mark: .dot(DishTheme.warning), text: words.cantBeReadOnIPhone, color: DishTheme.warning, fix: nil)
-    }
-    guard let destination = controller.destination else {
-        return CardStatusSummary(mark: .dot(DishTheme.muted), text: words.notBound, color: DishTheme.muted, fix: nil)
-    }
-    switch destination.health {
-    case .online:
-        return CardStatusSummary(mark: .dot(DishTheme.success), text: words.streaming, color: DishTheme.success, fix: nil)
-    case .connecting:
-        return CardStatusSummary(mark: .busy, text: words.connecting, color: DishTheme.muted, fix: nil)
-    case .lost:
-        let fix = destination.id.isEmpty
-            ? nil
-            : ControllerCardFix(title: words.reconnect, tint: DishTheme.error, action: .reconnect(connectionId: destination.id))
-        return CardStatusSummary(mark: .dot(DishTheme.error), text: words.connectionLost, color: DishTheme.error, fix: fix)
-    }
-}
-
-private func controllerCardFacts(
-    _ controller: ControllerFact,
-    pads: [PadDiagnostics],
-    words: L10n
 ) -> ControllerCardFacts {
-    let reading = pads.first { $0.controller.id == controller.id && $0.reports > 0 }
-    let ratesValue = reading.map { words.hertz($0.rates.reportHz) }
+    let capabilities = controllerSupportCapabilities(controller, words: words)
+    let supportsA11y = capabilities.isEmpty
+        ? words.sticksAndButtons
+        : capabilities.map(\.label).joined(separator: ", ")
+    let binding = controllerBindingReadout(controller, apply: apply, words: words)
     return ControllerCardFacts(
-        destinationLabel: words.sendsTo,
-        destinationValue: controller.destination?.name ?? words.notBound,
-        destinationMono: controller.destination != nil,
-        destinationMark: destinationMark(controller.destination?.health),
-        emulateLabel: words.setupEmulateAs,
-        emulateValue: emulatedPadName(controller.emulateAs, words: words),
-        ratesLabel: ratesValue == nil ? nil : words.rates,
-        ratesValue: ratesValue
+        supportsLabel: words.supports,
+        capabilities: capabilities,
+        fallbackSupportsText: words.sticksAndButtons,
+        supportsAccessibilityLabel: "\(words.supports): \(supportsA11y)",
+        bindingLabel: words.binding,
+        bindingValue: binding.value,
+        bindingColor: binding.color,
+        bindingMark: binding.mark
     )
 }
 
-private func controllerConfigureButton(
-    _ controller: ControllerFact,
-    paired: [ConnectionFact],
-    words: L10n
-) -> ControllerCardConfigure? {
-    guard controller.supported else { return nil }
-    // When unbound with paired PCs, primary action is already "Bind" -> unified page.
-    if controller.destination == nil, !paired.isEmpty {
-        return nil
+private func controllerHardwareAction(_ controller: ControllerFact, words: L10n) -> ControllerCardAction? {
+    guard controller.supported, controller.connected else { return nil }
+    let editPage = Page.editBinding(controllerId: controller.id, preselectedPcId: nil)
+    if controller.destination != nil {
+        return ControllerCardAction(
+            title: words.openBinding,
+            symbol: DishSymbol.arrange,
+            emphasis: .tonal,
+            page: editPage
+        )
     }
-    return ControllerCardConfigure(title: words.configureBinding, page: .controller(id: controller.id))
+    return ControllerCardAction(
+        title: words.setupBind,
+        symbol: DishSymbol.link,
+        emphasis: .prominent,
+        page: editPage
+    )
 }
 
-private func controllerPrimaryAction(
-    _ controller: ControllerFact,
-    paired: [ConnectionFact],
-    words: L10n
-) -> ControllerCardButton? {
-    guard controller.supported else { return nil }
-    if opensGamepad(controller) {
-        return ControllerCardButton(
-            title: words.openGamepad,
-            symbol: "gamecontroller.fill",
-            emphasis: .tonal,
-            action: .perform(.openGamepad)
-        )
+func controllerCardName(_ controller: ControllerFact, words: L10n = .app) -> String {
+    if controller.link == .onScreen {
+        return controller.name.isEmpty ? words.onScreenController : controller.name
     }
-    if let surface = controller.surfaces.first {
-        return ControllerCardButton(
-            title: openSurfaceTitle(surface, words: words),
-            symbol: playScreenSymbol(surface),
-            emphasis: .tonal,
-            action: .perform(.openSurface(slotId: controller.id, screen: surface))
-        )
+    return controller.name
+}
+
+private func controllerCardConnectionDetail(_ link: ControllerLink, port: DevicePort, words: L10n) -> String {
+    switch link {
+    case .usbC: wiredLinkWord(port, words: words)
+    case .bluetooth: words.linkBluetooth
+    case .onScreen: words.thisPhone
     }
-    if let destination = controller.destination {
-        if destination.health == .lost, !destination.id.isEmpty {
-            return ControllerCardButton(
-                title: words.reconnect,
-                symbol: DishSymbol.rescan,
-                emphasis: .prominent,
-                action: .perform(.reconnect(connectionId: destination.id))
-            )
-        }
-        return nil
-    }
-    if !paired.isEmpty {
-        return ControllerCardButton(
-            title: words.setupBind,
-            symbol: RowActionSymbol.bind,
-            emphasis: .prominent,
-            action: .open(.controller(id: controller.id))
-        )
-    }
-    return ControllerCardButton(
-        title: words.addAConnection,
-        symbol: RowActionSymbol.pair,
-        emphasis: .tonal,
-        action: .perform(.findPC)
-    )
 }
 
 private func cardControllerSymbol(_ link: ControllerLink) -> String {

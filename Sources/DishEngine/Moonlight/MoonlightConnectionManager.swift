@@ -414,7 +414,7 @@ package final class MoonlightConnectionManager {
     }
 
     func hostFor(_ hostId: String) -> MoonlightHost? {
-        connections[hostId]?.host ?? store.host(id: hostId)?.host ?? discoveredHosts.first { $0.id == hostId }
+        store.host(id: hostId)?.host ?? connections[hostId]?.host ?? discoveredHosts.first { $0.id == hostId }
     }
 
     func publishSessionHosts() {

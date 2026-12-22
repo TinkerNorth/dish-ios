@@ -174,8 +174,7 @@ private func destinationBlocker(
     if pc.state == .needsPairing {
         return words.pairBeforeBinding
     }
-    if pc.kind == .satellite,
-       !pc.boundControllerIds.contains(controller.id),
+    if !pc.boundControllerIds.contains(controller.id),
        pc.boundControllerIds.count + pc.otherSlots >= pc.maxControllers
     {
         return words.noFreeSlots

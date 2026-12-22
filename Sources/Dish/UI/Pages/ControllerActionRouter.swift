@@ -13,6 +13,7 @@ struct ControllerActionRouter {
     @MainActor func perform(_ action: ControllerAction) {
         switch action {
         case let .open(slotId): navigation.send(.push(.controller(id: slotId)))
+        case let .openBinding(slotId): navigation.send(.push(.editBinding(controllerId: slotId, preselectedPcId: nil)))
         case .openGamepad: navigation.send(.openPlay(.gamepad))
         case let .openSurface(slotId, screen): openSurface(slotId, screen)
         case let .bind(slotId, connectionId): model.bind(slotId: slotId, to: connectionId)

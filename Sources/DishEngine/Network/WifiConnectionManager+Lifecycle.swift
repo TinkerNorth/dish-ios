@@ -91,6 +91,7 @@ extension WifiConnectionManager {
             return
         }
         let server = conn.server
+        let revision = conn.sessionRevision
         let view = await http.getSession(
             ip: server.ip,
             port: server.httpPort,
@@ -98,6 +99,7 @@ extension WifiConnectionManager {
             deviceId: deviceId,
             hmacProof: proofFor(conn.id)
         )
+        guard conn.sessionRevision == revision else { return }
         conn.setReconcileInFlight(false)
         if view.unauthorized || view.verdict == .unauthorized {
             handleTerminalAuth(conn.id, loud: false)
@@ -215,5 +217,92 @@ extension WifiConnectionManager {
             clearRetry(id)
         }
         autoReconnectAll()
+    }
+
+    /// Updates a remembered satellite's address and ports cleanly, pre-checking
+    /// target id collisions, tearing down any active session before mutating the
+    /// store (without firing a TOFU-pinning DELETE to an evicted host IP),
+    /// migrating legacy `wifi:<ip>:<udpPort>` state, pruning stale Bonjour
+    /// entries, and reconnecting if a session was active.
+    @discardableResult
+    func updateRememberedAddress(id: String, ip: String, httpPort: Int, pairPort: Int, udpPort: Int) -> String? {
+        let list = store.remembered()
+        guard let old = list.first(where: { $0.id == id }) else { return nil }
+        let targetId = old.machineId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? "wifi:\(ip):\(udpPort)"
+            : old.id
+        if targetId != id, list.contains(where: { $0.id == targetId }) {
+            return nil
+        }
+        let existing = connections[id]
+        let wasUp = existing?.hasSession ?? false
+        tearDownBeforeAddressEdit(id: id, oldIp: old.ip, newIp: ip, existing: existing, wasUp: wasUp)
+        guard let updated = store.updateAddress(id: id, ip: ip, httpPort: httpPort, pairPort: pairPort, udpPort: udpPort) else {
+            return nil
+        }
+        let newId = updated.id
+        refreshRemembered()
+        discoveredServers.removeAll { $0.id == id || $0.id == newId }
+        let server = updated.toDiscovered()
+        if newId != id {
+            migrateRememberedConnection(from: id, to: newId, server: server, existing: existing, wasUp: wasUp)
+        } else {
+            existing?.updateServer(server)
+            if wasUp {
+                connect(to: server, intent: .userInitiated)
+            }
+        }
+        onPoolChanged?()
+        return newId
+    }
+
+    private func tearDownBeforeAddressEdit(
+        id: String,
+        oldIp: String,
+        newIp: String,
+        existing: WifiConnection?,
+        wasUp: Bool
+    ) {
+        if wasUp, oldIp == newIp {
+            disconnect(id: id)
+            return
+        }
+        cancelConnectTask(id)
+        dropPairing(id)
+        if wasUp, let existing {
+            if existing.hasLiveSession {
+                store.markSeen(id, at: now())
+            }
+            existing.markDisconnected()
+        }
+        clearRetry(id)
+    }
+
+    private func migrateRememberedConnection(
+        from oldId: String,
+        to newId: String,
+        server: DiscoveredServer,
+        existing: WifiConnection?,
+        wasUp: Bool
+    ) {
+        if staleSatelliteIds.remove(oldId) != nil {
+            staleSatelliteIds.insert(newId)
+        }
+        if let catalog = catalogs.removeValue(forKey: oldId) {
+            catalogs[newId] = catalog
+        }
+        if let caps = capabilities.removeValue(forKey: oldId) {
+            capabilities[newId] = caps
+        }
+        motionStatus.migrateConnection(from: oldId, to: newId)
+        if let existing {
+            connections.removeValue(forKey: oldId)
+            let fresh = WifiConnection(id: newId, server: server, tickIntervalNs: tickIntervalNs)
+            fresh.adoptMigratedState(from: existing)
+            register(fresh)
+            if wasUp {
+                connect(to: server, intent: .userInitiated)
+            }
+        }
     }
 }

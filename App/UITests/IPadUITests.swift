@@ -36,11 +36,18 @@ final class IPadUITests: XCTestCase {
         let app = ShellUI.launch(welcomeCompleted: true, extraArguments: ShellUI.withARememberedPC)
         ShellUI.bindTheOnScreenGamepad(in: app)
         let open = app.buttons["Open gamepad"].firstMatch
-        XCTAssertTrue(open.waitForExistence(timeout: ShellUI.patience), "the gamepad opens from its row once a PC is bound to it")
-        _ = ShellUI.scrolled(to: open, in: app)
-        open.tap()
+        guard open.waitForExistence(timeout: ShellUI.patience) else {
+            return XCTFail("Home should offer Open gamepad on the new binding card")
+        }
+        let action = ShellUI.scrolled(to: open, in: app)
+        guard action.isHittable else {
+            return XCTFail("The binding card's Open gamepad button should be reachable")
+        }
+        action.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         let back = app.buttons["Back"].firstMatch
-        XCTAssertTrue(back.waitForExistence(timeout: ShellUI.patience))
+        guard back.waitForExistence(timeout: ShellUI.patience) else {
+            return XCTFail("Open gamepad should present the play cover with Back. \(app.debugDescription)")
+        }
         XCTAssertTrue(ShellUI.window(of: app, turns: .landscape), "the play cover opens on the iPad's side")
         XCUIDevice.shared.orientation = .portrait
         XCTAssertTrue(ShellUI.window(of: app, turns: .portrait), "iPadOS turns the window with the device")

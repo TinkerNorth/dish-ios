@@ -104,12 +104,12 @@ func tabTitle(_ tab: Tab, words: L10n = .app) -> String {
     }
 }
 
-/// A pushed page's title, worded in one place so the map stays whole
-/// (NavigationCoverageTests).
+/// A pushed page's title, worded in one place (NavigationCoverageTests).
 func pageTitle(_ page: Page, words: L10n = .app) -> String {
     switch page {
     case .deviceName: words.nameOnYourPC
     case .controller: words.controller
+    case .editBinding: words.editBinding
     case .pcDetail: words.pc
     case .help: words.helpAndFaq
     case .licenses: words.openSourceLicenses

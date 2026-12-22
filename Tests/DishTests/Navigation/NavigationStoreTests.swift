@@ -243,21 +243,27 @@ final class NavigationStoreTests: XCTestCase {
         XCTAssertEqual(reach.learned, [.supportDish, .dim, .addController])
     }
 
-    func testShouldBlockNavigationCoversSameTabReselectSplitSwitchAndPopForDirtyController() {
-        let dirtyRoute = Page.controller(id: "a")
+    func testShouldBlockNavigationCoversSameTabReselectSplitSwitchAndPopForDirtyEditBinding() {
+        let dirtyRoute = Page.editBinding(controllerId: "a", preselectedPcId: nil)
         var state = NavigationState(tab: .controllers, paths: [.controllers: [dirtyRoute]])
 
         XCTAssertTrue(shouldBlockNavigation(from: state, guardedControllerId: "a", event: .select(.controllers)))
         XCTAssertFalse(shouldBlockNavigation(from: state, guardedControllerId: "a", event: .select(.home)))
         XCTAssertTrue(shouldBlockNavigation(from: state, guardedControllerId: "a", event: .show(.controller(id: "b"), in: .controllers)))
-        XCTAssertFalse(shouldBlockNavigation(from: state, guardedControllerId: "a", event: .show(.controller(id: "a"), in: .controllers)))
+        XCTAssertFalse(
+            shouldBlockNavigation(
+                from: state,
+                guardedControllerId: "a",
+                event: .show(.editBinding(controllerId: "a", preselectedPcId: "lr"), in: .controllers)
+            )
+        )
         XCTAssertTrue(shouldBlockNavigation(from: state, guardedControllerId: "a", event: .pathChanged(.controllers, [])))
         XCTAssertTrue(shouldBlockNavigation(from: state, guardedControllerId: "a", event: .pop))
-        XCTAssertFalse(shouldBlockNavigation(from: state, guardedControllerId: "a", event: .push(.deadZones(id: "a"))))
+        XCTAssertFalse(shouldBlockNavigation(from: state, guardedControllerId: "a", event: .push(.controller(id: "a"))))
         XCTAssertFalse(shouldBlockNavigation(from: state, guardedControllerId: "a", event: .openSheet(.addByAddress)))
         XCTAssertFalse(shouldBlockNavigation(from: state, guardedControllerId: "a", event: .openPlay(.gamepad)))
 
-        state.paths[.controllers] = [dirtyRoute, .deadZones(id: "a")]
+        state.paths[.controllers] = [dirtyRoute, .controller(id: "a")]
         XCTAssertTrue(shouldBlockNavigation(from: state, guardedControllerId: "a", event: .select(.controllers)))
         XCTAssertTrue(shouldBlockNavigation(from: state, guardedControllerId: "a", event: .show(.controller(id: "b"), in: .controllers)))
         XCTAssertFalse(shouldBlockNavigation(from: state, guardedControllerId: "a", event: .pop))
@@ -266,7 +272,7 @@ final class NavigationStoreTests: XCTestCase {
         let pushedFromPc = NavigationState(tab: .connections, paths: [.connections: [.pcDetail(id: "lr"), dirtyRoute]])
         XCTAssertTrue(
             shouldBlockNavigation(from: pushedFromPc, guardedControllerId: "a", event: .show(.pcDetail(id: "office"), in: .connections)),
-            "dirty ControllerPage pushed from PcDetailPage must be guarded against replacing the Connections stack"
+            "dirty EditBindingPage pushed from PcDetailPage must be guarded against replacing the Connections stack"
         )
         XCTAssertTrue(shouldBlockNavigation(from: pushedFromPc, guardedControllerId: "a", event: .connectTo(id: "office")))
     }
@@ -274,12 +280,12 @@ final class NavigationStoreTests: XCTestCase {
     func testDirtyControllerDraftGuardsActiveTabReselectAndIPadSplitSwitching() throws {
         let store = try store(completedOnboarding())
         store.send(.select(.controllers))
-        store.send(.show(.controller(id: "a"), in: .controllers))
-        store.setControllerDirty("a", isDirty: true)
+        store.send(.show(.editBinding(controllerId: "a", preselectedPcId: nil), in: .controllers))
+        store.setBindingDirty("a", isDirty: true)
 
         store.send(.select(.controllers))
         XCTAssertEqual(store.pendingNavigation, .select(.controllers))
-        XCTAssertEqual(store.state.path(of: .controllers), [.controller(id: "a")])
+        XCTAssertEqual(store.state.path(of: .controllers), [.editBinding(controllerId: "a", preselectedPcId: nil)])
 
         store.keepEditing()
         XCTAssertNil(store.pendingNavigation)
@@ -287,15 +293,16 @@ final class NavigationStoreTests: XCTestCase {
 
         store.send(.show(.controller(id: "b"), in: .controllers))
         XCTAssertEqual(store.pendingNavigation, .show(.controller(id: "b"), in: .controllers))
-        XCTAssertEqual(store.state.path(of: .controllers), [.controller(id: "a")])
+        XCTAssertEqual(store.state.path(of: .controllers), [.editBinding(controllerId: "a", preselectedPcId: nil)])
 
         store.confirmDiscardAndProceed()
         XCTAssertNil(store.pendingNavigation)
         XCTAssertNil(store.dirtyControllerId)
         XCTAssertEqual(store.state.path(of: .controllers), [.controller(id: "b")])
 
-        store.setControllerDirty("b", isDirty: true)
-        store.setControllerDirty("b", isDirty: false)
+        store.send(.show(.editBinding(controllerId: "b", preselectedPcId: nil), in: .controllers))
+        store.setBindingDirty("b", isDirty: true)
+        store.setBindingDirty("b", isDirty: false)
         store.send(.select(.controllers))
         XCTAssertNil(store.pendingNavigation)
         XCTAssertEqual(store.state.path(of: .controllers), [])
@@ -304,13 +311,13 @@ final class NavigationStoreTests: XCTestCase {
     func testSwitchingToAnotherTabDoesNotBlockAndPreservesDirtyControllerStack() throws {
         let store = try store(completedOnboarding())
         store.send(.select(.controllers))
-        store.send(.show(.controller(id: "a"), in: .controllers))
-        store.setControllerDirty("a", isDirty: true)
+        store.send(.show(.editBinding(controllerId: "a", preselectedPcId: nil), in: .controllers))
+        store.setBindingDirty("a", isDirty: true)
 
         store.send(.select(.connections))
         XCTAssertNil(store.pendingNavigation)
         XCTAssertEqual(store.state.tab, .connections)
-        XCTAssertEqual(store.state.path(of: .controllers), [.controller(id: "a")])
+        XCTAssertEqual(store.state.path(of: .controllers), [.editBinding(controllerId: "a", preselectedPcId: nil)])
         XCTAssertEqual(store.dirtyControllerId, "a")
     }
 
@@ -326,12 +333,12 @@ final class NavigationStoreTests: XCTestCase {
         store.send(.select(.controllers))
         XCTAssertEqual(store.scrollToTopToken(for: .controllers), 0, "switching from another tab does not scroll-to-top")
 
-        store.send(.show(.controller(id: "a"), in: .controllers))
-        store.setControllerDirty("a", isDirty: true)
+        store.send(.show(.editBinding(controllerId: "a", preselectedPcId: nil), in: .controllers))
+        store.setBindingDirty("a", isDirty: true)
         store.send(.select(.controllers))
         XCTAssertEqual(store.scrollToTopToken(for: .controllers), 0, "N-14 blocked re-tap must not scroll")
 
-        store.setControllerDirty("a", isDirty: false)
+        store.setBindingDirty("a", isDirty: false)
         store.send(.select(.controllers))
         XCTAssertEqual(store.state.path(of: .controllers), [], "re-tapping with pushed stack pops to root first")
         XCTAssertEqual(store.scrollToTopToken(for: .controllers), 0, "pop-to-root does not simultaneously increment scroll token")
@@ -358,8 +365,8 @@ final class NavigationGuardSequenceTests: XCTestCase {
         let store = try completedStore()
         store.send(.select(.connections))
         store.send(.show(.pcDetail(id: "lr"), in: .connections))
-        store.send(.push(.controller(id: "pad-1")))
-        store.setControllerDirty("pad-1", isDirty: true)
+        store.send(.push(.editBinding(controllerId: "pad-1", preselectedPcId: "lr")))
+        store.setBindingDirty("pad-1", isDirty: true)
 
         var scanStarted = false
         let finished = store.sendSequence(
@@ -375,7 +382,10 @@ final class NavigationGuardSequenceTests: XCTestCase {
         XCTAssertNil(store.pendingNavigation)
         XCTAssertNil(store.state.sheet)
         XCTAssertFalse(scanStarted)
-        XCTAssertEqual(store.state.path(of: .connections), [.pcDetail(id: "lr"), .controller(id: "pad-1")])
+        XCTAssertEqual(
+            store.state.path(of: .connections),
+            [.pcDetail(id: "lr"), .editBinding(controllerId: "pad-1", preselectedPcId: "lr")]
+        )
 
         XCTAssertFalse(store.sendSequence(
             [.wake, .closePlay, .select(.connections), .openSheet(.addByAddress)],
@@ -411,8 +421,8 @@ final class NavigationGuardSequenceTests: XCTestCase {
         let log = SetupLog()
         let store = try completedStore(log: log)
         store.send(.select(.controllers))
-        store.send(.show(.controller(id: "pad-1"), in: .controllers))
-        store.setControllerDirty("pad-1", isDirty: true)
+        store.send(.show(.editBinding(controllerId: "pad-1", preselectedPcId: nil), in: .controllers))
+        store.setBindingDirty("pad-1", isDirty: true)
         store.send(.openSetup(.guide))
 
         var resumed = false
@@ -444,8 +454,8 @@ final class NavigationGuardSequenceTests: XCTestCase {
     func testChainedSetupToDirtyControllerGuardSurvivesSetupDialogDismiss() throws {
         let store = try completedStore()
         store.send(.select(.controllers))
-        store.send(.show(.controller(id: "pad-1"), in: .controllers))
-        store.setControllerDirty("pad-1", isDirty: true)
+        store.send(.show(.editBinding(controllerId: "pad-1", preselectedPcId: nil), in: .controllers))
+        store.setBindingDirty("pad-1", isDirty: true)
         store.send(.openSetup(.guide))
         XCTAssertEqual(sheetHost(store.state), .setup)
 

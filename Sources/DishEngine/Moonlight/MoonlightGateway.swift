@@ -103,6 +103,23 @@ final class MoonlightGateway: Sendable {
         pins.forgetCertPin(host: hostId)
     }
 
+    /// Migrates a host's pinned TLS fingerprint from `fromHostId` to `toHostId`.
+    /// Refuses to overwrite a conflicting pin already stored at `toHostId`.
+    @discardableResult
+    func migratePin(from fromHostId: String, to toHostId: String) -> Bool {
+        guard fromHostId != toHostId else { return true }
+        let moving = pins.certPin(host: fromHostId)
+        let existing = pins.certPin(host: toHostId)
+        if let moving, let existing, moving != existing {
+            return false
+        }
+        if let moving, existing == nil {
+            pins.setCertPin(host: toHostId, fingerprintHex: moving)
+        }
+        pins.forgetCertPin(host: fromHostId)
+        return true
+    }
+
     /// One host's two ids filed under one: the pin the trusted record held
     /// stays, two pins that disagree are two machines and neither is kept.
     /// Returns whether they agreed.

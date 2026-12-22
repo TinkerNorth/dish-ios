@@ -86,6 +86,9 @@ final class DishURLRouterParsingTests: XCTestCase {
     func testParsesAllSupportedRoutesAndCanonicalAliases() throws {
         XCTAssertEqual(try parse("dish://home"), .home)
         XCTAssertEqual(try parse("DISH://Home/"), .home)
+        XCTAssertEqual(try parse("dish://binding/pad-1"), .binding(id: "pad-1"))
+        XCTAssertEqual(try parse("dish://bindings/pad-1"), .binding(id: "pad-1"))
+        XCTAssertEqual(try parse("dish://bindings"), .home)
         XCTAssertEqual(try parse("dish://controllers"), .controllers)
         XCTAssertEqual(try parse("dish://controllers/"), .controllers)
         XCTAssertEqual(try parse("dish://controllers/pad-1"), .controller(id: "pad-1"))
@@ -161,6 +164,10 @@ final class DishURLRouterParsingTests: XCTestCase {
             "dish://home/extra",
             "dish://controller",
             "dish://controller/",
+            "dish://binding",
+            "dish://binding/",
+            "dish://binding/pad-1/unbind",
+            "dish://bindings/pad-1/unbind",
             "dish://controller/pad-1/unbind",
             "dish://controllers/pad-1/unbind",
             "dish://pc",
@@ -205,6 +212,17 @@ final class DishURLRouterPlanTests: XCTestCase {
     }
 
     func testUnknownControllerAndPcIdsFallBackCalmlyWithLocalizedNotice() {
+        let missingBinding = dishURLPlan(.binding(id: "ghost"), canScan: false, controllers: [URLRouterFixture.pad])
+        XCTAssertEqual(missingBinding.events, [.wake, .closePlay, .closeSheet, .select(.home)])
+        XCTAssertEqual(missingBinding.toastMessage, "Binding not found.")
+
+        let foundBinding = dishURLPlan(.binding(id: "ds"), canScan: false, controllers: [URLRouterFixture.pad])
+        XCTAssertEqual(
+            foundBinding.events,
+            [.wake, .closePlay, .closeSheet, .select(.home), .show(.editBinding(controllerId: "ds", preselectedPcId: nil), in: .home)]
+        )
+        XCTAssertNil(foundBinding.toastMessage)
+
         let missingPad = dishURLPlan(.controller(id: "ghost"), canScan: false, controllers: [URLRouterFixture.pad])
         XCTAssertEqual(missingPad.events, [.wake, .closePlay, .closeSheet, .select(.controllers)])
         XCTAssertEqual(missingPad.toastMessage, "Controller not found.")
@@ -309,5 +327,12 @@ final class DishURLRouterPlanTests: XCTestCase {
         let alreadyThere = NavigationState(tab: .controllers, paths: [.controllers: [.controller(id: "ds")]])
         let events = dishURLPlan(.controller(id: "ds"), canScan: false, controllers: [URLRouterFixture.pad]).events
         XCTAssertEqual(adjustedDeepLinkEvents(events, state: alreadyThere), [.wake, .closePlay, .closeSheet])
+
+        let alreadyEditing = NavigationState(
+            tab: .home,
+            paths: [.home: [.editBinding(controllerId: "ds", preselectedPcId: "lr")]]
+        )
+        let bindingEvents = dishURLPlan(.binding(id: "ds"), canScan: false, controllers: [URLRouterFixture.pad]).events
+        XCTAssertEqual(adjustedDeepLinkEvents(bindingEvents, state: alreadyEditing), [.wake, .closePlay, .closeSheet])
     }
 }

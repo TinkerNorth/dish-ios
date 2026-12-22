@@ -31,7 +31,7 @@ final class FakeSatelliteRest: @unchecked Sendable {
     /// the request is processed normally, only the response delivery waits
     /// for the matching release call.
     let heldLock = NSLock()
-    private var heldSessionPut: (NWConnection, Data)?
+    private var heldResponse: (NWConnection, Data)?
     var heldPair: (NWConnection, Data)?
     private(set) var transport: FakeSatellite.Transport = .http
     private(set) var port: UInt16 = 0
@@ -78,7 +78,7 @@ final class FakeSatelliteRest: @unchecked Sendable {
         listener?.cancel()
         listener = nil
         heldLock.lock()
-        heldSessionPut = nil
+        heldResponse = nil
         heldPair = nil
         heldLock.unlock()
         connectionsLock.lock()
@@ -88,12 +88,16 @@ final class FakeSatelliteRest: @unchecked Sendable {
         open.forEach { $0.cancel() }
     }
 
-    /// Deliver the parked session-PUT response. False when nothing is parked.
+    var isResponseHeld: Bool {
+        heldLock.withLock { heldResponse != nil }
+    }
+
+    /// Deliver the parked response. False when nothing is parked.
     @discardableResult
-    func releaseHeldSessionPut() -> Bool {
+    func releaseHeldResponse() -> Bool {
         heldLock.lock()
-        let parked = heldSessionPut
-        heldSessionPut = nil
+        let parked = heldResponse
+        heldResponse = nil
         heldLock.unlock()
         guard let (connection, data) = parked else { return false }
         connection.send(content: data, completion: .contentProcessed { _ in })
@@ -161,18 +165,19 @@ final class FakeSatelliteRest: @unchecked Sendable {
         case ("DELETE", "/api/pair"): return selfUnpair(request)
         case ("PUT", "/api/connections"): return putSession(request, on: connection)
         case ("GET", "/api/server/capabilities"):
-            let (audio, version) = store.with { ($0.controllerAudioEnabled, $0.serverVersion) }
-            return FakeSatelliteHttp.json(200, raw: Self.capabilitiesJSON(controllerAudio: audio, serverVersion: version))
+            let (audio, version, backend) = store.with { ($0.controllerAudioEnabled, $0.serverVersion, $0.capabilitiesBackend) }
+            let json = Self.capabilitiesJSON(controllerAudio: audio, serverVersion: version, backend: backend)
+            return respondOrHold(FakeSatelliteHttp.json(200, raw: json), for: .capabilities, on: connection)
         case ("GET", "/api/catalog"): return catalog(request)
         default:
             if request.plainPath.hasPrefix("/api/connections/") {
-                return connectionSubroute(request)
+                return connectionSubroute(request, on: connection)
             }
             return FakeSatelliteHttp.json(404, ["error": "unknown route"])
         }
     }
 
-    private func connectionSubroute(_ request: FakeSatelliteHttp.Request) -> FakeSatelliteHttp.Response {
+    private func connectionSubroute(_ request: FakeSatelliteHttp.Request, on connection: NWConnection) -> FakeSatelliteHttp.Response? {
         let tail = request.plainPath.dropFirst("/api/connections/".count)
         let parts = tail.split(separator: "/").map(String.init)
         switch (request.method, parts.count) {
@@ -181,7 +186,8 @@ final class FakeSatelliteRest: @unchecked Sendable {
         case ("GET", 2) where parts[1] == "diagnostics": return connectionDiagnostics(request, id: parts[0])
         case ("PUT", 3) where parts[1] == "controllers":
             guard let idx = Int(parts[2]) else { return FakeSatelliteHttp.json(400, ["error": "bad ctrlIdx"]) }
-            return putSlot(request, id: parts[0], idx: idx)
+            let response = putSlot(request, id: parts[0], idx: idx)
+            return respondOrHold(response, for: .controller, on: connection)
         case ("DELETE", 3) where parts[1] == "controllers":
             guard let idx = Int(parts[2]) else { return FakeSatelliteHttp.json(400, ["error": "bad ctrlIdx"]) }
             return deleteSlot(request, id: parts[0], idx: idx)
@@ -278,7 +284,7 @@ final class FakeSatelliteRest: @unchecked Sendable {
         if let previous = minted.previous {
             udp.sendClose(.replaced, to: previous)
         }
-        return respondOrHold(FakeSatelliteHttp.json(200, minted.response), on: connection)
+        return respondOrHold(FakeSatelliteHttp.json(200, minted.response), for: .session, on: connection)
     }
 
     /// Rotate the token, salt and key, apply the controllers, bump the epoch
@@ -338,16 +344,19 @@ final class FakeSatelliteRest: @unchecked Sendable {
 
     /// The hold knob parks the serialized response until a release call;
     /// nil tells the receive loop nothing is to be sent now.
-    private func respondOrHold(_ response: FakeSatelliteHttp.Response, on connection: NWConnection) -> FakeSatelliteHttp.Response? {
+    private func respondOrHold(
+        _ response: FakeSatelliteHttp.Response,
+        for target: FakeSatellite.ResponseTarget,
+        on connection: NWConnection
+    ) -> FakeSatelliteHttp.Response? {
         let held = store.with { state -> Bool in
-            guard state.holdNextSessionPut else { return false }
-            state.holdNextSessionPut = false
-            state.heldSessionPuts += 1
+            guard state.holdNextResponse == target else { return false }
+            state.holdNextResponse = nil
             return true
         }
         guard held else { return response }
         heldLock.lock()
-        heldSessionPut = (connection, FakeSatelliteHttp.serialize(response))
+        heldResponse = (connection, FakeSatelliteHttp.serialize(response))
         heldLock.unlock()
         return nil
     }

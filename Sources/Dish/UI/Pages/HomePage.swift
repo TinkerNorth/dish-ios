@@ -4,35 +4,27 @@
 import DishEngine
 import SwiftUI
 
-/// What the Home tab's cards and toolbar do.
+/// What the Bindings Home tab's cards, readiness pills, and toolbar do.
 struct HomeActions {
     let open: @MainActor (Page) -> Void
-    let actController: @MainActor (ControllerAction) -> Void
-    let actPC: @MainActor (ConnectionRowAction) -> Void
-    let addController: @MainActor () -> Void
-    let manageConnections: @MainActor () -> Void
-    let customConnection: @MainActor () -> Void
-    let primeLocalNetwork: @MainActor () -> Void
+    let selectTab: @MainActor (Tab) -> Void
+    let actBinding: @MainActor (BindingAction) -> Void
+    let addBinding: @MainActor () -> Void
     let openSettings: @MainActor (URL) -> Void
-    let openAdapter: @MainActor () -> Void
     let refresh: @MainActor () async -> Void
 
     @MainActor static let preview = HomeActions(
         open: { _ in },
-        actController: { _ in },
-        actPC: { _ in },
-        addController: {},
-        manageConnections: {},
-        customConnection: {},
-        primeLocalNetwork: {},
+        selectTab: { _ in },
+        actBinding: { _ in },
+        addBinding: {},
         openSettings: { _ in },
-        openAdapter: {},
         refresh: {}
     )
 }
 
-/// The Home tab (D-62, D-63): fluid Controller and PC cards in a single column
-/// on iPhone and a 2-column fluid grid (`iPadHomeColumn = 360 pt`) on regular iPad.
+/// D-88 Place 1 Home tab: Pure Bindings ONLY, with calm `N-1` readiness pills
+/// and a Content-Space Grid (`LazyVStack` / 2-column `LazyVGrid` on iPad).
 struct HomePage: View {
     @Environment(AppModel.self) private var model
     @Environment(NavigationStore.self) private var navigation
@@ -45,20 +37,17 @@ struct HomePage: View {
             state: homePageState(
                 controllers: model.controllersFacts,
                 connections: model.connectionsFacts,
+                hasLiveSession: model.hasActiveStreamingSession,
                 settingsURL: settingsURL,
                 window: window
             ),
             scrollToTopToken: navigation.scrollToTopToken(for: .home),
             actions: HomeActions(
                 open: open,
-                actController: actController,
-                actPC: actPC,
-                addController: addController,
-                manageConnections: manageConnections,
-                customConnection: customConnection,
-                primeLocalNetwork: model.primeLocalNetwork,
+                selectTab: selectTab,
+                actBinding: actBinding,
+                addBinding: addBinding,
                 openSettings: { openURL($0) },
-                openAdapter: openAdapter,
                 refresh: refresh
             )
         )
@@ -70,43 +59,44 @@ struct HomePage: View {
         navigation.send(.push(page))
     }
 
-    private func actController(_ action: ControllerAction) {
-        ControllerActionRouter(model: model, navigation: navigation).perform(action)
+    private func selectTab(_ tab: Tab) {
+        navigation.send(.select(tab))
     }
 
-    private func actPC(_ action: ConnectionRowAction) {
+    private func actBinding(_ action: BindingAction) {
         switch action {
-        case let .open(id): open(.pcDetail(id: id))
-        case let .pair(serverId): navigation.send(.openSheet(.pair(serverId: serverId)))
-        case let .connect(id): model.connect(id)
-        case let .reconnect(id): model.reconnect(id)
-        case let .cancel(id): model.disconnect(id)
-        case let .disconnect(id): model.disconnect(id)
-        case let .forget(id): model.forget(id)
-        case let .openMouse(id):
-            model.openMouse(for: id)
-            navigation.send(.openPlay(.mouse))
-        case .updateDish:
-            if let url = DishLinks.website {
-                openURL(url)
-            }
+        case let .openBinding(slotId):
+            navigation.send(.push(.editBinding(controllerId: slotId, preselectedPcId: nil)))
+        case .openGamepad:
+            navigation.send(.openPlay(.gamepad))
+        case let .openTouchpad(slotId):
+            model.aimPlay(at: slotId)
+            navigation.send(.openPlay(.touchpad))
+        case let .pair(serverId):
+            navigation.send(.openSheet(.pair(serverId: serverId)))
+        case let .reconnect(connectionId):
+            model.reconnect(connectionId)
+        case let .tryAgain(slotId, connectionId):
+            model.bind(slotId: slotId, to: connectionId)
+        case let .unbind(slotId):
+            model.unbind(slotId: slotId)
+        case let .unbindIdle(slotId, control):
+            unbindIdle(slotId, control)
         }
     }
 
-    private func addController() {
+    private func unbindIdle(_ slotId: String, _ control: UnbindControlState) {
+        model.unbind(slotId: slotId)
+        navigation.showToast(ToastMessage(
+            message: control.toastMessage,
+            actionTitle: control.undoTitle,
+            undoSlotId: slotId,
+            undoConnectionId: control.previousConnectionId
+        ))
+    }
+
+    private func addBinding() {
         navigation.send(.openSetup(.addController))
-    }
-
-    private func manageConnections() {
-        navigation.send(.select(.connections))
-    }
-
-    private func customConnection() {
-        navigation.send(.openSheet(.addByAddress))
-    }
-
-    private func openAdapter() {
-        navigation.send(.openSheet(.lightningAdapter))
     }
 
     private func refresh() async {
@@ -139,15 +129,11 @@ struct HomePageBody: View {
                             action: settingsAction(for: denied.settingsURL)
                         )
                     }
-                    if twoColumns {
-                        twoColumnGrid
-                    } else {
-                        SectionEyebrow(title: state.controllersTitle, color: DishTheme.muted)
-                        controllerSectionItems
-                        connectionsHeader
-                            .padding(.top, DishSpace.s8)
-                        pcSectionItems
+                    if !state.readinessPills.isEmpty {
+                        readinessStrip(twoColumns: twoColumns)
                     }
+                    bindingsHeader
+                    bindingsContent(twoColumns: twoColumns)
                 }
                 .padding(state.pageInset)
                 .frame(maxWidth: DishSize.contentMaxGrid)
@@ -165,109 +151,80 @@ struct HomePageBody: View {
         .navigationTitle(state.title)
         .navigationBarTitleDisplayMode(state.titleDisplayMode)
         .toolbar {
-            if let addControllerTitle = state.addControllerTitle {
+            if let addTitle = state.addBindingTitle {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button(addControllerTitle, systemImage: "gamecontroller", action: actions.addController)
-                }
-            }
-            if let menu = state.connectionsMenu {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Menu {
-                        Button(menu.manageTitle, systemImage: DishSymbol.pc, action: actions.manageConnections)
-                        Button(menu.customTitle, systemImage: DishSymbol.add, action: actions.customConnection)
-                    } label: {
-                        Image(systemName: DishSymbol.add)
-                    }
-                    .accessibilityLabel(state.pcsTitle)
+                    Button(addTitle, systemImage: DishSymbol.add, action: actions.addBinding)
                 }
             }
         }
     }
 
-    private var connectionsHeader: some View {
-        HStack {
-            SectionEyebrow(title: state.pcsTitle, color: DishTheme.muted)
-            Spacer()
-            if let manageTitle = state.manageConnectionsTitle {
-                Button(manageTitle, action: actions.manageConnections)
-                    .buttonStyle(DishFixButtonStyle(tint: DishTheme.primary))
+    @ViewBuilder
+    private func readinessStrip(twoColumns: Bool) -> some View {
+        if twoColumns {
+            HStack(spacing: DishSpace.cardGap) {
+                ForEach(state.readinessPills) { pill in
+                    ReadinessPillView(state: pill, select: actions.selectTab)
+                        .equatable()
+                }
             }
+        } else {
+            LazyVStack(alignment: .leading, spacing: DishSpace.s4) {
+                ForEach(state.readinessPills) { pill in
+                    ReadinessPillView(state: pill, select: actions.selectTab)
+                        .equatable()
+                }
+            }
+        }
+    }
+
+    private var bindingsHeader: some View {
+        HStack {
+            SectionEyebrow(title: state.bindingsTitle, color: DishTheme.muted)
+            Spacer()
+            if let addTitle = state.addBindingTitle {
+                Button(action: actions.addBinding) {
+                    Label(addTitle, systemImage: DishSymbol.add)
+                }
+                .buttonStyle(DishFixButtonStyle(tint: DishTheme.primary))
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func bindingsContent(twoColumns: Bool) -> some View {
+        if let empty = state.emptyBindings {
+            EmptyBindingCardView(state: empty, add: actions.addBinding)
+                .equatable()
+        } else if twoColumns {
+            LazyVGrid(
+                columns: [
+                    GridItem(.flexible(minimum: DishSize.cardMinWidth), spacing: DishSpace.cardGap, alignment: .top),
+                    GridItem(.flexible(minimum: DishSize.cardMinWidth), spacing: DishSpace.cardGap, alignment: .top)
+                ],
+                alignment: .leading,
+                spacing: DishSpace.cardGap
+            ) {
+                bindingCardItems
+            }
+        } else {
+            LazyVStack(alignment: .leading, spacing: DishSpace.cardGap) {
+                bindingCardItems
+            }
+        }
+    }
+
+    private var bindingCardItems: some View {
+        ForEach(state.bindingCards) { card in
+            BindingCardView(state: card, open: actions.open, act: actions.actBinding) { liveCard in
+                BindingLiveRatesLabel(slotId: liveCard.id, connectionId: liveCard.destinationId, fallback: liveCard.ratesValue)
+            }
+            .equatable()
         }
     }
 
     private func settingsAction(for url: URL?) -> (@MainActor () -> Void)? {
         guard let url else { return nil }
         return { actions.openSettings(url) }
-    }
-
-    private var twoColumnGrid: some View {
-        HStack(alignment: .top, spacing: DishSpace.cardGap) {
-            controllersColumn
-                .frame(maxWidth: .infinity, alignment: .leading)
-            pcsColumn
-                .frame(maxWidth: .infinity, alignment: .leading)
-        }
-    }
-
-    private var controllersColumn: some View {
-        LazyVStack(alignment: .leading, spacing: DishSpace.cardGap) {
-            SectionEyebrow(title: state.controllersTitle, color: DishTheme.muted)
-            controllerSectionItems
-        }
-    }
-
-    private var pcsColumn: some View {
-        LazyVStack(alignment: .leading, spacing: DishSpace.cardGap) {
-            connectionsHeader
-            pcSectionItems
-        }
-    }
-
-    @ViewBuilder private var controllerSectionItems: some View {
-        if let empty = state.emptyControllers {
-            EmptyControllerCardView(state: empty, add: actions.addController)
-                .equatable()
-        } else {
-            ForEach(state.controllerCards) { card in
-                ControllerCardView(state: card, open: actions.open, act: actions.actController)
-                    .equatable()
-            }
-        }
-        if let adapter = state.adapter {
-            AdapterNoteRow(state: adapter, more: actions.openAdapter)
-                .padding(DishSpace.cardInset)
-                .background(RoundedRectangle(cornerRadius: DishSize.cardCorner, style: .continuous).fill(DishTheme.surface))
-                .overlay(
-                    RoundedRectangle(cornerRadius: DishSize.cardCorner, style: .continuous)
-                        .strokeBorder(DishTheme.cardStroke, lineWidth: DishSize.cardHairline)
-                )
-        }
-    }
-
-    @ViewBuilder private var pcSectionItems: some View {
-        if let empty = state.emptyPCs {
-            EmptyPcCardView(state: empty, primary: { performEmptyPrimary(empty) }, custom: actions.customConnection)
-                .equatable()
-        } else {
-            ForEach(state.pcCards) { card in
-                PcCardView(state: card, open: actions.open, act: actions.actPC) { liveCard in
-                    PcLiveOnlineStatusLabel(connectionId: liveCard.id, font: DishFont.body, color: liveCard.statusColor)
-                }
-                .equatable()
-            }
-        }
-    }
-
-    private func performEmptyPrimary(_ empty: EmptyPcCardState) {
-        switch empty.primaryAction {
-        case .addConnection:
-            actions.manageConnections()
-        case .continuePrimer:
-            actions.primeLocalNetwork()
-        case .openSettings:
-            if let url = empty.settingsURL {
-                actions.openSettings(url)
-            }
-        }
     }
 }

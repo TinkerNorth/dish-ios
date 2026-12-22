@@ -171,7 +171,7 @@ private struct TabDetailRoot: View {
 }
 
 /// A pushed page. Matched `.zoom` transitions apply strictly to `PcDetailPage`
-/// in `.stack` mode (`zoomNamespace != nil`); `ControllerPage` keeps standard
+/// in `.stack` mode (`zoomNamespace != nil`); `EditBindingPage` keeps standard
 /// push transitions so iOS 26 interactive zoom-dismiss never bypasses `N-14`.
 private struct PageView: View {
     let page: Page
@@ -181,6 +181,8 @@ private struct PageView: View {
         switch page {
         case .deviceName: DeviceNamePage()
         case let .controller(id): ControllerPage(id: id)
+        case let .editBinding(controllerId, preselectedPcId):
+            EditBindingPage(controllerId: controllerId, preselectedPcId: preselectedPcId)
         case let .pcDetail(id):
             PcDetailPage(id: id)
                 .modifier(ZoomTransitionDestination(sourceId: Page.pcDetail(id: id), namespace: zoomNamespace))
