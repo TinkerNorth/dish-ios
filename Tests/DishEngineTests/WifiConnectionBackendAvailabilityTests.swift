@@ -1,10 +1,5 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // Copyright (C) 2026 Dish contributors.
-//
-// End-to-end idle-bus backend availability tests against FakeSatellite:
-// capabilities propagation into WifiConnection / HostSessionFacts, macOS stub
-// "none", missing driver, legacy satellites omitting `backend`, live bus crash,
-// `.backendUnavailable` apply overrides/healing, and raw BundleAck preservation.
 
 import DishCore
 import XCTest
@@ -15,8 +10,6 @@ final class WifiConnectionBackendAvailabilityTests: XCTestCase {
 
     private var satellite: FakeSatellite!
     private var ports: FakeSatellite.Ports!
-    private var defaults: UserDefaults!
-    private var defaultsName: String!
     private var store: ConnectionStore!
     private var manager: WifiConnectionManager!
 
@@ -25,8 +18,7 @@ final class WifiConnectionBackendAvailabilityTests: XCTestCase {
         satellite = try FakeSatellite()
         ports = try satellite.start()
         try satellite.requireHTTPSTransport()
-        defaultsName = "dish.test.\(UUID().uuidString)"
-        defaults = UserDefaults(suiteName: defaultsName)
+        let defaults = try TestDefaults.fresh(self)
         store = ConnectionStore(defaults: defaults, keyStore: InMemoryKeyStore(), pins: CertPins(file: nil))
         manager = WifiConnectionManager(store: store, deviceName: testDeviceName)
         let keyHex = String(repeating: "1f", count: 32)
@@ -39,7 +31,6 @@ final class WifiConnectionBackendAvailabilityTests: XCTestCase {
             manager.disconnect(id: id)
         }
         satellite.stop()
-        defaults.removePersistentDomain(forName: defaultsName)
         try await super.tearDown()
     }
 
@@ -197,7 +188,7 @@ final class WifiConnectionBackendAvailabilityTests: XCTestCase {
 
         satellite.controllerApplyFailure = nil
         conn.attachSlot("slot-a", controllerType: 0, capabilities: .none, emulateAs: .xboxWireless)
-        let healed = await waitUntil { self.satellite.appliedControllers.count == 1 }
+        let healed = await waitUntil { conn.isSlotApplied("slot-a") && conn.capabilitiesBackendAvailable == true }
         XCTAssertTrue(healed)
         XCTAssertEqual(conn.capabilitiesBackendAvailable, true)
     }
@@ -301,7 +292,7 @@ final class WifiConnectionBackendAvailabilityTests: XCTestCase {
         XCTAssertEqual(conn.capabilitiesBackendAvailable, false)
 
         conn.attachSlot("slot-a", controllerType: 0, capabilities: .none, emulateAs: .xboxWireless)
-        let firstHealed = await waitUntil { self.satellite.appliedControllers.count == 1 }
+        let firstHealed = await waitUntil { conn.isSlotApplied("slot-a") && conn.capabilitiesBackendAvailable == true }
         XCTAssertTrue(firstHealed)
         XCTAssertEqual(conn.probedBackendAvailable, true)
         XCTAssertFalse(conn.backendApplyUnavailable)
@@ -321,10 +312,187 @@ final class WifiConnectionBackendAvailabilityTests: XCTestCase {
 
         satellite.controllerApplyFailure = nil
         conn.attachSlot("slot-b", controllerType: 0, capabilities: .none, emulateAs: .xboxWireless)
-        let secondHealed = await waitUntil { self.satellite.appliedControllers.count == 2 }
+        let secondHealed = await waitUntil { conn.isSlotApplied("slot-b") && conn.capabilitiesBackendAvailable == true }
         XCTAssertTrue(secondHealed)
         XCTAssertEqual(conn.probedBackendAvailable, true)
         XCTAssertFalse(conn.backendApplyUnavailable)
         XCTAssertEqual(conn.capabilitiesBackendAvailable, true)
+    }
+}
+
+extension WifiConnectionBackendAvailabilityTests {
+
+    private func holdSlotDenial(on conn: WifiConnection) async -> Task<Void, Never> {
+        conn.onTopologyChanged = nil
+        satellite.holdNextResponse = .controller
+        satellite.controllerApplyFailure = ProtocolConstants.hostDenyBackendUnavailable
+        conn.attachSlot("slot-a", controllerType: 0, capabilities: .none, emulateAs: .xboxWireless)
+        let put = Task { await self.manager.syncSlots(conn) }
+        let parked = await waitUntil { self.satellite.isResponseHeld }
+        XCTAssertTrue(parked)
+        satellite.controllerApplyFailure = nil
+        return put
+    }
+
+    func testLateSlotDenialCannotRestoreBackendStateAfterDisconnect() async throws {
+        let conn = try await connectAndAwaitLive()
+        let put = await holdSlotDenial(on: conn)
+        manager.disconnect(id: server.id)
+        XCTAssertTrue(satellite.releaseHeldResponse())
+        await put.value
+
+        XCTAssertEqual(conn.state, .idle)
+        XCTAssertNil(conn.capabilitiesBackendAvailable)
+    }
+
+    func testLateSlotDenialCannotPoisonAReplacementSessionWithTheSameId() async throws {
+        let conn = try await connectAndAwaitLive()
+        let oldClient = try XCTUnwrap(conn.client)
+        let oldId = try XCTUnwrap(conn.connectionId)
+        let put = await holdSlotDenial(on: conn)
+        conn.markDisconnected()
+        let replacement = try await connectAndAwaitLive()
+        XCTAssertTrue(conn === replacement)
+        XCTAssertTrue(oldClient !== conn.client)
+        XCTAssertEqual(oldId, conn.connectionId)
+        XCTAssertTrue(conn.isSlotApplied("slot-a"))
+
+        XCTAssertTrue(satellite.releaseHeldResponse())
+        await put.value
+        XCTAssertFalse(conn.backendApplyUnavailable)
+        XCTAssertEqual(conn.capabilitiesBackendAvailable, true)
+    }
+
+    func testLateSlotDenialDoesNotFollowAReusedControllerIndex() async throws {
+        let conn = try await connectAndAwaitLive()
+        let put = await holdSlotDenial(on: conn)
+        let index = try XCTUnwrap(conn.controllerIndex(of: "slot-a"))
+        conn.detachSlot("slot-a")
+        conn.attachSlot("slot-b", controllerType: 0, capabilities: .none, emulateAs: .xboxWireless)
+        XCTAssertEqual(conn.controllerIndex(of: "slot-b"), index)
+
+        XCTAssertTrue(satellite.releaseHeldResponse())
+        await put.value
+        XCTAssertFalse(conn.backendApplyUnavailable)
+    }
+
+    func testCapabilitiesReplyCannotRestoreAnIdleConnectionAfterDisconnect() async throws {
+        let conn = try await connectAndAwaitLive()
+        satellite.holdNextResponse = .capabilities
+        let probe = Task { await self.manager.fetchCapabilities(id: self.server.id, server: self.server) }
+        let parked = await waitUntil { self.satellite.isResponseHeld }
+        XCTAssertTrue(parked)
+        manager.disconnect(id: server.id)
+        XCTAssertTrue(satellite.releaseHeldResponse())
+        await probe.value
+        XCTAssertNil(conn.capabilitiesBackendAvailable)
+    }
+
+    func testSuccessfulInitialApplyHealsAnUnavailableProbe() async {
+        satellite.capabilitiesBackend = .present(id: "vigem", supported: true, available: false, errorCode: "DRIVER_NOT_INSTALLED")
+        let conn = manager.pooledConnection(for: server)
+        conn.attachSlot("slot-a", controllerType: 0, capabilities: .none, emulateAs: .xboxWireless)
+        manager.connect(to: server)
+        let live = await waitUntil { conn.state == .live }
+        XCTAssertTrue(live)
+        XCTAssertTrue(conn.isSlotApplied("slot-a"))
+        XCTAssertEqual(conn.capabilitiesBackendAvailable, true)
+    }
+
+    func testRenewalRecordsDriverFailureAndRecovery() async throws {
+        let conn = manager.pooledConnection(for: server)
+        conn.attachSlot("slot-a", controllerType: 0, capabilities: .none, emulateAs: .xboxWireless)
+        let live = try await connectAndAwaitLive()
+        XCTAssertTrue(conn === live)
+        XCTAssertTrue(conn.isSlotApplied("slot-a"))
+
+        satellite.controllerApplyFailure = ProtocolConstants.hostDenyBackendUnavailable
+        await manager.rekeySession(conn)
+        XCTAssertTrue(conn.backendApplyUnavailable)
+        XCTAssertEqual(conn.capabilitiesBackendAvailable, false)
+
+        satellite.controllerApplyFailure = nil
+        await manager.rekeySession(conn)
+        XCTAssertFalse(conn.backendApplyUnavailable)
+        XCTAssertEqual(conn.capabilitiesBackendAvailable, true)
+    }
+
+    func testRenewalSupersedesPendingSlotReplyOnTheSameClient() async throws {
+        let conn = try await connectAndAwaitLive()
+        let client = try XCTUnwrap(conn.client)
+        let put = await holdSlotDenial(on: conn)
+        await manager.rekeySession(conn)
+        XCTAssertTrue(client === conn.client)
+        XCTAssertTrue(satellite.releaseHeldResponse())
+        await put.value
+        XCTAssertFalse(conn.backendApplyUnavailable)
+        XCTAssertEqual(conn.capabilitiesBackendAvailable, true)
+    }
+
+    func testMixedSessionDenialWinsInEitherOrder() {
+        let conn = manager.pooledConnection(for: server)
+        var denied = ControllerApplyDto()
+        denied.resultCode = .backendUnavailable
+        var success = ControllerApplyDto()
+        success.resultCode = .ok
+        success.ctrlIdx = 1
+        for controllers in [[denied, success], [success, denied]] {
+            conn.markBackendApplySucceeded()
+            manager.recordSessionBackend(controllers, on: conn)
+            XCTAssertTrue(conn.backendApplyUnavailable)
+        }
+    }
+
+    func testRenewalIgnoresDenialForAnIndexThatHasSinceChanged() throws {
+        let conn = manager.pooledConnection(for: server)
+        let slot = "slot-a"
+        conn.attachSlot(slot, controllerType: 0, capabilities: .none, emulateAs: .xboxWireless)
+        let sent = conn.slotTable
+        var denied = ControllerApplyDto()
+        denied.ctrlIdx = try XCTUnwrap(sent.descriptors.first?.ctrlIdx)
+        denied.resultCode = .backendUnavailable
+        conn.detachSlot(slot)
+        conn.attachSlot("slot-b", controllerType: 0, capabilities: .none, emulateAs: .xboxWireless)
+        let changed = manager.recordSessionSlots([denied], sent: sent, on: conn)
+        XCTAssertEqual(changed, [denied.ctrlIdx])
+        XCTAssertFalse(conn.backendApplyUnavailable)
+    }
+
+    private func holdOpeningDenial(on conn: WifiConnection) async -> Task<Void, Never> {
+        conn.attachSlot("slot-a", controllerType: 0, capabilities: .none, emulateAs: .xboxWireless)
+        conn.markConnecting()
+        satellite.holdNextResponse = .session
+        satellite.controllerApplyFailure = ProtocolConstants.hostDenyBackendUnavailable
+        let opening = Task { await self.manager.openSession(conn: conn, server: self.server, intent: .retryAfterDeath) }
+        let parked = await waitUntil { self.satellite.isResponseHeld }
+        XCTAssertTrue(parked)
+        satellite.controllerApplyFailure = nil
+        return opening
+    }
+
+    func testOpeningDenialDoesNotFollowAReusedIndex() async {
+        let conn = manager.pooledConnection(for: server)
+        conn.onTopologyChanged = nil
+        let opening = await holdOpeningDenial(on: conn)
+        conn.detachSlot("slot-a")
+        conn.attachSlot("slot-b", controllerType: 0, capabilities: .none, emulateAs: .xboxWireless)
+        XCTAssertTrue(satellite.releaseHeldResponse())
+        await opening.value
+        XCTAssertEqual(conn.state, .live)
+        XCTAssertFalse(conn.backendApplyUnavailable)
+        XCTAssertNil(conn.slotTable.slots["slot-b"]?.lastApply)
+    }
+
+    func testSupersededOpenCannotReportAnOldSlotFailureToTheNewSession() async throws {
+        let conn = manager.pooledConnection(for: server)
+        let opening = await holdOpeningDenial(on: conn)
+        conn.markDisconnected()
+        let current = try await connectAndAwaitLive()
+        let client = try XCTUnwrap(current.client)
+        XCTAssertTrue(satellite.releaseHeldResponse())
+        await opening.value
+        XCTAssertTrue(conn.client === client)
+        XCTAssertEqual(conn.capabilitiesBackendAvailable, true)
+        XCTAssertFalse(conn.backendApplyUnavailable)
     }
 }

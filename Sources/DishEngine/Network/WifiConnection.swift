@@ -60,6 +60,8 @@ package final class WifiConnection: Identifiable, FeedbackRouteTarget {
     package private(set) var hasReached = false
     @ObservationIgnored private(set) var latencySamples = 0
     private(set) var connectionId: String?
+    /// A renewal can keep both the connection ID and the UDP client.
+    @ObservationIgnored private(set) var sessionRevision: UInt64 = 0
     /// The live client, which every bound pad's route holds.
     package private(set) var client: SatelliteClient?
     /// What the last negotiation said about the satellite's version.
@@ -243,6 +245,7 @@ package final class WifiConnection: Identifiable, FeedbackRouteTarget {
     /// `epoch` is the PUT response's epoch, the reconcile baseline.
     func markConnected(client: SatelliteClient, connectionId: String, epoch: Int, hooks: SessionHooks) {
         guard state == .linking else { return }
+        sessionRevision &+= 1
         self.client = client
         self.connectionId = connectionId
         self.hooks = hooks
@@ -399,6 +402,7 @@ package final class WifiConnection: Identifiable, FeedbackRouteTarget {
         if nothingToTearDown {
             return
         }
+        sessionRevision &+= 1
         aliveTask?.cancel()
         aliveTask = nil
         isRegisteringController = false
@@ -426,8 +430,18 @@ package final class WifiConnection: Identifiable, FeedbackRouteTarget {
             onClientChanged?()
         }
     }
+}
 
-    // MARK: - Reconcile state
+// MARK: - Reconcile state
+
+extension WifiConnection {
+
+    func adoptRenewal(epoch: Int) {
+        sessionRevision &+= 1
+        isRegisteringController = false
+        reconcileInFlight = false
+        lastAppliedEpoch = epoch
+    }
 
     func setLastAppliedEpoch(_ epoch: Int) {
         lastAppliedEpoch = epoch

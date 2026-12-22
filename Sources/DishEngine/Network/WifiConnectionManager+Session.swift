@@ -60,6 +60,11 @@ extension WifiConnectionManager {
 
     // MARK: - Open
 
+    /// Reconciliation can open a session outside the cancellable connect task.
+    private func isOpening(_ conn: WifiConnection, revision: UInt64) -> Bool {
+        !Task.isCancelled && conn.state == .linking && conn.sessionRevision == revision && get(conn.id) === conn
+    }
+
     /// One declarative `PUT /api/connections` with the whole desired
     /// controller set, then the HKDF key handoff to a fresh UDP client. The
     /// pairing key never reaches the data plane.
@@ -69,20 +74,22 @@ extension WifiConnectionManager {
             failOpenWithoutKey(conn, id: id, intent: intent)
             return
         }
+        let revision = conn.sessionRevision
         await readCatalogIfUnread(id: id, server: server)
+        guard isOpening(conn, revision: revision) else { return }
         await readCapabilitiesIfUnread(id: id, server: server)
-        guard !Task.isCancelled else { return }
+        guard isOpening(conn, revision: revision) else { return }
         refreshControllerTypes(conn, id: id)
-        let descriptors = conn.desiredDescriptors
+        let sent = conn.slotTable
         let offered = conn.offeredProtocolVersion
         let resp = await putSession(
             server: server,
             pairingKey: pairingKey,
-            controllers: descriptors,
+            controllers: sent.descriptors,
             protocolVersion: offered,
             mouseControl: conn.wantsMouseControl
         )
-        guard !Task.isCancelled else { return }
+        guard isOpening(conn, revision: revision) else { return }
         switch Self.classifyOpen(resp) {
         case .unauthorized:
             handleTerminalAuth(id, loud: intent == .userInitiated)
@@ -93,7 +100,7 @@ extension WifiConnectionManager {
         case .refused:
             failRefusedOpen(conn, server: server, id: id, intent: intent, response: resp)
         case let .granted(grant):
-            let opened = OpenedSession(grant: grant, response: resp, sent: descriptors)
+            let opened = OpenedSession(grant: grant, response: resp, sent: sent, revision: revision)
             await adoptGrant(opened, conn: conn, server: server, pairingKey: pairingKey, intent: intent)
         }
     }
@@ -211,7 +218,8 @@ extension WifiConnectionManager {
     struct OpenedSession {
         let grant: SessionGrant
         let response: SessionResponse
-        let sent: [ControllerDescriptor]
+        let sent: SatelliteSlotTable
+        let revision: UInt64
     }
 
     /// Derive the key, aim the socket, record the applied slots and go live.
@@ -243,7 +251,7 @@ extension WifiConnectionManager {
             sessionKey: material.key,
             protocolVersion: negotiated.settledVersion
         )
-        guard !Task.isCancelled else {
+        guard isOpening(conn, revision: opened.revision) else {
             client.closeSocketAsync()
             return
         }
@@ -280,55 +288,19 @@ extension WifiConnectionManager {
         refreshRemembered()
         clearStale(id)
         clearRetry(id)
-        recordSlotOutcomes(response, sent: opened.sent, conn: conn)
         conn.mouseControlGranted = response.mouseControl.granted
         conn.mouseControlDenyReason = response.mouseControl.granted ? nil : response.mouseControl.reason
         await fetchCatalog(id: id, server: server)
-        await fetchCapabilities(id: id, server: server)
-        guard !Task.isCancelled else { return }
-        if response.controllers.contains(where: { $0.resultCode == .backendUnavailable }) {
-            conn.markBackendApplyUnavailable()
+        if isOpening(conn, revision: opened.revision) {
+            await fetchCapabilities(id: id, server: server)
         }
+        guard isOpening(conn, revision: opened.revision) else {
+            client.closeSocketAsync()
+            return
+        }
+        let changed = recordSessionSlots(response.controllers, sent: opened.sent, on: conn)
         conn.markConnected(client: client, connectionId: opened.grant.connectionId, epoch: response.epoch, hooks: makeHooks(id: id))
-    }
-
-    /// Partial success is a 200: each requested slot reports its own apply
-    /// result. The applied belief is recorded before `markConnected`, so the
-    /// late-slot converge fires only for slots attached while linking, which
-    /// the PUT did not carry.
-    private func recordSlotOutcomes(_ response: SessionResponse, sent: [ControllerDescriptor], conn: WifiConnection) {
-        for descriptor in sent {
-            let applied = response.controllers.first { $0.ctrlIdx == descriptor.ctrlIdx }
-            recordSlotOutcome(applied, index: descriptor.ctrlIdx, conn: conn)
-        }
-    }
-
-    /// The slot still on the index the PUT carried takes its result; one
-    /// that let go meanwhile has nothing to record.
-    func recordSlotOutcome(_ applied: ControllerApplyDto?, index: Int, conn: WifiConnection) {
-        guard let slotId = conn.slotId(at: index) else { return }
-        if let applied {
-            conn.recordSlotApply(SlotApply(appliedType: applied.appliedType, backend: applied.backend, result: applied.result), for: slotId)
-        }
-        if let applied, applied.slotIsLive {
-            conn.markBackendApplySucceeded()
-            conn.markSlotApplied(slotId)
-            recordMotionStatus(applied, connectionId: conn.id, slotId: slotId)
-            onSlotApplied?(conn.id, slotId)
-        } else {
-            if applied?.resultCode == .backendUnavailable {
-                conn.markBackendApplyUnavailable()
-            }
-            reportSlotNotApplied(slotId, on: conn.id)
-        }
-    }
-
-    /// The satellite's word on motion for the binding it just applied.
-    private func recordMotionStatus(_ applied: ControllerApplyDto, connectionId: String, slotId: String) {
-        motionStatus.setStatus(
-            MotionBackendStatus(sinkSupportedForType: applied.motionSinkSupportedForType, backendOk: applied.motionBackendOk),
-            for: SlotKey(connectionId: connectionId, slotId: slotId)
-        )
+        conn.convergeIndices(changed)
     }
 
     /// Each descriptor's type is resolved as a PUT is built, against the
@@ -371,7 +343,11 @@ extension WifiConnectionManager {
     /// Best-effort: an empty catalog (unreachable or pre-catalog satellite) is
     /// not cached, so a bound pad stays on the legacy type.
     func fetchCatalog(id: String, server: DiscoveredServer) async {
-        await cacheCatalog(http.getCatalog(ip: server.ip, port: server.httpPort), for: id)
+        guard let conn = get(id) else { return }
+        let revision = conn.sessionRevision
+        let catalog = await http.getCatalog(ip: server.ip, port: server.httpPort)
+        guard isOpening(conn, revision: revision) else { return }
+        cacheCatalog(catalog, for: id)
     }
 
     func cacheCatalog(_ catalog: CatalogDTO, for id: String) {
@@ -389,7 +365,11 @@ extension WifiConnectionManager {
     /// Best-effort, like the catalog: an unreachable or pre-probe satellite
     /// leaves no entry.
     func fetchCapabilities(id: String, server: DiscoveredServer) async {
-        await cacheCapabilities(http.getCapabilities(ip: server.ip, port: server.httpPort), for: id)
+        guard let conn = get(id), conn.hasSession else { return }
+        let revision = conn.sessionRevision
+        let probe = await http.getCapabilities(ip: server.ip, port: server.httpPort)
+        guard !Task.isCancelled, get(id) === conn, revision == conn.sessionRevision else { return }
+        cacheCapabilities(probe, for: id)
     }
 
     /// The probe's word on capacity and mouse control reaches the slots.
@@ -423,19 +403,21 @@ extension WifiConnectionManager {
         let id = conn.id
         let server = conn.server
         guard let pairingKey = pairingKeyData(for: id) else { return }
-        let descriptors = conn.desiredDescriptors
+        let revision = conn.sessionRevision
+        let sent = conn.slotTable
         let resp = await putSession(
             server: server,
             pairingKey: pairingKey,
-            controllers: descriptors,
+            controllers: sent.descriptors,
             protocolVersion: conn.offeredProtocolVersion,
             mouseControl: conn.wantsMouseControl
         )
+        guard conn.sessionRevision == revision, conn.client === client else { return }
         if resp.unauthorized || resp.verdict == .unauthorized {
             handleTerminalAuth(id, loud: false)
             return
         }
-        await applyRekey(resp, conn: conn, client: client, server: server, pairingKey: pairingKey)
+        await applyRekey(resp, conn: conn, client: client, server: server, pairingKey: pairingKey, revision: revision, sent: sent)
     }
 
     /// A death and reconnect during the PUT's flight replaced the session;
@@ -445,14 +427,16 @@ extension WifiConnectionManager {
         conn: WifiConnection,
         client: SatelliteClient,
         server: DiscoveredServer,
-        pairingKey: Data
+        pairingKey: Data,
+        revision: UInt64,
+        sent: SatelliteSlotTable
     ) async {
         guard case let .granted(grant) = Self.classifyOpen(resp),
               let material = Self.sessionMaterial(tokenHex: grant.tokenHex, saltHex: grant.saltHex, pairingKey: pairingKey),
               let udpPort = UInt16(exactly: server.udpPort),
               let target = await SendTarget.resolveAsync(host: server.ip, udpPort: udpPort) else { return }
         let sameSession = conn.hasLiveSession && conn.client === client
-        guard sameSession else { return }
+        guard sameSession, conn.sessionRevision == revision else { return }
         let negotiated = settleAccepted(echoedVersion: resp.protocolVersion)
         client.setConnectionParams(
             target: target,
@@ -464,7 +448,9 @@ extension WifiConnectionManager {
         conn.mouseControlDenyReason = resp.mouseControl.granted ? nil : resp.mouseControl.reason
         conn.setMaxControllers(resp.maxControllers)
         conn.adoptProtocol(negotiated)
-        conn.setLastAppliedEpoch(resp.epoch)
+        conn.adoptRenewal(epoch: resp.epoch)
+        let changed = recordSessionSlots(resp.controllers, sent: sent, on: conn)
+        conn.convergeIndices(changed)
     }
 }
 

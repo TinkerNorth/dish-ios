@@ -214,8 +214,7 @@ final class FakeSatelliteStore: @unchecked Sendable {
         var settledProtocolVersion = 1
         /// Every offer the range refused, in order.
         var rejectedOffers: [Int] = []
-        var holdNextSessionPut = false
-        var heldSessionPuts = 0
+        var holdNextResponse: FakeSatellite.ResponseTarget?
         var holdNextPair = false
         var heldPairs = 0
         var shuttingDown = false

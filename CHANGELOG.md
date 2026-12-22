@@ -49,7 +49,8 @@ lockstep across the repos share a version number.
 - A PC with no active controllers can close its virtual controller bus
   while it waits. Diagnostics now shows that state as idle. A missing
   driver or a closed bus while controllers are active still shows as
-  unavailable.
+  unavailable. Replies from an earlier connection or binding no longer
+  change the current controller’s driver status.
 - Editing a PC's address closes the old session first and clears messages
   left by earlier connection attempts.
 

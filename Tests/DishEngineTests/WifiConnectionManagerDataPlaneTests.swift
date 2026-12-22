@@ -215,9 +215,9 @@ final class WifiConnectionManagerDataPlaneTests: XCTestCase {
 
         // Park the re-key PUT's response in flight: the server already
         // processed it; only the client-side continuation is late.
-        satellite.holdNextSessionPut = true
+        satellite.holdNextResponse = .session
         let rekey = Task { await self.manager.rekeySession(conn) }
-        let parked = await waitUntil { self.satellite.heldSessionPutCount >= 1 }
+        let parked = await waitUntil { self.satellite.isResponseHeld }
         XCTAssertTrue(parked, "the re-key PUT must reach the server and park")
 
         // Death + reconnect while the result is in flight: the session now
@@ -233,7 +233,7 @@ final class WifiConnectionManagerDataPlaneTests: XCTestCase {
         XCTAssertTrue(applied)
         let epochBefore = conn.lastAppliedEpoch
 
-        XCTAssertTrue(satellite.releaseHeldSessionPut())
+        XCTAssertTrue(satellite.releaseHeldResponse())
         _ = await rekey.value
 
         // The stale snapshot must be dropped whole: no epoch rollback onto

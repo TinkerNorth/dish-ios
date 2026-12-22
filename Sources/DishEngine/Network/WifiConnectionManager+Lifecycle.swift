@@ -91,6 +91,7 @@ extension WifiConnectionManager {
             return
         }
         let server = conn.server
+        let revision = conn.sessionRevision
         let view = await http.getSession(
             ip: server.ip,
             port: server.httpPort,
@@ -98,6 +99,7 @@ extension WifiConnectionManager {
             deviceId: deviceId,
             hmacProof: proofFor(conn.id)
         )
+        guard conn.sessionRevision == revision else { return }
         conn.setReconcileInFlight(false)
         if view.unauthorized || view.verdict == .unauthorized {
             handleTerminalAuth(conn.id, loud: false)
