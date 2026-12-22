@@ -150,23 +150,42 @@ What adapts with them (D-80 Laws 1 to 5):
   proportional column (`min(180, width * 0.34)`) in landscape and stacks below
   `MovePad` when `width < height || width < 480`.
 
+### Home inventory (D-89)
+
+One scroll area skips empty sections. Active bindings includes saved,
+waiting and failed routes. Each card retains the route, battery and most
+important status. Emulate as shares a row with the slot. To PC and From PC
+show the live features as monochrome icons. A dash means the direction is
+empty. An ellipsis replaces whole icons, and VoiceOver and Edit binding
+give the full lists with their destination. Rates keep latency and include
+input and motion for physical controllers or motion and touch on screen,
+where supported. Dynamic Type can reflow the values.
+
+A paused route mutes the saved details and replaces rates with Paused.
+The card body and Edit binding open the same editor. Context commands
+keep the other actions. Available controllers reuses the hardware cards
+for unbound physical controllers, connected first. Available connections
+reuses the saved PC cards. Connected PCs sort by this client's confirmed
+live bindings, most first, then connected or ready PCs with none, followed
+by disconnected PCs. Ties keep inventory order. Discovery and known-full
+online PCs stay in Connections. The trailing Add a binding action stays
+above the scroll area unless all sections are empty. Then a single large
+action starts the same setup flow.
+
 ### The session accessory
 
-`SessionBar` (kit) is the `tabViewBottomAccessory`, drawn from one
-`SessionBarState` that `sessionBarState(_:lowPower:)` builds from
-`SessionFacts.session` and `SessionFacts.lowPower`.
-`ShellView` attaches it only while that state is non-nil, because iOS 26.0 has
-no `isEnabled:` form and an empty accessory still draws its glass. The session
-is the live satellite carrying the most pads (`AppModel+Session.swift`).
+The shell attaches the native tab bar accessory only for sessions it still
+manages. A paired or ready PC alone leaves it hidden. Multiple sessions
+retain a list of named actions for each PC and grouped recovery.
 
 - **Expanded**, with the tab bar at full height: the PC's name over
   "Streaming · 3 pads · 4 ms" and a Dim button (moon); the on-screen
-  gamepad opens from its binding card or editor. A
+  gamepad opens from the binding editor or context menu. A
   `stoppedResponding` session, one whose heartbeat acks
   falter, draws "Stopped responding" in the error colour with a Reconnect
   button, the Connections tab wears its badge (`connectionsBadge`: that
   PC, plus every paired PC whose key was revoked or whose last attempt
-  failed), and the affected bindings on Home offer Reconnect (D4; the engine's `linkHealth` reads a faltering link
+  failed), and the affected binding menus on Home offer Reconnect (D4; the engine's `linkHealth` reads a faltering link
   as lost). A `reconnecting` session, the PC the person reached for while
   it carries pads and no session is up, draws "Connecting…" under the PC's
   name with a spinner and no button, and goes as the session comes up or
@@ -176,9 +195,13 @@ is the live satellite carrying the most pads (`AppModel+Session.swift`).
   took), draws that failure's words in the error colour with Reconnect, so
   the reason reaches every tab. While the low-power
   countdown runs its last five seconds, the streaming line reads "Low
-  power in 5 s" instead, on the full bar and the inline one.
-- **Inline**, while the tab bar is minimized (`.tabBarMinimizeBehavior(.onScrollDown)`) or in compact height (`window.isCompactHeight`):
-  `SessionBar` reads `tabViewBottomAccessoryPlacement` and renders `SessionBarInline`: a tappable `44 pt` status pill (`inlineStatusPill`, opening `SessionControlsSheet`) paired via `ViewThatFits` with compact `44 pt` round quick actions (`Open mouse` / `Dim` when streaming, `Reconnect` when stopped/failed, or spinner while connecting; zero mic chip per D-66, D-82).
+  power in 5 s" and the compact control speaks the summary.
+- **Compact** uses 44 pt round controls. The chevron toggles the full
+  accessory or opens the controls sheet when landscape height or the
+  minimized tab bar forces inline placement. Dim and recovery follow
+  session state. Open mouse requires a single eligible destination.
+  The collapsed accessory has no text, count, dot or microphone.
+
 - A Reconnect whose closure is nil is left out. Dim sends `navigation.send(.dim)`;
   Reconnect calls `model.reconnect`, which
   closes the faltering session and opens it again. TipKit's dim hint points
@@ -363,7 +386,7 @@ Today's pages and their mappers:
 
 | Page | View state | Mapper | What it draws |
 |---|---|---|---|
-| `HomePage` | `HomePageState` | `homePageState` | Binding cards show the controller, destination, status, emulation, slot and rates. Readiness pills open Controllers or Connections. Add a binding starts setup from the empty card or the Bindings heading. The grid uses two columns at 668 pt of clear width. Rate changes update the live label. |
+| `HomePage` | `HomePageState` | `homePageState` | The three Home inventories use two columns at 668 pt of clear width. Rate changes update only the live label. |
 | `ControllersPage` | `ControllersPageState` | `controllersPageState` | Hardware cards list the connection, capabilities and binding of each attached, on-screen or remembered controller. Tap a card for its settings. Bind or Open binding opens the editor. |
 | `ConnectionsPage` | `ConnectionsPageState` (`title`, `add`, `ConnectionsContent`: `denied`, `empty`, `list`) | `connectionsPageState(facts:settingsURL:words:)`, over `ConnectionsFacts` | Fluid `PcCardView` cards for PAIRED and FOUND ON PCs (with adaptive `SlotMeterView`, Protocol v5 Open mouse, context menu, and Forget dialog), Moonlight hosts card, pull-to-refresh, Local Network denied blocker, and `+` toolbar Add by address (plus `Scan` when split). |
 | `SettingsPage` | `SettingsPageState` | `settingsPageState(preferences:forwarding:steamBluetooth:controllerDb:appVersion:words:)` | Canonical 9-section Settings tab (D-72) capped at `contentMaxReading` (`680 pt`), Support Dish LAST in Section 9 (About and Support Dish). |

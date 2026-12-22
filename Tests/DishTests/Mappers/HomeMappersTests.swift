@@ -6,8 +6,6 @@ import DishEngine
 import XCTest
 @testable import Dish
 
-/// Verifies D-88 Place 1 Home (Pure Bindings ONLY, calm N-1 readiness pills,
-/// B0 empty card, Content-Space 2-column iPad grid) plus PcCard and SlotMeter invariants.
 final class HomeMappersTests: XCTestCase {
 
     func testHomeUsesTwoColumnsOnRegularIPadAndOneColumnOnCompactPhone() {
@@ -18,8 +16,8 @@ final class HomeMappersTests: XCTestCase {
         )
         XCTAssertFalse(phone.twoColumns)
         XCTAssertEqual(phone.title, "Home")
-        XCTAssertEqual(phone.bindingsTitle, "Bindings")
-        XCTAssertNil(phone.addBindingTitle, "0-binding Home hides trailing + Add a binding")
+        XCTAssertEqual(phone.bindingsTitle, "Active bindings")
+        XCTAssertNil(phone.addBindingTitle, "An empty Home hides the trailing Add a binding action")
         XCTAssertNotNil(phone.emptyBindings)
         XCTAssertEqual(phone.emptyBindings?.title, "No active bindings")
         XCTAssertEqual(phone.emptyBindings?.addTitle, "Add a binding")
@@ -55,47 +53,72 @@ final class HomeMappersTests: XCTestCase {
         XCTAssertEqual(state.titleDisplayMode, .inline)
     }
 
-    func testCalmReadinessPillsShowPCsWhenIdleAndUnboundPhysicalPadsAlways() {
+    func testOnlyUnboundHardwareAppearsAndConnectedCardsComeFirst() {
         let den = sampleSatellite(id: "den", name: "Den PC", protocolVersion: 5, mouseControlGranted: true)
-        let office = sampleSatellite(id: "office", name: "Office PC", protocolVersion: 5, mouseControlGranted: true)
-        let unboundPad = ControllerFact(id: "ds", name: "DualSense", link: .usbC, batteryPercent: 84, destination: nil)
         let onScreen = ControllerFact(id: onScreenSlotId, name: "", link: .onScreen, batteryPercent: nil, destination: nil)
+        let connected = ControllerFact(id: "ds", name: "DualSense", link: .usbC, batteryPercent: 84, destination: nil)
+        let away = ControllerFact(id: "off", name: "DualSense", link: .usbC, batteryPercent: nil, connected: false, destination: nil)
+        let empty = home([onScreen], paired: [], found: [den])
+        XCTAssertNotNil(empty.emptyBindings)
+        XCTAssertNil(empty.addBindingTitle)
+        XCTAssertTrue(empty.connectionCards.isEmpty)
+        let available = home([away, onScreen, connected], paired: [den])
+        XCTAssertNil(available.emptyBindings)
+        XCTAssertEqual(available.addBindingTitle, "Add a binding")
+        XCTAssertEqual(available.controllerCards, [controllerCardState(connected), controllerCardState(away)])
+        XCTAssertEqual(available.connectionCards.map(\.id), ["den"])
+        XCTAssertEqual(available.controllersTitle, "Available controllers")
+        XCTAssertEqual(available.connectionsTitle, "Available connections")
+        XCTAssertEqual(home([], paired: [den]).addBindingTitle, "Add a binding")
+        XCTAssertEqual(home([away], paired: []).addBindingTitle, "Add a binding")
+    }
 
-        let onePcIdle = homePageState(
-            controllers: ControllersFacts(controllers: [unboundPad, onScreen], apply: nil, port: .usbC),
-            connections: ConnectionsFacts(paired: [den], found: [], scanning: false, localNetwork: .allowed, now: .distantPast),
-            hasLiveSession: false
+    func testActiveCountIgnoresForeignSlotsAndPausedBindingsAndOnlyHidesLiveFullPCs() {
+        let two = pc("two", ["a", "b"])
+        let one = pc("one", ["c", "d"])
+        let idle = pc("idle", [], other: 3)
+        let ready = pc("ready", [], online: false, ready: true)
+        let offline = pc("offline", ["z"], other: 3, online: false)
+        let full = pc("full", ["e"], other: 3)
+        let pads = [bound("a", two), bound("b", two), bound("c", one), bound("d", one, connected: false), bound("e", full)]
+        let state = home(pads, paired: [offline, idle, one, ready, full, two])
+        XCTAssertEqual(state.bindingCards.map(\.id), ["a", "b", "c", "d", "e"])
+        XCTAssertEqual(state.bindingCards[3].ratesValue, "Paused")
+        XCTAssertEqual(state.connectionCards.map(\.id), ["two", "one", "idle", "ready", "offline"])
+        XCTAssertTrue(state.controllerCards.isEmpty)
+        XCTAssertNotNil(home([], paired: [full]).emptyBindings)
+    }
+
+    private func home(_ pads: [ControllerFact], paired: [ConnectionFact], found: [ConnectionFact] = []) -> HomePageState {
+        homePageState(
+            controllers: ControllersFacts(controllers: pads, apply: nil, port: .usbC),
+            connections: ConnectionsFacts(paired: paired, found: found, scanning: false, localNetwork: .allowed, now: .distantPast)
         )
-        XCTAssertEqual(onePcIdle.readinessPills.map(\.title), ["Ready · Den PC", "1 controller ready to bind"])
-        XCTAssertEqual(onePcIdle.readinessPills.map(\.targetTab), [.connections, .controllers])
+    }
 
-        let twoPcsIdle = homePageState(
-            controllers: ControllersFacts(controllers: [unboundPad, onScreen], apply: nil, port: .usbC),
-            connections: ConnectionsFacts(paired: [den, office], found: [], scanning: false, localNetwork: .allowed, now: .distantPast),
-            hasLiveSession: false
+    private func pc(_ id: String, _ slots: [String], other: Int = 0, online: Bool = true, ready: Bool = false) -> ConnectionFact {
+        ConnectionFact(
+            id: id,
+            name: id,
+            address: id,
+            kind: .satellite,
+            state: online ? .online(latencyMs: 5, controllers: slots.count) : .offline(lastSeen: nil),
+            boundControllerIds: slots,
+            maxControllers: 4,
+            otherSlots: other,
+            ready: ready
         )
-        XCTAssertEqual(twoPcsIdle.readinessPills.map(\.title), ["2 PCs ready", "1 controller ready to bind"])
+    }
 
-        let boundOnScreen = ControllerFact(
-            id: onScreenSlotId,
-            name: "",
-            link: .onScreen,
+    private func bound(_ id: String, _ pc: ConnectionFact, connected: Bool = true) -> ControllerFact {
+        ControllerFact(
+            id: id,
+            name: id,
+            link: .usbC,
             batteryPercent: nil,
-            destination: DestinationFact(id: "den", name: "Den PC", health: .online)
+            connected: connected,
+            destination: DestinationFact(id: pc.id, name: pc.name, health: .online)
         )
-        let streaming = homePageState(
-            controllers: ControllersFacts(controllers: [unboundPad, boundOnScreen], apply: nil, port: .usbC),
-            connections: ConnectionsFacts(paired: [den, office], found: [], scanning: false, localNetwork: .allowed, now: .distantPast),
-            hasLiveSession: true
-        )
-        XCTAssertEqual(
-            streaming.readinessPills.map(\.title),
-            ["1 controller ready to bind"],
-            "while streaming, SessionBar carries live PCs; Home keeps only the unbound physical pad pill"
-        )
-        XCTAssertEqual(streaming.bindingCards.map(\.id), [onScreenSlotId])
-        XCTAssertEqual(streaming.addBindingTitle, "Add a binding")
-        XCTAssertNil(streaming.emptyBindings)
     }
 
     func testHomeSurfacesOfflineCellularAndDeniedLocalNetwork() {

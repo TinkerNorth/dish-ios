@@ -602,7 +602,7 @@ Codified invariants pinned by `PerformanceGuardTests`, `ScalingPerformanceTests`
 2. **Leaf RTT isolation & O(1) `ConnectionHub.summary(_:)`.** Per-host 1 Hz
    latency lives in a narrow `@Observable` `ConnectionTelemetry` holder
    observed only by tiny leaf views (`PcLiveOnlineStatusLabel`,
-   `PlayLivePillObserver`, `PcDetailPage`'s live row, `SessionAccessoryContent`).
+   `BindingLiveRatesLabel`, `PlayLivePillObserver`, `PcDetailPage`'s live row, `SessionAccessoryContent`).
    `DishScene`, `PlayCover`/`GamepadCover`, `HomePage`, `ConnectionsPage`,
    `ControllersPage`, `ControllerPage`, `followDiagnostics()`, `followReaching()`,
    and `observeLowPower()` read latency-free snapshots and trigger zero

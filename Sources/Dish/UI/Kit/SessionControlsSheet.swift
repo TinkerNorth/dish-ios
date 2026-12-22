@@ -3,27 +3,6 @@
 
 import SwiftUI
 
-/// Interactive capsule style for the compact/inline `SessionBar` status trigger (D-82):
-/// lets iOS 26's `.tabViewBottomAccessory` Liquid Glass shine through while keeping press
-/// wash, hover highlight, and an `outlineStrong` border under Increase Contrast.
-struct SessionInlinePillStyle: ButtonStyle {
-    @Environment(\.colorSchemeContrast) private var contrast
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .overlay {
-                if contrast == .increased {
-                    Capsule().strokeBorder(DishTheme.outlineStrong, lineWidth: DishSize.contrastStroke)
-                }
-            }
-            .overlay(Capsule().fill(DishTheme.pressWash).opacity(layerOpacity(shown: configuration.isPressed)))
-            .scaleEffect(pressedScale(pressed: configuration.isPressed))
-            .animation(pressAnimation(pressed: configuration.isPressed), value: configuration.isPressed)
-            .contentShape(Capsule())
-            .hoverEffect(.highlight)
-    }
-}
-
 /// Interactive session controls sheet opened from the compact/inline pill (D-82, zero mic chip).
 struct SessionControlsSheet: View {
     let state: SessionBarState

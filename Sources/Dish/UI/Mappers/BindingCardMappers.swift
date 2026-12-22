@@ -17,31 +17,12 @@ enum BindingAction: Hashable, Sendable {
     case unbindIdle(slotId: String, control: UnbindControlState)
 }
 
-/// Inline fix link beside a binding card's worst-first status line.
-struct BindingCardFix: Equatable {
+private struct BindingMenuItem {
     let title: String
-    let tint: Color
     let action: BindingAction
 }
 
-/// Optional contextual primary action beside `Edit binding` on a binding card.
-struct BindingCardPrimaryAction: Equatable {
-    let title: String
-    let symbol: String
-    let emphasis: CardActionEmphasis
-    let action: BindingAction
-}
-
-/// Calm `N-1` readiness pill on Home (PCs ready or unbound physical controllers ready).
-struct ReadinessPillState: Equatable, Identifiable {
-    let id: String
-    let symbol: String?
-    let mark: StatusMark?
-    let title: String
-    let targetTab: Tab
-}
-
-/// Empty binding card (`B0`) shown on Home when 0 bindings exist.
+/// Empty binding card (`B0`) shown when all three Home inventories are empty.
 struct EmptyBindingCardState: Equatable {
     let symbol: String
     let title: String
@@ -49,10 +30,7 @@ struct EmptyBindingCardState: Equatable {
     let addTitle: String
 }
 
-/// Fluid D-88 binding card state (`binding-card.json`): route-first header,
-/// worst-first status line (D-66 honest on iOS — zero mic/speaker/Direct),
-/// 3 live facts (`Emulate as`, `Slot`, `Rates`), contextual action bar +
-/// `Edit binding`, and 3-group D-49 context menu.
+/// Home route with live directions, isolated rates and a single visible editor action.
 struct BindingCardState: Equatable, Identifiable {
     let id: String
     let symbol: String
@@ -64,7 +42,9 @@ struct BindingCardState: Equatable, Identifiable {
     let mark: StatusMark
     let statusText: String
     let statusColor: Color
-    let fix: BindingCardFix?
+    let features: BindingFeatures
+    let rateKind: BindingRateKind
+    let detailColor: Color
     let emulateLabel: String
     let emulateValue: String
     let slotLabel: String
@@ -73,7 +53,6 @@ struct BindingCardState: Equatable, Identifiable {
     let ratesLabel: String
     let ratesValue: String
     let isLiveStreaming: Bool
-    let primaryAction: BindingCardPrimaryAction?
     let editTitle: String
     let editPage: Page
     let actions: RowActionsState<BindingAction>
@@ -109,6 +88,7 @@ func bindingCardState(
     apply: ApplyFact? = nil,
     paired: [ConnectionFact] = [],
     pads: [PadDiagnostics] = [],
+    forwarding: ForwardingFlags = ForwardingFlags(),
     words: L10n = .app
 ) -> BindingCardState? {
     let matchingApply = bindingApply(apply, slotId: controller.id, destinationId: controller.destination?.id)
@@ -119,14 +99,16 @@ func bindingCardState(
     let status = bindingStatusSummary(controller: controller, apply: matchingApply, pc: pc, isFull: full, words: words)
     let slot = bindingSlotSummary(controller: controller, pc: pc, isFull: full, isLive: status.isLive, words: words)
     let rates = bindingRatesSummary(controller: controller, pc: pc, pads: pads, isLive: status.isLive, words: words)
-    let primary = bindingPrimaryAction(
-        controller: controller,
-        apply: matchingApply,
-        isFull: full,
-        isLive: status.isLive,
+    let primary = bindingMenuAction(controller: controller, apply: matchingApply, isFull: full, isLive: status.isLive, words: words)
+    let preselected = controller.destination == nil ? destinationId : nil
+    let features = bindingFeatures(
+        controller,
+        pc: pc,
+        live: status.isLive,
+        destination: destinationName,
+        forwarding: forwarding,
         words: words
     )
-    let editPage = Page.editBinding(controllerId: controller.id, preselectedPcId: nil)
     return BindingCardState(
         id: controller.id,
         symbol: bindingControllerSymbol(controller.link),
@@ -138,7 +120,9 @@ func bindingCardState(
         mark: status.mark,
         statusText: status.text,
         statusColor: status.color,
-        fix: status.fix,
+        features: features,
+        rateKind: bindingRateKind(controller),
+        detailColor: status.isLive ? DishTheme.onSurface : DishTheme.muted,
         emulateLabel: words.setupEmulateAs,
         emulateValue: bindingEmulateValue(controller, pc: pc, words: words),
         slotLabel: words.slotLabel,
@@ -147,19 +131,11 @@ func bindingCardState(
         ratesLabel: words.rates,
         ratesValue: rates,
         isLiveStreaming: status.isLive,
-        primaryAction: primary,
         editTitle: words.editBinding,
-        editPage: editPage,
+        editPage: .editBinding(controllerId: controller.id, preselectedPcId: preselected),
         actions: bindingContextMenu(controller: controller, fix: status.fix, primary: primary, words: words),
         unbind: bindingUnbindControl(controller, destinationId: destinationId, isStreaming: status.isLive, words: words)
     )
-}
-
-/// Formats live `Rates` string from optional input rate (Hz) and latency (ms)
-/// for the isolated `BindingLiveRatesLabel` leaf observer.
-func formatLiveBindingRates(rateHz: Int?, latencyMs: Int?, fallback: String, words: L10n = .app) -> String {
-    let parts = [rateHz.map(words.hertz), latencyMs.map(words.latency)].compactMap(\.self)
-    return parts.isEmpty ? fallback : parts.joined(separator: lineSeparator)
 }
 
 // MARK: - Worst-first status (binding-card.json, D-66 iOS honest)
@@ -168,7 +144,7 @@ private struct BindingStatusResult {
     let mark: StatusMark
     let text: String
     let color: Color
-    let fix: BindingCardFix?
+    let fix: BindingMenuItem?
     let isLive: Bool
 }
 
@@ -192,7 +168,7 @@ private func bindingStatusSummary(
         )
     }
     if let pc, pc.state == .needsPairing {
-        let fix = BindingCardFix(title: words.pair, tint: DishTheme.warning, action: .pair(serverId: pc.id))
+        let fix = BindingMenuItem(title: words.pair, action: .pair(serverId: pc.id))
         return BindingStatusResult(
             mark: .triangle(DishTheme.warning),
             text: words.setupNeedsPairing,
@@ -202,7 +178,7 @@ private func bindingStatusSummary(
         )
     }
     if isStoppedResponding(controller: controller, pc: pc), let destId = nonEmptyDestinationId(controller: controller, pc: pc) {
-        let fix = BindingCardFix(title: words.reconnect, tint: DishTheme.warning, action: .reconnect(connectionId: destId))
+        let fix = BindingMenuItem(title: words.reconnect, action: .reconnect(connectionId: destId))
         return BindingStatusResult(
             mark: .triangle(DishTheme.warning),
             text: words.stoppedResponding,
@@ -290,7 +266,7 @@ private func liveFeatureProblemStatus(
     }
     guard problems > 0 else { return nil }
     if problems >= 2 {
-        let fix = BindingCardFix(title: words.seeAll, tint: DishTheme.warning, action: .openBinding(slotId: controller.id))
+        let fix = BindingMenuItem(title: words.seeAll, action: .openBinding(slotId: controller.id))
         return BindingStatusResult(
             mark: .triangle(DishTheme.warning),
             text: words.problemsCount(problems),
@@ -300,7 +276,7 @@ private func liveFeatureProblemStatus(
         )
     }
     if hasMotionStopped {
-        let fix = BindingCardFix(title: words.seeWhy, tint: DishTheme.warning, action: .openBinding(slotId: controller.id))
+        let fix = BindingMenuItem(title: words.seeWhy, action: .openBinding(slotId: controller.id))
         return BindingStatusResult(
             mark: .triangle(DishTheme.warning),
             text: words.motionStopped,
@@ -332,7 +308,7 @@ private func nonEmptyDestinationId(controller: ControllerFact, pc: ConnectionFac
 }
 
 private func isDestinationFull(controller: ControllerFact, pc: ConnectionFact?) -> Bool {
-    guard let pc, !pc.boundControllerIds.contains(controller.id) else { return false }
+    guard let pc, case .online = pc.state, !pc.boundControllerIds.contains(controller.id) else { return false }
     return pc.boundControllerIds.count + pc.otherSlots >= pc.maxControllers
 }
 
@@ -374,54 +350,46 @@ private func bindingRatesSummary(
     words: L10n
 ) -> String {
     guard isLive else { return words.paused }
-    let rateHz = pads.first { $0.controller.id == controller.id && $0.rates.reportHz > 0 }?.rates.reportHz
+    let rates = pads.first { $0.controller.id == controller.id }?.rates
     let latencyMs: Int? = if let pc, case let .online(ms, _) = pc.state, ms > 0 {
         ms
     } else {
         nil
     }
-    return formatLiveBindingRates(rateHz: rateHz, latencyMs: latencyMs, fallback: words.streaming, words: words)
+    return bindingRates(bindingRateKind(controller), rates, latencyMs: latencyMs, words: words).text
 }
 
-// MARK: - Contextual action bar & 3-group context menu
+// MARK: - Binding menu
 
-private func bindingPrimaryAction(
+private func bindingMenuAction(
     controller: ControllerFact,
     apply: ApplyFact?,
     isFull: Bool,
     isLive: Bool,
     words: L10n
-) -> BindingCardPrimaryAction? {
+) -> BindingMenuItem? {
     guard controller.supported else { return nil }
     if let apply, case .failed = apply.progress {
-        return BindingCardPrimaryAction(
+        return BindingMenuItem(
             title: words.tryAgain,
-            symbol: DishSymbol.rescan,
-            emphasis: .prominent,
             action: .tryAgain(slotId: controller.id, connectionId: apply.connectionId)
         )
     }
     if isFull {
-        return BindingCardPrimaryAction(
+        return BindingMenuItem(
             title: words.bindElsewhere,
-            symbol: DishSymbol.link,
-            emphasis: .prominent,
             action: .openBinding(slotId: controller.id)
         )
     }
     if opensGamepad(controller) {
-        return BindingCardPrimaryAction(
+        return BindingMenuItem(
             title: words.openGamepad,
-            symbol: "gamecontroller.fill",
-            emphasis: .tonal,
             action: .openGamepad
         )
     }
     if isLive, controller.surfaces.contains(.touchpad) {
-        return BindingCardPrimaryAction(
+        return BindingMenuItem(
             title: words.openTouchpad,
-            symbol: playScreenSymbol(.touchpad),
-            emphasis: .tonal,
             action: .openTouchpad(slotId: controller.id)
         )
     }
@@ -430,8 +398,8 @@ private func bindingPrimaryAction(
 
 private func bindingContextMenu(
     controller: ControllerFact,
-    fix: BindingCardFix?,
-    primary: BindingCardPrimaryAction?,
+    fix: BindingMenuItem?,
+    primary: BindingMenuItem?,
     words: L10n
 ) -> RowActionsState<BindingAction> {
     let openAction = BindingAction.openBinding(slotId: controller.id)
@@ -440,10 +408,12 @@ private func bindingContextMenu(
     if let fix, fix.action != openAction {
         middle.append(RowActionItem(action: fix.action, title: fix.title, symbol: fixSymbol(fix.action), destructive: false))
     }
-    if let primary, primary.action != openAction {
-        middle.append(RowActionItem(action: primary.action, title: primary.title, symbol: primary.symbol, destructive: false))
+    if let primary {
+        middle.append(RowActionItem(action: primary.action, title: primary.title, symbol: fixSymbol(primary.action), destructive: false))
     }
-    middle.append(RowActionItem(action: openAction, title: words.editBinding, symbol: DishSymbol.arrange, destructive: false))
+    if primary?.action != openAction {
+        middle.append(RowActionItem(action: openAction, title: words.editBinding, symbol: DishSymbol.arrange, destructive: false))
+    }
     let unbind = RowActionItem(
         action: BindingAction.unbind(slotId: controller.id),
         title: words.unbind,
@@ -457,7 +427,9 @@ private func fixSymbol(_ action: BindingAction) -> String {
     switch action {
     case .pair: RowActionSymbol.pair
     case .reconnect, .tryAgain: RowActionSymbol.connect
-    case .openBinding, .openGamepad, .openTouchpad, .unbind, .unbindIdle: DishSymbol.arrange
+    case .openGamepad: "gamecontroller.fill"
+    case .openTouchpad: playScreenSymbol(.touchpad)
+    case .openBinding, .unbind, .unbindIdle: DishSymbol.arrange
     }
 }
 

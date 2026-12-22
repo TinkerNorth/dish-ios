@@ -1,12 +1,10 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // Copyright (C) 2026 Dish contributors.
 
+import DishCore
 import DishEngine
 import SwiftUI
 
-/// D-88 Place 1 Home state: Pure Bindings ONLY (zero Controllers grid, zero PCs grid).
-/// Carries calm `N-1` readiness pills (PCs ready while idle, unbound physical pads ready)
-/// and the `Bindings` section (`B0` empty card or `BindingCardView` grid).
 struct HomePageState: Equatable {
     let title: String
     let twoColumns: Bool
@@ -14,7 +12,10 @@ struct HomePageState: Equatable {
     let titleDisplayMode: NavigationBarItem.TitleDisplayMode
     let networkBanner: NetworkBannerState?
     let denied: NetworkDeniedState?
-    let readinessPills: [ReadinessPillState]
+    let controllersTitle: String
+    let controllerCards: [ControllerCardState]
+    let connectionsTitle: String
+    let connectionCards: [PcCardState]
     let bindingsTitle: String
     let addBindingTitle: String?
     let bindingCards: [BindingCardState]
@@ -49,7 +50,7 @@ func homeResolvedTwoColumns(measuredWidth: CGFloat, fallback: Bool, pageInset: C
 func homePageState(
     controllers: ControllersFacts,
     connections: ConnectionsFacts,
-    hasLiveSession: Bool = false,
+    forwarding: ForwardingFlags = ForwardingFlags(),
     pads: [PadDiagnostics] = [],
     settingsURL: URL? = nil,
     window: WindowFacts = .phone,
@@ -59,7 +60,7 @@ func homePageState(
         buildHomePageState(
             controllers: controllers,
             connections: connections,
-            hasLiveSession: hasLiveSession,
+            forwarding: forwarding,
             pads: pads,
             settingsURL: settingsURL,
             window: window,
@@ -71,24 +72,21 @@ func homePageState(
 private func buildHomePageState(
     controllers: ControllersFacts,
     connections: ConnectionsFacts,
-    hasLiveSession: Bool,
+    forwarding: ForwardingFlags,
     pads: [PadDiagnostics],
     settingsURL: URL?,
     window: WindowFacts,
     words: L10n
 ) -> HomePageState {
     let bindingCards = controllers.controllers.compactMap {
-        bindingCardState($0, apply: controllers.apply, paired: connections.paired, pads: pads, words: words)
+        bindingCardState($0, apply: controllers.apply, paired: connections.paired, pads: pads, forwarding: forwarding, words: words)
     }
     let localNetworkDenied = connections.localNetwork == .denied
     let needsLocalNetworkPrimer = !connections.localNetworkPrimed && !localNetworkDenied
     let denied = localNetworkDenied ? networkDenied(settingsURL: settingsURL, words: words) : nil
-    let readinessPills = homeReadinessPills(
-        controllers: controllers.controllers,
-        paired: connections.paired,
-        hasLiveSession: hasLiveSession,
-        words: words
-    )
+    let available = homeControllers(controllers, bindings: bindingCards, words: words)
+    let destinations = homeConnections(connections, bindings: bindingCards, words: words)
+    let isEmpty = bindingCards.isEmpty && available.isEmpty && destinations.isEmpty
     let pageInset = window.pageInset
     return HomePageState(
         title: tabTitle(.home, words: words),
@@ -97,53 +95,37 @@ private func buildHomePageState(
         titleDisplayMode: rootTitleDisplayMode(compactHeight: window.isCompactHeight),
         networkBanner: networkBannerState(connections.networkPath, words: words),
         denied: denied,
-        readinessPills: readinessPills,
-        bindingsTitle: words.bindings,
-        addBindingTitle: bindingCards.isEmpty ? nil : words.addABinding,
+        controllersTitle: words.availableControllers,
+        controllerCards: available,
+        connectionsTitle: words.availableConnections,
+        connectionCards: destinations,
+        bindingsTitle: words.activeBindings,
+        addBindingTitle: isEmpty ? nil : words.addABinding,
         bindingCards: bindingCards,
-        emptyBindings: bindingCards.isEmpty ? emptyBindingCardState(words: words) : nil,
+        emptyBindings: isEmpty ? emptyBindingCardState(words: words) : nil,
         canRefresh: !needsLocalNetworkPrimer && !localNetworkDenied
     )
 }
 
-private func homeReadinessPills(
-    controllers: [ControllerFact],
-    paired: [ConnectionFact],
-    hasLiveSession: Bool,
-    words: L10n
-) -> [ReadinessPillState] {
-    var pills: [ReadinessPillState] = []
-    if !hasLiveSession {
-        let readyPCs = paired.filter { isBindable($0.state) }
-        if readyPCs.count == 1, let only = readyPCs.first {
-            pills.append(ReadinessPillState(
-                id: "ready-pcs",
-                symbol: nil,
-                mark: .dot(DishTheme.success),
-                title: words.readyPC(connectionTitle(only)),
-                targetTab: .connections
-            ))
-        } else if readyPCs.count >= 2 {
-            pills.append(ReadinessPillState(
-                id: "ready-pcs",
-                symbol: nil,
-                mark: .dot(DishTheme.success),
-                title: words.pcsReady(readyPCs.count),
-                targetTab: .connections
-            ))
+private func homeControllers(_ facts: ControllersFacts, bindings: [BindingCardState], words: L10n) -> [ControllerCardState] {
+    let bound = Set(bindings.map(\.id))
+    return facts.controllers.filter { $0.link != .onScreen && !bound.contains($0.id) }
+        .sorted { $0.connected && !$1.connected }
+        .map { controllerCardState($0, apply: facts.apply, port: facts.port, words: words) }
+}
+
+private func homeConnections(_ facts: ConnectionsFacts, bindings: [BindingCardState], words: L10n) -> [PcCardState] {
+    let live = Dictionary(grouping: bindings.filter(\.isLiveStreaming), by: \.destinationId)
+    let ranked = facts.paired.compactMap { pc -> (pc: ConnectionFact, rank: Int)? in
+        switch pc.state {
+        case .online:
+            guard pc.boundControllerIds.count + pc.otherSlots < pc.maxControllers else { return nil }
+            let confirmed = live[pc.id]?.count { pc.boundControllerIds.contains($0.id) } ?? 0
+            return (pc, confirmed)
+        case .connecting, .unsteady, .offline, .needsPairing:
+            return (pc, pc.ready ? 0 : -1)
         }
     }
-    let unboundPhysical = controllers.count {
-        $0.link != .onScreen && $0.connected && $0.supported && $0.destination == nil
-    }
-    if unboundPhysical > 0 {
-        pills.append(ReadinessPillState(
-            id: "ready-controllers",
-            symbol: "gamecontroller.fill",
-            mark: nil,
-            title: words.controllersReadyToBind(unboundPhysical),
-            targetTab: .controllers
-        ))
-    }
-    return pills
+    return ranked.sorted { $0.rank > $1.rank }
+        .map { pcCardState($0.pc, now: facts.now, paired: true, words: words) }
 }

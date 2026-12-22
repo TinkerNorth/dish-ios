@@ -18,26 +18,34 @@ struct SessionBar: View {
     @Environment(\.tabViewBottomAccessoryPlacement) private var placement
     @State private var multiExpanded = false
     @State private var controlsSheet = false
+    @State private var collapsed = false
+
+    private var compact: Bool {
+        showsInline || collapsed
+    }
 
     private var showsInline: Bool {
         placement == .inline || isCompactHeight
     }
 
     var body: some View {
-        Group {
-            if showsInline {
-                SessionBarInline(
-                    state: state,
-                    dim: dim,
-                    reconnect: reconnect,
-                    openMouse: openMouse,
-                    dimHint: dimHint,
-                    openControls: showControlsSheet
-                )
+        let controls = SessionQuickControls(state)
+        HStack(spacing: DishSpace.s2) {
+            if compact {
+                compactActions(controls)
             } else {
                 expanded
             }
+            SessionRoundButton(
+                title: compact ? L10n.app.expandSessionControls : L10n.app.collapseSessionControls,
+                symbol: compact ? "chevron.up" : "chevron.down",
+                tint: DishTheme.onSurface,
+                fill: DishTheme.surfaceDim,
+                action: toggleCompact
+            )
+            .accessibilityValue(Text(controls.summary))
         }
+        .padding(.horizontal, DishSpace.s2)
         .sheet(isPresented: $controlsSheet) {
             SessionControlsSheet(
                 state: state,
@@ -55,8 +63,45 @@ struct SessionBar: View {
         }
     }
 
-    private func showControlsSheet() {
-        controlsSheet = true
+    private func toggleCompact() {
+        multiExpanded = false
+        if showsInline {
+            controlsSheet = true
+        } else {
+            collapsed.toggle()
+        }
+    }
+
+    @ViewBuilder
+    private func compactActions(_ controls: SessionQuickControls) -> some View {
+        if let mouse = controls.mouse, let openMouse {
+            SessionRoundButton(
+                title: mouse.title,
+                symbol: DishSymbol.mouse,
+                tint: DishTheme.onPrimaryFill,
+                fill: DishTheme.primaryFill
+            ) { openMouse(mouse.id) }
+        }
+        if let title = controls.reconnectTitle {
+            if let id = controls.reconnectId, let reconnectSession {
+                reconnectButton(title) { reconnectSession(id) }
+            } else if let reconnect {
+                reconnectButton(title, action: reconnect)
+            }
+        }
+        if let title = controls.dimTitle {
+            SessionRoundButton(title: title, symbol: "moon.fill", tint: DishTheme.onSurface, fill: DishTheme.surfaceDim, action: dim)
+        }
+    }
+
+    private func reconnectButton(_ title: String, action: @escaping () -> Void) -> some View {
+        SessionRoundButton(
+            title: title,
+            symbol: DishSymbol.rescan,
+            tint: DishTheme.onPrimary,
+            fill: DishTheme.primary,
+            action: action
+        )
     }
 
     @ViewBuilder private var expanded: some View {
@@ -118,7 +163,7 @@ struct SessionBar: View {
                 }
                 SessionRoundButton(
                     title: multiExpanded ? multi.collapseTitle : multi.expandTitle,
-                    symbol: multiExpanded ? "chevron.up" : "chevron.down",
+                    symbol: multiExpanded ? "xmark" : "list.bullet",
                     tint: DishTheme.onSurface,
                     fill: DishTheme.surfaceDim
                 ) { multiExpanded.toggle() }
@@ -164,163 +209,14 @@ struct SessionBar: View {
 
     private func reconnectCapsule(title: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Label(title, systemImage: DishSymbol.rescan).font(DishFont.headline)
+            ViewThatFits(in: .horizontal) {
+                Label(title, systemImage: DishSymbol.rescan).font(DishFont.headline)
+                Image(systemName: DishSymbol.rescan)
+            }
         }
         .buttonStyle(.borderedProminent)
         .buttonBorderShape(.capsule)
-        .fixedSize()
-    }
-}
-
-/// The interactive inline accessory: tappable status pill (opens full session controls)
-/// paired with `44 pt` quick actions via `ViewThatFits`, never emitting inert plain text
-/// and never drawing a mic chip (D-66, D-82).
-private struct SessionBarInline: View {
-    let state: SessionBarState
-    let dim: () -> Void
-    let reconnect: (() -> Void)?
-    let openMouse: ((String) -> Void)?
-    let dimHint: HintState?
-    let openControls: () -> Void
-
-    var body: some View {
-        switch state {
-        case let .streaming(_, _, shortLine, dimTitle, mouseTitle, connectionId):
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: DishSpace.s2) {
-                    inlineStatusPill(
-                        label: shortLine,
-                        color: DishTheme.onSurface,
-                        dotColor: DishTheme.success,
-                        spinning: false
-                    )
-                    if let mouseTitle, let openMouse {
-                        SessionRoundButton(
-                            title: mouseTitle,
-                            symbol: DishSymbol.mouse,
-                            tint: DishTheme.onPrimaryFill,
-                            fill: DishTheme.primaryFill
-                        ) { openMouse(connectionId) }
-                    }
-                    SessionRoundButton(
-                        title: dimTitle,
-                        symbol: "moon.fill",
-                        tint: DishTheme.onSurface,
-                        fill: DishTheme.surfaceDim,
-                        action: dim
-                    )
-                    .hint(dimHint)
-                }
-                HStack(spacing: DishSpace.s2) {
-                    inlineStatusPill(
-                        label: shortLine,
-                        color: DishTheme.onSurface,
-                        dotColor: DishTheme.success,
-                        spinning: false
-                    )
-                    if let mouseTitle, let openMouse {
-                        SessionRoundButton(
-                            title: mouseTitle,
-                            symbol: DishSymbol.mouse,
-                            tint: DishTheme.onPrimaryFill,
-                            fill: DishTheme.primaryFill
-                        ) { openMouse(connectionId) }
-                    } else {
-                        SessionRoundButton(
-                            title: dimTitle,
-                            symbol: "moon.fill",
-                            tint: DishTheme.onSurface,
-                            fill: DishTheme.surfaceDim,
-                            action: dim
-                        )
-                        .hint(dimHint)
-                    }
-                }
-                inlineStatusPill(
-                    label: shortLine,
-                    color: DishTheme.onSurface,
-                    dotColor: DishTheme.success,
-                    spinning: false
-                )
-            }
-            .padding(.horizontal, DishSpace.s2)
-        case let .problem(_, line, reconnectTitle, _):
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: DishSpace.s2) {
-                    inlineStatusPill(label: line, color: DishTheme.error, dotColor: DishTheme.error, spinning: false)
-                    if let reconnect {
-                        SessionRoundButton(
-                            title: reconnectTitle,
-                            symbol: DishSymbol.rescan,
-                            tint: DishTheme.onPrimary,
-                            fill: DishTheme.primary,
-                            action: reconnect
-                        )
-                    }
-                }
-                inlineStatusPill(label: line, color: DishTheme.error, dotColor: DishTheme.error, spinning: false)
-            }
-            .padding(.horizontal, DishSpace.s2)
-        case let .reconnecting(_, line):
-            inlineStatusPill(label: line, color: DishTheme.muted, dotColor: nil, spinning: true)
-                .padding(.horizontal, DishSpace.s2)
-        case let .multi(multi):
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: DishSpace.s2) {
-                    inlineStatusPill(
-                        label: multi.shortLine,
-                        color: multi.lineColor,
-                        dotColor: multi.hasProblems ? DishTheme.error : DishTheme.success,
-                        spinning: false
-                    )
-                    if let reconnectAll = multi.reconnectAllTitle, let reconnect {
-                        SessionRoundButton(
-                            title: reconnectAll,
-                            symbol: DishSymbol.rescan,
-                            tint: DishTheme.onPrimary,
-                            fill: DishTheme.primary,
-                            action: reconnect
-                        )
-                    } else {
-                        SessionRoundButton(
-                            title: multi.dimTitle,
-                            symbol: "moon.fill",
-                            tint: DishTheme.onSurface,
-                            fill: DishTheme.surfaceDim,
-                            action: dim
-                        )
-                        .hint(dimHint)
-                    }
-                }
-                inlineStatusPill(
-                    label: multi.shortLine,
-                    color: multi.lineColor,
-                    dotColor: multi.hasProblems ? DishTheme.error : DishTheme.success,
-                    spinning: false
-                )
-            }
-            .padding(.horizontal, DishSpace.s2)
-        }
-    }
-
-    private func inlineStatusPill(label: String, color: Color, dotColor: Color?, spinning: Bool) -> some View {
-        Button(action: openControls) {
-            HStack(spacing: DishSpace.s3) {
-                if spinning {
-                    ProgressView().controlSize(.mini)
-                } else if let dotColor {
-                    StatusDot(color: dotColor)
-                }
-                Text(label)
-                    .font(DishFont.monoDetail)
-                    .foregroundStyle(color)
-                    .lineLimit(1)
-            }
-            .padding(.horizontal, DishSpace.s4)
-            .frame(minHeight: DishSize.sessionButton)
-        }
-        .buttonStyle(SessionInlinePillStyle())
-        .accessibilityHint(Text(L10n.app.openSessionControls))
+        .accessibilityLabel(Text(title))
     }
 }
 

@@ -6,9 +6,6 @@ import DishEngine
 import XCTest
 @testable import Dish
 
-/// Verifies `BindingCardMappers` across route-first headers, worst-first status
-/// precedence (D-66 honest on iOS), 3 live facts (`Emulate as`, `Slot`, `Rates`),
-/// contextual action bar + `Edit binding`, and 3-group D-49 context menus.
 final class BindingCardMappersTests: XCTestCase {
 
     private func satellite(
@@ -56,6 +53,10 @@ final class BindingCardMappersTests: XCTestCase {
             destination: destination,
             family: .dualSense,
             emulateAs: emulateAs,
+            features: [
+                ControllerFeatureFact(feature: .motion, enabled: true),
+                ControllerFeatureFact(feature: .rumble, enabled: true)
+            ],
             supported: supported,
             motion: motion,
             surfaces: surfaces
@@ -93,10 +94,11 @@ final class BindingCardMappersTests: XCTestCase {
         let checking = try XCTUnwrap(bindingCardState(controller, apply: pending))
         XCTAssertEqual(checking.mark, .busy)
         let retry = try XCTUnwrap(bindingCardState(controller, apply: rejected))
-        XCTAssertEqual(retry.primaryAction?.action, .tryAgain(slotId: controller.id, connectionId: "den"))
+        XCTAssertEqual(retry.editPage, .editBinding(controllerId: controller.id, preselectedPcId: "den"))
+        XCTAssertEqual(retry.actions.actions.first?.action, .tryAgain(slotId: controller.id, connectionId: "den"))
     }
 
-    func testLiveSatelliteBindingShowsRouteHeaderThreeFactsLoneEditAndThreeGroupMenu() throws {
+    func testLiveSatelliteBindingShowsRouteAndFourFactsWithContextCommands() throws {
         let controller = pad()
         let pc = satellite(bound: ["ds"])
         let reading = PadDiagnostics(controller: controller, rates: PadRates(reportHz: 500, motionHz: 250), reports: 100, wire: nil)
@@ -107,15 +109,16 @@ final class BindingCardMappersTests: XCTestCase {
         XCTAssertEqual(card.battery, "84%")
         XCTAssertEqual(card.mark, .dot(DishTheme.success))
         XCTAssertEqual(card.statusText, "Streaming")
-        XCTAssertNil(card.fix)
         XCTAssertEqual(card.emulateLabel, "Emulate as")
         XCTAssertEqual(card.emulateValue, "DualSense")
         XCTAssertEqual(card.slotLabel, "Slot")
         XCTAssertEqual(card.slotValue, "1 of 16")
+        XCTAssertEqual(card.features.sent.items.map(\.id), ["gamepad", "motion"])
+        XCTAssertEqual(card.features.received.items.map(\.id), ["rumble"])
+        XCTAssertTrue(card.features.sent.spoken.contains("Den PC"))
         XCTAssertEqual(card.ratesLabel, "Rates")
-        XCTAssertEqual(card.ratesValue, "500 Hz · 4 ms")
+        XCTAssertEqual(card.ratesValue, "500 Hz · 250 Hz · 4 ms")
         XCTAssertTrue(card.isLiveStreaming)
-        XCTAssertNil(card.primaryAction, "standard live physical pad shows lone tonal Edit binding")
         XCTAssertEqual(card.editTitle, "Edit binding")
         XCTAssertEqual(card.editPage, .editBinding(controllerId: "ds", preselectedPcId: nil))
         XCTAssertEqual(card.actions.open.map(\.title), ["Open"])
@@ -124,7 +127,7 @@ final class BindingCardMappersTests: XCTestCase {
         XCTAssertTrue(card.unbind.isStreaming)
     }
 
-    func testOnScreenAndLentTouchpadOfferTonalContextualPrimaryActionsBesideEditBinding() throws {
+    func testPlayActionsRemainInTheMenuAndTheFaceOpensTheEditor() throws {
         let pc = satellite(bound: [onScreenSlotId, "xbox"])
         let onScreen = pad(
             id: onScreenSlotId,
@@ -135,9 +138,8 @@ final class BindingCardMappersTests: XCTestCase {
         )
         let onScreenCard = try XCTUnwrap(bindingCardState(onScreen, paired: [pc]))
         XCTAssertEqual(onScreenCard.name, "On-screen controller")
-        XCTAssertEqual(onScreenCard.primaryAction?.title, "Open gamepad")
-        XCTAssertEqual(onScreenCard.primaryAction?.emphasis, .tonal)
-        XCTAssertEqual(onScreenCard.primaryAction?.action, .openGamepad)
+        XCTAssertEqual(onScreenCard.actions.actions.first?.title, "Open gamepad")
+        XCTAssertEqual(onScreenCard.actions.actions.first?.action, .openGamepad)
 
         let lent = pad(
             id: "xbox",
@@ -147,9 +149,8 @@ final class BindingCardMappersTests: XCTestCase {
             surfaces: [.touchpad]
         )
         let lentCard = try XCTUnwrap(bindingCardState(lent, paired: [pc]))
-        XCTAssertEqual(lentCard.primaryAction?.title, "Open touchpad")
-        XCTAssertEqual(lentCard.primaryAction?.emphasis, .tonal)
-        XCTAssertEqual(lentCard.primaryAction?.action, .openTouchpad(slotId: "xbox"))
+        XCTAssertEqual(lentCard.actions.actions.first?.title, "Open touchpad")
+        XCTAssertEqual(lentCard.actions.actions.first?.action, .openTouchpad(slotId: "xbox"))
     }
 
     func testWorstFirstStatusesCoverErrorsPairingReconnectAndFullSlot() throws {
@@ -164,16 +165,15 @@ final class BindingCardMappersTests: XCTestCase {
         ))
         XCTAssertEqual(failedApply.mark, .cross(DishTheme.error))
         XCTAssertEqual(failedApply.statusText, "Couldn’t apply")
-        XCTAssertEqual(failedApply.primaryAction?.title, "Try again")
-        XCTAssertEqual(failedApply.primaryAction?.emphasis, .prominent)
-        XCTAssertEqual(failedApply.primaryAction?.action, .tryAgain(slotId: "ds", connectionId: "den"))
+        XCTAssertEqual(failedApply.actions.actions.first?.title, "Try again")
+        XCTAssertEqual(failedApply.actions.actions.first?.action, .tryAgain(slotId: "ds", connectionId: "den"))
 
         let needsPairPc = satellite(state: .needsPairing, bound: [])
         let needsPair = try XCTUnwrap(bindingCardState(pad(), paired: [needsPairPc]))
         XCTAssertEqual(needsPair.mark, .triangle(DishTheme.warning))
         XCTAssertEqual(needsPair.statusText, "Needs pairing")
-        XCTAssertEqual(needsPair.fix?.title, "Pair")
-        XCTAssertEqual(needsPair.fix?.action, .pair(serverId: "den"))
+        XCTAssertEqual(needsPair.actions.actions.first?.title, "Pair")
+        XCTAssertEqual(needsPair.actions.actions.first?.action, .pair(serverId: "den"))
 
         let unsteadyPc = satellite(state: .unsteady(latencyMs: 50, controllers: 1), bound: ["ds"])
         let stopped = try XCTUnwrap(bindingCardState(
@@ -182,30 +182,27 @@ final class BindingCardMappersTests: XCTestCase {
         ))
         XCTAssertEqual(stopped.mark, .triangle(DishTheme.warning))
         XCTAssertEqual(stopped.statusText, "Stopped responding")
-        XCTAssertEqual(stopped.fix?.title, "Reconnect")
-        XCTAssertEqual(stopped.fix?.action, .reconnect(connectionId: "den"))
+        XCTAssertEqual(stopped.actions.actions.first?.title, "Reconnect")
+        XCTAssertEqual(stopped.actions.actions.first?.action, .reconnect(connectionId: "den"))
 
         let fullPc = satellite(bound: ["p1", "p2"], maxControllers: 4, otherSlots: 2)
         let full = try XCTUnwrap(bindingCardState(pad(id: "ds"), paired: [fullPc]))
         XCTAssertEqual(full.mark, .triangle(DishTheme.warning))
         XCTAssertEqual(full.statusText, "No free slot")
         XCTAssertEqual(full.slotValue, "PC full · 4 of 4")
-        XCTAssertEqual(full.primaryAction?.title, "Bind elsewhere")
-        XCTAssertEqual(full.primaryAction?.emphasis, .prominent)
+        XCTAssertEqual(full.actions.actions.first?.title, "Bind elsewhere")
     }
 
     func testWorstFirstStatusesCoverFeatureProblemsCheckingAndWaiting() throws {
         let motionBroken = MotionFact(carries: true, status: MotionBackendStatus(sinkSupportedForType: true, backendOk: false))
         let oneProblem = try XCTUnwrap(bindingCardState(pad(motion: motionBroken), paired: [satellite()]))
         XCTAssertEqual(oneProblem.statusText, "Motion stopped")
-        XCTAssertEqual(oneProblem.fix?.title, "See why")
 
         let twoProblems = try XCTUnwrap(bindingCardState(
             pad(motion: motionBroken),
             paired: [satellite(mouseDenyReason: ProtocolConstants.hostDenyDisabledByHost)]
         ))
         XCTAssertEqual(twoProblems.statusText, "2 problems")
-        XCTAssertEqual(twoProblems.fix?.title, "See all")
 
         let checking = try XCTUnwrap(bindingCardState(
             pad(destination: DestinationFact(id: "den", name: "Den PC", health: .connecting)),
@@ -219,6 +216,9 @@ final class BindingCardMappersTests: XCTestCase {
         XCTAssertEqual(offlinePad.statusText, "Waiting for controller")
         XCTAssertEqual(offlinePad.slotValue, "Waiting")
         XCTAssertEqual(offlinePad.ratesValue, "Paused")
+        XCTAssertTrue(offlinePad.features.sent.items.isEmpty)
+        XCTAssertTrue(offlinePad.features.received.items.isEmpty)
+        XCTAssertEqual(offlinePad.detailColor, DishTheme.muted)
 
         let waitingPc = try XCTUnwrap(bindingCardState(
             pad(destination: DestinationFact(id: "den", name: "Den PC", health: .lost)),
@@ -234,9 +234,23 @@ final class BindingCardMappersTests: XCTestCase {
         XCTAssertEqual(empty.body, "Connect a controller to a PC to start playing.")
         XCTAssertEqual(empty.addTitle, "Add a binding")
 
-        XCTAssertEqual(formatLiveBindingRates(rateHz: 500, latencyMs: 4, fallback: "Streaming"), "500 Hz · 4 ms")
-        XCTAssertEqual(formatLiveBindingRates(rateHz: nil, latencyMs: 4, fallback: "Streaming"), "4 ms")
-        XCTAssertEqual(formatLiveBindingRates(rateHz: nil, latencyMs: nil, fallback: "Streaming"), "Streaming")
+        let rates = PadRates(reportHz: 500, motionHz: 120, touchHz: 60)
+        XCTAssertEqual(bindingRates(.onScreen, rates, latencyMs: 4).text, "120 Hz · 60 Hz · 4 ms")
+        XCTAssertEqual(bindingRates(.input, rates, latencyMs: nil).text, "500 Hz")
+        XCTAssertEqual(bindingRates(.physicalMotion, nil, latencyMs: 4).text, "4 ms")
+        XCTAssertEqual(bindingRates(.input, nil, latencyMs: nil).text, "–")
+    }
+
+    func testOnlyActiveFeaturesShowAndMouseBelongsToThePC() throws {
+        let pc = satellite(bound: [onScreenSlotId])
+        let screen = pad(id: onScreenSlotId, link: .onScreen)
+        let off = ForwardingFlags(motion: false, rumble: false)
+        let card = try XCTUnwrap(bindingCardState(screen, paired: [pc], forwarding: off))
+        XCTAssertEqual(card.features.sent.items.map(\.id), ["gamepad", "touchpad"])
+        XCTAssertTrue(card.features.received.items.isEmpty)
+        let stopped = MotionFact(carries: true, status: MotionBackendStatus(sinkSupportedForType: true, backendOk: false))
+        let broken = try XCTUnwrap(bindingCardState(pad(motion: stopped, surfaces: [.mouse]), paired: [satellite()]))
+        XCTAssertEqual(broken.features.sent.items.map(\.id), ["gamepad"])
     }
 
     func testMoonlightBindingCardFormatsAutoAndExplicitHostControllerTypes() throws {

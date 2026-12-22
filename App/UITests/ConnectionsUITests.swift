@@ -158,13 +158,11 @@ final class ConnectionsUITests: XCTestCase {
         XCTAssertTrue(allowed.waitForExistence(timeout: ShellUI.patience), "Scan ran a scan")
     }
 
-    /// Empty D-88 Home shows pure Bindings only (no PCs primer or Manage connections),
-    /// while Connections keeps its Local Network primer, Custom connection, and single Get Satellite link.
-    func testHomeShowsPureBindingsEmptyStateAndConnectionsKeepsEmptyReachability() {
+    func testEmptyHomeOffersSetupAndConnectionsKeepsEmptyReachability() {
         let app = ShellUI.launch(welcomeCompleted: true, localNetworkPrimed: false)
         XCTAssertTrue(ShellUI.element("No active bindings", in: app).waitForExistence(timeout: ShellUI.patience))
         XCTAssertTrue(app.buttons["Add a binding"].firstMatch.exists)
-        XCTAssertFalse(ShellUI.element("Let Dish find your PC", in: app).exists, "D-88 Home shows pure Bindings only")
+        XCTAssertFalse(ShellUI.element("Let Dish find your PC", in: app).exists, "The discovery primer belongs to Connections")
         XCTAssertFalse(app.buttons["Manage connections"].firstMatch.exists, "empty Home hides Manage connections")
 
         let connectionsTab = ShellUI.tab("Connections", in: app)

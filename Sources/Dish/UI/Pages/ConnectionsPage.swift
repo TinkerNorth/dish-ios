@@ -72,22 +72,7 @@ struct ConnectionsPage: View {
     }
 
     private func act(_ action: ConnectionRowAction) {
-        switch action {
-        case let .open(id): open(.pcDetail(id: id))
-        case let .pair(serverId): navigation.send(.openSheet(.pair(serverId: serverId)))
-        case let .connect(id): model.connect(id)
-        case let .reconnect(id): model.reconnect(id)
-        case let .cancel(id): model.disconnect(id)
-        case let .disconnect(id): model.disconnect(id)
-        case let .forget(id): model.forget(id)
-        case let .openMouse(id):
-            model.openMouse(for: id)
-            navigation.send(.openPlay(.mouse))
-        case .updateDish:
-            if let url = DishLinks.website {
-                openURL(url)
-            }
-        }
+        ConnectionActionRouter(model: model, navigation: navigation, open: open, openURL: openURL).perform(action)
     }
 
     private func addByAddress() {
