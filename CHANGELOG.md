@@ -28,11 +28,30 @@ lockstep across the repos share a version number.
 
 ### Changed
 
+- **Home shows your bindings.** See which controller sends to which PC,
+  open the gamepad or touchpad for a live binding, or choose Add a binding
+  for guided setup. Edit binding keeps your destination and emulation
+  choices together until you tap Bind or Apply.
+- **Controllers holds each controller's settings.** Change its light bar or
+  tune its dead zones there. Select the on-screen controller to choose a
+  skin or arrange its controls. Settings still holds device-wide options.
+- **Connections shows what each PC carries.** Open a PC to check its live
+  connection, edit its address or start a binding with that PC selected.
+
 - **The README says how to get 1.1.0.** The release is an unsigned IPA on
   GitHub. Download now says that an iPhone installs it only after you sign
   it, that Dish is not on the App Store or TestFlight yet, and that building
   it yourself still works; Trust and privacy says how to check the download.
   The README said there was no file to download.
+
+### Fixed
+
+- A PC with no active controllers can close its virtual controller bus
+  while it waits. Diagnostics now shows that state as idle. A missing
+  driver or a closed bus while controllers are active still shows as
+  unavailable.
+- Editing a PC's address closes the old session first and clears messages
+  left by earlier connection attempts.
 
 ## [1.1.0] - 2026-12-01
 

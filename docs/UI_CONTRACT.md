@@ -41,7 +41,7 @@ environment value and send it events; a view holds no `NavigationPath` or
 | `closeSheet` | Lower the sheet: Cancel, the X, a swipe down. A pair sheet's pairing is cancelled with it (effect `cancelPairing(serverId:)`). |
 | `pairingChanged(serverId:)` | The model's pairing card opened on a satellite (a Pair, or a PC that asked for a PIN as it was connected to): the pair sheet shows it, in place of an address sheet. The card closed, paired or cancelled in the model: the pair sheet lowers with nothing left to cancel. |
 | `openSetup(SetupEntry)` | Raise the setup cover over whatever covered the tabs and start the walk (effect `startSetup(entry)`). |
-| `setupEnded(SetupEnding)` | Lower the setup cover, select Controllers and complete the welcome (effects `endSetup`, `markWelcomeComplete`). Both endings, `bound` and `skipped`, do the same. Ignored while no setup cover is up. |
+| `setupEnded(SetupEnding)` | Lower the setup cover, select Home and complete the welcome (effects `endSetup`, `markWelcomeComplete`). Both endings, `bound` and `skipped`, do the same. Ignored while no setup cover is up. |
 | `dim` | Lay the dim over whatever is on screen (`NavigationState.dimmed`): the tabs, a sheet, the setup walk or a play screen, none of which moves under it. Ignored while dimmed already. The accessory's Dim sends it, and the shell when the low-power countdown ends (`ShellFacts.lowPower.due`); `dimAllowed(_:)` says when the countdown may run: whenever the dim is not up. |
 | `wake` | Lift the dim. Ignored unless it is up. The scene's `TouchWatcher` sends it on any touch while dimmed, so a touch anywhere wakes. |
 | `coverDismissed` | The system lowered the cover (a swipe down, a scene change). Setup ends as a skip, play as a close. |
@@ -59,17 +59,17 @@ the dim risen. An event the machine refused teaches nothing.
 or the setup cover falling takes the sheet with it. On a first run
 (`onboarding_welcome_completed` unset, read through `OnboardingPreferenceStore`
 when the store is built) the store starts with the setup cover up and the walk
-started, so the tabs never flash; a later launch starts on Controllers with no
+started, so the tabs never flash; a later launch starts on Home with no
 cover.
 
 The four tabs, in tab-bar order: **Home** (`house`), **Controllers**
 (`gamecontroller`), **Connections** (the antenna stand-in for the Satellite
 glyph) and **Settings** (`gearshape`). The pushed pages are **Name on your PC**
-(`Page.deviceName`, pushed from Settings), a unified **controller's page**
-(`Page.controller(id:)`, pushed from a Controller card or Bind action, unifying
-controller details, binding draft, and switches per D-82), a **PC's
-page** (`Page.pcDetail(id:)`, pushed from a paired PC card), **Moonlight
-hosts** (`Page.moonlightHosts`, from Connections), **Help & FAQ** (`Page.help`,
+(`Page.deviceName`, pushed from Settings), a **controller's page**
+(`Page.controller(id:)`, from its card or Controller settings in the editor),
+**Edit binding** (`Page.editBinding(controllerId:preselectedPcId:)`, from a
+binding, controller or PC), a **PC's page** (`Page.pcDetail(id:)`, from a
+paired Satellite or Moonlight PC), **Help & FAQ** (`Page.help`,
 from Settings › Setup & help), **Open source licenses** (`Page.licenses`, from
 Settings › About and Support Dish), **Support Dish** (`Page.support`, LAST in
 Settings › About and Support Dish), **Diagnostics** (`Page.diagnostics`, from
@@ -129,7 +129,7 @@ What adapts with them (D-80 Laws 1 to 5):
   `widthClass >= .medium`), and `DimCover` switches to a compact side-by-side
   clock + card arrangement (`maxWidth: 440 pt`).
 - **Reading widths and keyboard-safe sheets:** single-column reading and form
-  screens (Controller detail and binding, PC detail, Settings, Diagnostics,
+  screens (Controller detail, Edit binding, PC detail, Settings, Diagnostics,
   Help, Report, Licenses, Support, Bench, Dead zones, Device name, Moonlight
   hosts) cap at `DishSize.contentMaxReading` (`680 pt`) centered on iPad;
   Setup caps at `DishSize.setupColumn` (`600 pt`); modal sheets cap at
@@ -161,13 +161,12 @@ is the live satellite carrying the most pads (`AppModel+Session.swift`).
 
 - **Expanded**, with the tab bar at full height: the PC's name over
   "Streaming · 3 pads · 4 ms" and a Dim button (moon); the on-screen
-  gamepad opens from its own row and page, not from here. A
+  gamepad opens from its binding card or editor. A
   `stoppedResponding` session, one whose heartbeat acks
   falter, draws "Stopped responding" in the error colour with a Reconnect
   button, the Connections tab wears its badge (`connectionsBadge`: that
   PC, plus every paired PC whose key was revoked or whose last attempt
-  failed), and the controller rows bound to that PC say "Connection lost"
-  and offer Reconnect (D4; the engine's `linkHealth` reads a faltering link
+  failed), and the affected bindings on Home offer Reconnect (D4; the engine's `linkHealth` reads a faltering link
   as lost). A `reconnecting` session, the PC the person reached for while
   it carries pads and no session is up, draws "Connecting…" under the PC's
   name with a spinner and no button, and goes as the session comes up or
@@ -220,14 +219,12 @@ the `Cover` case and `NavigationCoverageTests` requires a
   button and tilts the stick (`clickStickEvents`), and its lift lets go of
   both. The way out of every screen is the back button beside
   the PC pill (`PlayBackButton`, C3), which closes the screen and keeps the
-  on-screen controller's binding; the gamepad's switches live on the
-  controller's page, and the on-screen controller's other screens open
-  from its row and its page (Open mouse once the host grants it; its
-  touchpad is on the gamepad, as a DualShock's and a DualSense's are, with
-  a tap for its click). The mouse and the touchpad wear their glyphs
-  beside their names. A screen serves the slot the phone was
-  aimed at before it opened (`aimPlay(at:)`, from a pad's Open touchpad or
-  Open mouse): its touches go through that pad's slot, whose descriptor
+  on-screen controller's binding. The gamepad's switches live on the
+  controller's page. Open mouse belongs to the PC that grants it. The
+  gamepad includes its own touchpad, with a tap for its click. The mouse
+  and the touchpad wear their glyphs beside their names. Open touchpad
+  targets the selected controller through `aimPlay(at:)`. Its touches go
+  through that pad's slot, whose descriptor
   asks for the screen while it is open, and the pill reads "Connection
   lost" when that pad's PC is down (`PlayFacts.target`, `.destination`).
   A play screen left alone dims like every other screen, its pill reading
@@ -333,7 +330,7 @@ body (`AppDependencyManager.shared`, a host singleton read only here).
 
 A page is `Sources/Dish/UI/Pages/<Name>Page.swift`, with its sections as
 further `View` types in the same folder (`ControllerSections.swift`,
-`SettingsSections.swift`). Fluid cards (`ControllerCardView`, `PcCardView`,
+`SettingsSections.swift`). Fluid cards (`BindingCardView`, `ControllerCardView`, `PcCardView`,
 `SlotMeterView`) live in `Sources/Dish/UI/Kit/`. A page that is a tab root
 is a thin view that reads the model's fact slices (`controllersFacts`,
 `connectionsFacts`, `sessionFacts`, ...), builds its state with its mapper
@@ -366,16 +363,17 @@ Today's pages and their mappers:
 
 | Page | View state | Mapper | What it draws |
 |---|---|---|---|
-| `HomePage` | `HomePageState` | `homePageState(controllers:connections:pads:settingsURL:window:words:)` | Dish 1.0 Home tab (D-62, D-63, D-80, D-82): `LazyVStack` and an explicit 2-column grid gated by the Content-Space Grid Law (`availableWidth >= 668 pt`), `ControllerCardView` (`Open gamepad` `.tonal`, Bind opens `ControllerPage`) and `PcCardView` cards without 1 Hz `diagnosticsFacts` ticks, live `NWPathMonitor` banner, Local Network denied blocker, and compact inline title below `480 pt` height. |
-| `ControllersPage` | `ControllersPageState` | `controllersPageState(controllers:apply:paired:pads:port:words:)` | `LazyVStack` of fluid `ControllerCardView` cards (26 pt continuous corners, 0.5 pt hairline, `ViewThatFits` header/status/facts/actions, `.tonal` `Open gamepad`, collapsed action bar on unsupported pads) decoupled from 1 Hz `diagnosticsFacts`, Lightning adapter note when applicable, and Add a controller capsule below. |
+| `HomePage` | `HomePageState` | `homePageState` | Binding cards show the controller, destination, status, emulation, slot and rates. Readiness pills open Controllers or Connections. Add a binding starts setup from the empty card or the Bindings heading. The grid uses two columns at 668 pt of clear width. Rate changes update the live label. |
+| `ControllersPage` | `ControllersPageState` | `controllersPageState` | Hardware cards list the connection, capabilities and binding of each attached, on-screen or remembered controller. Tap a card for its settings. Bind or Open binding opens the editor. |
 | `ConnectionsPage` | `ConnectionsPageState` (`title`, `add`, `ConnectionsContent`: `denied`, `empty`, `list`) | `connectionsPageState(facts:settingsURL:words:)`, over `ConnectionsFacts` | Fluid `PcCardView` cards for PAIRED and FOUND ON PCs (with adaptive `SlotMeterView`, Protocol v5 Open mouse, context menu, and Forget dialog), Moonlight hosts card, pull-to-refresh, Local Network denied blocker, and `+` toolbar Add by address (plus `Scan` when split). |
 | `SettingsPage` | `SettingsPageState` | `settingsPageState(preferences:forwarding:steamBluetooth:controllerDb:appVersion:words:)` | Canonical 9-section Settings tab (D-72) capped at `contentMaxReading` (`680 pt`), Support Dish LAST in Section 9 (About and Support Dish). |
 | `DiagnosticsPage` | `DiagnosticsPageState` | `diagnosticsPageState(facts:appVersion:locale:timeZone:words:)` | DISH, report/question actions, CONNECTIONS (Satellite + Moonlight), CONTROLLERS (with `Test this controller` -> `BenchPage`), optional LOCK STATISTICS, and EVENTS flight recorder, capped at `680 pt`. |
 | `HelpPage` | `HelpPageState` | `helpPageState(port:words:)` | Walk me through setup (`openSetup(.guide)`), then CONCEPTS, BEST PERFORMANCE, TROUBLESHOOTING (one question more on a Lightning iPhone: the wired pad that never shows up) and ABOUT DISH as `DisclosureGroup`s, then LINKS. |
 | `SupportPage` | `SupportPageState` (`SupportShelfState`: `loading`, `tips`, `unavailable`; `SupportNoticeState`: `none`, `thanks`, `note`) | `supportPageState(support:words:)` | The heart, the pitch, the three tips with StoreKit's own prices (`model.tip`), the outcome, and Restore purchases (`model.restoreTips`); `onAppear` sends `pageAppeared(.support)`, which loads the shelf. |
 | `LicensesPage` | `LicensesPageState` (`LicensesContent`: `missing` or `notice`) | `licensesPageState(notice:appVersion:words:)` | The bundled `THIRD_PARTY.md`, handed down by the scene as `\.thirdPartyNotice`, then the LGPL notice and "Dish 0.1.0 · TinkerNorth · LGPL-3.0". |
-| `ControllerPage` | `ControllerPageState` (`ControllerContent`: `pad` or `gone`) | `controllerPageState(controllers:paired:apply:pads:port:forwarding:strings:moonlight:id:draftDestinationId:draftEmulateAs:draftHostEmulateType:hasDraftOverride:userEditedDraft:rememberedEmulations:now:words:)` | Unified single-page Controller & Binding screen (C1, D-5, D-70, D-71, D-82, N-14): top status card + inline Rename, failure banner with Try again, SENDS TO interactive destination checkmark rows (live `StatusDot`, slot meter summary, latency, smart pre-selection when unbound on a single ready PC, inline Moonlight app picker / pairing controls, and inline `+ Add a PC`), EMULATE AS checkmark cards (tagging remembered `"Last used on <PC>"` or Moonlight host modes), non-interactive 12-feature `What reaches your game` chips, THIS CONTROLLER immediate hardware switches (`Functions`, motion warning, audio note) + tuning rows (`Dead zones`, `Controller tests`), leaf-isolated 1 Hz TELEMETRY (`ControllerLiveTelemetryObserver`), controller database record, and footer `Discard` / `Apply` (`Bind`) controls driving `ApplyOverlay`. `N-14` dirty edits guard Back navigation, active-tab reselection taps, and iPad split-view controller switching via `NavigationStore` (`pendingNavigation`) and `DirtyLeaveGuardModifier`; `Unbind` remains at the foot (streaming confirmation dialog vs idle Undo toast). |
-| `PcDetailPage` | `PcDetailPageState` (`PcDetailContent`: `pc` or `gone`) | `pcDetailPageState(connections:controllers:id:words:)` | D2, a paired PC: the status card ("Online · 4 ms", "Stopped responding", "Connecting…" with the spinner for its mark, when it was seen, "Needs pairing", or why the person's last attempt failed, in the error colour, over "Satellite 2.1.11 · Protocol 3 · 192.168.1.24", with what is known), CARRYING · 2 OF 4 with each bound controller on its slot (or "Nothing bound yet"), WHAT CARRIES each way from the satellite's capabilities (motion while its backend is up, the return path while its feedback is; left out until probed), then Re-pair (the pair sheet), Disconnect while the session is up, Reconnect while it stopped responding, Cancel while the PC is being reached for, Connect while it rests (none of them while its key was revoked), and Forget This PC, a destructive `confirmationDialog` titled "Forget This PC" that names how many controllers stop streaming, pops the page and calls `forget`. A PC forgotten while its page was open shows "This PC is no longer remembered." under the generic title "PC". |
+| `ControllerPage` | `ControllerPageState` | `controllerPageState` | Hardware preferences take effect immediately. The page offers supported features including the light bar, capabilities, tuning and tests. The on-screen controller has its skin and Arrange controls here. A remembered offline controller can be forgotten. |
+| `EditBindingPage` | `EditBindingPageState` | `editBindingPageState` | Destination and Emulate as form one draft. What reaches your game shows the effect of the choices. Bind or Apply sends the draft. Cancel or Discard leaves it unapplied. The N-14 guard protects a changed draft when a navigation event would remove it. Controller settings opens the hardware page above the draft. A live binding can open its gamepad or touchpad. |
+| `PcDetailPage` | `PcDetailPageState` | `pcDetailPageState` | Shows PC identity, capabilities, slot use and connection actions. Live telemetry updates in a separate view. Copy address and Edit address act on this PC. A bound controller opens its editor. Bind a controller offers eligible controllers when capacity and pairing allow, with the PC selected. Open mouse acts on a session that permits it. Forget asks first. |
 | `BenchPage` | `BenchPageState` (`BenchContent`: `pad` or `gone`) | `benchPageState(id:facts:words:)`, over `BenchFacts` | Controller tests, the support contract's bench, titled for the tests and subtitled with the pad's name: the intro, then a section for each item the pad's path carries (`benchReach`, `benchTests`) and none for an item it cannot, each a `RowButton` per test under its eyebrow with what the tests do beneath: RUMBLE (Weak motor, Strong motor, Both motors; the on-screen controller's one Short buzz on the phone), TRIGGER RUMBLE (each trigger's motor and both), LIGHT BAR (the cycle), PLAYER LEDS (the cycle), ADAPTIVE TRIGGERS (Trigger resistance) and STICK TESTS (the drift and range tests with the countdown, then the result, as a line in mono); "Nothing on this controller’s path can be tested from here." for a path that carries none. A tap calls `runBenchTest`; while the pad runs a test every row waits (`enabled`) and the running one spins. DID IT WORK? asks after a test ends ("Weak motor: did it work?") with It worked and It didn’t work (`answerBenchTest`), and lists the answers, newest first, with the hint before any. A pad that left shows "This controller isn’t connected to your iPhone." |
 | `DeviceNamePage` | `DeviceNamePageState` | `deviceNamePageState(preferences:words:)` | A text field whose draft is the page's own `@State`, committed with `setDeviceName`. |
 | `DeadZonesPage` | `DeadZonesPageState` (`DeadZonesContent`: `pad` or `gone`) | `deadZonesPageState(id:controllers:zones:words:)` | A controller's Dead zones: the stick and trigger dead zones as sliders over the desktops' 0 to 30 percent with a readout each, through `setStickDeadzone` and `setTriggerDeadzone` as they move, and Reset to defaults through `resetDeadzones`; the page's subtitle is the pad's name, and a pad that left shows "This controller isn’t connected to your iPhone." |
@@ -386,22 +384,22 @@ Today's pages and their mappers:
 
 ### Card context menus and pull to refresh
 
-A Controllers or a Connections card offers its actions under a long press
+Binding, controller and PC cards offer their actions under a long press
 (`CardContextMenu` with `26 pt` continuous preview corners and `D-49`'s three
 semantic SwiftUI `Section` groups: `Open`, state-available actions shown only
 when applicable and never dimmed, and destructive `Unbind` or `Forget`). Every
 menu is a fact of the card's mapper, `RowActionsState`, drawn by `RowMenu` and
 handed to the page's own `act`, which calls the same intents the controller's
 and the PC's pages do. A card with nothing to offer (`state.isEmpty`, such as
-an unsupported pad `C15`) attaches no context menu. Cards have no `.swipeActions`
+an unsupported pad `C13`) attaches no context menu. Cards have no `.swipeActions`
 and no `Bind to` submenu (`D-85`, `D-87`).
 
 | Card | Group 1 (Open) | Group 2 (State-available) | Group 3 (Destructive) |
 |---|---|---|---|
-| The on-screen controller | Open | Open gamepad (and Open mouse when granted on an online Satellite) | Unbind, while bound |
-| A pad, bound | Open | Lent phone screens (Open touchpad / Open mouse) when available | Unbind |
-| A pad, unbound | Open | | |
-| A pad Dish cannot read (`C15`) | | | |
+| A binding | Open | Edit binding, available play and recovery actions | Unbind |
+| A bound controller, including the on-screen controller | Open | Open binding | Unbind |
+| An unbound controller | Open | Bind while connected | |
+| A pad Dish cannot read (`C13`) | | | |
 | A paired PC, online | Open | Open mouse (when permitted on online Satellite v5), Disconnect | Forget |
 | A paired PC, stopped responding (`.unsteady`) | Open | Reconnect, Disconnect | Forget |
 | A paired PC, connecting | Open | Cancel | Forget |
@@ -414,7 +412,7 @@ confirmation dialog, and while idle it unbinds immediately with an Undo toast.
 Forget asks first in `ForgetDialog` (over `forgetState(bound:)`), and only the
 dialog's Forget calls `forget`. Re-pair and Pair open the pair sheet, Connect,
 Reconnect, Cancel, and Disconnect call the matching connection intents, Open
-opens the controller or PC detail page, and Open gamepad / Open mouse / Open
+opens the editor, controller or PC detail page, and Open gamepad / Open mouse / Open
 touchpad aim and open the play cover.
 
 Pull to refresh on Home and Connections (`RefreshableWhenPrimed`) is gated on
@@ -442,11 +440,9 @@ The machine is `reduceSetup` in `DishCore` ([`ARCHITECTURE.md`](ARCHITECTURE.md)
 | Destination · 2 of 3, Pick your PC | `PickPCStep` | `PickPCStepState` | Satellites (FASTEST), the Moonlight hosts (FAST), Add a PC by address, Get Satellite, and, when Local Network is denied, the refusal with Open Settings. A pick moves on; a satellite that wants a PIN (`SetupPCRow.pairServerId`) also opens the pair sheet over the cover, and Review waits under it. |
 | Binding · 3 of 3 | `ReviewStep` | `ReviewStepState` | The pad and the PC (a PC added by address is named once it is paired, from `ShellFacts.addedByAddress`; until then "A PC by address", still to pair), Emulate as (DualSense, DualShock 4, Xbox Wireless, Switch Pro, DualSense Edge), the Motion switch, the Sends to PC and Gets back columns, and Bind. |
 
-Skip and Bind each end the walk in the model and send `setupEnded`, which
-lands on Controllers. Bind binds the pad the walk names, a pad iOS sees or
-the on-screen gamepad, to the satellite it picked or added by address
-(`AppModel+Setup.swift`, `bindDraft`); the apply then speaks on the
-controller's row on the Controllers tab.
+Skip and Bind both send `setupEnded` and return to Home. Bind sends the
+selected controller and PC to `bindDraft` in `AppModel+Setup.swift`. Home
+shows the resulting binding.
 
 ## Feedback
 
