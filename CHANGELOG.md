@@ -51,6 +51,8 @@ lockstep across the repos share a version number.
   driver or a closed bus while controllers are active still shows as
   unavailable. Replies from an earlier connection or binding no longer
   change the current controller’s driver status.
+- A controller being applied when the PC renews its session now receives
+  the result of that renewal. Repeating Apply ignores old responses.
 - Editing a PC's address closes the old session first and clears messages
   left by earlier connection attempts.
 - Unbinding a controller or forgetting its PC removes the binding from

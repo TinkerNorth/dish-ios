@@ -112,6 +112,8 @@ package final class WifiConnection: Identifiable, FeedbackRouteTarget {
     /// The controller indices whose descriptor changed while live and wait
     /// for the manager's per-slot PUT or DELETE.
     @ObservationIgnored private var pendingIndices: Set<Int> = []
+    @ObservationIgnored private var syncingIndices: [Int: UInt64] = [:]
+    @ObservationIgnored private var slotSyncRevision: UInt64 = 0
     /// A bound slot changed while live; the manager converges over REST.
     @ObservationIgnored var onTopologyChanged: (@MainActor () -> Void)?
     /// The send counter crossed the re-key threshold; fires once per approach.
@@ -184,21 +186,6 @@ package final class WifiConnection: Identifiable, FeedbackRouteTarget {
         }
         convergeIndices(changedIndices(before, table.descriptorsByIndex()))
         return result
-    }
-
-    /// Queue the indices for the manager's per-slot routes; nothing while no
-    /// session, whose next PUT carries the whole set.
-    func convergeIndices(_ indices: Set<Int>) {
-        guard hasLiveSession, !indices.isEmpty else { return }
-        pendingIndices.formUnion(indices)
-        onTopologyChanged?()
-    }
-
-    /// The indices waiting for the manager, handed over once.
-    func takePendingIndices() -> Set<Int> {
-        let taken = pendingIndices
-        pendingIndices = []
-        return taken
     }
 
     // MARK: - Protocol version
@@ -418,6 +405,7 @@ package final class WifiConnection: Identifiable, FeedbackRouteTarget {
         lastAppliedEpoch = -1
         reconcileInFlight = false
         pendingIndices = []
+        syncingIndices = [:]
         slotTable.clearApplied()
         hooks = SessionHooks()
         telemetry.reset()
@@ -432,15 +420,64 @@ package final class WifiConnection: Identifiable, FeedbackRouteTarget {
     }
 }
 
+// MARK: - Controller requests
+
+extension WifiConnection {
+
+    /// Queue the indices for the manager's per-slot routes; nothing while no
+    /// session, whose next PUT carries the whole set.
+    func convergeIndices(_ indices: Set<Int>) {
+        guard hasLiveSession, !indices.isEmpty else { return }
+        for index in indices {
+            syncingIndices[index] = nil
+        }
+        pendingIndices.formUnion(indices)
+        onTopologyChanged?()
+    }
+
+    struct SlotRequest {
+        let index: Int
+        let revision: UInt64
+    }
+
+    /// Reapplying the same pad can send an identical descriptor. Only the
+    /// latest request for its index can complete the current apply.
+    func takeSlotRequests() -> [SlotRequest] {
+        slotSyncRevision &+= 1
+        let requests = pendingIndices.sorted().map { SlotRequest(index: $0, revision: slotSyncRevision) }
+        pendingIndices = []
+        for request in requests {
+            syncingIndices[request.index] = request.revision
+        }
+        return requests
+    }
+
+    func isCurrent(_ request: SlotRequest) -> Bool {
+        syncingIndices[request.index] == request.revision
+    }
+
+    func finishSlotSync(_ request: SlotRequest) {
+        if isCurrent(request) {
+            syncingIndices[request.index] = nil
+        }
+    }
+}
+
 // MARK: - Reconcile state
 
 extension WifiConnection {
 
-    func adoptRenewal(epoch: Int) {
+    /// A new grant replaces the outstanding slot requests. Hand their
+    /// registrations to the grant before dropping replies to the old session.
+    func adoptRenewal(epoch: Int) -> Set<Int> {
+        let registering = pendingIndices.union(syncingIndices.keys)
+        syncingIndices = [:]
+        pendingIndices = []
         sessionRevision &+= 1
         isRegisteringController = false
         reconcileInFlight = false
         lastAppliedEpoch = epoch
+        return registering
     }
 
     func setLastAppliedEpoch(_ epoch: Int) {
@@ -452,6 +489,6 @@ extension WifiConnection {
     }
 
     func setSlotSyncInFlight(_ inFlight: Bool) {
-        isRegisteringController = inFlight
+        isRegisteringController = inFlight || !syncingIndices.isEmpty
     }
 }

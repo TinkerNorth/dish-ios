@@ -21,12 +21,12 @@ extension WifiConnectionManager {
             }
         }
         refreshControllerTypes(conn, id: conn.id)
-        let pending = conn.takePendingIndices()
-        for index in pending.sorted() {
+        for request in conn.takeSlotRequests() {
+            guard conn.isCurrent(request) else { continue }
+            await syncIndex(request, conn: conn, connectionId: connectionId)
             guard conn.sessionRevision == revision else { return }
-            await syncIndex(index, conn: conn, connectionId: connectionId)
+            conn.finishSlotSync(request)
         }
-        guard conn.sessionRevision == revision else { return }
         await healMouseGrant(conn, connectionId: connectionId)
     }
 
@@ -45,15 +45,11 @@ extension WifiConnectionManager {
     }
 
     /// The index's pad, PUT whole; an index no pad holds is DELETEd.
-    private func syncIndex(_ index: Int, conn: WifiConnection, connectionId: String) async {
+    private func syncIndex(_ request: WifiConnection.SlotRequest, conn: WifiConnection, connectionId: String) async {
+        let index = request.index
         guard let slotId = conn.slotId(at: index), let descriptor = conn.descriptor(for: slotId) else {
             return await deleteSlot(index, conn: conn, connectionId: connectionId)
         }
-        await putSlot(descriptor, slotId: slotId, conn: conn, connectionId: connectionId)
-    }
-
-    private func putSlot(_ descriptor: ControllerDescriptor, slotId: String, conn: WifiConnection, connectionId: String) async {
-        let revision = conn.sessionRevision
         let server = conn.server
         let resp = await http.putController(
             ip: server.ip,
@@ -63,7 +59,7 @@ extension WifiConnectionManager {
             hmacProof: proofFor(conn.id),
             descriptor: descriptor
         )
-        guard conn.sessionRevision == revision, conn.hasLiveSession else { return }
+        guard conn.isCurrent(request), conn.hasLiveSession else { return }
         if resp.unauthorized || resp.verdict == .unauthorized {
             handleTerminalAuth(conn.id, loud: false)
             return
@@ -78,7 +74,12 @@ extension WifiConnectionManager {
 
     /// A replacement binding can offer the very same descriptor on the old
     /// index. Match both the owner and the descriptor before using the result.
-    func recordSessionSlots(_ controllers: [ControllerApplyDto], sent: SatelliteSlotTable, on conn: WifiConnection) -> Set<Int> {
+    func recordSessionSlots(
+        _ controllers: [ControllerApplyDto],
+        sent: SatelliteSlotTable,
+        on conn: WifiConnection,
+        registering: Set<Int> = []
+    ) -> Set<Int> {
         let previous = sent.descriptorsByIndex()
         let current = conn.slotTable.descriptorsByIndex()
         var changed = changedIndices(previous, current)
@@ -86,13 +87,12 @@ extension WifiConnectionManager {
             changed.insert(index)
         }
         let confirmed = controllers.filter { previous[$0.ctrlIdx] != nil && !changed.contains($0.ctrlIdx) }
-        // Only the initial grant completes registration. A renewal rotates the
-        // existing session without replaying registration callbacks.
-        if conn.state == .linking {
-            for descriptor in sent.descriptors where !changed.contains(descriptor.ctrlIdx) {
-                let applied = confirmed.first { $0.ctrlIdx == descriptor.ctrlIdx }
-                recordSlotOutcome(applied, index: descriptor.ctrlIdx, conn: conn)
-            }
+        // A renewal completes pending registrations exactly once. Other
+        // bindings contribute driver facts without replaying their callbacks.
+        for descriptor in sent.descriptors where !changed.contains(descriptor.ctrlIdx) {
+            guard conn.state == .linking || registering.contains(descriptor.ctrlIdx) else { continue }
+            let applied = confirmed.first { $0.ctrlIdx == descriptor.ctrlIdx }
+            recordSlotOutcome(applied, index: descriptor.ctrlIdx, conn: conn)
         }
         recordSessionBackend(confirmed, on: conn)
         return changed

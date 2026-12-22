@@ -448,8 +448,8 @@ extension WifiConnectionManager {
         conn.mouseControlDenyReason = resp.mouseControl.granted ? nil : resp.mouseControl.reason
         conn.setMaxControllers(resp.maxControllers)
         conn.adoptProtocol(negotiated)
-        conn.adoptRenewal(epoch: resp.epoch)
-        let changed = recordSessionSlots(resp.controllers, sent: sent, on: conn)
+        let registering = conn.adoptRenewal(epoch: resp.epoch)
+        let changed = recordSessionSlots(resp.controllers, sent: sent, on: conn, registering: registering)
         conn.convergeIndices(changed)
     }
 }
