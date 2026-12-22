@@ -159,7 +159,9 @@ show the live features as monochrome icons. A dash means the direction is
 empty. An ellipsis replaces whole icons, and VoiceOver and Edit binding
 give the full lists with their destination. Rates keep latency and include
 input and motion for physical controllers or motion and touch on screen,
-where supported. Dynamic Type can reflow the values.
+where supported. Each Hz reading has its source glyph and spoken label.
+Direction captions sit above the full-width icon rows. When the readings
+outgrow the available width, the card stacks them with their source glyphs.
 
 A paused route mutes the saved details and replaces rates with Paused.
 The card body and Edit binding open the same editor. Context commands

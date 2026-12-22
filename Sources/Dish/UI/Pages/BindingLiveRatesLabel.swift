@@ -16,10 +16,39 @@ struct BindingLiveRatesLabel: View {
 
     var body: some View {
         let reading = bindingRates(kind, model.livePadRates(for: slotId), latencyMs: model.liveLatencyMs(for: connectionId))
-        Text(reading.text)
-            .font(DishFont.monoDetail)
-            .monospacedDigit()
-            .foregroundStyle(DishTheme.onSurface)
-            .accessibilityLabel(Text(reading.spoken))
+        Group {
+            if reading.items.isEmpty {
+                Text(reading.text)
+            } else {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: DishSpace.s5) {
+                        ForEach(reading.items) { item in
+                            measurement(item)
+                        }
+                    }
+                    .fixedSize()
+                    VStack(alignment: .leading, spacing: DishSpace.s2) {
+                        ForEach(reading.items) { item in
+                            measurement(item)
+                        }
+                    }
+                }
+            }
+        }
+        .font(DishFont.monoDetail)
+        .monospacedDigit()
+        .foregroundStyle(DishTheme.onSurface)
+        .fixedSize(horizontal: false, vertical: true)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(reading.spoken))
+    }
+
+    private func measurement(_ item: BindingRateItem) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: DishSpace.s2) {
+            if let symbol = item.symbol {
+                Image(systemName: symbol)
+            }
+            Text(item.value)
+        }
     }
 }

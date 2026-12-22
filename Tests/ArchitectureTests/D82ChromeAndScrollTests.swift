@@ -73,6 +73,9 @@ final class D82ChromeAndScrollTests: XCTestCase {
         XCTAssertFalse(bindingCard.contains("primaryButton"))
         XCTAssertFalse(bindingCard.contains("performFix"))
         XCTAssertTrue(bindingCard.contains("BindingGlyphStrip"))
+        let rates = try RepoFiles.read("Sources/Dish/UI/Pages/BindingLiveRatesLabel.swift")
+        XCTAssertTrue(rates.contains("ViewThatFits(in: .horizontal)"))
+        XCTAssertTrue(rates.contains("VStack(alignment: .leading"))
         XCTAssertTrue(bindingCard.contains("dynamicTypeSize.isAccessibilitySize"))
 
         let machine = try RepoFiles.read("Sources/Dish/Navigation/NavigationMachine.swift")

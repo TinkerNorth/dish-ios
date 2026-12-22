@@ -157,11 +157,10 @@ struct BindingCardView<RatesLabel: View>: View, Equatable {
     }
 
     private func direction(_ row: BindingFeatureRow) -> some View {
-        HStack(spacing: DishSpace.s4) {
+        VStack(alignment: .leading, spacing: DishSpace.s1) {
             Text(row.title)
                 .font(DishFont.caption)
                 .foregroundStyle(DishTheme.muted)
-                .layoutPriority(1)
                 .accessibilityHidden(true)
             BindingGlyphStrip(row: row)
                 .font(DishFont.subheadline)

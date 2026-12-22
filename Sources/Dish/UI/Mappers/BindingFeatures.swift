@@ -78,6 +78,16 @@ private func bindingReturns(
     }
 }
 
+struct BindingRateItem: Identifiable {
+    let title: String
+    let symbol: String?
+    let value: String
+
+    var id: String {
+        title
+    }
+}
+
 enum BindingRateKind: Equatable {
     case input
     case physicalMotion
@@ -98,22 +108,24 @@ func bindingRates(
     _ rates: PadRates?,
     latencyMs: Int?,
     words: L10n = .app
-) -> (text: String, spoken: String) {
-    var parts: [(String, String)] = []
+) -> (text: String, spoken: String, items: [BindingRateItem]) {
+    var parts: [BindingRateItem] = []
     if let rates {
         if kind == .input || kind == .physicalMotion {
-            parts.append((words.inputRate, words.hertz(rates.reportHz)))
+            parts.append(BindingRateItem(title: words.inputRate, symbol: "gamecontroller.fill", value: words.hertz(rates.reportHz)))
         }
         if kind == .onScreen || kind == .physicalMotion {
-            parts.append((words.motionRate, words.hertz(rates.motionHz)))
+            parts.append(BindingRateItem(title: words.motionRate, symbol: functionSymbol(.motion), value: words.hertz(rates.motionHz)))
         }
         if kind == .onScreen || kind == .touch {
-            parts.append((words.touch, words.hertz(rates.touchHz)))
+            parts.append(BindingRateItem(title: words.touch, symbol: functionSymbol(.touchpad), value: words.hertz(rates.touchHz)))
         }
     }
     if let latencyMs {
-        parts.append((words.roundTrip, words.latency(latencyMs)))
+        parts.append(BindingRateItem(title: words.roundTrip, symbol: nil, value: words.latency(latencyMs)))
     }
-    guard !parts.isEmpty else { return ("–", "–") }
-    return (parts.map(\.1).joined(separator: lineSeparator), parts.map { "\($0) \($1)" }.joined(separator: ", "))
+    guard !parts.isEmpty else { return ("–", "–", []) }
+    let text = parts.map(\.value).joined(separator: lineSeparator)
+    let spoken = parts.map { "\($0.title) \($0.value)" }.joined(separator: ", ")
+    return (text, spoken, parts)
 }
