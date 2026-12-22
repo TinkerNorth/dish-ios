@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Dish contributors.
 
 import DishCore
+import Observation
 import XCTest
 @testable import DishEngine
 
@@ -360,6 +361,53 @@ final class AppModelConnectionsTests: XCTestCase {
             return XCTFail("parked on the retry window: \(String(describing: fixture.model.connectionsFacts.paired.first?.state))")
         }
         XCTAssertEqual(fixture.model.sessionFacts.session?.phase, .failed(.dataPathBlocked), "the accessory names it on every tab")
+    }
+}
+
+// MARK: - Driver availability on a live PC
+
+extension AppModelConnectionsTests {
+
+    func testPairedCardChangesOnBackendRefusalAndRecoversWithoutAnotherProbe() async throws {
+        let live = await fixture.connectPaired()
+        XCTAssertTrue(live)
+        let connection = try XCTUnwrap(fixture.network.wifi.get(fixture.serverId))
+        let healthy = try XCTUnwrap(fixture.model.pairedConnectionsWithoutLatency.first)
+        connection.markBackendApplyUnavailable()
+        XCTAssertTrue(fixture.model.pairedConnectionsWithoutLatency.first?.backendUnavailable == true)
+        connection.markBackendApplySucceeded()
+        XCTAssertEqual(fixture.model.pairedConnectionsWithoutLatency.first, healthy)
+    }
+
+    func testPairedCardObservesBusFailureAndRecoveryWithNoSlotChange() async throws {
+        fixture.satellite.ackCountOverride = 1
+        fixture.satellite.ackBackendAvailableOverride = true
+        let live = await fixture.connectPaired()
+        XCTAssertTrue(live)
+        let connection = try XCTUnwrap(fixture.network.wifi.get(fixture.serverId))
+        let occupied = await fixture.waitUntil(timeout: 8) { connection.otherSlots == 1 }
+        XCTAssertTrue(occupied)
+        let changed = AtomicBool(false)
+        withObservationTracking {
+            _ = fixture.model.pairedConnectionsWithoutLatency
+        } onChange: {
+            changed.set(true)
+        }
+        fixture.satellite.ackBackendAvailableOverride = false
+        let closed = await fixture.waitUntil(timeout: 8) { connection.lastHeartbeatAck?.backendAvailable == false }
+        XCTAssertTrue(closed)
+        XCTAssertTrue(changed.get())
+        XCTAssertTrue(fixture.model.pairedConnectionsWithoutLatency.first?.backendUnavailable == true)
+        fixture.satellite.ackBackendAvailableOverride = true
+        let open = await fixture.waitUntil(timeout: 8) { connection.lastHeartbeatAck?.backendAvailable == true }
+        XCTAssertTrue(open)
+        XCTAssertEqual(fixture.model.pairedConnectionsWithoutLatency.first?.backendUnavailable, false)
+        fixture.satellite.ackCountOverride = 0
+        fixture.satellite.ackBackendAvailableOverride = false
+        let idle = await fixture
+            .waitUntil(timeout: 8) { connection.otherSlots == 0 && connection.lastHeartbeatAck?.backendAvailable == false }
+        XCTAssertTrue(idle)
+        XCTAssertEqual(fixture.model.pairedConnectionsWithoutLatency.first?.backendUnavailable, false)
     }
 }
 

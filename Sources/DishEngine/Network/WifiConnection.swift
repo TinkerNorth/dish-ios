@@ -48,9 +48,7 @@ package final class WifiConnection: Identifiable, FeedbackRouteTarget {
     private(set) var isRegisteringController = false
     /// Dedicated narrow 1 Hz RTT holder observed only by leaf latency readouts.
     @ObservationIgnored package let telemetry = ConnectionTelemetry()
-    /// The median heartbeat round trip halved, to 0.1 ms; nil until the first
-    /// paired ack of the session. Reads narrow `telemetry` without coupling to
-    /// structural connection fields.
+    /// Half the median round trip to 0.1 ms, nil until the first paired ack.
     package var latencyOneWayMs: Double? {
         telemetry.latencyOneWayMs
     }
@@ -66,13 +64,9 @@ package final class WifiConnection: Identifiable, FeedbackRouteTarget {
     package private(set) var client: SatelliteClient?
     /// What the last negotiation said about the satellite's version.
     private(set) var protocolCompat: ProtocolCompat = .unknown
-    /// Whether `/api/server/capabilities` reported the virtual-controller
-    /// backend available for this session: `true`, `false`, or `nil` (unprobed
-    /// or legacy satellite). Cleared on teardown.
+    /// This session's capabilities verdict, nil for an unprobed or legacy Satellite.
     private(set) var probedBackendAvailable: Bool?
-    /// Latched `true` while this session saw a `.backendUnavailable` apply
-    /// denial, so a concurrent capabilities probe reporting `available: true`
-    /// cannot clobber it; cleared on a live slot apply or teardown.
+    /// A refusal outranks a concurrent probe until a successful apply or teardown.
     private(set) var backendApplyUnavailable = false
 
     /// Effective capabilities-side backend availability for this session.
@@ -104,7 +98,21 @@ package final class WifiConnection: Identifiable, FeedbackRouteTarget {
     /// Last authenticated close-notify reason, if the session was closed remotely.
     package private(set) var lastCloseReason: CloseReason?
 
-    @ObservationIgnored private(set) var lastHeartbeatAck: HeartbeatAck?
+    /// Publish only a change in bus health to the cards. Keep the raw ack for diagnostics.
+    private(set) var activeBusClosed = false
+    @ObservationIgnored private(set) var lastHeartbeatAck: HeartbeatAck? {
+        didSet {
+            let closed = isSatelliteBackendUnavailable(
+                capabilitiesBackendAvailable: nil,
+                ackBackendAvailable: lastHeartbeatAck?.backendAvailable,
+                ackActiveControllers: lastHeartbeatAck.map { Int($0.activeCount) }
+            )
+            if closed != activeBusClosed {
+                activeBusClosed = closed
+            }
+        }
+    }
+
     /// The epoch of the topology last applied; -1 while no session.
     @ObservationIgnored private(set) var lastAppliedEpoch = -1
     /// Set when the manager's reconcile GET launches, cleared when it lands.
@@ -433,11 +441,6 @@ extension WifiConnection {
         }
         pendingIndices.formUnion(indices)
         onTopologyChanged?()
-    }
-
-    struct SlotRequest {
-        let index: Int
-        let revision: UInt64
     }
 
     /// Reapplying the same pad can send an identical descriptor. Only the

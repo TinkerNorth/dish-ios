@@ -159,6 +159,8 @@ package extension AppModel {
             protocolCompat: row.compat,
             retryingInSeconds: network.wifi.retryRemainingSeconds(for: row.id),
             backendName: probe?.backendRows.first(where: { $0.available == true })?.id,
+            backendUnavailable: row.kind == .satellite && row.live == .connected
+                && (conn?.capabilitiesBackendAvailable == false || conn?.activeBusClosed == true),
             takenOver: takenOver
         )
     }

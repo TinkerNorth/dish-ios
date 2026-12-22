@@ -227,7 +227,7 @@ private func pcSecurity(_ pc: ConnectionFact, words: L10n) -> PcSecurityState? {
 /// responding, that it is being reached for, when it was last seen, or
 /// that it wants a PIN; the pads it carries have their own section.
 private func statusLine(_ pc: ConnectionFact, now: Date, words: L10n) -> String {
-    guard pc.notice == nil else { return connectionLine(pc, now: now, words: words) }
+    guard pc.notice == nil, !pc.backendUnavailable else { return connectionLine(pc, now: now, words: words) }
     switch pc.state {
     case let .online(latencyMs, _): return [words.online, words.latency(latencyMs)].joined(separator: lineSeparator)
     case .unsteady: return words.stoppedResponding

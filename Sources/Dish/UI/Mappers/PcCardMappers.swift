@@ -171,7 +171,7 @@ struct PcStatusSummary {
 /// True when a PC is online with no failure notice so tiny leaf views can
 /// subscribe to its narrow 1 Hz RTT telemetry without invalidating the card.
 func pcShowsLiveLatency(_ connection: ConnectionFact) -> Bool {
-    guard connection.notice == nil else { return false }
+    guard connection.notice == nil, !connection.backendUnavailable else { return false }
     if case .online = connection.state {
         return true
     }
@@ -191,13 +191,12 @@ func pcCardStatus(
     paired: Bool,
     words: L10n = .app
 ) -> PcStatusSummary {
-    if let notice = connection.notice {
-        let text = connectionFailureText(notice, name: connectionTitle(connection), words: words)
+    if connection.notice != nil || connection.backendUnavailable {
         return PcStatusSummary(
-            mark: .dot(DishTheme.error),
-            text: text,
-            color: DishTheme.error,
-            fix: pcNoticeFix(notice, connectionId: connection.id, words: words)
+            mark: connectionMark(connection),
+            text: connectionLine(connection, now: now, words: words),
+            color: connectionLineColor(connection),
+            fix: connection.notice.flatMap { pcNoticeFix($0, connectionId: connection.id, words: words) }
         )
     }
     switch connection.state {

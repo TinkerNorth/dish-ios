@@ -53,6 +53,28 @@ private enum PcFixture {
 /// bound to it, its actions, and Forget This PC asking first.
 final class PcDetailMappersTests: XCTestCase {
 
+    func testDriverFailureReplacesLiveLatencyOnBothTheCardAndThePage() throws {
+        let pc = ConnectionFact(
+            id: "lr",
+            name: "Living Room PC",
+            address: "192.168.1.24",
+            kind: .satellite,
+            state: .online(latencyMs: 4, controllers: 0),
+            backendUnavailable: true
+        )
+        let card = pcCardState(pc, now: FactsFixture.now, paired: true)
+        let detail = try XCTUnwrap(PcFixture.detail(pc))
+        XCTAssertEqual(card.statusText, "Virtual controllers · unavailable")
+        XCTAssertEqual(card.mark, .dot(DishTheme.warning))
+        XCTAssertEqual(card.statusColor, DishTheme.warning)
+        XCTAssertFalse(card.showsLiveLatency)
+        XCTAssertEqual(detail.status.line, card.statusText)
+        XCTAssertEqual(detail.status.mark, card.mark)
+        XCTAssertEqual(detail.status.lineColor, DishTheme.warning)
+        XCTAssertFalse(detail.showsLiveLatency)
+        XCTAssertTrue(pcCardState(PcFixture.pc(bound: []), now: FactsFixture.now, paired: true).showsLiveLatency)
+    }
+
     func testThePageIsTitledByThePCAndAStatusCardNamesItsLinkVersionProtocolAndAddress() throws {
         let page = PcFixture.page(PcFixture.pc())
         XCTAssertEqual(page.title, "Living Room PC")

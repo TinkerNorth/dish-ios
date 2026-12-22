@@ -66,6 +66,8 @@ package struct ConnectionFact: Equatable, Identifiable {
     package let retryingInSeconds: Int?
     /// Active virtual controller backend driver name (`hidmaestro`, `vigem`, `uinput`, `machid`).
     package let backendName: String?
+    /// A missing driver or a closed bus with active controllers on this live Satellite.
+    package let backendUnavailable: Bool
     /// True while a Moonlight host was taken over by another device (P28).
     package let takenOver: Bool
 
@@ -87,6 +89,7 @@ package struct ConnectionFact: Equatable, Identifiable {
         protocolCompat: ProtocolCompat = .unknown,
         retryingInSeconds: Int? = nil,
         backendName: String? = nil,
+        backendUnavailable: Bool = false,
         takenOver: Bool = false
     ) {
         self.id = id
@@ -107,6 +110,7 @@ package struct ConnectionFact: Equatable, Identifiable {
         self.protocolCompat = protocolCompat
         self.retryingInSeconds = retryingInSeconds
         self.backendName = backendName
+        self.backendUnavailable = backendUnavailable
         self.takenOver = takenOver
     }
 
