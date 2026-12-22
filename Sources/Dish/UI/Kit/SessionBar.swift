@@ -81,10 +81,12 @@ struct SessionBar: View {
                 tint: DishTheme.onPrimaryFill,
                 fill: DishTheme.primaryFill
             ) { openMouse(mouse.id) }
+                .accessibilityValue(Text(controls.summary))
         }
         if let title = controls.reconnectTitle {
             if let id = controls.reconnectId, let reconnectSession {
                 reconnectButton(title) { reconnectSession(id) }
+                    .accessibilityValue(Text(controls.summary))
             } else if let reconnect {
                 reconnectButton(title, action: reconnect)
             }
@@ -118,6 +120,7 @@ struct SessionBar: View {
                         tint: DishTheme.onPrimaryFill,
                         fill: DishTheme.primaryFill
                     ) { openMouse(connectionId) }
+                        .accessibilityValue(Text(pcName))
                 }
                 SessionRoundButton(title: dimTitle, symbol: "moon.fill", tint: DishTheme.onSurface, fill: DishTheme.surfaceDim, action: dim)
                     .hint(dimHint)
@@ -180,7 +183,7 @@ struct SessionBar: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: DishSpace.s3) {
                         ForEach(multi.entries) { entry in
-                            multiEntryRow(entry)
+                            SessionEntryRow(entry: entry, openMouse: openMouse, reconnectSession: reconnectSession)
                         }
                     }
                     .padding(.top, DishSpace.s2)
@@ -189,22 +192,6 @@ struct SessionBar: View {
             }
         }
         .padding(.horizontal, DishSpace.s4)
-    }
-
-    private func multiEntryRow(_ entry: SessionBarEntryState) -> some View {
-        HStack(spacing: DishSpace.s4) {
-            StatusMarkView(mark: entry.mark)
-            SessionBarTitles(pcName: entry.pcName, line: entry.line, lineFont: DishFont.monoDetail, lineColor: entry.lineColor)
-            Spacer(minLength: DishSpace.s2)
-            if let mouseTitle = entry.openMouseTitle, let openMouse {
-                Button(mouseTitle) { openMouse(entry.id) }
-                    .buttonStyle(DishFixButtonStyle(tint: DishTheme.primary))
-            }
-            if let reconnectTitle = entry.reconnectTitle, let reconnectSession {
-                Button(reconnectTitle) { reconnectSession(entry.id) }
-                    .buttonStyle(DishFixButtonStyle(tint: DishTheme.error))
-            }
-        }
     }
 
     private func reconnectCapsule(title: String, action: @escaping () -> Void) -> some View {
@@ -217,6 +204,37 @@ struct SessionBar: View {
         .buttonStyle(.borderedProminent)
         .buttonBorderShape(.capsule)
         .accessibilityLabel(Text(title))
+    }
+}
+
+/// Named targets remain available in the expanded accessory and the inline controls sheet.
+struct SessionEntryRow: View {
+    let entry: SessionBarEntryState
+    let openMouse: ((String) -> Void)?
+    let reconnectSession: ((String) -> Void)?
+    var close: (() -> Void)?
+
+    var body: some View {
+        HStack(spacing: DishSpace.s4) {
+            StatusMarkView(mark: entry.mark)
+            SessionBarTitles(pcName: entry.pcName, line: entry.line, lineFont: DishFont.monoDetail, lineColor: entry.lineColor)
+            Spacer(minLength: DishSpace.s2)
+            if let mouseTitle = entry.openMouseTitle, let openMouse {
+                Button(mouseTitle) { perform(openMouse) }
+                    .buttonStyle(DishFixButtonStyle(tint: DishTheme.primary))
+                    .accessibilityValue(Text(entry.pcName))
+            }
+            if let reconnectTitle = entry.reconnectTitle, let reconnectSession {
+                Button(reconnectTitle) { perform(reconnectSession) }
+                    .buttonStyle(DishFixButtonStyle(tint: DishTheme.error))
+                    .accessibilityValue(Text(entry.pcName))
+            }
+        }
+    }
+
+    private func perform(_ action: (String) -> Void) {
+        close?()
+        action(entry.id)
     }
 }
 

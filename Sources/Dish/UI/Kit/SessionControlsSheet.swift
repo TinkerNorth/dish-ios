@@ -121,25 +121,7 @@ struct SessionControlsSheet: View {
         Section {
             SessionBarTitles(pcName: multi.title, line: multi.line, lineFont: DishFont.monoDetail, lineColor: multi.lineColor)
             ForEach(multi.entries) { entry in
-                HStack(spacing: DishSpace.s4) {
-                    StatusMarkView(mark: entry.mark)
-                    SessionBarTitles(pcName: entry.pcName, line: entry.line, lineFont: DishFont.monoDetail, lineColor: entry.lineColor)
-                    Spacer(minLength: DishSpace.s2)
-                    if let mouseTitle = entry.openMouseTitle, let openMouse {
-                        Button(mouseTitle) {
-                            dismiss()
-                            openMouse(entry.id)
-                        }
-                        .buttonStyle(DishFixButtonStyle(tint: DishTheme.primary))
-                    }
-                    if let reconnectTitle = entry.reconnectTitle, let reconnectSession {
-                        Button(reconnectTitle) {
-                            dismiss()
-                            reconnectSession(entry.id)
-                        }
-                        .buttonStyle(DishFixButtonStyle(tint: DishTheme.error))
-                    }
-                }
+                SessionEntryRow(entry: entry, openMouse: openMouse, reconnectSession: reconnectSession, close: { dismiss() })
             }
         }
         .listRowBackground(DishTheme.surface)
