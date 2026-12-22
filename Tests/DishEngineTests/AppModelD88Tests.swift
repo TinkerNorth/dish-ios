@@ -296,3 +296,57 @@ final class AppModelD88Tests: XCTestCase {
         model.network.wifi.disconnect(id: nextId)
     }
 }
+
+extension AppModelD88Tests {
+    func testUnbindingAfterSetupClearsItsCompletedApply() throws {
+        let (model, _, _, _) = try makeModel(pads: [dualSense])
+        let host = MoonlightHost(name: "Den", address: "192.0.2.1")
+        model.network.moonlight.rememberPaired(host, paired: true)
+        model.bind(slotId: dualSense.id, to: host.id)
+        XCTAssertEqual(model.controllersFacts.apply?.progress, .done)
+        model.unbind(slotId: onScreenSlotId)
+        XCTAssertEqual(model.controllersFacts.apply?.progress, .done)
+
+        model.unbind(slotId: dualSense.id)
+        XCTAssertNil(model.controllersFacts.apply)
+        XCTAssertNil(model.network.hub.standingConnectionId(slotId: dualSense.id))
+    }
+
+    func testUnbindingDuringAnApplyEndsItsWatch() throws {
+        let (model, _, _, _) = try makeModel(pads: [dualSense])
+        let pc = DiscoveredServer(name: "Den", ip: "192.0.2.1", machineId: "den")
+        model.network.wifi.pooledConnection(for: pc).markConnecting()
+        model.bind(slotId: dualSense.id, to: pc.id)
+        XCTAssertNotNil(model.applyWatch)
+
+        model.unbind(slotId: dualSense.id)
+        model.slotConfirmed(connectionId: pc.id, slotId: dualSense.id)
+        XCTAssertNil(model.applyWatch)
+        XCTAssertNil(model.applyRollback)
+        XCTAssertNil(model.controllersFacts.apply)
+    }
+
+    func testForgettingASatelliteClearsItsFailedApply() throws {
+        let (model, _, _, _) = try makeModel(pads: [dualSense])
+        let pc = DiscoveredServer(name: "Den", ip: "192.0.2.1", machineId: "den")
+        model.network.wifi.pooledConnection(for: pc).markConnecting()
+        model.bind(slotId: dualSense.id, to: pc.id)
+        model.slotRefused(dualSense.id)
+        XCTAssertEqual(model.controllersFacts.apply?.progress, .failed(.rejected))
+
+        model.forget(pc.id)
+        XCTAssertNil(model.controllersFacts.apply)
+    }
+
+    func testForgettingAMoonlightHostClearsOnlyItsApply() throws {
+        let (model, _, _, _) = try makeModel(pads: [dualSense])
+        let host = MoonlightHost(name: "Den", address: "192.0.2.1")
+        model.network.moonlight.rememberPaired(host, paired: true)
+        model.bind(slotId: dualSense.id, to: host.id)
+        model.forget("other")
+        XCTAssertEqual(model.controllersFacts.apply?.progress, .done)
+
+        model.forgetMoonlightHost(host.id)
+        XCTAssertNil(model.controllersFacts.apply)
+    }
+}

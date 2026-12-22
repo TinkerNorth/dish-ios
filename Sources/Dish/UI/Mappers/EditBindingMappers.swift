@@ -117,10 +117,11 @@ func editBindingPageState(
             rememberedEmulations: rememberedEmulations,
             now: now
         )
+        let draftApply = draft.destinationId.flatMap { bindingApply(apply, slotId: controllerId, destinationId: $0) }
         let inputs = EditBindingInputs(
             controller: controller,
             paired: paired,
-            apply: apply,
+            apply: draftApply,
             port: port,
             forwarding: forwarding,
             moonlight: moonlight,
@@ -231,14 +232,9 @@ private func buildEditDraftMeta(
     words: L10n
 ) -> EditDraftMeta {
     let controller = inputs.controller
-    let forThisPad = inputs.apply?.slotId == controller.id ? inputs.apply : nil
-    let runningApply = if case .running = forThisPad?.progress {
-        true
-    } else {
-        false
-    }
-    let failed: (String, String)? = if let forThisPad, case let .failed(reason) = forThisPad.progress {
-        (forThisPad.connectionId, applyFailureText(reason, words: words))
+    let runningApply = inputs.apply.map { applyInFlight($0.progress) } ?? false
+    let failed: (String, String)? = if let apply = inputs.apply, case let .failed(reason) = apply.progress {
+        (apply.connectionId, applyFailureText(reason, words: words))
     } else {
         nil
     }
@@ -258,7 +254,7 @@ private func buildEditDraftMeta(
     )
     return EditDraftMeta(
         runningApply: runningApply,
-        appliedDone: forThisPad?.progress == .done,
+        appliedDone: inputs.apply?.progress == .done,
         failedMessage: failed?.1,
         failedConnectionId: failed?.0,
         hasChanges: hasChanges,

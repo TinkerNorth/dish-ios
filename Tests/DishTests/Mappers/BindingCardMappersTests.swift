@@ -66,6 +66,36 @@ final class BindingCardMappersTests: XCTestCase {
         XCTAssertNil(bindingCardState(pad(destination: nil)))
     }
 
+    func testCompletingOrCancellingAnApplyDoesNotCreateABinding() {
+        let unbound = pad(destination: nil)
+        let ended: [ApplyProgress] = [.idle, .done, .failed(.cancelled)]
+        for progress in ended {
+            let apply = ApplyFact(slotId: unbound.id, connectionId: "den", progress: progress)
+            XCTAssertNil(bindingCardState(unbound, apply: apply))
+        }
+    }
+
+    func testCancelledChangesKeepTheRestoredRouteLive() throws {
+        let original = pad()
+        let restored = try XCTUnwrap(bindingCardState(original))
+        for pcId in ["den", "office"] {
+            let cancelled = ApplyFact(slotId: original.id, connectionId: pcId, progress: .failed(.cancelled))
+            XCTAssertEqual(bindingCardState(original, apply: cancelled), restored)
+        }
+        let failed = ApplyFact(slotId: original.id, connectionId: "office", progress: .failed(.rejected))
+        XCTAssertEqual(bindingCardState(original, apply: failed), restored)
+    }
+
+    func testPendingAndRefusedBindingsStillHaveACard() throws {
+        let controller = pad(destination: nil)
+        let pending = ApplyFact(slotId: controller.id, connectionId: "den", progress: .running(.binding))
+        let rejected = ApplyFact(slotId: controller.id, connectionId: "den", progress: .failed(.rejected))
+        let checking = try XCTUnwrap(bindingCardState(controller, apply: pending))
+        XCTAssertEqual(checking.mark, .busy)
+        let retry = try XCTUnwrap(bindingCardState(controller, apply: rejected))
+        XCTAssertEqual(retry.primaryAction?.action, .tryAgain(slotId: controller.id, connectionId: "den"))
+    }
+
     func testLiveSatelliteBindingShowsRouteHeaderThreeFactsLoneEditAndThreeGroupMenu() throws {
         let controller = pad()
         let pc = satellite(bound: ["ds"])

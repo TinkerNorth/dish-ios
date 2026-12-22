@@ -278,6 +278,7 @@ package extension AppModel {
         }
         stopReaching(id)
         clearNotice(id)
+        forgetApply(on: id)
         network.hub.forgetBindings(of: id)
         network.wifi.forget(id: id)
         refreshRouting()

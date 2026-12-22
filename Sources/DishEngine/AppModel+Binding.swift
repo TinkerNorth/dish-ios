@@ -161,8 +161,25 @@ package extension AppModel {
     /// The pad lets go of its PC; its route clears, and a Moonlight host
     /// forgets the binding it remembered for it.
     func unbind(slotId: String) {
+        if applyTarget?.slotId == slotId {
+            clearRemovedBindingApply()
+        }
         network.hub.unbind(slotId: slotId)
         refreshRouting()
+    }
+
+    internal func forgetApply(on connectionId: String) {
+        guard applyTarget?.connectionId == connectionId else { return }
+        clearRemovedBindingApply()
+    }
+
+    private func clearRemovedBindingApply() {
+        if applyInFlight(bindingProgress) {
+            advanceApply(.cancelled)
+        }
+        advanceApply(.dismissed)
+        applyRollback = nil
+        applyTarget = nil
     }
 
     /// The apply's overlay went away (cancels any in-flight bind or host apply,
@@ -197,7 +214,8 @@ package extension AppModel {
             pads.perPcEmulation.forget(slotId: rollback.slotId, connectionId: rollback.targetConnectionId)
         }
         guard let priorId = rollback.priorConnectionId else {
-            unbind(slotId: rollback.slotId)
+            network.hub.unbind(slotId: rollback.slotId)
+            refreshRouting()
             return
         }
         if priorId != rollback.targetConnectionId {

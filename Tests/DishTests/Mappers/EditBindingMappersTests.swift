@@ -251,6 +251,25 @@ final class EditBindingMappersTests: XCTestCase {
         XCTAssertEqual(draft.destinations.first?.selectable, false)
     }
 
+    func testRetryNeverAppliesADifferentDraftOrACancelledChange() {
+        let previous = ApplyFact(slotId: "ds", connectionId: "office", progress: .failed(.rejected))
+        let cancelled = ApplyFact(slotId: "ds", connectionId: samplePc.id, progress: .failed(.cancelled))
+        for apply in [previous, cancelled] {
+            let state = editBindingPageState(
+                controllers: [samplePad],
+                paired: [samplePc],
+                apply: apply,
+                controllerId: "ds",
+                draftDestinationId: samplePc.id,
+                hasDraftOverride: true
+            )
+            guard case let .draft(draft) = state.content else { return XCTFail("draft state") }
+            XCTAssertNil(draft.failedConnectionId)
+            XCTAssertNil(draft.errorBanner)
+            XCTAssertTrue(draft.footer.canApply)
+        }
+    }
+
     @MainActor
     func testContainsEditBindingPreservesDirtyStateWhileControllerSettingsIsPushedAbove() throws {
         let suite = "com.tinkernorth.dish.ios.tests.\(UUID().uuidString)"

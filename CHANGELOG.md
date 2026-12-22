@@ -53,6 +53,9 @@ lockstep across the repos share a version number.
   change the current controller’s driver status.
 - Editing a PC's address closes the old session first and clears messages
   left by earlier connection attempts.
+- Unbinding a controller or forgetting its PC removes the binding from
+  Home. Cancelling a change keeps the original binding free of errors
+  and retry actions from the cancelled attempt.
 
 ## [1.1.0] - 2026-12-01
 

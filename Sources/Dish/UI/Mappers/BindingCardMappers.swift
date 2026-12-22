@@ -89,8 +89,21 @@ func emptyBindingCardState(words: L10n = .app) -> EmptyBindingCardState {
     )
 }
 
-/// Maps a bound (or applying) controller into a `BindingCardState`; returns nil
-/// when the controller has neither a destination nor an active apply run.
+/// A refusal can outlive the slot it released, but a completed apply needs
+/// a binding and cancellation has already restored the original route.
+func bindingApply(_ apply: ApplyFact?, slotId: String, destinationId: String?) -> ApplyFact? {
+    guard let apply, apply.slotId == slotId else { return nil }
+    if let destinationId, apply.connectionId != destinationId {
+        return nil
+    }
+    switch apply.progress {
+    case .idle, .failed(.cancelled): return nil
+    case .done: return destinationId == nil ? nil : apply
+    case .running, .failed: return apply
+    }
+}
+
+/// A bound controller or a pending or failed attempt to bind one.
 func bindingCardState(
     _ controller: ControllerFact,
     apply: ApplyFact? = nil,
@@ -98,9 +111,8 @@ func bindingCardState(
     pads: [PadDiagnostics] = [],
     words: L10n = .app
 ) -> BindingCardState? {
-    let matchingApply = apply?.slotId == controller.id ? apply : nil
-    let destinationId = controller.destination?.id ?? matchingApply?.connectionId ?? ""
-    guard controller.destination != nil || matchingApply != nil else { return nil }
+    let matchingApply = bindingApply(apply, slotId: controller.id, destinationId: controller.destination?.id)
+    guard let destinationId = controller.destination?.id ?? matchingApply?.connectionId else { return nil }
     let pc = paired.first { $0.id == destinationId }
     let destinationName = controller.destination?.name ?? pc.map(connectionTitle) ?? destinationId
     let full = isDestinationFull(controller: controller, pc: pc)
