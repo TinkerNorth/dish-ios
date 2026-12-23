@@ -8,6 +8,7 @@ import SwiftUI
 /// and Forget confirmation dialog.
 struct PcCardView<LiveStatus: View>: View, Equatable {
     let state: PcCardState
+    var identifierPrefix = "connections.pc"
     var selected = false
     var showsDisclosure = true
     let open: @MainActor (Page) -> Void
@@ -19,7 +20,8 @@ struct PcCardView<LiveStatus: View>: View, Equatable {
     @State private var forgetAsked = false
 
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
-        lhs.state == rhs.state && lhs.selected == rhs.selected && lhs.showsDisclosure == rhs.showsDisclosure
+        lhs.state == rhs.state && lhs.identifierPrefix == rhs.identifierPrefix
+            && lhs.selected == rhs.selected && lhs.showsDisclosure == rhs.showsDisclosure
     }
 
     var body: some View {
@@ -67,6 +69,7 @@ struct PcCardView<LiveStatus: View>: View, Equatable {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.card)
+            .accessibilityIdentifier("\(identifierPrefix).\(state.id)")
         } else {
             cardHeader
             statusRow
@@ -96,6 +99,7 @@ struct PcCardView<LiveStatus: View>: View, Equatable {
                 headerContent(showsDisclosure: showsDisclosure)
             }
             .buttonStyle(.card)
+            .accessibilityIdentifier("\(identifierPrefix).\(state.id)")
         } else {
             headerContent(showsDisclosure: false)
         }

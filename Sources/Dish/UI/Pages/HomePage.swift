@@ -146,6 +146,7 @@ struct HomePageBody: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button(addTitle, systemImage: DishSymbol.add, action: actions.addBinding)
                         .labelStyle(.titleAndIcon)
+                        .accessibilityIdentifier("home.addBinding")
                 }
             }
         }
@@ -170,6 +171,7 @@ struct HomePageBody: View {
         }
         if !state.controllerCards.isEmpty {
             SectionEyebrow(title: state.controllersTitle, color: DishTheme.muted)
+                .accessibilityIdentifier("home.availableControllers")
             grid(twoColumns: twoColumns) {
                 ForEach(state.controllerCards) { card in
                     ControllerCardView(state: card, open: actions.open, act: actions.actController)
@@ -181,7 +183,7 @@ struct HomePageBody: View {
             SectionEyebrow(title: state.connectionsTitle, color: DishTheme.muted)
             grid(twoColumns: twoColumns) {
                 ForEach(state.connectionCards) { card in
-                    PcCardView(state: card, open: actions.open, act: actions.actPC) { live in
+                    PcCardView(state: card, identifierPrefix: "home.pc", open: actions.open, act: actions.actPC) { live in
                         PcLiveOnlineStatusLabel(connectionId: live.id, font: DishFont.body, color: live.statusColor)
                     }
                     .equatable()

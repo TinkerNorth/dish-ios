@@ -107,19 +107,32 @@ final class ConnectionsUITests: XCTestCase {
         XCTAssertTrue(ShellUI.tab("Connections", in: app).isSelected)
     }
 
-    /// A long-press context menu on a paired PC's card reveals Forget (D-49)
-    /// on the Connections list itself, which asks before the PC goes.
     func testAContextMenuOnAPairedCardRevealsForgetThisPC() {
-        let app = launchOnConnections(["-wifi_list", ShellUI.plistData(ShellUI.remembered)])
-        let card = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "\(ShellUI.rememberedName),")).firstMatch
-        XCTAssertTrue(card.waitForExistence(timeout: ShellUI.patience), "the remembered PC is listed as paired")
-        // Hold past slow CI VM frame scheduling so UIContextMenuInteraction commits before touch-up.
-        card.press(forDuration: 1.5)
+        let app = launchOnConnections(ShellUI.withARememberedPC)
+        checkForgetMenu(on: "connections.pc.mid:wave-g3", in: "Connections", app: app)
+    }
+
+    func testHomeUsesTheSamePairedPCMenu() {
+        let app = ShellUI.launch(welcomeCompleted: true, extraArguments: ShellUI.withARememberedPC)
+        checkForgetMenu(on: "home.pc.mid:wave-g3", in: "Home", app: app)
+    }
+
+    private func checkForgetMenu(on id: String, in place: String, app: XCUIApplication) {
+        let page = app.navigationBars[place].firstMatch
+        XCTAssertTrue(page.waitForExistence(timeout: ShellUI.patience))
+        let card = app.buttons[id].firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: ShellUI.patience))
+        let target = ShellUI.scrolled(to: card, in: app)
+        XCTAssertTrue(target.isHittable)
+        XCTAssertTrue(target.label.hasPrefix(ShellUI.rememberedName))
+        target.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 2)
         let forget = app.buttons["Forget"].firstMatch
-        XCTAssertTrue(forget.waitForExistence(timeout: ShellUI.patience))
-        XCTAssertTrue(app.navigationBars["Connections"].exists, "the context menu revealed the action on the card, not the PC's page")
+        guard forget.waitForExistence(timeout: ShellUI.patience) else {
+            return XCTFail("No Forget command on \(id). \(app.debugDescription)")
+        }
         forget.tap()
         XCTAssertTrue(app.staticTexts["Forget This PC"].firstMatch.waitForExistence(timeout: ShellUI.patience), "Forget asks first")
+        XCTAssertTrue(page.exists, "The command stays on \(place)")
     }
 
     /// The empty page scrolls, so a pull reaches the refresh: the page comes
@@ -158,10 +171,39 @@ final class ConnectionsUITests: XCTestCase {
         XCTAssertTrue(allowed.waitForExistence(timeout: ShellUI.patience), "Scan ran a scan")
     }
 
+    func testKnownOfflineHardwareKeepsOneSetupActionInTheToolbar() {
+        let saved = """
+        [{"id":"test.pad","name":"Saved pad","link":"bluetooth","family":"xbox","hasMotion":false,
+        "hasTouchpad":false,"hasRumble":true,"hasTriggerEffects":false,"hasLightbar":false,
+        "hasPlayerLeds":false,"hasBattery":true,"trackpads":"none"}]
+        """
+        let fixture = ["-wifi_list", ShellUI.plistData("[]"), "-remembered_controllers_v1", ShellUI.plistData(saved)]
+        let app = ShellUI.launch(welcomeCompleted: true, extraArguments: fixture)
+        let pad = ShellUI.scrolled(to: ShellUI.element(startingWith: "Saved pad", in: app), in: app)
+        XCTAssertTrue(pad.waitForExistence(timeout: ShellUI.patience))
+        XCTAssertTrue(app.navigationBars.buttons["home.addBinding"].firstMatch.exists)
+        XCTAssertFalse(ShellUI.element("No active bindings", in: app).exists)
+        XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label == %@", "Add a binding")).count, 1)
+    }
+
     func testEmptyHomeOffersSetupAndConnectionsKeepsEmptyReachability() {
-        let app = ShellUI.launch(welcomeCompleted: true, localNetworkPrimed: false)
-        XCTAssertTrue(ShellUI.element("No active bindings", in: app).waitForExistence(timeout: ShellUI.patience))
-        XCTAssertTrue(app.buttons["Add a binding"].firstMatch.exists)
+        let empty = ShellUI.plistData("[]")
+        let fixture = ["-wifi_list", empty, "-remembered_controllers_v1", empty]
+        let app = ShellUI.launch(welcomeCompleted: true, localNetworkPrimed: false, extraArguments: fixture)
+        let add = app.buttons.matching(NSPredicate(format: "label == %@", "Add a binding"))
+        XCTAssertTrue(add.firstMatch.waitForExistence(timeout: ShellUI.patience))
+        XCTAssertEqual(add.count, 1)
+        let hardware = app.staticTexts["home.availableControllers"].firstMatch
+        let toolbar = app.navigationBars.buttons["home.addBinding"].firstMatch
+        let emptyCard = ShellUI.element("No active bindings", in: app)
+        if hardware.exists {
+            XCTAssertTrue(toolbar.exists)
+            XCTAssertFalse(emptyCard.exists)
+            XCTAssertTrue(app.buttons["Bind"].firstMatch.exists)
+        } else {
+            XCTAssertTrue(emptyCard.exists)
+            XCTAssertFalse(toolbar.exists)
+        }
         XCTAssertFalse(ShellUI.element("Let Dish find your PC", in: app).exists, "The discovery primer belongs to Connections")
         XCTAssertFalse(app.buttons["Manage connections"].firstMatch.exists, "empty Home hides Manage connections")
 
@@ -189,7 +231,8 @@ final class ConnectionsUITests: XCTestCase {
     /// Remembered PC detail offers D-88 Edit address prefilled with the PC's host.
     func testRememberedPCDetailOffersEditAddress() {
         let app = launchOnConnections(["-wifi_list", ShellUI.plistData(ShellUI.remembered)])
-        let card = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", "\(ShellUI.rememberedName),")).firstMatch
+        XCTAssertTrue(app.navigationBars["Connections"].firstMatch.waitForExistence(timeout: ShellUI.patience))
+        let card = app.buttons["connections.pc.mid:wave-g3"].firstMatch
         XCTAssertTrue(card.waitForExistence(timeout: ShellUI.patience))
         card.tap()
 
