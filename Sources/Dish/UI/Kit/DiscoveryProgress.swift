@@ -30,6 +30,7 @@ extension View {
                 .frame(maxWidth: DishSize.contentMaxReading, alignment: .leading)
                 .frame(maxWidth: .infinity)
                 .background(DishTheme.background)
+                .contentShape(Rectangle())
             }
         }
     }

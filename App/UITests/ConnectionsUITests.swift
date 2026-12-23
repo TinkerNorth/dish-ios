@@ -37,7 +37,10 @@ final class ConnectionsUITests: XCTestCase {
             "udpPort":9876,"pairPort":9443,"httpPort":9443,"machineId":"pc-\(index)"}
             """
         }
-        return ["-wifi_list", ShellUI.plistData("[\(rows.joined(separator: ","))]")]
+        return [
+            "-wifi_list", ShellUI.plistData("[\(rows.joined(separator: ","))]"),
+            "-remembered_controllers_v1", emptyList
+        ]
     }
 
     func testHomeTitleAndAddShareTheToolbarBeforeAndAfterScrolling() {
@@ -49,7 +52,9 @@ final class ConnectionsUITests: XCTestCase {
         XCTAssertTrue(title.exists, bar.debugDescription)
         XCTAssertTrue(add.frame.minY ... add.frame.maxY ~= title.frame.midY, bar.debugDescription)
         XCTAssertTrue(add.isHittable)
-        let first = app.buttons["home.pc.mid:pc-1"].firstMatch
+        // The simulator can still supply connected hardware above the first PC.
+        let controllers = app.staticTexts["home.availableControllers"].firstMatch
+        let first = controllers.exists ? controllers : app.buttons["home.pc.mid:pc-1"].firstMatch
         XCTAssertTrue(first.isHittable)
         app.scrollViews.firstMatch.swipeUp()
         XCTAssertFalse(first.exists && first.isHittable)
@@ -81,6 +86,13 @@ final class ConnectionsUITests: XCTestCase {
         XCTAssertTrue(column.minX ... column.maxX ~= search.frame.midX)
         XCTAssertTrue(app.frame.contains(search.frame))
         XCTAssertEqual(app.staticTexts.matching(identifier: "Searching…").count, 1)
+
+        // Tap the visible coordinate without asking XCTest to scroll to a control.
+        // A covered card must neither open its detail column nor start pairing.
+        search.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        XCTAssertTrue(scan.isHittable)
+        XCTAssertFalse(app.buttons["Edit address"].firstMatch.exists)
+        XCTAssertFalse(app.buttons["Cancel"].firstMatch.exists)
     }
 
     /// The Connections tab, wherever the device draws its tabs, with the
