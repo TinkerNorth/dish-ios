@@ -4,27 +4,17 @@
 import DishEngine
 import SwiftUI
 
-/// What the Bindings Home tab's cards, readiness pills, and toolbar do.
+/// Commands for the three Home inventories.
 struct HomeActions {
     let open: @MainActor (Page) -> Void
-    let selectTab: @MainActor (Tab) -> Void
+    let actController: @MainActor (ControllerAction) -> Void
+    let actPC: @MainActor (ConnectionRowAction) -> Void
     let actBinding: @MainActor (BindingAction) -> Void
     let addBinding: @MainActor () -> Void
     let openSettings: @MainActor (URL) -> Void
     let refresh: @MainActor () async -> Void
-
-    @MainActor static let preview = HomeActions(
-        open: { _ in },
-        selectTab: { _ in },
-        actBinding: { _ in },
-        addBinding: {},
-        openSettings: { _ in },
-        refresh: {}
-    )
 }
 
-/// D-88 Place 1 Home tab: Pure Bindings ONLY, with calm `N-1` readiness pills
-/// and a Content-Space Grid (`LazyVStack` / 2-column `LazyVGrid` on iPad).
 struct HomePage: View {
     @Environment(AppModel.self) private var model
     @Environment(NavigationStore.self) private var navigation
@@ -37,14 +27,15 @@ struct HomePage: View {
             state: homePageState(
                 controllers: model.controllersFacts,
                 connections: model.connectionsFacts,
-                hasLiveSession: model.hasActiveStreamingSession,
+                forwarding: model.forwardingFacts,
                 settingsURL: settingsURL,
                 window: window
             ),
             scrollToTopToken: navigation.scrollToTopToken(for: .home),
             actions: HomeActions(
                 open: open,
-                selectTab: selectTab,
+                actController: actController,
+                actPC: actPC,
                 actBinding: actBinding,
                 addBinding: addBinding,
                 openSettings: { openURL($0) },
@@ -59,8 +50,12 @@ struct HomePage: View {
         navigation.send(.push(page))
     }
 
-    private func selectTab(_ tab: Tab) {
-        navigation.send(.select(tab))
+    private func actController(_ action: ControllerAction) {
+        ControllerActionRouter(model: model, navigation: navigation).perform(action)
+    }
+
+    private func actPC(_ action: ConnectionRowAction) {
+        ConnectionActionRouter(model: model, navigation: navigation, open: open, openURL: openURL).perform(action)
     }
 
     private func actBinding(_ action: BindingAction) {
@@ -129,11 +124,7 @@ struct HomePageBody: View {
                             action: settingsAction(for: denied.settingsURL)
                         )
                     }
-                    if !state.readinessPills.isEmpty {
-                        readinessStrip(twoColumns: twoColumns)
-                    }
-                    bindingsHeader
-                    bindingsContent(twoColumns: twoColumns)
+                    inventories(twoColumns: twoColumns)
                 }
                 .padding(state.pageInset)
                 .frame(maxWidth: DishSize.contentMaxGrid)
@@ -149,77 +140,77 @@ struct HomePageBody: View {
         }
         .background(DishTheme.background)
         .navigationTitle(state.title)
-        .navigationBarTitleDisplayMode(state.titleDisplayMode)
+        .toolbarTitleDisplayMode(state.titleDisplayMode.displayMode)
         .toolbar {
             if let addTitle = state.addBindingTitle {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button(addTitle, systemImage: DishSymbol.add, action: actions.addBinding)
+                    Button(action: actions.addBinding) {
+                        ViewThatFits(in: .horizontal) {
+                            Label(addTitle, systemImage: DishSymbol.add).labelStyle(.titleAndIcon).fixedSize()
+                            Image(systemName: DishSymbol.add)
+                        }
+                    }
+                    .accessibilityLabel(addTitle)
+                    .accessibilityIdentifier("home.addBinding")
                 }
             }
         }
     }
 
     @ViewBuilder
-    private func readinessStrip(twoColumns: Bool) -> some View {
-        if twoColumns {
-            HStack(spacing: DishSpace.cardGap) {
-                ForEach(state.readinessPills) { pill in
-                    ReadinessPillView(state: pill, select: actions.selectTab)
-                        .equatable()
-                }
-            }
-        } else {
-            LazyVStack(alignment: .leading, spacing: DishSpace.s4) {
-                ForEach(state.readinessPills) { pill in
-                    ReadinessPillView(state: pill, select: actions.selectTab)
-                        .equatable()
-                }
-            }
-        }
-    }
-
-    private var bindingsHeader: some View {
-        HStack {
-            SectionEyebrow(title: state.bindingsTitle, color: DishTheme.muted)
-            Spacer()
-            if let addTitle = state.addBindingTitle {
-                Button(action: actions.addBinding) {
-                    Label(addTitle, systemImage: DishSymbol.add)
-                }
-                .buttonStyle(DishFixButtonStyle(tint: DishTheme.primary))
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func bindingsContent(twoColumns: Bool) -> some View {
+    private func inventories(twoColumns: Bool) -> some View {
         if let empty = state.emptyBindings {
             EmptyBindingCardView(state: empty, add: actions.addBinding)
                 .equatable()
-        } else if twoColumns {
+        }
+        if !state.bindingCards.isEmpty {
+            SectionEyebrow(title: state.bindingsTitle, color: DishTheme.muted)
+            grid(twoColumns: twoColumns) {
+                ForEach(state.bindingCards) { card in
+                    BindingCardView(state: card, open: actions.open, act: actions.actBinding) { live in
+                        BindingLiveRatesLabel(slotId: live.id, connectionId: live.destinationId, kind: live.rateKind)
+                    }
+                    .equatable()
+                }
+            }
+        }
+        if !state.controllerCards.isEmpty {
+            SectionEyebrow(title: state.controllersTitle, color: DishTheme.muted)
+                .accessibilityIdentifier("home.availableControllers")
+            grid(twoColumns: twoColumns) {
+                ForEach(state.controllerCards) { card in
+                    ControllerCardView(state: card, open: actions.open, act: actions.actController)
+                        .equatable()
+                }
+            }
+        }
+        if !state.connectionCards.isEmpty {
+            SectionEyebrow(title: state.connectionsTitle, color: DishTheme.muted)
+            grid(twoColumns: twoColumns) {
+                ForEach(state.connectionCards) { card in
+                    PcCardView(state: card, identifierPrefix: "home.pc", open: actions.open, act: actions.actPC) { live in
+                        PcLiveOnlineStatusLabel(connectionId: live.id, font: DishFont.body, color: live.statusColor)
+                    }
+                    .equatable()
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func grid(twoColumns: Bool, @ViewBuilder content: () -> some View) -> some View {
+        if twoColumns {
             LazyVGrid(
                 columns: [
                     GridItem(.flexible(minimum: DishSize.cardMinWidth), spacing: DishSpace.cardGap, alignment: .top),
                     GridItem(.flexible(minimum: DishSize.cardMinWidth), spacing: DishSpace.cardGap, alignment: .top)
                 ],
                 alignment: .leading,
-                spacing: DishSpace.cardGap
-            ) {
-                bindingCardItems
-            }
+                spacing: DishSpace.cardGap,
+                content: content
+            )
         } else {
-            LazyVStack(alignment: .leading, spacing: DishSpace.cardGap) {
-                bindingCardItems
-            }
-        }
-    }
-
-    private var bindingCardItems: some View {
-        ForEach(state.bindingCards) { card in
-            BindingCardView(state: card, open: actions.open, act: actions.actBinding) { liveCard in
-                BindingLiveRatesLabel(slotId: liveCard.id, connectionId: liveCard.destinationId, fallback: liveCard.ratesValue)
-            }
-            .equatable()
+            LazyVStack(alignment: .leading, spacing: DishSpace.cardGap, content: content)
         }
     }
 

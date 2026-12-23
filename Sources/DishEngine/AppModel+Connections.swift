@@ -161,7 +161,8 @@ package extension AppModel {
             backendName: probe?.backendRows.first(where: { $0.available == true })?.id,
             backendUnavailable: row.kind == .satellite && row.live == .connected
                 && (conn?.capabilitiesBackendAvailable == false || conn?.activeBusClosed == true),
-            takenOver: takenOver
+            takenOver: takenOver,
+            ready: row.live == .ready
         )
     }
 

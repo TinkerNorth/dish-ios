@@ -96,6 +96,7 @@ final class ConnectionsMappersTests: XCTestCase {
             customConnectionTitle: "Custom connection"
         ))
         XCTAssertNil(list.empty)
+        XCTAssertNil(list.searching)
         XCTAssertNotNil(list.paired, "paired PCs remain visible beneath the primer")
         XCTAssertNil(list.found, "unprimed state does not show Searching loader")
 
@@ -128,7 +129,7 @@ final class ConnectionsMappersTests: XCTestCase {
         XCTAssertNil(list.empty)
         XCTAssertEqual(list.paired?.cards.map(\.id), ["Office PC"])
         XCTAssertEqual(list.found?.cards.map(\.id), ["Manual PC"])
-        XCTAssertNil(list.found?.searching, "denied suppresses searching spinner")
+        XCTAssertNil(list.searching, "denied suppresses searching spinner")
         XCTAssertEqual(list.customConnection, "Custom connection")
 
         let deniedZero = try ConnectionsFixture.list(FactsFixture.shell(localNetwork: .denied))
@@ -143,7 +144,6 @@ final class ConnectionsMappersTests: XCTestCase {
         XCTAssertEqual(idle.empty, ConnectionsEmptyState(
             title: "No PCs found yet",
             body: "Install Satellite on a PC, or add a Moonlight host.",
-            scanning: false,
             getSatellite: PageLink(title: "Get Satellite", url: DishLinks.satellite)
         ))
         XCTAssertEqual(idle.getSatellite, PageLink(title: "Get Satellite", url: DishLinks.satellite))
@@ -151,17 +151,17 @@ final class ConnectionsMappersTests: XCTestCase {
 
         let primedIdle = try ConnectionsFixture.list(FactsFixture.shell(localNetwork: .allowed))
         XCTAssertEqual(primedIdle.empty?.title, "No PCs found yet")
-        XCTAssertEqual(primedIdle.empty?.scanning, false)
+        XCTAssertNil(primedIdle.searching)
     }
 
     func testWhileScanningWithNoPCsShowsIndeterminateLookingPromptWithoutCardButtons() throws {
         let list = try ConnectionsFixture.list(FactsFixture.shell(scanning: true))
         XCTAssertNil(list.paired)
-        XCTAssertNil(list.found, "0-PC scanning renders Looking for PCs on your network inside unboxed empty canvas")
+        XCTAssertNil(list.found)
+        XCTAssertEqual(list.searching, "Looking for PCs on your network…")
         XCTAssertEqual(list.empty, ConnectionsEmptyState(
-            title: "Looking for PCs on your network…",
+            title: nil,
             body: "Install Satellite on a PC, or add a Moonlight host.",
-            scanning: true,
             getSatellite: PageLink(title: "Get Satellite", url: DishLinks.satellite)
         ))
         XCTAssertEqual(
@@ -170,14 +170,30 @@ final class ConnectionsMappersTests: XCTestCase {
         )
     }
 
-    func testWhileScanningWithPairedPCsFoundHeaderShowsSearchingWithEllipsis() throws {
+    func testScanningAbovePairedPCsNeedsNoEmptyFoundHeader() throws {
         let facts = FactsFixture.shell(
             paired: [ConnectionsFixture.pc("Office PC", state: .offline(lastSeen: nil))],
             scanning: true
         )
         let list = try ConnectionsFixture.list(facts)
         XCTAssertNil(list.empty)
-        XCTAssertEqual(list.found, FoundSectionState(title: "Found on network", searching: "Searching…", cards: []))
+        XCTAssertEqual(list.searching, "Searching…")
+        XCTAssertNil(list.found)
+    }
+
+    func testDiscoveredPCsShareThePageScanStatus() throws {
+        let pc = ConnectionsFixture.pc("Den", state: .needsPairing)
+        let list = try ConnectionsFixture.list(FactsFixture.shell(found: [pc], scanning: true))
+        XCTAssertEqual(list.searching, "Searching…")
+        XCTAssertEqual(list.found?.cards.map(\.id), ["Den"])
+    }
+
+    func testNoNetworkHidesProgressEvenIfABrowseIsStillRunning() {
+        let facts = ConnectionsFacts(scanning: true, localNetwork: .allowed, now: FactsFixture.now, networkPath: .offline)
+        let state = connectionsPageState(facts: facts, settingsURL: nil)
+        guard case let .list(list) = state.content else { return XCTFail("expected list") }
+        XCTAssertNil(list.searching)
+        XCTAssertNotNil(state.networkBanner)
     }
 
     func testPairedPCsAreWordedByTheirState() throws {
@@ -198,7 +214,6 @@ final class ConnectionsMappersTests: XCTestCase {
             list.found,
             FoundSectionState(
                 title: "Found on network",
-                searching: nil,
                 cards: [],
                 idle: FoundIdleState(
                     message: "No new PCs found",
@@ -215,7 +230,7 @@ final class ConnectionsMappersTests: XCTestCase {
         let pair = ConnectionItems.pair("Den PC")
         let card = try XCTUnwrap(list.found?.cards.first)
         XCTAssertEqual(list.found?.title, "Found on network")
-        XCTAssertNil(list.found?.searching)
+        XCTAssertNil(list.searching)
         XCTAssertEqual(card.id, "Den PC")
         XCTAssertEqual(card.symbol, "antenna.radiowaves.left.and.right")
         XCTAssertEqual(card.name, "Den PC")

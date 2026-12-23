@@ -135,7 +135,7 @@ Points. Every size a kit component sets is one of these names.
 | `DishSize.rowGlyph` | 40 | The glyph tile at the head of a row |
 | `DishSize.rowGlyphCorner` | 10 | The tile's corner |
 | `DishSize.rowGlyphSymbol` | 20 | The glyph inside the tile |
-| `DishSize.sessionButton` | 44 | The session accessory's round Dim button |
+| `DishSize.sessionButton` | 44 | Round session actions and compact disclosure (D-89) |
 | `DishSize.sessionButtonSymbol` | 16 | The glyph inside a session accessory button |
 | `DishSize.statusDot` | 8 | The small coloured status dot |
 | `DishSize.ringStroke` | 1.5 | Stroke width of a hollow status ring (`Connected`, `Waiting`, `Not connected`) |
@@ -278,11 +278,11 @@ over content that carries its own colour, are used nowhere under
 |---|---|
 | Fluid controller and PC cards | `.card`, `DishCardActionStyle` (`.prominent`, `.tonal`, `.circle`), `DishFixButtonStyle` |
 | Add a controller | `.capsule` |
-| The session accessory's Dim and Open mouse | `.round` |
+| The session accessory's Dim, Open mouse, disclosure and compact recovery | `.round` |
 | A row that opens a page or a link: a controller's (its strip under it), a PC's (Pair or Connect beside it), Moonlight hosts, the Lightning note, Settings' links and its Website, Source code and Privacy policy, Help's links, setup's ways in, PCs, Add my PC by address and Get Satellite, Dead zones | `RowButton` |
 | A text row that acts: Find a PC, Unbind, Re-pair, Connect, Disconnect, Reconnect, Cancel and Forget This PC on a PC's page, Walk me through setup, Restore purchases and a tip, Reset to defaults, Add a Moonlight host, Connect on the address sheet | `RowButton`, its words in `DishTheme.primary`, or `DishTheme.error` for one that destroys |
 | Connect, Pair, Reconnect, Try again, New code, Cancel on a card; a Moonlight host's actions | `.bordered` |
-| Reconnect on the accessory, Use on setup's pad rows, Done on the pair sheet, Open Settings | `.borderedProminent` |
+| Expanded Reconnect on the accessory, Use on setup's pad rows, Done on the pair sheet, Open Settings | `.borderedProminent` |
 | Setup's Continue and Bind | `.glassProminent` |
 
 ## Symbols (`DishSymbol`)

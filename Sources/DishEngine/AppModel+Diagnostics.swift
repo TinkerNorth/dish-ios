@@ -15,12 +15,9 @@ package extension AppModel {
         pasteboard.copy(text)
     }
 
-    /// Narrow 1 Hz input report rate (Hz) for one controller slot, observed
-    /// exclusively by isolated leaf readouts on `BindingCardView`.
-    func livePadRateHz(for slotId: String) -> Int? {
-        guard let rate = diagnostics.state.pads.first(where: { $0.controller.id == slotId })?.rates.reportHz,
-              rate > 0 else { return nil }
-        return rate
+    /// The last measured streams for one slot. Only live rate labels observe this snapshot.
+    func livePadRates(for slotId: String) -> PadRates? {
+        diagnostics.state.pads.first { $0.controller.id == slotId }?.rates
     }
 
     /// Narrow 1 Hz live host diagnostics for one PC, observed exclusively by

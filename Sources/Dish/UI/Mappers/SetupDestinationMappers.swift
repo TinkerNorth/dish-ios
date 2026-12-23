@@ -37,8 +37,6 @@ enum SatelliteListState: Equatable {
 struct SatelliteSectionState: Equatable {
     let title: String
     let chip: ChipState
-    /// "Searching" while discovery looks; nil otherwise.
-    let searching: String?
     let list: SatelliteListState
 }
 
@@ -53,6 +51,7 @@ struct MoonlightSectionState: Equatable {
 struct PickPCStepState: Equatable {
     let title: String
     let body: String
+    let searching: String?
     let satellite: SatelliteSectionState
     let moonlight: MoonlightSectionState
     let rescan: String
@@ -68,10 +67,10 @@ func pickPCStepState(_ inputs: SetupInputs, words: L10n = .app) -> PickPCStepSta
     return PickPCStepState(
         title: words.pickYourPC,
         body: words.pickYourPCBody,
+        searching: searching ? words.setupSearching : nil,
         satellite: SatelliteSectionState(
             title: words.setupSatellite,
             chip: ChipState(text: words.setupFastest, tone: .success),
-            searching: searching ? words.setupSearching : nil,
             list: satelliteList(inputs, words: words)
         ),
         moonlight: MoonlightSectionState(

@@ -65,7 +65,12 @@ struct BluetoothPairingStep: View {
 
     var body: some View {
         List {
-            SetupHeading(title: state.title, detail: state.body)
+            Section {
+                SetupHeading(title: state.title, detail: state.body)
+            } footer: {
+                Text(state.footnote)
+                    .font(DishFont.detail)
+            }
             if let found = state.found {
                 Section {
                     ForEach(found.pads) { pad in
@@ -76,20 +81,9 @@ struct BluetoothPairingStep: View {
                 }
                 .listRowBackground(DishTheme.surface)
             }
-            Section {
-                HStack(spacing: DishSpace.s6) {
-                    ProgressView()
-                    Text(state.waitingTitle)
-                        .font(DishFont.body)
-                        .foregroundStyle(DishTheme.muted)
-                }
-            } footer: {
-                Text(state.footnote)
-                    .font(DishFont.detail)
-            }
-            .listRowBackground(DishTheme.surface)
         }
         .listStyle(.insetGrouped)
+        .discoveryProgress(state.waitingTitle, compactLabel: L10n.app.waitingForController)
         .safeAreaInset(edge: .bottom) {
             SetupBottomBar(title: state.openSettingsTitle, action: openSettings)
         }

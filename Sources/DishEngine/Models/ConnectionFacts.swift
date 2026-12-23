@@ -70,6 +70,7 @@ package struct ConnectionFact: Equatable, Identifiable {
     package let backendUnavailable: Bool
     /// True while a Moonlight host was taken over by another device (P28).
     package let takenOver: Bool
+    package let ready: Bool
 
     package init(
         id: String,
@@ -90,7 +91,8 @@ package struct ConnectionFact: Equatable, Identifiable {
         retryingInSeconds: Int? = nil,
         backendName: String? = nil,
         backendUnavailable: Bool = false,
-        takenOver: Bool = false
+        takenOver: Bool = false,
+        ready: Bool = false
     ) {
         self.id = id
         self.name = name
@@ -112,6 +114,7 @@ package struct ConnectionFact: Equatable, Identifiable {
         self.backendName = backendName
         self.backendUnavailable = backendUnavailable
         self.takenOver = takenOver
+        self.ready = ready
     }
 
     /// True when Open mouse is available on this connection: Satellite online,

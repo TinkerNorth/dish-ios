@@ -5,7 +5,7 @@ import DishCore
 import DishEngine
 import SwiftUI
 
-/// What the dedicated `EditBindingPage` does: destination/emulation draft,
+/// Destination/emulation draft commands,
 /// `Cancel`/`Discard`, `Bind`/`Apply`, `Unbind` (`D-71`), `N-14` dirty guard,
 /// `Controller settings ›` link, and live play actions (`Open gamepad`/`Open touchpad`).
 struct EditBindingActions {
@@ -53,7 +53,6 @@ struct EditBindingActions {
 /// Dedicated Draft + Apply binding screen (`Page.editBinding`, D-88):
 /// strictly Destination, Emulate as, What reaches your game, live play actions,
 /// and pinned Draft footer (`Cancel`/`Discard`, `Unbind`, `Bind`/`Apply`) with `N-14`.
-/// Zero immediate-apply hardware toggles live here.
 struct EditBindingPage: View {
     let controllerId: String
     var preselectedPcId: String?
@@ -446,6 +445,7 @@ struct EditBindingPageBody: View {
                     .font(DishFont.body)
                     .foregroundStyle(live.statusColor)
             }
+            BindingFeaturesDetail(features: live.features)
             ForEach(live.playActions) { item in
                 Button { actions.openPlay(item.screen) } label: {
                     Label(item.title, systemImage: item.symbol)

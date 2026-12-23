@@ -42,7 +42,7 @@ final class D82ChromeAndScrollTests: XCTestCase {
     func testInteractiveInlineSessionBarCarriesNoMicChip() throws {
         let bar = try RepoFiles.read("Sources/Dish/UI/Kit/SessionBar.swift")
         XCTAssertTrue(bar.contains("SessionControlsSheet"))
-        XCTAssertTrue(bar.contains("inlineStatusPill"))
+        XCTAssertFalse(bar.contains("inlineStatusPill"))
         XCTAssertFalse(bar.contains("DishSymbol.micMute"), "SessionBar keeps zero mic chip per D-66")
     }
 
@@ -59,18 +59,24 @@ final class D82ChromeAndScrollTests: XCTestCase {
         XCTAssertTrue(controllerPage.contains("ControllerLiveTelemetryObserver"))
     }
 
-    func testOpenGamepadUsesTonalEmphasisAndLeaveGuardCoversSplitAndSameTab() throws {
-        let bindingMappers = try RepoFiles.read("Sources/Dish/UI/Mappers/BindingCardMappers.swift")
-        let gamepadBlockStart = try XCTUnwrap(bindingMappers.range(of: "opensGamepad(controller)"))
-        let nextBlock = bindingMappers[gamepadBlockStart.upperBound...].prefix(260)
-        XCTAssertTrue(nextBlock.contains("emphasis: .tonal"), "Open gamepad on BindingCard uses .tonal emphasis")
+    func testOnlyTheBindingEditorIsVisibleAndLeaveGuardCoversSplitAndSameTab() throws {
+        let editor = try RepoFiles.read("Sources/Dish/UI/Pages/EditBindingPage.swift")
+        XCTAssertTrue(editor.contains("ForEach(live.playActions)"))
+        XCTAssertTrue(editor.contains("actions.openPlay(item.screen)"))
 
         let controllerMappers = try RepoFiles.read("Sources/Dish/UI/Mappers/ControllerCardMappers.swift")
         XCTAssertFalse(controllerMappers.contains("openGamepad"), "D-88 hardware-only ControllerCard must not offer Open gamepad")
         XCTAssertTrue(controllerMappers.contains("words.openBinding"), "D-88 bound ControllerCard offers Open binding")
 
         let bindingCard = try RepoFiles.read("Sources/Dish/UI/Kit/BindingCardView.swift")
-        XCTAssertFalse(bindingCard.contains("ViewThatFits"), "BindingCardView switches Slot/Rates via dynamicTypeSize, never ViewThatFits")
+        XCTAssertEqual(bindingCard.components(separatedBy: "Button { open(state.editPage) }").count - 1, 2)
+        XCTAssertFalse(bindingCard.contains("primaryButton"))
+        XCTAssertFalse(bindingCard.contains("performFix"))
+        XCTAssertTrue(bindingCard.contains("BindingGlyphStrip"))
+        let rates = try RepoFiles.read("Sources/Dish/UI/Pages/BindingLiveRatesLabel.swift")
+        XCTAssertTrue(rates.contains("ViewThatFits(in: .horizontal)"))
+        XCTAssertTrue(rates.contains("VStack(alignment: .leading"))
+        XCTAssertTrue(bindingCard.contains("dynamicTypeSize.isAccessibilitySize"))
 
         let machine = try RepoFiles.read("Sources/Dish/Navigation/NavigationMachine.swift")
         XCTAssertTrue(machine.contains("func shouldBlockNavigation("))

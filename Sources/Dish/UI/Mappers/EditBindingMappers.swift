@@ -20,6 +20,7 @@ struct EditBindingLiveState: Equatable {
     let statusText: String
     let statusColor: Color
     let playActions: [EditBindingPlayAction]
+    let features: BindingFeatures?
 }
 
 /// Dedicated Draft + Apply binding editor state (`EditBindingPage`, D-88):
@@ -155,7 +156,7 @@ private func buildEditBindingDraftState(inputs: EditBindingInputs, words: L10n) 
         controllerId: controller.id,
         status: status,
         controllerSettingsTitle: words.controllerSettings,
-        live: editBindingLiveState(controller: controller, apply: inputs.apply, paired: inputs.paired, words: words),
+        live: editBindingLiveState(inputs: inputs, words: words),
         errorBanner: meta.failedMessage,
         tryAgainTitle: words.tryAgain,
         failedConnectionId: meta.failedConnectionId,
@@ -263,13 +264,15 @@ private func buildEditDraftMeta(
     )
 }
 
-private func editBindingLiveState(
-    controller: ControllerFact,
-    apply: ApplyFact?,
-    paired: [ConnectionFact],
-    words: L10n
-) -> EditBindingLiveState? {
-    guard let card = bindingCardState(controller, apply: apply, paired: paired, words: words) else { return nil }
+private func editBindingLiveState(inputs: EditBindingInputs, words: L10n) -> EditBindingLiveState? {
+    let controller = inputs.controller
+    guard let card = bindingCardState(
+        controller,
+        apply: inputs.apply,
+        paired: inputs.paired,
+        forwarding: inputs.forwarding,
+        words: words
+    ) else { return nil }
     var playActions: [EditBindingPlayAction] = []
     if opensGamepad(controller) {
         playActions.append(EditBindingPlayAction(
@@ -291,7 +294,8 @@ private func editBindingLiveState(
         mark: card.mark,
         statusText: card.statusText,
         statusColor: card.statusColor,
-        playActions: playActions
+        playActions: playActions,
+        features: card.isLiveStreaming ? card.features : nil
     )
 }
 

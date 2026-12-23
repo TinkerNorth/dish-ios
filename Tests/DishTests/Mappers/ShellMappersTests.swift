@@ -145,6 +145,24 @@ final class ShellMappersTests: XCTestCase {
         )
     }
 
+    func testCompactControlsKeepTheOnlyEligibleMouseAndAddressRecovery() throws {
+        let pointer = SessionFact(id: "a", pcName: "Office", pads: 0, latencyMs: 4, phase: .streaming, canOpenMouse: true)
+        let single = try SessionQuickControls(XCTUnwrap(sessionBarState(pointer)))
+        XCTAssertEqual(single.mouse?.id, "a")
+        XCTAssertNotNil(single.dimTitle)
+        XCTAssertTrue(single.summary.contains("Office"))
+        let mixed = try SessionQuickControls(XCTUnwrap(sessionBarState(sessions: [pointer, FactsFixture.stopped])))
+        XCTAssertNil(mixed.mouse)
+        XCTAssertNotNil(mixed.reconnectTitle)
+        XCTAssertNil(mixed.reconnectId)
+        let trouble = try SessionQuickControls(XCTUnwrap(sessionBarState(FactsFixture.stopped)))
+        XCTAssertEqual(trouble.reconnectId, FactsFixture.stopped.id)
+        XCTAssertNil(trouble.mouse)
+        let recovering = try SessionQuickControls(XCTUnwrap(sessionBarState(FactsFixture.reconnecting)))
+        XCTAssertNil(recovering.reconnectTitle)
+        XCTAssertNil(recovering.mouse)
+    }
+
     func testMultiPcSessionBarSummarizesAndGroupsReconnect() {
         let streaming = SessionFact(id: "a", pcName: "Living Room", pads: 1, latencyMs: 4, phase: .streaming, canOpenMouse: true)
         let stopped1 = SessionFact(id: "b", pcName: "Office", pads: 1, latencyMs: nil, phase: .stoppedResponding)

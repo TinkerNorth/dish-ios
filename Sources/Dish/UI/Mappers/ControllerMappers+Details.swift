@@ -308,7 +308,7 @@ func capabilityMatrixRows(
     }
 }
 
-private func capabilityInputs(
+func capabilityInputs(
     controller: ControllerFact,
     emulateAs: EmulatedPad,
     destination: ConnectionFact?,
@@ -321,7 +321,7 @@ private func capabilityInputs(
     let rumbleOk = destination?.features?.rumble ?? true
     var inputs = CapabilityInputs()
     inputs.padMotion = switches[.motion] != nil
-    inputs.padTouchpad = switches[.touchpad] != nil || controller.trackpads != nil
+    inputs.padTouchpad = switches[.touchpad] != nil || controller.trackpads != nil || controller.link == .onScreen
     inputs.padRumble = switches[.rumble] != nil
     inputs.padLightbar = switches[.lightbar] != nil
     inputs.padTriggerEffects = switches[.triggerEffects] != nil
@@ -342,7 +342,7 @@ private func capabilityInputs(
     inputs.userRumbleOn = forwarding.rumble && (switches[.rumble] ?? true)
     inputs.userLightbarOn = forwarding.lightbar && (switches[.lightbar] ?? true)
     let padTouchOn = forwarding.touchpad && (switches[.touchpad] ?? (controller.trackpads?.pick != .off))
-    inputs.userTouchpadPick = padTouchOn ? .pad : .off
+    inputs.userTouchpadPick = padTouchOn ? (controller.trackpads?.pick ?? .pad) : .off
     return inputs
 }
 

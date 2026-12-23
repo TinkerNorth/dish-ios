@@ -35,13 +35,17 @@ final class IPadUITests: XCTestCase {
         XCUIDevice.shared.orientation = .landscapeLeft
         let app = ShellUI.launch(welcomeCompleted: true, extraArguments: ShellUI.withARememberedPC)
         ShellUI.bindTheOnScreenGamepad(in: app)
+        let edit = app.buttons["Edit binding"].firstMatch
+        XCTAssertTrue(edit.waitForExistence(timeout: ShellUI.patience))
+        XCTAssertFalse(app.buttons["Open gamepad"].firstMatch.exists)
+        ShellUI.scrolled(to: edit, in: app).tap()
         let open = app.buttons["Open gamepad"].firstMatch
         guard open.waitForExistence(timeout: ShellUI.patience) else {
-            return XCTFail("Home should offer Open gamepad on the new binding card")
+            return XCTFail("Edit binding should offer Open gamepad")
         }
         let action = ShellUI.scrolled(to: open, in: app)
         guard action.isHittable else {
-            return XCTFail("The binding card's Open gamepad button should be reachable")
+            return XCTFail("The editor's Open gamepad button should be reachable")
         }
         action.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         let back = app.buttons["Back"].firstMatch

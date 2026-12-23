@@ -3,15 +3,36 @@
 
 import Foundation
 
-/// D-88 4-object IA strings: Bindings Home, readiness pills, BindingCard,
-/// EditBindingPage, hardware-only ControllerCard, ControllerPage layout/forget,
-/// and PcDetailPage bind/edit-address actions.
 extension L10n {
 
-    // MARK: - Home & readiness pills
+    // MARK: - Home
 
-    var bindings: String {
-        catalog.text("Bindings")
+    var activeBindings: String {
+        catalog.text("Active bindings")
+    }
+
+    var availableControllers: String {
+        catalog.text("Available controllers")
+    }
+
+    var availableConnections: String {
+        catalog.text("Available connections")
+    }
+
+    var toPC: String {
+        catalog.text("To PC")
+    }
+
+    var fromPC: String {
+        catalog.text("From PC")
+    }
+
+    var expandSessionControls: String {
+        catalog.text("Expand session controls")
+    }
+
+    var collapseSessionControls: String {
+        catalog.text("Collapse session controls")
     }
 
     var noActiveBindings: String {
@@ -24,18 +45,6 @@ extension L10n {
 
     var addABinding: String {
         catalog.text("Add a binding")
-    }
-
-    func pcsReady(_ count: Int) -> String {
-        catalog.format("%lld PCs ready", count)
-    }
-
-    func readyPC(_ name: String) -> String {
-        catalog.format("Ready · %@", name)
-    }
-
-    func controllersReadyToBind(_ count: Int) -> String {
-        catalog.format("%lld controllers ready to bind", count)
     }
 
     // MARK: - Binding card & EditBindingPage

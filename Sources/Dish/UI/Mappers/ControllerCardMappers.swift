@@ -13,7 +13,7 @@ struct ControllerCapabilityGlyph: Equatable, Identifiable {
 }
 
 /// Hardware/navigation action button at the foot of a controller card (`Bind` or `Open binding`).
-/// Zero play buttons (`Open gamepad` lives strictly on `BindingCardView` and `EditBindingPage`).
+/// Open gamepad belongs to the binding editor and its context menu.
 struct ControllerCardAction: Equatable {
     let title: String
     let symbol: String
