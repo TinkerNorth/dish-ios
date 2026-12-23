@@ -445,9 +445,15 @@ Pull to refresh on Home and Connections (`RefreshableWhenPrimed`) is gated on
 `localNetworkPrimed && localNetwork != .denied` (`D-67`, `D-83.1`) and calls
 `refreshConnections`, the person's own scan through the Local Network seam,
 which returns once discovery has adopted the scan. Connections and the
-Bluetooth and PC steps in Setup keep one labelled progress indicator in
-the top safe area of the pane that shows results (D-90). Pairing and
+Bluetooth and PC steps in Setup keep one labelled progress row above
+the scroll view in the pane that shows results (D-90). Pairing and
 address checks stay in their own sheets.
+
+On iPhone, tapping “Searching…” in an opaque top safe-area inset opened
+the PC that had scrolled underneath it. The status and the list now occupy
+separate rows in a `VStack` so their touch areas never overlap. Only the
+status row appears or disappears. The same list keeps its scroll position
+and handles pull to refresh.
 
 ### The setup cover
 

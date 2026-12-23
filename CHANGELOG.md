@@ -34,6 +34,7 @@ lockstep across the repos share a version number.
   bindings. Add a binding sits beside the Home title as you scroll.
 - **Scan progress stays above the list.** You can see when Connections
   or Setup is still searching as you scroll through saved devices.
+  Tapping the status no longer opens a PC.
 - **Session controls can shrink to icons.** Use the chevron to switch
   between shortcuts and the full session summary.
 - **Controllers holds each controller's settings.** Change its light bar or

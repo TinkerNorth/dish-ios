@@ -4,13 +4,14 @@
 import SwiftUI
 
 extension View {
-    /// Keep the status legible over scrolling cards and speak the full label even at large sizes.
+    /// Give discovery its own row outside the scroll view. A safe-area inset
+    /// lets card buttons scroll behind the status and receive taps through it.
     func discoveryProgress(
         _ label: String?,
         compactLabel: String = L10n.app.searching,
         inset: CGFloat = DishSpace.page
     ) -> some View {
-        safeAreaInset(edge: .top, spacing: 0) {
+        VStack(spacing: 0) {
             if let label {
                 HStack(spacing: DishSpace.s3) {
                     ProgressView()
@@ -30,8 +31,8 @@ extension View {
                 .frame(maxWidth: DishSize.contentMaxReading, alignment: .leading)
                 .frame(maxWidth: .infinity)
                 .background(DishTheme.background)
-                .contentShape(Rectangle())
             }
+            self
         }
     }
 }
