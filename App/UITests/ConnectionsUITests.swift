@@ -31,7 +31,8 @@ final class ConnectionsUITests: XCTestCase {
     ]
 
     private static var longInventory: [String] {
-        let rows = (1 ... 24).map { index in
+        // Leave room for a full swipe even with two columns on a tall iPad.
+        let rows = (1 ... 32).map { index in
             """
             {"id":"mid:pc-\(index)","name":"PC \(index)","ip":"192.0.2.\(index)",
             "udpPort":9876,"pairPort":9443,"httpPort":9443,"machineId":"pc-\(index)"}
@@ -46,22 +47,31 @@ final class ConnectionsUITests: XCTestCase {
     func testHomeTitleAndAddShareTheToolbarBeforeAndAfterScrolling() {
         let app = ShellUI.launch(welcomeCompleted: true, extraArguments: Self.noSavedSessions + Self.longInventory)
         let bar = app.navigationBars["Home"].firstMatch
-        let title = bar.staticTexts["Home"].firstMatch
         let add = bar.buttons["home.addBinding"].firstMatch
         XCTAssertTrue(add.waitForExistence(timeout: ShellUI.patience))
-        XCTAssertTrue(title.exists, bar.debugDescription)
-        XCTAssertTrue(add.frame.minY ... add.frame.maxY ~= title.frame.midY, bar.debugDescription)
-        XCTAssertTrue(add.isHittable)
+        checkHomeTitleRow(bar, add: add)
+
         // The simulator can still supply connected hardware above the first PC.
         let controllers = app.staticTexts["home.availableControllers"].firstMatch
         let first = controllers.exists ? controllers : app.buttons["home.pc.mid:pc-1"].firstMatch
         XCTAssertTrue(first.isHittable)
-        app.scrollViews.firstMatch.swipeUp()
+        let inventory = app.scrollViews.containing(first.elementType, identifier: first.identifier).firstMatch
+        inventory.swipeUp()
         XCTAssertFalse(first.exists && first.isHittable)
-        XCTAssertTrue(add.frame.minY ... add.frame.maxY ~= title.frame.midY, bar.debugDescription)
-        XCTAssertTrue(add.isHittable)
+        checkHomeTitleRow(bar, add: add)
         add.tap()
         XCTAssertTrue(ShellUI.element("How do you want to play?", in: app).waitForExistence(timeout: ShellUI.patience))
+    }
+
+    /// iPadOS exposes the title on the navigation bar itself. On iPhone the
+    /// separate title text catches a large title left below the toolbar.
+    private func checkHomeTitleRow(_ bar: XCUIElement, add: XCUIElement) {
+        let row = UIDevice.current.userInterfaceIdiom == .pad ? bar : bar.staticTexts["Home"].firstMatch
+        guard row.exists else { return XCTFail("Missing Home title. \(bar.debugDescription)") }
+        let button = add.frame
+        XCTAssertTrue(button.minY ... button.maxY ~= row.frame.midY, bar.debugDescription)
+        XCTAssertGreaterThan(button.midX, bar.frame.midX, bar.debugDescription)
+        XCTAssertTrue(add.isHittable)
     }
 
     func testSearchingStaysAbovePairedPCsAsTheListScrolls() {
