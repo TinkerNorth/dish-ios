@@ -4,7 +4,7 @@
 import XCTest
 
 /// The Connections tab through the real app on the simulator: the "+" on its
-/// toolbar opens the Add a PC by address sheet and Cancel lowers it, a swipe
+/// toolbar opens the Add a PC by address sheet and Cancel lowers it, a long press
 /// on a paired PC's row reveals Forget This PC, the tab scans as it opens
 /// only once the Local Network primer was seen, and the empty page takes a
 /// pull (an iPad's column a Scan) to refresh. The hints are off, so no
@@ -23,10 +23,18 @@ final class ConnectionsUITests: XCTestCase {
     private static let localNetworkNotAsked = "Not asked yet"
     private static let localNetworkAllowed = "Allowed"
 
+    /// A previous iPad play run can leave a binding that reconnects to Test PC.
+    /// Override saved sessions in this test's argument domain only.
+    private static let emptyList = ShellUI.plistData("[]")
+    private static let noSavedSessions = [
+        "-wifi_binding_list", emptyList, "-moonlight_binding_list", emptyList, "-moonlight_host_list", emptyList
+    ]
+
     /// The Connections tab, wherever the device draws its tabs, with the
     /// primer unseen unless a test says so.
     private func launchOnConnections(primed: Bool = false, _ extraArguments: [String] = []) -> XCUIApplication {
-        let app = ShellUI.launch(welcomeCompleted: true, localNetworkPrimed: primed, extraArguments: extraArguments)
+        let fixture = Self.noSavedSessions + extraArguments
+        let app = ShellUI.launch(welcomeCompleted: true, localNetworkPrimed: primed, extraArguments: fixture)
         let connections = ShellUI.tab("Connections", in: app)
         XCTAssertTrue(connections.waitForExistence(timeout: ShellUI.patience))
         connections.tap()
@@ -109,11 +117,25 @@ final class ConnectionsUITests: XCTestCase {
 
     func testAContextMenuOnAPairedCardRevealsForgetThisPC() {
         let app = launchOnConnections(ShellUI.withARememberedPC)
-        checkForgetMenu(on: "connections.pc.mid:wave-g3", in: "Connections", app: app)
+        let identifier = "connections.pc.mid:wave-g3"
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            selectPCInSplitView(identifier, in: app)
+        }
+        checkForgetMenu(on: identifier, in: "Connections", app: app)
+    }
+
+    /// Finish loading the detail column before the sidebar receives a long press.
+    private func selectPCInSplitView(_ identifier: String, in app: XCUIApplication) {
+        let card = app.buttons[identifier].firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: ShellUI.patience))
+        card.tap()
+        XCTAssertTrue(app.buttons["Edit address"].firstMatch.waitForExistence(timeout: ShellUI.patience))
+        XCTAssertTrue(card.isHittable, "the selected PC remains in the sidebar")
     }
 
     func testHomeUsesTheSamePairedPCMenu() {
-        let app = ShellUI.launch(welcomeCompleted: true, extraArguments: ShellUI.withARememberedPC)
+        let fixture = Self.noSavedSessions + ShellUI.withARememberedPC
+        let app = ShellUI.launch(welcomeCompleted: true, extraArguments: fixture)
         checkForgetMenu(on: "home.pc.mid:wave-g3", in: "Home", app: app)
     }
 
@@ -125,7 +147,8 @@ final class ConnectionsUITests: XCTestCase {
         let target = ShellUI.scrolled(to: card, in: app)
         XCTAssertTrue(target.isHittable)
         XCTAssertTrue(target.label.hasPrefix(ShellUI.rememberedName))
-        target.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 2)
+        // Allow UIContextMenuInteraction to commit before lifting, even on a busy simulator.
+        target.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).press(forDuration: 4)
         let forget = app.buttons["Forget"].firstMatch
         guard forget.waitForExistence(timeout: ShellUI.patience) else {
             return XCTFail("No Forget command on \(id). \(app.debugDescription)")
@@ -177,7 +200,7 @@ final class ConnectionsUITests: XCTestCase {
         "hasTouchpad":false,"hasRumble":true,"hasTriggerEffects":false,"hasLightbar":false,
         "hasPlayerLeds":false,"hasBattery":true,"trackpads":"none"}]
         """
-        let fixture = ["-wifi_list", ShellUI.plistData("[]"), "-remembered_controllers_v1", ShellUI.plistData(saved)]
+        let fixture = Self.noSavedSessions + ["-wifi_list", Self.emptyList, "-remembered_controllers_v1", ShellUI.plistData(saved)]
         let app = ShellUI.launch(welcomeCompleted: true, extraArguments: fixture)
         let pad = ShellUI.scrolled(to: ShellUI.element(startingWith: "Saved pad", in: app), in: app)
         XCTAssertTrue(pad.waitForExistence(timeout: ShellUI.patience))
@@ -187,8 +210,7 @@ final class ConnectionsUITests: XCTestCase {
     }
 
     func testEmptyHomeOffersSetupAndConnectionsKeepsEmptyReachability() {
-        let empty = ShellUI.plistData("[]")
-        let fixture = ["-wifi_list", empty, "-remembered_controllers_v1", empty]
+        let fixture = Self.noSavedSessions + ["-wifi_list", Self.emptyList, "-remembered_controllers_v1", Self.emptyList]
         let app = ShellUI.launch(welcomeCompleted: true, localNetworkPrimed: false, extraArguments: fixture)
         let add = app.buttons.matching(NSPredicate(format: "label == %@", "Add a binding"))
         XCTAssertTrue(add.firstMatch.waitForExistence(timeout: ShellUI.patience))
@@ -230,7 +252,7 @@ final class ConnectionsUITests: XCTestCase {
 
     /// Remembered PC detail offers D-88 Edit address prefilled with the PC's host.
     func testRememberedPCDetailOffersEditAddress() {
-        let app = launchOnConnections(["-wifi_list", ShellUI.plistData(ShellUI.remembered)])
+        let app = launchOnConnections(ShellUI.withARememberedPC)
         XCTAssertTrue(app.navigationBars["Connections"].firstMatch.waitForExistence(timeout: ShellUI.patience))
         let card = app.buttons["connections.pc.mid:wave-g3"].firstMatch
         XCTAssertTrue(card.waitForExistence(timeout: ShellUI.patience))
