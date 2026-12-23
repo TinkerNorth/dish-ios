@@ -31,7 +31,9 @@ lockstep across the repos share a version number.
 - **Home shows what is playing and what is available.** Check each
   binding's live features and rates, or see why it is paused. Open the
   card to edit it. Unbound controllers and available PCs follow your
-  bindings. Add a binding stays in reach as you scroll.
+  bindings. Add a binding sits beside the Home title as you scroll.
+- **Scan progress stays above the list.** You can see when Connections
+  or Setup is still searching as you scroll through saved devices.
 - **Session controls can shrink to icons.** Use the chevron to switch
   between shortcuts and the full session summary.
 - **Controllers holds each controller's settings.** Change its light bar or

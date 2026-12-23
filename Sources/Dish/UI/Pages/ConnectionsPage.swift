@@ -14,7 +14,7 @@ struct ConnectionsActions {
     let add: @MainActor () -> Void
     let primeLocalNetwork: @MainActor () -> Void
     let refresh: @MainActor () async -> Void
-    /// Scan again, available on both compact stack and split toolbars as well as the empty card.
+    /// Scan again, available on both compact stack and split toolbars.
     let rescan: @MainActor () -> Void
     let openExternal: @MainActor (URL?) -> Void
 
@@ -184,7 +184,7 @@ private struct ConnectionsCardList: View {
                         }
                     }
                     if let found = state.found {
-                        FoundHeader(state: found)
+                        SectionEyebrow(title: found.title, color: DishTheme.muted)
                             .padding(.top, sectionTopPadding(hasAbove: state.paired != nil))
                         if let idle = found.idle {
                             FoundIdlePrompt(state: idle, openExternal: actions.openExternal)
@@ -210,6 +210,7 @@ private struct ConnectionsCardList: View {
                 .background(alignment: .top) { ScrollTopAnchorView() }
             }
             .scrollEdgeEffectStyle(.soft, for: [.top, .bottom])
+            .discoveryProgress(state.searching, inset: pageInset)
             .onChange(of: scrollToTopToken) { _, _ in
                 withAnimation { proxy.scrollTo(ScrollTopAnchor.top, anchor: .top) }
             }
@@ -269,23 +270,6 @@ private struct ConnectionsLegacyFootnote: View {
     }
 }
 
-/// FOUND ON <network>, with the spinner while discovery looks.
-struct FoundHeader: View {
-    let state: FoundSectionState
-
-    var body: some View {
-        HStack(spacing: DishSpace.s3) {
-            SectionEyebrow(title: state.title, color: DishTheme.muted)
-            Spacer()
-            if let searching = state.searching {
-                ProgressView()
-                    .controlSize(.small)
-                Text(searching).font(DishFont.detail).foregroundStyle(DishTheme.muted)
-            }
-        }
-    }
-}
-
 /// D-84.4 unboxed 0-PC discovery canvas rendered directly on calm `background`;
 /// toolbar owns `Scan again` + `Custom connection`.
 private struct ConnectionsEmptyCanvas: View {
@@ -294,21 +278,19 @@ private struct ConnectionsEmptyCanvas: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: DishSpace.s5) {
-            HStack(spacing: DishSpace.s5) {
+            HStack(alignment: .top, spacing: DishSpace.s5) {
                 RowGlyph(symbol: satelliteSymbol)
-                HStack(spacing: DishSpace.s3) {
-                    if state.scanning {
-                        ProgressView()
-                            .controlSize(.small)
+                VStack(alignment: .leading, spacing: DishSpace.s3) {
+                    if let title = state.title {
+                        Text(title)
+                            .font(DishFont.headline)
+                            .foregroundStyle(DishTheme.onSurface)
                     }
-                    Text(state.title)
-                        .font(DishFont.headline)
-                        .foregroundStyle(DishTheme.onSurface)
+                    Text(state.body)
+                        .font(DishFont.detail)
+                        .foregroundStyle(DishTheme.muted)
                 }
             }
-            Text(state.body)
-                .font(DishFont.detail)
-                .foregroundStyle(DishTheme.muted)
             Button(action: openSatelliteLink) {
                 Label(state.getSatellite.title, systemImage: DishSymbol.external)
             }

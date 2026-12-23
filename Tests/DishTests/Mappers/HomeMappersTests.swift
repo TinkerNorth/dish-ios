@@ -65,6 +65,7 @@ final class HomeMappersTests: XCTestCase {
         let available = home([away, onScreen, connected], paired: [den])
         XCTAssertNil(available.emptyBindings)
         XCTAssertEqual(available.addBindingTitle, "Add a binding")
+        XCTAssertEqual(available.titleDisplayMode, .inlineLarge)
         XCTAssertEqual(available.controllerCards, [controllerCardState(connected), controllerCardState(away)])
         XCTAssertEqual(available.connectionCards.map(\.id), ["den"])
         XCTAssertEqual(available.controllersTitle, "Available controllers")

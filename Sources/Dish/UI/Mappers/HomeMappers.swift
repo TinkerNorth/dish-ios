@@ -5,11 +5,25 @@ import DishCore
 import DishEngine
 import SwiftUI
 
+enum HomeTitleMode: Equatable {
+    case large
+    case inlineLarge
+    case inline
+
+    var displayMode: ToolbarTitleDisplayMode {
+        switch self {
+        case .large: .large
+        case .inlineLarge: .inlineLarge
+        case .inline: .inline
+        }
+    }
+}
+
 struct HomePageState: Equatable {
     let title: String
     let twoColumns: Bool
     let pageInset: CGFloat
-    let titleDisplayMode: NavigationBarItem.TitleDisplayMode
+    let titleDisplayMode: HomeTitleMode
     let networkBanner: NetworkBannerState?
     let denied: NetworkDeniedState?
     let controllersTitle: String
@@ -87,12 +101,13 @@ private func buildHomePageState(
     let available = homeControllers(controllers, bindings: bindingCards, words: words)
     let destinations = homeConnections(connections, bindings: bindingCards, words: words)
     let isEmpty = bindingCards.isEmpty && available.isEmpty && destinations.isEmpty
+    let regularTitle: HomeTitleMode = isEmpty ? .large : .inlineLarge
     let pageInset = window.pageInset
     return HomePageState(
         title: tabTitle(.home, words: words),
         twoColumns: homeUsesTwoColumns(containerWidth: window.widthPoints, pageInset: pageInset),
         pageInset: pageInset,
-        titleDisplayMode: rootTitleDisplayMode(compactHeight: window.isCompactHeight),
+        titleDisplayMode: window.isCompactHeight ? .inline : regularTitle,
         networkBanner: networkBannerState(connections.networkPath, words: words),
         denied: denied,
         controllersTitle: words.availableControllers,

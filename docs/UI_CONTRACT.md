@@ -170,9 +170,10 @@ for unbound physical controllers, connected first. Available connections
 reuses the saved PC cards. Connected PCs sort by this client's confirmed
 live bindings, most first, then connected or ready PCs with none, followed
 by disconnected PCs. Ties keep inventory order. Discovery and known-full
-online PCs stay in Connections. The trailing Add a binding action stays
-above the scroll area unless all sections are empty. Then a single large
-action starts the same setup flow.
+online PCs stay in Connections. Add a binding shares the native toolbar
+with the Home title from the start, using `.inlineLarge` or `.inline` in
+compact height (D-90). The plus keeps its spoken name when space is tight.
+When all sections are empty a single large action starts the same setup flow.
 
 ### The session accessory
 
@@ -443,8 +444,10 @@ touchpad aim and open the play cover.
 Pull to refresh on Home and Connections (`RefreshableWhenPrimed`) is gated on
 `localNetworkPrimed && localNetwork != .denied` (`D-67`, `D-83.1`) and calls
 `refreshConnections`, the person's own scan through the Local Network seam,
-which returns once discovery has adopted the scan so the spinner stays while it
-looks.
+which returns once discovery has adopted the scan. Connections and the
+Bluetooth and PC steps in Setup keep one labelled progress indicator in
+the top safe area of the pane that shows results (D-90). Pairing and
+address checks stay in their own sheets.
 
 ### The setup cover
 
@@ -494,7 +497,7 @@ state, health, phase and failure has words of its own.
 | pairs | `PairingAttempt` (awaiting, submitting, rejected, expired) | the pair sheet |
 | adds a PC by address | `AddedByAddressFact` (`reaching`, `failure`); the found row reads `connecting` | the sheet's spinner and error line; the found row |
 | streams with an active binding and leaves the phone alone | `LowPowerFact`, counted exactly while the screen is held (`screenHeld`: a streaming session with an active binding and Keep screen on, never one being brought back, stopped responding, failed, carrying no pad or a pad that is away) and the dim is not up | "Low power in 5 s" on the accessory or the play pill, then the dim |
-| scans or pulls | `ConnectionsFacts.scanning` | "Searching" in FOUND ON; the pull's spinner until the scan is adopted |
+| scans or pulls | `ConnectionsFacts.scanning` | Connections keeps progress above the list. A pull shows native feedback until the scan is adopted. |
 | tips or restores | `SupportFacts.moment` | Support Dish |
 | works a Moonlight host | `MoonlightFacts` (pairings in flight, each session's phase, the last word) | the hosts page |
 

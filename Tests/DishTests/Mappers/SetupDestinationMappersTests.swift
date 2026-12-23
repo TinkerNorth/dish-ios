@@ -13,13 +13,13 @@ final class SetupDestinationMappersTests: XCTestCase {
         XCTAssertEqual(state.body, "PCs running Satellite on this Wi‑Fi show up here.")
         XCTAssertEqual(state.satellite.title, "Satellite")
         XCTAssertEqual(state.satellite.chip, ChipState(text: "Fastest", tone: .success))
-        XCTAssertNil(state.satellite.searching)
+        XCTAssertNil(state.searching)
         XCTAssertEqual(state.satellite.list, .nothingYet("No PCs found yet."))
     }
 
-    func testWhileLookingTheSectionSaysSearching() {
+    func testSearchingBelongsToTheWholeStep() {
         let state = pickPCStepState(SetupFixture.inputs(scanning: true))
-        XCTAssertEqual(state.satellite.searching, "Searching…")
+        XCTAssertEqual(state.searching, "Searching…")
         XCTAssertEqual(state.satellite.list, .nothingYet("No PCs found yet."))
     }
 
@@ -67,7 +67,7 @@ final class SetupDestinationMappersTests: XCTestCase {
     func testADeniedLocalNetworkShowsTheRefusalInPlaceOfTheListAndStopsSearching() {
         let inputs = SetupFixture.inputs(found: [SetupFixture.livingRoom], scanning: true, localNetwork: .denied)
         let state = pickPCStepState(inputs)
-        XCTAssertNil(state.satellite.searching)
+        XCTAssertNil(state.searching)
         XCTAssertEqual(state.satellite.list, .refused(SetupRefusalState(
             title: "Dish can’t see your network",
             body: "Local Network is off for Dish, so it can’t find Satellite or send input to your PC. "

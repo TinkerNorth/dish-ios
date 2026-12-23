@@ -49,6 +49,7 @@ struct PickPCStep: View {
             .listRowBackground(DishTheme.surface)
         }
         .listStyle(.insetGrouped)
+        .discoveryProgress(state.searching)
         .onAppear { model.pageAppeared(.setupPickPC) }
         .onDisappear { model.pageDisappeared(.setupPickPC) }
     }
@@ -95,15 +96,6 @@ private struct SatelliteHeader: View {
         HStack(spacing: DishSpace.s4) {
             SectionEyebrow(title: section.title, color: DishTheme.muted)
             Chip(text: section.chip.text, tone: section.chip.tone)
-            Spacer()
-            if let searching = section.searching {
-                ProgressView()
-                    .controlSize(.mini)
-                Text(searching)
-                    .font(DishFont.detail)
-                    .foregroundStyle(DishTheme.muted)
-                    .textCase(nil)
-            }
         }
     }
 }

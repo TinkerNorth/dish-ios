@@ -140,13 +140,18 @@ struct HomePageBody: View {
         }
         .background(DishTheme.background)
         .navigationTitle(state.title)
-        .navigationBarTitleDisplayMode(state.titleDisplayMode)
+        .toolbarTitleDisplayMode(state.titleDisplayMode.displayMode)
         .toolbar {
             if let addTitle = state.addBindingTitle {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button(addTitle, systemImage: DishSymbol.add, action: actions.addBinding)
-                        .labelStyle(.titleAndIcon)
-                        .accessibilityIdentifier("home.addBinding")
+                    Button(action: actions.addBinding) {
+                        ViewThatFits(in: .horizontal) {
+                            Label(addTitle, systemImage: DishSymbol.add).labelStyle(.titleAndIcon).fixedSize()
+                            Image(systemName: DishSymbol.add)
+                        }
+                    }
+                    .accessibilityLabel(addTitle)
+                    .accessibilityIdentifier("home.addBinding")
                 }
             }
         }

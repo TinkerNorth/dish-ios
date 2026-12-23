@@ -30,6 +30,59 @@ final class ConnectionsUITests: XCTestCase {
         "-wifi_binding_list", emptyList, "-moonlight_binding_list", emptyList, "-moonlight_host_list", emptyList
     ]
 
+    private static var longInventory: [String] {
+        let rows = (1 ... 24).map { index in
+            """
+            {"id":"mid:pc-\(index)","name":"PC \(index)","ip":"192.0.2.\(index)",
+            "udpPort":9876,"pairPort":9443,"httpPort":9443,"machineId":"pc-\(index)"}
+            """
+        }
+        return ["-wifi_list", ShellUI.plistData("[\(rows.joined(separator: ","))]")]
+    }
+
+    func testHomeTitleAndAddShareTheToolbarBeforeAndAfterScrolling() {
+        let app = ShellUI.launch(welcomeCompleted: true, extraArguments: Self.noSavedSessions + Self.longInventory)
+        let bar = app.navigationBars["Home"].firstMatch
+        let title = bar.staticTexts["Home"].firstMatch
+        let add = bar.buttons["home.addBinding"].firstMatch
+        XCTAssertTrue(add.waitForExistence(timeout: ShellUI.patience))
+        XCTAssertTrue(title.exists, bar.debugDescription)
+        XCTAssertTrue(add.frame.minY ... add.frame.maxY ~= title.frame.midY, bar.debugDescription)
+        XCTAssertTrue(add.isHittable)
+        let first = app.buttons["home.pc.mid:pc-1"].firstMatch
+        XCTAssertTrue(first.isHittable)
+        app.scrollViews.firstMatch.swipeUp()
+        XCTAssertFalse(first.exists && first.isHittable)
+        XCTAssertTrue(add.frame.minY ... add.frame.maxY ~= title.frame.midY, bar.debugDescription)
+        XCTAssertTrue(add.isHittable)
+        add.tap()
+        XCTAssertTrue(ShellUI.element("How do you want to play?", in: app).waitForExistence(timeout: ShellUI.patience))
+    }
+
+    func testSearchingStaysAbovePairedPCsAsTheListScrolls() {
+        let app = launchOnConnections(primed: true, Self.longInventory)
+        let first = app.buttons["connections.pc.mid:pc-1"].firstMatch
+        XCTAssertTrue(first.waitForExistence(timeout: ShellUI.patience))
+        let search = app.staticTexts["Searching…"].firstMatch
+        guard search.waitForExistence(timeout: ShellUI.patience) else {
+            return XCTFail("Missing discovery progress above a long list. \(app.debugDescription)")
+        }
+        let column = first.frame
+        let initialBottom = search.frame.maxY
+        XCTAssertLessThanOrEqual(initialBottom, first.frame.minY)
+        XCTAssertTrue(search.isHittable)
+        first.swipeUp()
+        XCTAssertFalse(first.exists && first.isHittable)
+        // The large title can collapse. Its status remains between the toolbar
+        // and the top of the inventory, in the list's column even on iPad.
+        let scan = app.buttons[Self.scanAgain].firstMatch
+        XCTAssertGreaterThanOrEqual(search.frame.minY, scan.frame.maxY)
+        XCTAssertLessThanOrEqual(search.frame.maxY, initialBottom)
+        XCTAssertTrue(column.minX ... column.maxX ~= search.frame.midX)
+        XCTAssertTrue(app.frame.contains(search.frame))
+        XCTAssertEqual(app.staticTexts.matching(identifier: "Searching…").count, 1)
+    }
+
     /// The Connections tab, wherever the device draws its tabs, with the
     /// primer unseen unless a test says so.
     private func launchOnConnections(primed: Bool = false, _ extraArguments: [String] = []) -> XCUIApplication {
@@ -168,9 +221,8 @@ final class ConnectionsUITests: XCTestCase {
         )
         let app = launchOnConnections(primed: true)
         let target = scannedPage(of: app)
-        // From the scrolled content itself: on an iPad the list is a column beside
-        // the PC's page, and the window's middle is that page.
-        let start = target.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+        // Pull inside the list even when the empty page's status is pinned above it.
+        let start = app.scrollViews.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4))
         start.press(forDuration: 0.1, thenDragTo: start.withOffset(CGVector(dx: 0, dy: 360)))
         XCTAssertTrue(target.waitForExistence(timeout: ShellUI.patience), "the page came back as it was")
         XCTAssertEqual(app.state, .runningForeground)
