@@ -26,6 +26,26 @@ lockstep across the repos share a version number.
 
 ## [Unreleased]
 
+### Added
+
+- **Play a PC's apps, screen and sound.** `[wire-coordinated]` Protocol 6.
+  Dish now speaks Satellite protocol 6, negotiating `hostFeatures.screen` and
+  `host.screen`/`host.sound` capabilities, syncing state over `GET`/`POST /api/screen`,
+  `DELETE /api/screen/apps/{id}`, 2-second Cast target polling (`GET /api/screen/targets`),
+  `HEARTBEAT` `screenEpoch`, and `0x0018 SCREEN_STATE`. Home opens with a Play
+  section for every PC that granted its screen, showing app tiles (Desktop,
+  Steam Big Picture, Playnite, unknown kinds and `All apps`), `Sound here` and
+  `Stop`; PC details gain `Screen and sound` with `Apps`, `Show on`, `Sound`,
+  tabular `Picture` figures, and Cast-aware `Disconnect`/`Forget` copy. The
+  full-screen Play surface renders hardware-decoded H.264/HEVC video through
+  VideoToolbox and a zero-copy BT.709 Metal surface (`PictureSurfaceView`) on
+  pure black (`DishTheme.pictureGround`), layered under optional touch controls
+  and an auto-hiding Play pill with `Controls`, `Sound here`, `Picture`, and
+  `Close app`. Sound plays over a lock-free 5 ms Opus `AudioToolbox` / RemoteIO
+  pipeline and continues in the background (`UIBackgroundModes: ["audio"]`) with
+  Lock Screen / Control Center `"PC sound"` media controls when taken alone,
+  stopping automatically when headphones unplug or another app takes audio.
+
 ### Changed
 
 - **Home shows what is playing and what is available.** Check each
@@ -64,6 +84,9 @@ lockstep across the repos share a version number.
 - Unbinding a controller or forgetting its PC removes the binding from
   Home. Cancelling a change keeps the original binding free of errors
   and retry actions from the cancelled attempt.
+- Explicitly disconnecting a Satellite PC or Moonlight host now suppresses
+  automatic foreground reconnect until the user reconnects or restarts Dish,
+  matching D-91 parity across the fleet.
 
 ## [1.1.0] - 2026-12-01
 

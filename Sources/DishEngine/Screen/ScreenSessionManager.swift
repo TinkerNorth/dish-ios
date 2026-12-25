@@ -71,6 +71,8 @@ package final class ScreenSessionManager {
     static let closeAppWatchSeconds: TimeInterval = 10
     /// 3-second transient pill notice window (`Still running`, `Sound off`, etc.).
     static let transientNoticeSeconds: TimeInterval = 3
+    /// 3-second pill auto-hide delay over a live picture without touch (D-91).
+    static let pillAutoHideSeconds: TimeInterval = 3
 
     package internal(set) var snapshots: [String: PcScreenSnapshot] = [:]
     /// PC currently showing its picture on this device; nil when none.
@@ -83,6 +85,10 @@ package final class ScreenSessionManager {
     /// True when the last sound pause came from Lock Screen / Control Center
     /// so Now Playing stays visible in `.paused` state while PC stays live.
     package internal(set) var nowPlayingPausedPcId: String?
+    /// True when `PlayPill` has auto-hidden after 3 s over a live picture.
+    package internal(set) var picturePillHidden = false
+    /// Latest unconsumed one-shot UI event for `ShellObserversLayer`.
+    package internal(set) var pendingUiEvent: ScreenEventEnvelope?
 
     @ObservationIgnored let wifi: WifiConnectionManager
     @ObservationIgnored let nowPlaying: any NowPlayingControlling
@@ -101,6 +107,10 @@ package final class ScreenSessionManager {
     @ObservationIgnored var targetPollTasks: [String: Task<Void, Never>] = [:]
     @ObservationIgnored var closeWatchTasks: [String: Task<Void, Never>] = [:]
     @ObservationIgnored var stillPictureTask: Task<Void, Never>?
+    @ObservationIgnored var pillHideTask: Task<Void, Never>?
+    @ObservationIgnored var pillNoticeTask: Task<Void, Never>?
+    @ObservationIgnored var pillMenuOpen = false
+    @ObservationIgnored var voiceOverActive = false
     @ObservationIgnored var lastPictureFrameCount: Int64 = 0
     @ObservationIgnored var lastPictureFrameTime = Date()
     @ObservationIgnored var checkedStaleViewer: Set<String> = []
@@ -317,5 +327,6 @@ package final class ScreenSessionManager {
         stillPictureTask?.cancel()
         stillPictureTask = nil
         pictureHoldingScreenAwake = false
+        cancelPillAutoHide()
     }
 }

@@ -214,6 +214,39 @@ final class HomeMappersTests: XCTestCase {
         XCTAssertEqual(bar.yoursFraction, 3.0 / 16.0, accuracy: 0.001)
         XCTAssertEqual(bar.elsewhereFraction, 5.0 / 16.0, accuracy: 0.001)
     }
+
+    func testHomeShowsPlaySectionFirstOnlyForPCsWithRememberedScreenGrant() {
+        let den = sampleSatellite(id: "den", name: "Den PC", protocolVersion: 6, mouseControlGranted: true)
+        let office = sampleSatellite(id: "office", name: "Office PC", protocolVersion: 6, mouseControlGranted: true)
+        let screen = ScreenPlayFacts(pcs: [
+            PcScreenFact(
+                id: "den",
+                pcName: "Den PC",
+                linkState: .connected,
+                showsPlayCard: true,
+                screenCapabilityPresent: true,
+                screenSupported: true,
+                screenGranted: true
+            ),
+            PcScreenFact(
+                id: "office",
+                pcName: "Office PC",
+                linkState: .connected,
+                showsPlayCard: false,
+                screenCapabilityPresent: true,
+                screenSupported: true,
+                screenGranted: false
+            )
+        ])
+        let state = homePageState(
+            controllers: ControllersFacts(controllers: [], apply: nil, port: .usbC),
+            connections: ConnectionsFacts(paired: [den, office], found: [], scanning: false, localNetwork: .allowed, now: .distantPast),
+            screen: screen
+        )
+        XCTAssertEqual(state.playTitle, "Play")
+        XCTAssertEqual(state.playCards.map(\.id), ["den"])
+        XCTAssertNil(state.emptyBindings)
+    }
 }
 
 private func sampleSatellite(

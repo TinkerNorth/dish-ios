@@ -269,7 +269,7 @@ final class DiagnosticsMappersTests: XCTestCase {
         ])
         XCTAssertEqual(
             ThreadRole.allCases.map { threadRoleText($0) },
-            ["Input", "Receive", "Heartbeat", "Feedback", "Moonlight control", "Main", "Other"]
+            ["Input", "Receive", "Heartbeat", "Feedback", "Moonlight control", "Receive", "Other", "Main", "Other"]
         )
     }
 

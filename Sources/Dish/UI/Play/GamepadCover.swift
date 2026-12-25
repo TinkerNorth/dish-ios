@@ -378,12 +378,33 @@ struct PlayTopBar<Pill: View, Leading: View, Trailing: View>: View {
     @ViewBuilder let leading: () -> Leading
     @ViewBuilder let trailing: () -> Trailing
 
+    private var pillHidden: Bool {
+        if let picture = state.picture {
+            return picture.pillHidden
+        }
+        return false
+    }
+
     var body: some View {
         HStack(spacing: spacing) {
             leading()
             Spacer(minLength: DishSpace.s2)
-            PlayBackButton(title: state.back, size: buttonSize, action: actions.stop)
-            pill()
+            HStack(spacing: spacing) {
+                PlayBackButton(title: state.back, hint: state.backHint, size: buttonSize, action: actions.stop)
+                pill()
+                if let picture = state.picture {
+                    PicturePillMenuButton(
+                        state: picture.menu,
+                        size: buttonSize,
+                        selectScreen: actions.selectScreen,
+                        toggleSound: actions.togglePictureSound,
+                        closeApp: actions.closePictureApp
+                    )
+                }
+            }
+            .opacity(layerOpacity(shown: !pillHidden))
+            .allowsHitTesting(!pillHidden)
+            .animation(DishMotion.pressOut, value: pillHidden)
             Spacer(minLength: DishSpace.s2)
             trailing()
         }

@@ -26,6 +26,8 @@ struct HomePageState: Equatable {
     let titleDisplayMode: HomeTitleMode
     let networkBanner: NetworkBannerState?
     let denied: NetworkDeniedState?
+    let playTitle: String
+    let playCards: [PlayCardState]
     let controllersTitle: String
     let controllerCards: [ControllerCardState]
     let connectionsTitle: String
@@ -64,6 +66,7 @@ func homeResolvedTwoColumns(measuredWidth: CGFloat, fallback: Bool, pageInset: C
 func homePageState(
     controllers: ControllersFacts,
     connections: ConnectionsFacts,
+    screen: ScreenPlayFacts = ScreenPlayFacts(),
     forwarding: ForwardingFlags = ForwardingFlags(),
     pads: [PadDiagnostics] = [],
     settingsURL: URL? = nil,
@@ -74,6 +77,7 @@ func homePageState(
         buildHomePageState(
             controllers: controllers,
             connections: connections,
+            screen: screen,
             forwarding: forwarding,
             pads: pads,
             settingsURL: settingsURL,
@@ -86,6 +90,7 @@ func homePageState(
 private func buildHomePageState(
     controllers: ControllersFacts,
     connections: ConnectionsFacts,
+    screen: ScreenPlayFacts,
     forwarding: ForwardingFlags,
     pads: [PadDiagnostics],
     settingsURL: URL?,
@@ -98,9 +103,10 @@ private func buildHomePageState(
     let localNetworkDenied = connections.localNetwork == .denied
     let needsLocalNetworkPrimer = !connections.localNetworkPrimed && !localNetworkDenied
     let denied = localNetworkDenied ? networkDenied(settingsURL: settingsURL, words: words) : nil
+    let playCards = homePlayCards(screen: screen, paired: connections.paired, words: words)
     let available = homeControllers(controllers, bindings: bindingCards, words: words)
     let destinations = homeConnections(connections, bindings: bindingCards, words: words)
-    let isEmpty = bindingCards.isEmpty && available.isEmpty && destinations.isEmpty
+    let isEmpty = playCards.isEmpty && bindingCards.isEmpty && available.isEmpty && destinations.isEmpty
     let regularTitle: HomeTitleMode = isEmpty ? .large : .inlineLarge
     let pageInset = window.pageInset
     return HomePageState(
@@ -110,6 +116,8 @@ private func buildHomePageState(
         titleDisplayMode: window.isCompactHeight ? .inline : regularTitle,
         networkBanner: networkBannerState(connections.networkPath, words: words),
         denied: denied,
+        playTitle: words.playSection,
+        playCards: playCards,
         controllersTitle: words.availableControllers,
         controllerCards: available,
         connectionsTitle: words.availableConnections,
@@ -120,6 +128,13 @@ private func buildHomePageState(
         emptyBindings: isEmpty ? emptyBindingCardState(words: words) : nil,
         canRefresh: !needsLocalNetworkPrimer && !localNetworkDenied
     )
+}
+
+private func homePlayCards(screen: ScreenPlayFacts, paired: [ConnectionFact], words: L10n) -> [PlayCardState] {
+    let byId = Dictionary(uniqueKeysWithValues: paired.map { ($0.id, $0) })
+    return screen.pcs
+        .filter(\.showsPlayCard)
+        .map { playCardState($0, connection: byId[$0.id], words: words) }
 }
 
 private func homeControllers(_ facts: ControllersFacts, bindings: [BindingCardState], words: L10n) -> [ControllerCardState] {

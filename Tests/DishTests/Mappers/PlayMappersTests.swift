@@ -351,6 +351,45 @@ final class PlayMappersTests: XCTestCase {
     }
 }
 
+final class PlayPictureMappersTests: XCTestCase {
+    func testPictureGroundPillMenuAndNoDimOrLinkLostGuardOverLivePicture() {
+        let screenPlay = ScreenPlayFacts(
+            activePicturePcId: "den",
+            activePicturePcName: "Den PC",
+            pictureStats: ScreenStreamStats(width: 1920, height: 1080, fps: 60, latencyMs: 14, hasPicture: true),
+            picturePillHidden: false,
+            pictureAppId: "steam",
+            pictureAppName: "Steam Big Picture",
+            pictureAppIsDesktop: false,
+            pictureSoundHere: true,
+            pictureSoundSupported: true,
+            pictureStatus: .closing,
+            displayMaxFps: 120
+        )
+        let state = playCoverState(
+            play: nil,
+            session: nil,
+            screenPlay: screenPlay,
+            screen: .picture,
+            window: WindowFixture.phoneOnItsSide
+        )
+        XCTAssertEqual(state.ground, DishTheme.pictureGround)
+        XCTAssertEqual(state.backHint, "The picture stops here. The app keeps running.")
+        XCTAssertEqual(state.pill?.pcName, "Den PC")
+        XCTAssertEqual(state.pill?.detail, "Closing…")
+        XCTAssertEqual(state.picture?.maxFps, 120)
+        XCTAssertEqual(state.picture?.menu.controls.map(\.title), ["No controls", "Gamepad", "Touchpad", "Mouse"])
+        XCTAssertEqual(state.picture?.menu.pictureStatsTitle, "Picture: 1920 × 1080 · 60 fps · 14 ms")
+        XCTAssertEqual(state.picture?.menu.closeAppConfirm?.title, "Close Steam Big Picture?")
+        XCTAssertNil(state.linkLostGuard)
+
+        // Idle timer holds awake for moving picture regardless of Keep screen on, never for sound alone
+        let noKeep = PreferencesFacts(deviceName: "iPhone", keepScreenOn: false, dimAfter: .never, appearance: .system)
+        XCTAssertTrue(idleTimerDisabled(sessions: [], preferences: noKeep, pictureHoldingAwake: true))
+        XCTAssertFalse(idleTimerDisabled(sessions: [], preferences: noKeep, pictureHoldingAwake: false))
+    }
+}
+
 /// A control's touch becomes the reducer's event.
 final class PlayEventMappersTests: XCTestCase {
 

@@ -14,7 +14,7 @@ import UIKit
 /// Pure kit component: imports only UIKit, Metal, QuartzCore, CoreVideo,
 /// SwiftUI, and Foundation — never reads any engine or model type directly.
 struct PictureSurfaceView: UIViewRepresentable {
-    let takeLatestFrame: @Sendable () -> CVPixelBuffer?
+    let takeLatestFrame: @MainActor () -> CVPixelBuffer?
     let maxFps: Int
     let isActive: Bool
 
@@ -36,14 +36,14 @@ final class PictureMetalUIView: UIView {
         CAMetalLayer.self
     }
 
-    var takeLatestFrame: @Sendable () -> CVPixelBuffer?
+    var takeLatestFrame: @MainActor () -> CVPixelBuffer?
     private let renderer: NV12MetalRenderer?
     private var displayLink: CADisplayLink?
     private var lastBuffer: CVPixelBuffer?
     private var lastDrawableSize: CGSize = .zero
     private var currentMaxFps: Int
 
-    init(takeLatestFrame: @escaping @Sendable () -> CVPixelBuffer?, maxFps: Int) {
+    init(takeLatestFrame: @escaping @MainActor () -> CVPixelBuffer?, maxFps: Int) {
         self.takeLatestFrame = takeLatestFrame
         currentMaxFps = max(maxFps, 60)
         renderer = NV12MetalRenderer()

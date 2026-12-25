@@ -1,6 +1,6 @@
 # Dish for iOS: Privacy Policy
 
-**Effective date:** 2026-11-22.
+**Effective date:** 2026-12-25.
 **Canonical copy:** this file, at
 [`https://github.com/TinkerNorth/dish-ios/blob/main/PRIVACY.md`](https://github.com/TinkerNorth/dish-ios/blob/main/PRIVACY.md).
 
@@ -13,10 +13,12 @@ policy. The other clients have their own policies and different behaviour, so
 do not read one as describing another.
 
 This policy describes the app as it is today: it finds a Satellite on your
-Wi-Fi, pairs with it and streams a controller's input to it, and it does the
-same with a Moonlight host (Sunshine, Apollo or Wolf) on your network. It also
-checks TinkerNorth's website for a newer list of the controllers it knows
-(section 2.4), and it can hand a support report, your own words with a
+Wi-Fi, pairs with it, streams a controller's input to it, and—when you allow
+screen and sound on that PC—plays the PC's apps, screen and sound on your
+device or sends the picture to a Cast TV on your network. It also streams
+controller input to a Moonlight host (Sunshine, Apollo or Wolf) on your
+network, checks TinkerNorth's website for a newer list of the controllers it
+knows (section 2.4), and can hand a support report, your own words with a
 diagnostics file, to your own mail app when you ask it to (section 2.5).
 Section 2.2 says exactly what crosses your network; this file changes in the
 same commit as the code that makes it untrue.
@@ -88,6 +90,7 @@ Beside them, for the PCs you pair:
 | `wifi_list` | `UserDefaults` | Each paired PC's name, its address and ports, and its machine id | Reconnecting to the PCs you paired, and finding one that moved address |
 | `wifi_binding_list` | `UserDefaults` | Which controller is bound to which paired PC | Binding a controller to its PC again when it returns after the app was closed; Unbind and Forget This PC erase it |
 | `wifi_last_seen:<PC>` | `UserDefaults` | When a session with that PC last ended | The "seen yesterday" line of an offline PC |
+| `screen_grants_v1` | `UserDefaults` | Whether a paired PC has granted screen and sound, and the last list of app ids, kinds and names that PC offered | Showing Play cards and app tiles on Home while a PC is not connected yet; Forget This PC erases it |
 | The pairing key | The Keychain, readable after the first unlock and never moved to another device (`com.tinkernorth.dish.ios.pairing-key`) | One 32-byte key per paired PC, which the PC handed over when you paired | Proving to that PC that this iPhone is the one you paired; the traffic itself is encrypted under a fresh key per session derived from it |
 | The certificate pins | `Application Support/Dish/cert-pins.json` in the app's container | Each PC's address and the SHA-256 fingerprint of the certificate it showed the first time; a Moonlight host's under `moonlight:<address>`, replaced by the one a pairing proves | Refusing a later certificate that differs, so nothing else on your network can pretend to be your PC (trust on first use) |
 | `moonlight_host_list` | `UserDefaults` | Each Moonlight host you added or paired with: its name, address, HTTP and HTTPS ports, the id it answers with, the app and the controller type picked for it, and whether it accepted this iPhone | Pairing with and starting sessions on those hosts |
@@ -150,9 +153,21 @@ nothing of it leaves that network:
   ChaCha20-Poly1305 under a key fresh for each session: each bound
   controller's buttons, sticks and triggers, its motion and touchpad when you
   left them on, its battery level (or this iPhone's, when that is lower or
-  the controller reports none), and a heartbeat every two seconds; the PC
-  sends back the heartbeat's answer and the rumble, light-bar, trigger and
-  player-light commands for the controller.
+  the controller reports none), and a heartbeat every two seconds (carrying
+  the screen state epoch when screen is granted); the PC sends back the
+  heartbeat's answer, screen-state change notices, and the rumble, light-bar,
+  trigger and player-light commands for the controller.
+- **Screen, sound and apps (protocol 6)**: when you allow screen and sound on
+  a PC running Satellite 2.6 or later, HTTPS on port 9443 reads and updates
+  `/api/screen` and `/api/screen/targets` (which app is open, where the
+  picture shows, where sound plays, and which Cast TVs the PC sees on your
+  network) and can ask the PC to close an app (`DELETE /api/screen/apps/{id}`).
+  When this device shows the PC's screen or plays its sound, video (H.264 or
+  HEVC) and low-latency 5 ms Opus sound travel directly between your PC and
+  this device on UDP port 9880, encrypted with AES-256-GCM or
+  ChaCha20-Poly1305 under per-stream HKDF-SHA256 keys derived from the
+  pairing key and fresh random salts. Picture and sound stay strictly on your
+  local network and are never recorded or uploaded.
 - **Forget This PC** sends that PC one request to drop this iPhone from its
   paired list.
 - **A Steam Controller over Bluetooth** is a controller like any other: once
@@ -334,7 +349,8 @@ the app's.
 |---|---|
 | Local network access and Bonjour (`_satellite._udp`, `_nvstream._tcp`), declared in `App/Info.plist` with the usage text "Dish finds Satellite on your Wi‑Fi and sends controller input straight to your PC." | Finding PCs on your Wi-Fi and talking to the one you chose; everything stays on your LAN. iOS asks once, at the first scan, which the setup flow's primer runs after it has explained why; if you refuse, the Connections page says so and points to Settings. The Moonlight service is browsed when the Moonlight hosts page opens. |
 | The Keychain | One item per paired PC, holding its pairing key, and the Moonlight identity, a key and its certificate (section 2.1). |
-| Keeping the screen on (the idle timer) | Held off only while a session streams with a controller bound and Keep screen on is set, so that iOS does not lock the screen and suspend Dish mid-game;. |
+| Keeping the screen on (the idle timer) | Held off while a session streams with a controller bound and Keep screen on is set, or while a live PC picture is moving on screen (lapsing after ten minutes if the picture stays still; never held for sound alone). |
+| Background audio and Now Playing (`UIBackgroundModes: audio`, `AVAudioSession`, `MediaPlayer`) | When you play a PC's sound alone (without its picture on this device) and leave Dish, iOS keeps audio playback active so the PC's sound continues in the background. Lock Screen and Control Center show only the generic title "PC sound"—never your PC's name or app name—with Pause and Play controls. Leaving Dish while showing a picture stops the picture and its sound immediately. |
 | App Intents (Siri, Spotlight, the Shortcuts app) | Five actions (open the gamepad, the touchpad or the mouse, dim the screen, connect to a paired PC) that open the app; no permission is asked and nothing is donated (section 2.1). |
 | TipKit | Four hints about the app's own controls, remembered on the iPhone (section 2.1). |
 | Battery monitoring (`UIDevice`) | The iPhone's battery level and charging state, read while a controller is attached so a PC is told the lower of it and the controller's, and when a support report is made, for its file (section 2.5); no permission is asked and nothing is stored (section 2.1). |

@@ -109,10 +109,14 @@ struct PlayCoverState: Equatable {
     let screen: PlayScreen
     /// Ground fill: `DishTheme.pictureGround` behind a live picture, `DishTheme.background` otherwise.
     let ground: Color
+    /// Non-nil while this device is showing a PC's picture.
+    let picture: PictureCoverState?
     /// Nil while no session is up.
     let pill: PlayPillState?
     /// The way out, named for VoiceOver.
     let back: String
+    /// Accessibility hint for Back (`The picture stops here. The app keeps running.` over a picture).
+    let backHint: String
     /// The gamepad carries the emulated pad's touchpad.
     let trackpad: Bool
     let gamepad: GamepadCoverState
@@ -154,6 +158,7 @@ func playCoverState(
     play: PlayFacts?,
     sessions: [SessionFact],
     lowPower: LowPowerFact = .idle,
+    screenPlay: ScreenPlayFacts = ScreenPlayFacts(),
     screen: PlayScreen,
     window: WindowFacts,
     playSize: CGSize? = nil,
@@ -163,6 +168,7 @@ func playCoverState(
         play: play,
         session: playTargetSession(play: play, sessions: sessions),
         lowPower: lowPower,
+        screenPlay: screenPlay,
         screen: screen,
         window: window,
         playSize: playSize,
@@ -174,6 +180,7 @@ func playCoverState(
     play: PlayFacts?,
     session: SessionFact?,
     lowPower: LowPowerFact = .idle,
+    screenPlay: ScreenPlayFacts = ScreenPlayFacts(),
     screen: PlayScreen,
     window: WindowFacts,
     playSize: CGSize? = nil,
@@ -187,24 +194,19 @@ func playCoverState(
     let features = PadSkinFeatures(hasTrackpad: hasTrackpad, hasLightbar: gamepad.hasLightbar, hasMicMute: gamepad.hasMicMute)
     let size = effectivePlaySize(playSize, fallback: window)
     let pad = padLayout(window, playSize: size, features: features)
-    let pointerRefused = play?.pointerRefused == true
+    let picture = pictureCoverState(screenPlay: screenPlay, activeScreen: screen, words: words)
+    let showingPicture = hasPicture || picture != nil
+    let pill = effectivePlayPill(screenPlay: screenPlay, session: session, destination: play?.destination, lowPower: lowPower, words: words)
     return PlayCoverState(
         screen: screen,
-        ground: hasPicture ? DishTheme.pictureGround : DishTheme.background,
-        pill: playPill(session, destination: play?.destination, lowPower: lowPower, words: words),
+        ground: showingPicture ? DishTheme.pictureGround : DishTheme.background,
+        picture: picture,
+        pill: pill,
         back: words.back,
+        backHint: showingPicture ? words.pictureStopsHereAppKeepsRunning : "",
         trackpad: hasTrackpad,
         gamepad: gamepad,
-        mouse: MouseCoverState(
-            symbol: PlaySymbol.mouse,
-            eyebrow: words.mouse,
-            left: words.mouseLeft,
-            scroll: words.scroll,
-            right: words.mouseRight,
-            hint: words.mouseHint,
-            pointerRefusedTitle: pointerRefused ? words.uipiPointerRefusedTitle : nil,
-            pointerRefusedDetail: pointerRefused ? words.uipiPointerRefusedDetail : nil
-        ),
+        mouse: mouseCoverState(pointerRefused: play?.pointerRefused == true, words: words),
         mouseLayout: mouseSurfaceLayout(for: size),
         touchpad: TouchpadCoverState(
             symbol: PlaySymbol.touchpad,
@@ -214,7 +216,20 @@ func playCoverState(
         ),
         pad: pad,
         arrange: padArrangeState(play: play, skin: skin, orientation: pad.mode.arrangeOrientation, words: words),
-        linkLostGuard: playLinkLostState(play: play, words: words)
+        linkLostGuard: showingPicture ? nil : playLinkLostState(play: play, words: words)
+    )
+}
+
+private func mouseCoverState(pointerRefused: Bool, words: L10n) -> MouseCoverState {
+    MouseCoverState(
+        symbol: PlaySymbol.mouse,
+        eyebrow: words.mouse,
+        left: words.mouseLeft,
+        scroll: words.scroll,
+        right: words.mouseRight,
+        hint: words.mouseHint,
+        pointerRefusedTitle: pointerRefused ? words.uipiPointerRefusedTitle : nil,
+        pointerRefusedDetail: pointerRefused ? words.uipiPointerRefusedDetail : nil
     )
 }
 
@@ -355,6 +370,7 @@ private func destinationPill(_ destination: DestinationFact?, words: L10n) -> Pl
 
 func playScreenTitle(_ screen: PlayScreen, words: L10n = .app) -> String {
     switch screen {
+    case .picture: words.noControls
     case .gamepad: words.gamepad
     case .touchpad: words.carriesTouchpad
     case .mouse: words.mouse
@@ -363,6 +379,7 @@ func playScreenTitle(_ screen: PlayScreen, words: L10n = .app) -> String {
 
 func playScreenSymbol(_ screen: PlayScreen) -> String {
     switch screen {
+    case .picture: DishSymbol.picture
     case .gamepad: "gamecontroller"
     case .touchpad: PlaySymbol.touchpad
     case .mouse: PlaySymbol.mouse

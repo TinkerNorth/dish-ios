@@ -122,7 +122,7 @@ package extension AppModel {
         switch playSource.state {
         case .touchpad: return .touchpad
         case .mouse: return .mouse
-        case .gamepad, nil: return nil
+        case .gamepad, .picture, nil: return nil
         }
     }
 
@@ -154,10 +154,16 @@ package extension AppModel {
 
     func openPlay(_ screen: PlayScreen) {
         switch screen {
+        case .picture: openPicture()
         case .gamepad: openGamepad()
         case .touchpad: openTouchpad()
         case .mouse: openMouse()
         }
+    }
+
+    func openPicture() {
+        playPointerConnectionId = nil
+        show(.picture)
     }
 
     func openGamepad() {
@@ -366,6 +372,14 @@ package extension AppModel {
         if screen == .gamepad {
             playTarget = onScreenSlotId
             playPointerConnectionId = nil
+        }
+        if screen == .picture {
+            playSource.setState(.picture)
+            pushSlotFlags()
+            cancelPlayGrace()
+            syncOnScreenBattery()
+            syncContinuousDiscovery()
+            return
         }
         if screen == .mouse, let connId = playPointerConnectionId, let conn = network.wifi.get(connId),
            ProtocolConstants.settledSpeaksV5(conn.settledProtocolVersion)

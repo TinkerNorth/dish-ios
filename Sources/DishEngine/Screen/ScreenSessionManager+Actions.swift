@@ -77,7 +77,7 @@ package extension ScreenSessionManager {
         let state = snapshots[pcId]?.state
         let placement = state?.video.placement ?? .none
         if placement == .selfDevice, state?.app?.id == appId {
-            onEvent?(.openPictureSurface(pcId: pcId))
+            emitEvent(.openPictureSurface(pcId: pcId))
             return
         }
         let intent = ScreenDecisions.writeIntent(
@@ -93,10 +93,10 @@ package extension ScreenSessionManager {
         if result.httpStatus == 200 {
             let bound = autoBindUnboundControllers(pcId)
             if result.video.placement == .selfDevice {
-                onEvent?(.openPictureSurface(pcId: pcId))
+                emitEvent(.openPictureSurface(pcId: pcId))
             } else if cardStaysInView, !bound.isEmpty {
                 let pcName = wifi.knownServer(pcId)?.name ?? pcId
-                onEvent?(.controllersAutoBound(pcId: pcId, pcName: pcName, slotIds: bound))
+                emitEvent(.controllersAutoBound(pcId: pcId, pcName: pcName, slotIds: bound))
             }
         }
     }
@@ -113,7 +113,7 @@ package extension ScreenSessionManager {
         await releaseOtherPcAudioIfNeeded(except: pcId)
         let result = await performWrite(intent: intent, on: pcId)
         if result.httpStatus == 200, result.video.placement == .selfDevice {
-            onEvent?(.openPictureSurface(pcId: pcId))
+            emitEvent(.openPictureSurface(pcId: pcId))
         }
     }
 
@@ -159,6 +159,14 @@ package extension ScreenSessionManager {
         let result = await performWrite(intent: intent, on: pcId)
         if result.httpStatus == 200, !enabled, result.video.placement == .selfDevice {
             updateSnapshot(for: pcId) { $0.soundOffNoticeUntil = now().addingTimeInterval(Self.transientNoticeSeconds) }
+            schedulePillNoticeRefresh()
+        } else if result.httpStatus == 200, enabled, result.audio.location != .selfDevice, result.app != nil {
+            if activePicturePcId == pcId {
+                updateSnapshot(for: pcId) { $0.soundErrorNoticeUntil = now().addingTimeInterval(Self.transientNoticeSeconds) }
+                schedulePillNoticeRefresh()
+            } else {
+                emitEvent(.soundFailed(pcId: pcId))
+            }
         }
     }
 
@@ -178,6 +186,25 @@ package extension ScreenSessionManager {
             hasCurrentApp: state?.app != nil
         )
         _ = await performWrite(intent: intent, on: pcId)
+    }
+
+    /// `Off` under `Sound` on PC detail: ALWAYS writes `audio: "none"`.
+    func setSoundOff(on pcId: String) async {
+        if nowPlayingPausedPcId == pcId {
+            nowPlayingPausedPcId = nil
+        }
+        let state = snapshots[pcId]?.state
+        let intent = ScreenDecisions.writeIntent(
+            for: .soundOff,
+            video: state?.video.placement ?? .none,
+            audioRoute: state?.audio.parsedRoute,
+            hasCurrentApp: state?.app != nil
+        )
+        let result = await performWrite(intent: intent, on: pcId)
+        if result.httpStatus == 200, result.video.placement == .selfDevice {
+            updateSnapshot(for: pcId) { $0.soundOffNoticeUntil = now().addingTimeInterval(Self.transientNoticeSeconds) }
+            schedulePillNoticeRefresh()
+        }
     }
 
     /// `Sound with the screen` (`audio: "picture"`).
@@ -297,9 +324,9 @@ package extension ScreenSessionManager {
 
     private func handleWriteError(_ response: ScreenStateResponse, for pcId: String) {
         if response.error == ProtocolConstants.screenErrorNothingPlayable {
-            onEvent?(.nothingPlayable(pcId: pcId))
+            emitEvent(.nothingPlayable(pcId: pcId))
         } else if response.error == ProtocolConstants.screenErrorUnknownTarget {
-            onEvent?(.castTargetGone(pcId: pcId))
+            emitEvent(.castTargetGone(pcId: pcId))
         }
     }
 
@@ -326,155 +353,8 @@ package extension ScreenSessionManager {
         syncMediaLane(response, for: pcId)
         emitSoundEndedIfNeeded(response, for: pcId, previousEpoch: previousEpoch)
         syncNowPlaying()
-    }
-
-    private func syncMediaLane(_ response: ScreenStateResponse, for pcId: String) {
-        let videoHere = response.video.placement == .selfDevice
-        let audioHere = response.audio.location == .selfDevice
-
-        if videoHere {
-            if activePicturePcId != pcId {
-                activePicturePcId = pcId
-                startStillPictureWatch()
-            }
-        } else if activePicturePcId == pcId {
-            closeActivePicture(pcId: pcId)
-        }
-
-        if audioHere {
-            activeSoundPcId = pcId
-            if nowPlayingPausedPcId == pcId {
-                nowPlayingPausedPcId = nil
-            }
-        } else if activeSoundPcId == pcId {
-            activeSoundPcId = nil
-        }
-
-        guard videoHere || audioHere, let stream = response.stream else {
-            teardownMediaClient(for: pcId)
-            return
-        }
-
-        if activeStreamIds[pcId] == stream.id, mediaClients[pcId] != nil {
-            return
-        }
-        openMediaLane(stream: stream, videoHere: videoHere, audioHere: audioHere, for: pcId)
-    }
-
-    private func openMediaLane(stream: ScreenStreamDto, videoHere: Bool, audioHere: Bool, for pcId: String) {
-        guard let hostIP = wifi.get(pcId)?.server.ip else { return }
-        let client = mediaClients[pcId] ?? prepareMediaClient(for: pcId)
-        guard let client else { return }
-        mediaClients[pcId] = client
-        let opened = client.openStream(
-            hostIP: hostIP,
-            stream: stream,
-            videoEnabled: videoHere,
-            audioEnabled: audioHere,
-            enableAudioHardware: enableAudioHardware
-        )
-        if opened {
-            activeStreamIds[pcId] = stream.id
-        } else {
-            teardownMediaClient(for: pcId)
-        }
-    }
-
-    private func prepareMediaClient(for pcId: String) -> ScreenMediaClient? {
-        guard let key = wifi.pairingKeyData(for: pcId) else { return nil }
-        let callbacks = ScreenMediaCallbacks(
-            onStreamEnded: { [weak self] _ in
-                Task { @MainActor [weak self] in
-                    await self?.refreshScreenState(for: pcId)
-                }
-            },
-            onStatsUpdated: { [weak self] in
-                Task { @MainActor [weak self] in
-                    self?.pullMediaStats(for: pcId)
-                }
-            },
-            onPollScreenState: { [weak self] in
-                Task { @MainActor [weak self] in
-                    await self?.refreshScreenState(for: pcId)
-                }
-            },
-            onDecoderFatalError: { [weak self] in
-                Task { @MainActor [weak self] in
-                    await self?.handleDecoderFailure(for: pcId)
-                }
-            },
-            onAudioSystemStop: { [weak self] in
-                Task { @MainActor [weak self] in
-                    await self?.pauseSoundFromSystem(on: pcId, keepNowPlayingPaused: false)
-                }
-            }
-        )
-        return ScreenMediaClient(pairingKey: key, callbacks: callbacks)
-    }
-
-    private func handleDecoderFailure(for pcId: String) async {
-        updateSnapshot(for: pcId) { $0.pictureFailedNotice = true }
-        onEvent?(.pictureFailed(pcId: pcId))
-        _ = await wifi.writeScreen(for: pcId, request: ScreenWriteRequest(video: "none"), acceptLanguage: acceptLanguage)
-        teardownMediaClient(for: pcId)
-    }
-
-    private func pullMediaStats(for pcId: String) {
-        guard let client = mediaClients[pcId], let stats = client.takeLatestStats() else { return }
-        updateSnapshot(for: pcId) { $0.stats = stats }
-    }
-
-    internal func teardownMediaClient(for pcId: String) {
-        activeStreamIds.removeValue(forKey: pcId)
-        if let existing = mediaClients.removeValue(forKey: pcId) {
-            existing.stop()
-        }
-        updateSnapshot(for: pcId) { $0.stats = ScreenStreamStats() }
-    }
-
-    internal func closeActivePicture(pcId: String) {
-        guard activePicturePcId == pcId else { return }
-        activePicturePcId = nil
-        stopStillPictureWatch()
-        onEvent?(.closePictureSurface(pcId: pcId))
-    }
-
-    private func emitSoundEndedIfNeeded(_ response: ScreenStateResponse, for pcId: String, previousEpoch: UInt32) {
-        guard let ended = response.ended,
-              ended.epoch != 0,
-              ended.epoch != previousEpoch,
-              ended.parsedWhat == .sound,
-              isSceneActive() else { return }
-        updateSnapshot(for: pcId) { $0.lastReportedEndedEpoch = ended.epoch }
-        let pcName = wifi.knownServer(pcId)?.name ?? pcId
-        onEvent?(.soundEnded(pcId: pcId, pcName: pcName, reason: ended.parsedReason))
-    }
-
-    private func armCloseWatch(appId: String, on pcId: String) {
-        cancelCloseWatch(for: pcId)
-        closeWatchTasks[pcId] = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: UInt64(Self.closeAppWatchSeconds * 1_000_000_000))
-            guard !Task.isCancelled, let self else { return }
-            let stillOpen = snapshots[pcId]?.state?.apps.first(where: { $0.id == appId })?.running == true
-            updateSnapshot(for: pcId) { snap in
-                snap.closingAppIds.remove(appId)
-                if stillOpen {
-                    snap.stillRunningNoticeUntil = now().addingTimeInterval(Self.transientNoticeSeconds)
-                }
-            }
-        }
-    }
-
-    internal func cancelCloseWatch(for pcId: String) {
-        closeWatchTasks[pcId]?.cancel()
-        closeWatchTasks.removeValue(forKey: pcId)
-    }
-
-    internal func updateSnapshot(for pcId: String, _ mutate: (inout PcScreenSnapshot) -> Void) {
-        var copy = snapshots[pcId] ?? PcScreenSnapshot()
-        mutate(&copy)
-        if copy != snapshots[pcId] {
-            snapshots[pcId] = copy
+        if activePicturePcId == pcId {
+            armPillAutoHideIfEligible()
         }
     }
 }

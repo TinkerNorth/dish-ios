@@ -61,7 +61,7 @@ iOS 26 or later, on an iPhone or an iPad. There is no version for an older iOS. 
 
 Dish asks for Local Network access the first time it looks for a PC, and for Bluetooth only if you turn on Read over Bluetooth for a Steam Controller. It asks for nothing else. Its settings live in its own preferences and the keys from pairing in the Keychain.
 
-Network: the phone and the PC on the same local network. Dish finds Satellite over mDNS, pairs and talks to it over HTTPS on TCP 9443, and streams on UDP 9876.
+Network: the phone and the PC on the same local network. Dish finds Satellite over mDNS, pairs and talks to it over HTTPS on TCP 9443, streams controllers on UDP 9876, and streams a PC's screen and sound on UDP 9880.
 
 ## Trust and privacy
 

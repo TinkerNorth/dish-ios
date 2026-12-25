@@ -70,7 +70,11 @@ public struct DishScene: Scene {
                 .modifier(WindowReader())
                 .preferredColorScheme(colorScheme(for: model.preferencesFacts.appearance))
                 .onChange(
-                    of: idleTimerDisabled(sessions: model.liveSessionsWithoutLatency, preferences: model.preferencesFacts),
+                    of: idleTimerDisabled(
+                        sessions: model.liveSessionsWithoutLatency,
+                        preferences: model.preferencesFacts,
+                        pictureHoldingAwake: model.pictureHoldingScreenAwake
+                    ),
                     initial: true
                 ) { holdScreenOn($1) }
                 .onChange(of: screenOrientation(for: navigation.state.cover, idiom: idiom), initial: true) { turn(to: $1) }
@@ -300,6 +304,7 @@ private struct SceneRoot {
             deviceConditions: SystemDeviceConditions(process: ProcessInfo.processInfo),
             nowPlaying: SystemNowPlayingController()
         )
+        model.updateNowPlayingTitle(L10n.app.pcSoundNowPlaying)
         let navigation = NavigationStore(
             onboarding: model.onboarding,
             startSetup: { model.startSetup(setupStart($0)) },
