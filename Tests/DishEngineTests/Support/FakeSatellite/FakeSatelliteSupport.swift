@@ -41,6 +41,7 @@ enum FakeSatelliteOpcode {
     static let speakerAudio: UInt16 = 0x0013
     static let micLed: UInt16 = 0x0014
     static let hapticAudio: UInt16 = 0x0015
+    static let screenState: UInt16 = 0x0018
 }
 
 /// Parsed 16-byte touchpad payload (contract §0x000C, version 1), including
@@ -203,13 +204,26 @@ final class FakeSatelliteStore: @unchecked Sendable {
         var epoch: UInt16 = 1
         var controllers: [[String: Any]] = []
         var lastMouseGranted = false
+        var lastScreenRequested = false
+        var screenSupported = true
+        var soundSupported = true
+        var allowScreen = false
+        var screenDenyReason = "disabledByHost"
+        var screenEpoch: UInt32 = 1
+        var screenStateJSON: String?
+        var screenPostHandler: (([String: Any]) -> (status: Int, body: String))?
+        var screenDeleteAppHandler: ((String) -> (status: Int, body: String))?
+        var screenTargetsJSON = #"{"searching":true,"targets":[]}"#
+        var screenPosts: [[String: Any]] = []
+        var screenDeletes: [String] = []
+        var screenTargetGets = 0
         var lastSessionSaltHex: String?
         /// Knobs.
         var forced401Code: String?
         /// The range the fake accepts (contract §Versioning); the real
-        /// satellite's is [1, 5].
+        /// satellite's is [1, 6].
         var supportedProtocolMin = 1
-        var supportedProtocol = 5
+        var supportedProtocol = 6
         /// The version the last accepted offer settled on, echoed back.
         var settledProtocolVersion = 1
         /// Every offer the range refused, in order.

@@ -116,6 +116,11 @@ extension WifiConnectionManager {
         let benignDrift = appliedMatchesDesired(desired: conn.desiredSlots(), applied: applied)
         if benignDrift {
             conn.setLastAppliedEpoch(view.epoch)
+            let previousScreen = (conn.screenGranted, conn.screenDenyReason)
+            applyScreenGrant(view.screen, to: conn, serverId: conn.id)
+            if previousScreen.0 != conn.screenGranted || previousScreen.1 != conn.screenDenyReason {
+                onScreenGrantChanged?(conn.id, conn.screenGranted, conn.screenDenyReason)
+            }
             if view.mouseControl.granted != conn.wantsMouseControl {
                 await rekeySession(conn)
             }
@@ -200,12 +205,13 @@ extension WifiConnectionManager {
         return existing.state == .idle || existing.state == .stale
     }
 
-    /// The app is leaving the foreground: every session closes the graceful
-    /// way and its row rests, so the return's reconnect is its next attempt.
-    func closeSessionsForBackground() {
-        let open = connections.values.filter(\.hasSession).map(\.id)
+    /// The app is leaving the foreground: every session not listed in
+    /// `excluding` (e.g., one holding background PC sound alone) closes the
+    /// graceful way without suppressing foreground auto-reconnect.
+    func closeSessionsForBackground(excluding keptIds: Set<String> = []) {
+        let open = connections.values.filter { $0.hasSession && !keptIds.contains($0.id) }.map(\.id)
         for id in open.sorted() {
-            disconnect(id: id)
+            disconnect(id: id, suppressAutoReconnect: false)
         }
     }
 
@@ -295,6 +301,7 @@ extension WifiConnectionManager {
             capabilities[newId] = caps
         }
         motionStatus.migrateConnection(from: oldId, to: newId)
+        screenGrants.migrate(from: oldId, to: newId)
         if let existing {
             connections.removeValue(forKey: oldId)
             let fresh = WifiConnection(id: newId, server: server, tickIntervalNs: tickIntervalNs)

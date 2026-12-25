@@ -23,18 +23,22 @@ extension FakeSatelliteRest {
     static func capabilitiesJSON(
         controllerAudio: Bool,
         serverVersion: String = "1.6.0",
-        backend: FakeCapabilitiesBackend = .present(id: "fake", supported: true, available: true, errorCode: nil)
+        backend: FakeCapabilitiesBackend = .present(id: "fake", supported: true, available: true, errorCode: nil),
+        screenSupported: Bool = true,
+        soundSupported: Bool = true
     ) -> String {
         let audio = controllerAudio ? "true" : "false"
         let backendField = Self.capabilitiesBackendField(backend)
         return """
-        {"protocolVersion":5,"serverVersion":"\(serverVersion)","maxControllers":16,
+        {"protocolVersion":6,"serverVersion":"\(serverVersion)","maxControllers":16,
          \(backendField)
          "motion":{"available":true},
          "host":{"catalog":{"supported":true},
                  "mouseControl":{"supported":true,"available":true},
                  "keyboardControl":{"supported":false},
-                 "rumble":{"supported":true,"available":true}},
+                 "rumble":{"supported":true,"available":true},
+                 "screen":{"supported":\(screenSupported),"available":\(screenSupported)},
+                 "sound":{"supported":\(soundSupported),"available":\(soundSupported)}},
          "controllerAudio":{"enabled":\(audio),"mic":\(audio),"speaker":\(audio),"hapticAudio":\(audio)}}
         """
     }
@@ -52,7 +56,7 @@ extension FakeSatelliteRest {
     /// The version-2 catalog: five types in id order, the DualSense Edge
     /// last, `emulates` per type, every feature slug the contract names.
     static let catalogJSON = """
-    {"locale":"en","protocolVersion":5,"serverVersion":"1.6.0","catalogVersion":2,
+    {"locale":"en","protocolVersion":6,"serverVersion":"1.6.0","catalogVersion":2,
      "controllerTypes":[
        {"id":0,"slug":"xbox360","name":"Xbox 360 Controller","shortName":"Xbox",
         "description":"Best compatibility.",

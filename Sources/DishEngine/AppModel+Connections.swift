@@ -238,7 +238,7 @@ package extension AppModel {
     /// goes, and a failure of this one is kept for the row.
     func connect(_ id: String) {
         if ConnectionHub.isMoonlight(id) {
-            network.moonlight.retrySessions()
+            network.moonlight.retrySessions(hostId: id)
             return
         }
         guard let server = network.wifi.knownServer(id) else { return }
@@ -252,7 +252,7 @@ package extension AppModel {
     /// again; one that is down is reached for.
     func reconnect(_ id: String) {
         if ConnectionHub.isMoonlight(id) {
-            network.moonlight.retrySessions()
+            network.moonlight.retrySessions(hostId: id)
             return
         }
         if network.hub.summary(id)?.live == .unstable {
@@ -262,14 +262,15 @@ package extension AppModel {
     }
 
     /// Close the session the graceful way, or stop reaching for the PC; the
-    /// row and the key stay.
+    /// row and the key stay, and silent reconnects leave this PC alone until
+    /// asked again or Dish restarts (D-91).
     func disconnect(_ id: String) {
         if ConnectionHub.isMoonlight(id) {
             disconnectMoonlightHost(id)
             return
         }
         stopReaching(id)
-        network.wifi.disconnect(id: id)
+        network.wifi.disconnect(id: id, suppressAutoReconnect: true)
     }
 
     /// The satellite is told this iPhone unpaired itself, then every pad

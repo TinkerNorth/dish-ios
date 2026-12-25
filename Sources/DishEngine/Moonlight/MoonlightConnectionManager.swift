@@ -169,6 +169,9 @@ package final class MoonlightConnectionManager {
     @ObservationIgnored let nonce: () -> String
     @ObservationIgnored lazy var uniqueId: String = store.uniqueId()
     @ObservationIgnored var desired: [String: [MoonlightPadRequest]] = [:]
+    /// Hosts the user explicitly disconnected in this run; silent foreground
+    /// sweeps leave them alone until asked again or Dish restarts (D-91).
+    @ObservationIgnored var userDisconnectedHosts: Set<String> = []
     /// Bumped by forget, per host: a probe or a pairing notes the one it
     /// started under and writes nothing once it has moved.
     @ObservationIgnored var epochs: [String: Int] = [:]

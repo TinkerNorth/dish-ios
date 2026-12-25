@@ -103,6 +103,8 @@ package final class WifiConnectionManager {
     package let pairingAttempts = PairingAttempts()
     /// Each bound pad's motion word from its satellite's last apply.
     package let motionStatus = MotionBackendStatusStore()
+    /// Remembered per-PC screen grants and app lists across restarts (D-91).
+    package let screenGrants: ScreenGrantStore
 
     /// A satellite that wants a PIN, or a failure; the app's to show.
     @ObservationIgnored var onEvent: (@MainActor (ConnectionEvent) -> Void)?
@@ -114,6 +116,10 @@ package final class WifiConnectionManager {
     @ObservationIgnored var onClientChanged: (@MainActor () -> Void)?
     /// A connection joined or left the pool: the return paths follow.
     @ObservationIgnored var onPoolChanged: (@MainActor () -> Void)?
+    /// Protocol 6 `hostFeatures.screen` grant changed on a live session.
+    @ObservationIgnored var onScreenGrantChanged: (@MainActor (String, Bool, String?) -> Void)?
+    /// Protocol 6 `MSG_SCREEN_STATE` (0x0018) arrived for a live session.
+    @ObservationIgnored var onScreenEpochNoticed: (@MainActor (String, UInt32) -> Void)?
     /// Continuous discovery observed OS Local Network policy denial.
     @ObservationIgnored var onLocalNetworkDenied: (@MainActor () -> Void)?
     @ObservationIgnored var continuousHandle: ContinuousDiscoveryHandle?
@@ -171,6 +177,7 @@ package final class WifiConnectionManager {
         self.discovery = discovery
         self.now = now
         self.tickIntervalNs = tickIntervalNs
+        screenGrants = store.makeScreenGrantStore()
         rememberedServers = store.remembered()
         rememberedById = Dictionary(rememberedServers.map { ($0.id, $0) }) { first, _ in first }
         store.warmKeyCache(ids: rememberedServers.map(\.id))
@@ -259,6 +266,9 @@ package final class WifiConnectionManager {
             Task { await self.rekeySession(conn) }
         }
         conn.onClientChanged = { [weak self] in self?.clientChanged() }
+        conn.onScreenStateNotice = { [weak self, id = conn.id] epoch in
+            self?.onScreenEpochNoticed?(id, epoch)
+        }
         onPoolChanged?()
     }
 
@@ -378,10 +388,17 @@ package final class WifiConnectionManager {
     }
 
     /// Graceful close: `DELETE /api/connections/{id}`. The row and the key
-    /// survive, and no scheduled retry resurrects a session the user closed.
-    func disconnect(id: String) {
+    /// survive. When `suppressAutoReconnect` is true (an explicit user
+    /// Disconnect), the PC is parked out of silent reconnects and foreground
+    /// sweeps until the person asks for it again or Dish restarts (D-91).
+    func disconnect(id: String, suppressAutoReconnect: Bool = false) {
         cancelConnectTask(id)
         dropPairing(id)
+        if suppressAutoReconnect {
+            suppressRetry(id)
+        } else {
+            clearRetry(id)
+        }
         guard let conn = connections[id] else { return }
         let server = conn.server
         let connectionId = conn.connectionId
@@ -391,7 +408,6 @@ package final class WifiConnectionManager {
             store.markSeen(id, at: now())
         }
         conn.markDisconnected()
-        clearRetry(id)
         guard let connectionId else { return }
         let http = http
         Task.detached(priority: .utility) {
@@ -407,6 +423,7 @@ package final class WifiConnectionManager {
         selfUnpair(id)
         disconnect(id: id)
         store.forget(id)
+        screenGrants.forget(id)
         refreshRemembered()
         connections.removeValue(forKey: id)
         motionStatus.clearConnection(id)

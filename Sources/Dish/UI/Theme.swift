@@ -48,6 +48,8 @@ enum DishTheme {
     static let pulse = DishColor.pulse
     /// The dim's session card ground, a shade off black.
     static let dimCard = DishColor.dimCard
+    /// Pure black ground behind a PC's fitted picture in every theme (D-91).
+    static let pictureGround = DishColor.pictureGround
     /// Modal scrim behind ApplyOverlay and play link-loss guard.
     static let scrim = DishColor.scrim
 

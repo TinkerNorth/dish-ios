@@ -191,7 +191,7 @@ package extension AppModel {
 
     /// Per-PC Reconnect from the expanded multi-PC session accessory or play guard.
     func reconnectSession(_ id: String) {
-        guard !ConnectionHub.isMoonlight(id) else { return network.moonlight.retrySessions() }
+        guard !ConnectionHub.isMoonlight(id) else { return network.moonlight.retrySessions(hostId: id) }
         reconnect(id)
     }
 
@@ -256,7 +256,7 @@ package extension AppModel {
     func enteredForeground() {
         isSceneActive = true
         network.wifi.resumeInForeground()
-        network.moonlight.retrySessions()
+        network.moonlight.resumeInForeground()
         controllerDb.resume()
         if localNetwork.status == .denied {
             localNetwork.resumeWatchIfDenied()

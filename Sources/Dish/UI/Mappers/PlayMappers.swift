@@ -107,6 +107,8 @@ struct TouchpadCoverState: Equatable {
 /// Everything a play cover draws, whichever screen is up.
 struct PlayCoverState: Equatable {
     let screen: PlayScreen
+    /// Ground fill: `DishTheme.pictureGround` behind a live picture, `DishTheme.background` otherwise.
+    let ground: Color
     /// Nil while no session is up.
     let pill: PlayPillState?
     /// The way out, named for VoiceOver.
@@ -175,6 +177,7 @@ func playCoverState(
     screen: PlayScreen,
     window: WindowFacts,
     playSize: CGSize? = nil,
+    hasPicture: Bool = false,
     words: L10n = .app
 ) -> PlayCoverState {
     let emulateAs = play?.emulateAs ?? InputKind.onScreen.defaultEmulation
@@ -187,6 +190,7 @@ func playCoverState(
     let pointerRefused = play?.pointerRefused == true
     return PlayCoverState(
         screen: screen,
+        ground: hasPicture ? DishTheme.pictureGround : DishTheme.background,
         pill: playPill(session, destination: play?.destination, lowPower: lowPower, words: words),
         back: words.back,
         trackpad: hasTrackpad,

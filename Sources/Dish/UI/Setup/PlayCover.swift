@@ -95,7 +95,7 @@ struct PlayCoverBody<LivePill: View>: View {
 
     var body: some View {
         ZStack {
-            DishTheme.background.ignoresSafeArea()
+            state.ground.ignoresSafeArea()
             screen
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .onGeometryChange(for: CGSize.self, of: \.size) { onMeasure($0) }

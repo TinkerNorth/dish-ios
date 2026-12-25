@@ -253,7 +253,7 @@ final class DiagnosticsMappersTests: XCTestCase {
     func testTheAppLinesNameTheVersionsAndTheLocalNetwork() {
         XCTAssertEqual(appLines(appVersion: "0.1.0", localNetwork: .allowed), [
             FactLine(key: "App version", value: "0.1.0"),
-            FactLine(key: "Protocol", value: "v5"),
+            FactLine(key: "Protocol", value: "v6"),
             FactLine(key: "Local Network", value: "Allowed")
         ])
         XCTAssertEqual(localNetworkText(.unknown), "Not asked yet")

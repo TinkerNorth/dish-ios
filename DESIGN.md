@@ -82,6 +82,7 @@ The low-power dim, which must not light the panel (D-73):
 | `DishTheme.dimBackground` | `0x000000` | `0x000000` | True black in either appearance, so an OLED panel is off |
 | `DishTheme.dimText` | `0x8F8A80` | `0x8F8A80` | Warm OLED foreground (`B <= R && B <= G`, 6.12:1 on black, zero cyan chrome) |
 | `DishTheme.dimCard` | `0x0A0E1C` | `0x0A0E1C` | The dim's session card, a shade off black |
+| `DishTheme.pictureGround` | `0x000000` | `0x000000` | Pure black ground behind a PC's fitted picture in every theme (`D-91`) |
 | `DishTheme.padGreen` | `0x7DB82A` | `0x7DB82A` | Xbox's A and PlayStation's triangle on the on-screen gamepad (the play screens are always dark) |
 | `DishTheme.padRed` | `0xE8492F` | `0xE8492F` | Xbox's B and PlayStation's circle |
 | `DishTheme.padBlue` | `0x1E9BEA` | `0x1E9BEA` | Xbox's X and PlayStation's cross |

@@ -3,7 +3,7 @@
 The protocol contract (REST surface, UDP streams, crypto, liveness,
 identity) lives in ONE place: **`satellite/docs/contract.md`** in the
 [TinkerNorth/satellite](https://github.com/TinkerNorth/satellite) repo. This
-client offers protocol 5 and still speaks 1, as the fleet does, with control
+client offers protocol 6 and still speaks 1, as the fleet does, with control
 on `:9443` (HTTPS REST) and data on `:9876` (encrypted UDP); this file
 records only the iOS-side mapping. When code and contract disagree, the
 contract wins.

@@ -165,13 +165,28 @@ final class FakeSatelliteRest: @unchecked Sendable {
         case ("DELETE", "/api/pair"): return selfUnpair(request)
         case ("PUT", "/api/connections"): return putSession(request, on: connection)
         case ("GET", "/api/server/capabilities"):
-            let (audio, version, backend) = store.with { ($0.controllerAudioEnabled, $0.serverVersion, $0.capabilitiesBackend) }
-            let json = Self.capabilitiesJSON(controllerAudio: audio, serverVersion: version, backend: backend)
+            let (audio, version, backend, screenSup, soundSup) = store.with {
+                ($0.controllerAudioEnabled, $0.serverVersion, $0.capabilitiesBackend, $0.screenSupported, $0.soundSupported)
+            }
+            let json = Self.capabilitiesJSON(
+                controllerAudio: audio,
+                serverVersion: version,
+                backend: backend,
+                screenSupported: screenSup,
+                soundSupported: soundSup
+            )
             return respondOrHold(FakeSatelliteHttp.json(200, raw: json), for: .capabilities, on: connection)
         case ("GET", "/api/catalog"): return catalog(request)
+        case ("GET", "/api/screen"): return getScreen(request)
+        case ("POST", "/api/screen"): return postScreen(request)
+        case ("GET", "/api/screen/targets"): return getScreenTargets(request)
         default:
             if request.plainPath.hasPrefix("/api/connections/") {
                 return connectionSubroute(request, on: connection)
+            }
+            if request.method == "DELETE", request.plainPath.hasPrefix("/api/screen/apps/") {
+                let rawId = String(request.plainPath.dropFirst("/api/screen/apps/".count))
+                return deleteScreenApp(request, appId: rawId.removingPercentEncoding ?? rawId)
             }
             return FakeSatelliteHttp.json(404, ["error": "unknown route"])
         }
@@ -292,7 +307,9 @@ final class FakeSatelliteRest: @unchecked Sendable {
     /// stop decrypting.
     private func mintSession(body: [String: Any], pairingKey: Data) -> (response: [String: Any], previous: FakeSatelliteSession?) {
         let controllers = body["controllers"] as? [[String: Any]] ?? []
-        let wantsMouse = (body["hostFeatures"] as? [String: Any])?["mouseControl"] as? Bool ?? false
+        let features = body["hostFeatures"] as? [String: Any]
+        let wantsMouse = features?["mouseControl"] as? Bool ?? false
+        let wantsScreen = features?["screen"] as? Bool ?? false
         let salt = FakeSatelliteRandom.data(8)
         return store.with { state -> (response: [String: Any], previous: FakeSatelliteSession?) in
             state.sessionPuts.append(body)
@@ -305,6 +322,7 @@ final class FakeSatelliteRest: @unchecked Sendable {
                 state.controllers = controllers
             }
             state.lastMouseGranted = wantsMouse
+            state.lastScreenRequested = wantsScreen
             state.tokenCounter &+= 1
             let token = state.tokenCounter
             state.lastSessionSaltHex = FakeSatelliteCrypto.hexString(salt)
@@ -314,6 +332,7 @@ final class FakeSatelliteRest: @unchecked Sendable {
             )
             state.sessions[token] = session
             state.activeToken = token
+            let hostFeatures = Self.sessionHostFeatures(state: state, wantsMouse: wantsMouse, wantsScreen: wantsScreen)
             let response: [String: Any] = [
                 "connectionId": connectionId,
                 "token": String(format: "%08x", token),
@@ -322,23 +341,9 @@ final class FakeSatelliteRest: @unchecked Sendable {
                 "maxControllers": 16,
                 "protocolVersion": state.settledProtocolVersion,
                 "controllers": Self.appliedControllers(controllers, failure: failure),
-                "hostFeatures": ["mouseControl": ["granted": wantsMouse]]
+                "hostFeatures": hostFeatures
             ]
             return (response, previous)
-        }
-    }
-
-    /// Every requested descriptor's apply result: the failure knob's code, or
-    /// `ok`.
-    private static func appliedControllers(_ controllers: [[String: Any]], failure: String?) -> [[String: Any]] {
-        controllers.map { ctrl -> [String: Any] in
-            [
-                "ctrlIdx": ctrl["ctrlIdx"] as? Int ?? 0,
-                "result": failure ?? "ok",
-                "appliedType": ctrl["type"] as? Int ?? 0,
-                "backend": "fake",
-                "motion": ["sinkSupportedForType": true, "backendOk": true]
-            ]
         }
     }
 
@@ -359,19 +364,5 @@ final class FakeSatelliteRest: @unchecked Sendable {
         heldResponse = (connection, FakeSatelliteHttp.serialize(response))
         heldLock.unlock()
         return nil
-    }
-
-    /// Applied topology = the (ctrlIdx → type) map. Caps/touchpadMode
-    /// converge in place with NO epoch bump (`applyDescriptorLocked`'s
-    /// same-family arm); only slot-set and type changes move the epoch.
-    private static func sameTopology(_ old: [[String: Any]], _ new: [[String: Any]]) -> Bool {
-        func keyed(_ list: [[String: Any]]) -> [Int: Int] {
-            var out: [Int: Int] = [:]
-            for ctrl in list {
-                out[ctrl["ctrlIdx"] as? Int ?? 0] = ctrl["type"] as? Int ?? 0
-            }
-            return out
-        }
-        return keyed(old) == keyed(new)
     }
 }
