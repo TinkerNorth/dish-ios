@@ -180,7 +180,7 @@ final class ReportMappersTests: XCTestCase {
 
         Dish
         App version: 1.1.0
-        Protocol: v5
+        Protocol: v6
         Local Network: Allowed
         Controller database: Version 3, downloaded
         Built-in version: v1

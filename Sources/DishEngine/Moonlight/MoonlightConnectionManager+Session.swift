@@ -35,13 +35,32 @@ extension MoonlightConnectionManager {
     /// is launched, a host that keeps pads only gains and loses them on the
     /// live stream, and a host that loses its last pad is cancelled.
     func applyDesired(_ desired: [String: [MoonlightPadRequest]]) {
+        for (hostId, pads) in desired {
+            let previousSlots = Set((self.desired[hostId] ?? []).map(\.slotId))
+            let nextSlots = Set(pads.map(\.slotId))
+            if !nextSlots.subtracting(previousSlots).isEmpty {
+                userDisconnectedHosts.remove(hostId)
+            }
+        }
         self.desired = desired
         converge()
     }
 
-    /// The retry behind every failed-session action: nothing about the
-    /// bindings changed, only another attempt at what already is.
-    func retrySessions() {
+    /// The retry behind every failed-session action or explicit user
+    /// reconnect: lifts disconnect suppression for the requested host (or all
+    /// hosts when nil) and converges.
+    func retrySessions(hostId: String? = nil) {
+        if let hostId {
+            userDisconnectedHosts.remove(hostId)
+        } else {
+            userDisconnectedHosts.removeAll()
+        }
+        converge()
+    }
+
+    /// Back in the foreground: reopen every desired host except those the user
+    /// explicitly disconnected in this run (D-91).
+    func resumeInForeground() {
         converge()
     }
 
@@ -51,7 +70,9 @@ extension MoonlightConnectionManager {
     }
 
     private func convergeAll(_ desired: [String: [MoonlightPadRequest]]) async {
-        for (hostId, pads) in desired.sorted(by: { $0.key < $1.key }) where !pads.isEmpty {
+        for (hostId, pads) in desired.sorted(by: { $0.key < $1.key })
+            where !pads.isEmpty && !userDisconnectedHosts.contains(hostId)
+        {
             await convergeHost(hostId, pads)
         }
         let wanted = Set(desired.filter { !$0.value.isEmpty }.keys)
@@ -110,10 +131,14 @@ extension MoonlightConnectionManager {
         await run(conn.apply(.stopRequested), on: conn)
     }
 
-    /// Stop a host's session for the user and keep its pads claimed: the
-    /// app is left running (a resume is the next session's to ask for), and
-    /// the next converge opens again.
-    func disconnect(hostId: String) {
+    /// Stop a host's session and keep its pads claimed: the app is left
+    /// running (a resume is the next session's to ask for). When
+    /// `suppressAutoReconnect` is true (explicit user disconnect), silent
+    /// foreground sweeps leave the host alone until asked again or Dish restarts.
+    func disconnect(hostId: String, suppressAutoReconnect: Bool = false) {
+        if suppressAutoReconnect {
+            userDisconnectedHosts.insert(hostId)
+        }
         serialized { [weak self] in
             guard let self, let conn = connections[hostId] else { return }
             await run(conn.apply(.stopRequested), on: conn)
@@ -122,11 +147,11 @@ extension MoonlightConnectionManager {
     }
 
     /// The app is leaving the foreground: every session stops the way a
-    /// user's disconnect stops it, its pads still claimed and the app left
-    /// running, so the return's converge opens it again and resumes.
+    /// disconnect stops it without suppressing foreground resume, its pads
+    /// still claimed and the app left running.
     func stopSessionsForBackground() {
         for hostId in connections.keys.sorted() {
-            disconnect(hostId: hostId)
+            disconnect(hostId: hostId, suppressAutoReconnect: false)
         }
     }
 

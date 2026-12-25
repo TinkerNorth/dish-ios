@@ -309,4 +309,22 @@ final class AppModelMoonlightTests: XCTestCase {
         XCTAssertFalse(model.customMoonlightCompleted)
         XCTAssertNil(model.customMoonlightErrorAddress)
     }
+
+    func testUserDisconnectedHostStaysDisconnectedAcrossForegroundUntilAskedAgain() async {
+        model.bind(slotId: "ds", to: host.id)
+        await moonlight.awaitQuiet()
+        XCTAssertEqual(moonlight.get(host.id)?.phase, .streaming)
+
+        model.disconnect(host.id)
+        await moonlight.awaitQuiet()
+        XCTAssertEqual(moonlight.get(host.id)?.phase, .idle)
+
+        model.enteredForeground()
+        await moonlight.awaitQuiet()
+        XCTAssertEqual(moonlight.get(host.id)?.phase, .idle, "user disconnect suppresses foreground auto-reconnect")
+
+        model.reconnect(host.id)
+        await moonlight.awaitQuiet()
+        XCTAssertEqual(moonlight.get(host.id)?.phase, .streaming, "explicit reconnect lifts suppression")
+    }
 }

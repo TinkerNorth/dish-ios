@@ -378,12 +378,35 @@ struct PlayTopBar<Pill: View, Leading: View, Trailing: View>: View {
     @ViewBuilder let leading: () -> Leading
     @ViewBuilder let trailing: () -> Trailing
 
+    /// Auto-hide applies strictly to pure `.picture` (`No controls`) mode where
+    /// the unobstructed ground tap wakes the pill. Touch/control layers keep
+    /// `PlayTopBar` visible so Back and the menu remain reachable above them.
+    private var pillHidden: Bool {
+        guard state.screen == .picture, let picture = state.picture else { return false }
+        return picture.pillHidden
+    }
+
     var body: some View {
         HStack(spacing: spacing) {
             leading()
             Spacer(minLength: DishSpace.s2)
-            PlayBackButton(title: state.back, size: buttonSize, action: actions.stop)
-            pill()
+            HStack(spacing: spacing) {
+                PlayBackButton(title: state.back, hint: state.backHint, size: buttonSize, action: actions.stop)
+                pill()
+                if let picture = state.picture {
+                    PicturePillMenuButton(
+                        state: picture.menu,
+                        size: buttonSize,
+                        selectScreen: actions.selectScreen,
+                        toggleSound: actions.togglePictureSound,
+                        closeApp: actions.closePictureApp,
+                        setMenuOpen: actions.setPicturePillMenuOpen
+                    )
+                }
+            }
+            .opacity(layerOpacity(shown: !pillHidden))
+            .allowsHitTesting(!pillHidden)
+            .animation(DishMotion.pressOut, value: pillHidden)
             Spacer(minLength: DishSpace.s2)
             trailing()
         }

@@ -176,11 +176,13 @@ struct PlayPill: View {
                 .foregroundStyle(DishTheme.onSurface)
                 .truncationMode(.tail)
             StatusMarkView(mark: state.mark)
-            Text(state.detail)
-                .font(DishFont.monoDetail)
-                .foregroundStyle(state.detailColor)
-                .truncationMode(.tail)
-                .layoutPriority(1)
+            if !state.detail.isEmpty {
+                Text(state.detail)
+                    .font(DishFont.monoDetail)
+                    .foregroundStyle(state.detailColor)
+                    .truncationMode(.tail)
+                    .layoutPriority(1)
+            }
         }
         .lineLimit(1)
         .minimumScaleFactor(0.8)

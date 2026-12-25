@@ -52,13 +52,17 @@ private struct ToastHostLayer: View {
 
     private func undoToast(_ toast: ToastMessage) {
         navigation.dismissToast()
+        if !toast.undoAutoBoundSlotIds.isEmpty {
+            model.undoAutoBoundControllers(toast.undoAutoBoundSlotIds)
+            return
+        }
         if let slotId = toast.undoSlotId, let connectionId = toast.undoConnectionId {
             model.bind(slotId: slotId, to: connectionId)
         }
     }
 }
 
-/// Leaf observer for sheets, covers, pairing prompts, and low-power dim trigger.
+/// Leaf observer for sheets, covers, pairing prompts, screen events, and low-power dim trigger.
 private struct ShellObserversLayer: View {
     @Environment(AppModel.self) private var model
     @Environment(NavigationStore.self) private var navigation
@@ -69,6 +73,7 @@ private struct ShellObserversLayer: View {
             .fullScreenCover(item: navigation.cover) { ShellCover(cover: $0) }
             .onChange(of: model.activePairingSheetId) { _, serverId in pairingChanged(serverId) }
             .onChange(of: model.lowPowerDue) { _, due in lowPowerMoved(due) }
+            .onChange(of: model.pendingScreenEvent) { _, envelope in handleScreenEvent(envelope) }
             .onChange(of: dimAllowed(navigation.state), initial: true) { _, allowed in model.setDimAllowed(allowed) }
             .onChange(of: navigation.state.dimmed, initial: true) { _, dimmed in model.setDimCoverActive(dimmed) }
             .onChange(of: isPlayCover(navigation.state.cover), initial: true) { _, active in model.setPlayCoverActive(active) }
@@ -83,6 +88,35 @@ private struct ShellObserversLayer: View {
 
     private func pairingChanged(_ serverId: String?) {
         navigation.send(.pairingChanged(serverId: serverId))
+    }
+
+    private func handleScreenEvent(_ envelope: ScreenEventEnvelope?) {
+        guard let envelope else { return }
+        model.consumeScreenEvent(envelope.id)
+        switch envelope.event {
+        case let .openPictureSurface(pcId):
+            navigation.send(.openPlay(model.defaultPlayScreenForPicture(on: pcId)))
+        case .closePictureSurface:
+            if isPlayCover(navigation.state.cover) {
+                navigation.send(.closePlay)
+            }
+        case let .soundEnded(_, _, reason):
+            navigation.showToast(ToastMessage(message: soundEndedMessage(for: reason), tone: .notice))
+        case let .controllersAutoBound(_, pcName, slotIds):
+            let names = model.controllerNames(for: slotIds)
+            navigation.showToast(ToastMessage(
+                message: autoBoundToastMessage(names: names, pcName: pcName),
+                tone: .success,
+                actionTitle: L10n.app.undo,
+                undoAutoBoundSlotIds: slotIds
+            ))
+        case .pictureFailed:
+            navigation.showToast(ToastMessage(message: L10n.app.couldntShowTheScreen, tone: .notice))
+        case .soundFailed, .nothingPlayable:
+            navigation.showToast(ToastMessage(message: L10n.app.couldntPlayTheSound, tone: .notice))
+        case .castTargetGone:
+            break
+        }
     }
 }
 

@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // Copyright (C) 2026 Dish contributors.
 
+import CoreVideo
 import DishCore
 import DishEngine
 import SwiftUI
+import UIKit
 import XCTest
 @testable import Dish
 
@@ -348,6 +350,92 @@ final class PlayMappersTests: XCTestCase {
     func testTheTouchpadsClickZonesAreHalfAStick() {
         XCTAssertEqual(PadMetrics.compact.clickZone, DishSize.padStick / 2)
         XCTAssertEqual(PadMetrics.regular.clickZone, DishSize.padStickRegular / 2)
+    }
+}
+
+final class PlayPictureMappersTests: XCTestCase {
+    func testPictureGroundPillMenuAndNoDimOrLinkLostGuardOverLivePicture() {
+        let screenPlay = ScreenPlayFacts(
+            activePicturePcId: "den",
+            activePicturePcName: "Den PC",
+            pictureStats: ScreenStreamStats(width: 1920, height: 1080, fps: 60, latencyMs: 14, hasPicture: true),
+            picturePillHidden: false,
+            pictureAppId: "steam",
+            pictureAppName: "Steam Big Picture",
+            pictureAppIsDesktop: false,
+            pictureSoundHere: true,
+            pictureSoundSupported: true,
+            pictureStatus: .closing,
+            displayMaxFps: 120
+        )
+        let state = playCoverState(
+            play: nil,
+            session: nil,
+            screenPlay: screenPlay,
+            screen: .picture,
+            window: WindowFixture.phoneOnItsSide
+        )
+        XCTAssertEqual(state.ground, DishTheme.pictureGround)
+        XCTAssertEqual(state.backHint, "The picture stops here. The app keeps running.")
+        XCTAssertEqual(state.pill?.pcName, "Den PC")
+        XCTAssertEqual(state.pill?.detail, "Closing…")
+        XCTAssertEqual(state.picture?.maxFps, 120)
+        XCTAssertEqual(state.picture?.menu.controls.map(\.title), ["No controls", "Gamepad", "Touchpad", "Mouse"])
+        XCTAssertEqual(state.picture?.menu.pictureStatsTitle, "Picture: 1920 × 1080 · 60 fps · 14 ms")
+        XCTAssertEqual(state.picture?.menu.closeAppConfirm?.title, "Close Steam Big Picture?")
+        XCTAssertNil(state.linkLostGuard)
+
+        // Idle timer holds awake for moving picture regardless of Keep screen on, never for sound alone
+        let noKeep = PreferencesFacts(deviceName: "iPhone", keepScreenOn: false, dimAfter: .never, appearance: .system)
+        XCTAssertTrue(idleTimerDisabled(sessions: [], preferences: noKeep, pictureHoldingAwake: true))
+        XCTAssertFalse(idleTimerDisabled(sessions: [], preferences: noKeep, pictureHoldingAwake: false))
+        XCTAssertEqual(L10n.app.framesPerSecond(120), "120 fps")
+    }
+
+    @MainActor
+    func testPictureMetalUIViewRespectsIsActiveAndClearsStaleBufferOnDeactivate() throws {
+        var buffer: CVPixelBuffer?
+        let status = CVPixelBufferCreate(
+            kCFAllocatorDefault,
+            64,
+            64,
+            kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+            nil,
+            &buffer
+        )
+        XCTAssertEqual(status, kCVReturnSuccess)
+        let pixelBuffer = try XCTUnwrap(buffer)
+        var pending: CVPixelBuffer? = pixelBuffer
+
+        let view = PictureMetalUIView(
+            takeLatestFrame: {
+                defer { pending = nil }
+                return pending
+            },
+            maxFps: 60,
+            active: false
+        )
+        view.attachedToWindowOverrideForTesting = true
+        view.didMoveToWindow()
+        XCTAssertFalse(view.isDisplayLinkRunning, "attaching while inactive must not start CADisplayLink")
+
+        view.updateDisplayRate(maxFps: 120, active: true)
+        XCTAssertTrue(view.isDisplayLinkRunning)
+        view.pollFrameForTesting()
+        XCTAssertTrue(view.hasRetainedFrame)
+
+        view.updateDisplayRate(maxFps: 120, active: false)
+        XCTAssertFalse(view.isDisplayLinkRunning)
+        XCTAssertFalse(view.hasRetainedFrame, "deactivating must clear stale lastBuffer")
+
+        pending = pixelBuffer
+        view.updateDisplayRate(maxFps: 120, active: true)
+        view.pollFrameForTesting()
+        XCTAssertTrue(view.hasRetainedFrame)
+        view.attachedToWindowOverrideForTesting = false
+        view.didMoveToWindow()
+        XCTAssertFalse(view.isDisplayLinkRunning)
+        XCTAssertFalse(view.hasRetainedFrame, "detaching from window must clear stale lastBuffer")
     }
 }
 

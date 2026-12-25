@@ -137,10 +137,14 @@ struct ServerHostFeatures: Decodable, Equatable {
     var mouseControl = ServerHostFeature()
     var keyboardControl = ServerHostFeature()
     var rumble = ServerHostFeature()
+    var screen = ServerHostFeature()
+    /// True when `host.screen` was present in the JSON (absent on Satellites older than protocol 6).
+    var screenPresent = false
+    var sound = ServerHostFeature()
 
     init() {}
 
-    private enum CodingKeys: String, CodingKey { case catalog, mouseControl, keyboardControl, rumble }
+    private enum CodingKeys: String, CodingKey { case catalog, mouseControl, keyboardControl, rumble, screen, sound }
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -149,6 +153,10 @@ struct ServerHostFeatures: Decodable, Equatable {
         keyboardControl = try container.decodeIfPresent(ServerHostFeature.self, forKey: .keyboardControl)
             ?? ServerHostFeature()
         rumble = try container.decodeIfPresent(ServerHostFeature.self, forKey: .rumble) ?? ServerHostFeature()
+        let decodedScreen = try container.decodeIfPresent(ServerHostFeature.self, forKey: .screen)
+        screen = decodedScreen ?? ServerHostFeature()
+        screenPresent = decodedScreen != nil
+        sound = try container.decodeIfPresent(ServerHostFeature.self, forKey: .sound) ?? ServerHostFeature()
     }
 }
 

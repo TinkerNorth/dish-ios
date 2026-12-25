@@ -36,6 +36,15 @@ extension FakeSatelliteRest {
                 }
                 return view
             }
+            var hostFeatures: [String: Any] = ["mouseControl": ["granted": state.lastMouseGranted]]
+            if state.lastScreenRequested {
+                if state.allowScreen, state.screenSupported {
+                    hostFeatures["screen"] = ["granted": true]
+                } else {
+                    let reason = state.screenSupported ? state.screenDenyReason : "notSupported"
+                    hostFeatures["screen"] = ["granted": false, "reason": reason]
+                }
+            }
             return FakeSatelliteHttp.json(200, [
                 "connectionId": id,
                 "deviceId": state.pairedDeviceId ?? "",
@@ -43,7 +52,7 @@ extension FakeSatelliteRest {
                 "protocolVersion": state.settledProtocolVersion,
                 "maxControllers": 16,
                 "controllers": controllers,
-                "hostFeatures": ["mouseControl": ["granted": state.lastMouseGranted]]
+                "hostFeatures": hostFeatures
             ])
         }
     }
@@ -57,6 +66,8 @@ extension FakeSatelliteRest {
         guard id == connectionId else { return notFound() }
         return store.with { state -> FakeSatelliteHttp.Response in
             guard state.activeToken != nil else { return self.notFound() }
+            state.screenRequestLog.append("DELETE /api/connections")
+            state.activeScreenStreamId = nil
             state.sessions.removeAll()
             state.activeToken = nil
             if !state.controllers.isEmpty {

@@ -41,6 +41,7 @@ extension MoonlightConnectionManager {
         attempts.removeValue(forKey: id)
         discoveredHosts.removeAll { $0.id == id }
         verifiedHostIds.remove(id)
+        userDisconnectedHosts.remove(id)
         // Moved on again now that everything is gone: a probe that began while
         // the cancel above waited read the epoch after the first move, and
         // would write the host back as verified once answered.

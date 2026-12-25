@@ -191,7 +191,7 @@ package extension AppModel {
 
     /// Per-PC Reconnect from the expanded multi-PC session accessory or play guard.
     func reconnectSession(_ id: String) {
-        guard !ConnectionHub.isMoonlight(id) else { return network.moonlight.retrySessions() }
+        guard !ConnectionHub.isMoonlight(id) else { return network.moonlight.retrySessions(hostId: id) }
         reconnect(id)
     }
 
@@ -237,26 +237,30 @@ package extension AppModel {
         syncContinuousDiscovery()
     }
 
-    /// The app is leaving the foreground: iOS will suspend it, so every
-    /// session closes the graceful way; a Moonlight host keeps its app
-    /// running for the return to resume; continuous discovery and Local
-    /// Network watch stop and no controller check is armed.
-    func enteredBackground() {
+    /// The app is leaving the foreground: iOS will suspend it unless holding PC
+    /// sound alone in the background (D-91). Any picture showing on this device
+    /// stops immediately (`POST /api/screen {"video":"none"}` ordered strictly
+    /// BEFORE `DELETE /api/connections/{id}`); if sound alone is playing on one
+    /// PC, that PC's 9876 session and 9880 media lane stay alive while every
+    /// other session closes.
+    func enteredBackground(onNetworkDone: (@MainActor () -> Void)? = nil) {
         isSceneActive = false
         localNetwork.pauseWatch()
         syncContinuousDiscovery()
-        network.wifi.closeSessionsForBackground()
+        let keptSoundIds = screen.enteredBackground()
+        network.wifi.closeSessionsForBackground(excluding: keptSoundIds, onComplete: onNetworkDone)
         network.moonlight.stopSessionsForBackground()
         controllerDb.pause()
     }
 
     /// Back in the foreground: continuous discovery resumes when permitted,
-    /// resting satellites are reached for now, host sessions reopen, and
-    /// controller check is armed for when it is due.
+    /// resting satellites are reached for now, host sessions reopen, screen
+    /// state refreshes, and controller check is armed for when it is due.
     func enteredForeground() {
         isSceneActive = true
         network.wifi.resumeInForeground()
-        network.moonlight.retrySessions()
+        network.moonlight.resumeInForeground()
+        screen.enteredForeground()
         controllerDb.resume()
         if localNetwork.status == .denied {
             localNetwork.resumeWatchIfDenied()

@@ -122,7 +122,7 @@ package extension AppModel {
         switch playSource.state {
         case .touchpad: return .touchpad
         case .mouse: return .mouse
-        case .gamepad, nil: return nil
+        case .gamepad, .picture, nil: return nil
         }
     }
 
@@ -138,6 +138,10 @@ package extension AppModel {
     /// bound slot on Satellite v1–v4).
     func aimMouse(at connectionId: String) {
         guard playSource.state == nil else { return }
+        aimMouseTarget(at: connectionId)
+    }
+
+    private func aimMouseTarget(at connectionId: String) {
         if let conn = network.wifi.get(connectionId),
            ProtocolConstants.settledSpeaksV5(conn.settledProtocolVersion)
         {
@@ -154,23 +158,29 @@ package extension AppModel {
 
     func openPlay(_ screen: PlayScreen) {
         switch screen {
+        case .picture: openPicture()
         case .gamepad: openGamepad()
         case .touchpad: openTouchpad()
         case .mouse: openMouse()
         }
     }
 
+    func openPicture() {
+        show(.picture)
+    }
+
     func openGamepad() {
-        playPointerConnectionId = nil
         show(.gamepad)
     }
 
     func openTouchpad() {
-        playPointerConnectionId = nil
         show(.touchpad)
     }
 
     func openMouse() {
+        if playPointerConnectionId == nil, let picturePcId = screen.activePicturePcId {
+            aimMouseTarget(at: picturePcId)
+        }
         show(.mouse)
     }
 
@@ -180,22 +190,26 @@ package extension AppModel {
         openMouse()
     }
 
-    /// The screen closed: what it held is released and the aim returns to
-    /// the on-screen controller.
+    /// The screen closed: what it held is released, any active live picture
+    /// stream stops, and the aim returns to the on-screen controller.
     func closePlay() {
-        guard playSource.state != nil else { return }
-        onScreen.stop()
-        onScreen.aimSessionPointer(at: nil)
-        if let pointerConnId = playPointerConnectionId {
-            network.wifi.get(pointerConnId)?.setSessionPointerActive(false)
+        if playSource.state != nil {
+            onScreen.stop()
+            onScreen.aimSessionPointer(at: nil)
+            if let pointerConnId = playPointerConnectionId {
+                network.wifi.get(pointerConnId)?.setSessionPointerActive(false)
+            }
+            playPointerConnectionId = nil
+            playSource.setState(nil)
+            playTarget = onScreenSlotId
+            cancelPlayGrace()
+            pushSlotFlags()
+            syncOnScreenBattery()
+            syncContinuousDiscovery()
         }
-        playPointerConnectionId = nil
-        playSource.setState(nil)
-        playTarget = onScreenSlotId
-        cancelPlayGrace()
-        pushSlotFlags()
-        syncOnScreenBattery()
-        syncContinuousDiscovery()
+        if screen.activePicturePcId != nil {
+            closePicturePlay()
+        }
     }
 
     func setPlayRumble(_ on: Bool) {
@@ -360,12 +374,27 @@ package extension AppModel {
             onScreen.stop()
             if let oldPointerConnId = playPointerConnectionId, screen != .mouse {
                 network.wifi.get(oldPointerConnId)?.setSessionPointerActive(false)
+                onScreen.aimSessionPointer(at: nil)
                 playPointerConnectionId = nil
             }
         }
+        if screen == .gamepad || screen == .picture || screen == .touchpad,
+           let oldPointerConnId = playPointerConnectionId
+        {
+            network.wifi.get(oldPointerConnId)?.setSessionPointerActive(false)
+            onScreen.aimSessionPointer(at: nil)
+            playPointerConnectionId = nil
+        }
         if screen == .gamepad {
             playTarget = onScreenSlotId
-            playPointerConnectionId = nil
+        }
+        if screen == .picture {
+            playSource.setState(.picture)
+            pushSlotFlags()
+            cancelPlayGrace()
+            syncOnScreenBattery()
+            syncContinuousDiscovery()
+            return
         }
         if screen == .mouse, let connId = playPointerConnectionId, let conn = network.wifi.get(connId),
            ProtocolConstants.settledSpeaksV5(conn.settledProtocolVersion)

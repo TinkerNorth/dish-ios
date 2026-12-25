@@ -4,9 +4,10 @@
 import DishEngine
 import SwiftUI
 
-/// Commands for the three Home inventories.
+/// Commands for the Home inventories (Play cards + bindings, controllers, connections).
 struct HomeActions {
     let open: @MainActor (Page) -> Void
+    let actPlay: @MainActor (PlayCardAction) -> Void
     let actController: @MainActor (ControllerAction) -> Void
     let actPC: @MainActor (ConnectionRowAction) -> Void
     let actBinding: @MainActor (BindingAction) -> Void
@@ -27,6 +28,7 @@ struct HomePage: View {
             state: homePageState(
                 controllers: model.controllersFacts,
                 connections: model.connectionsFacts,
+                screen: model.screenPlayFacts,
                 forwarding: model.forwardingFacts,
                 settingsURL: settingsURL,
                 window: window
@@ -34,6 +36,7 @@ struct HomePage: View {
             scrollToTopToken: navigation.scrollToTopToken(for: .home),
             actions: HomeActions(
                 open: open,
+                actPlay: actPlay,
                 actController: actController,
                 actPC: actPC,
                 actBinding: actBinding,
@@ -43,11 +46,41 @@ struct HomePage: View {
             )
         )
         .onAppear { model.pageAppeared(.home) }
-        .onDisappear { model.pageDisappeared(.home) }
+        .onDisappear { leaveHome() }
+    }
+
+    private func leaveHome() {
+        model.pageDisappeared(.home)
+        model.clearPendingPlayTiles()
     }
 
     private func open(_ page: Page) {
         navigation.send(.push(page))
+    }
+
+    private func actPlay(_ action: PlayCardAction) {
+        switch action {
+        case let .openPcDetail(id):
+            navigation.send(.push(.pcDetail(id: id)))
+        case let .pressTile(pcId, appId, cardStaysInView):
+            model.pressPlayAppTile(appId: appId, on: pcId, cardStaysInView: cardStaysInView)
+        case let .showHere(pcId):
+            model.showScreenHere(on: pcId)
+        case let .soundHere(pcId, enabled):
+            model.setScreenSoundHere(enabled, on: pcId)
+        case let .soundWithScreen(pcId):
+            model.setScreenSoundWithPicture(on: pcId)
+        case let .stop(pcId):
+            model.stopScreenStreaming(on: pcId)
+        case let .reconnect(pcId):
+            model.reconnect(pcId)
+        case let .pairAgain(pcId):
+            navigation.send(.openSheet(.pair(serverId: pcId)))
+        case .updateDish:
+            if let url = DishLinks.website {
+                openURL(url)
+            }
+        }
     }
 
     private func actController(_ action: ControllerAction) {
@@ -159,10 +192,32 @@ struct HomePageBody: View {
 
     @ViewBuilder
     private func inventories(twoColumns: Bool) -> some View {
+        playSection(twoColumns: twoColumns)
         if let empty = state.emptyBindings {
             EmptyBindingCardView(state: empty, add: actions.addBinding)
                 .equatable()
         }
+        bindingsSection(twoColumns: twoColumns)
+        controllersSection(twoColumns: twoColumns)
+        connectionsSection(twoColumns: twoColumns)
+    }
+
+    @ViewBuilder
+    private func playSection(twoColumns: Bool) -> some View {
+        if !state.playCards.isEmpty {
+            SectionEyebrow(title: state.playTitle, color: DishTheme.muted)
+                .accessibilityIdentifier("home.playSection")
+            grid(twoColumns: twoColumns) {
+                ForEach(state.playCards) { card in
+                    PlayCardView(state: card, act: actions.actPlay)
+                        .equatable()
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func bindingsSection(twoColumns: Bool) -> some View {
         if !state.bindingCards.isEmpty {
             SectionEyebrow(title: state.bindingsTitle, color: DishTheme.muted)
             grid(twoColumns: twoColumns) {
@@ -174,6 +229,10 @@ struct HomePageBody: View {
                 }
             }
         }
+    }
+
+    @ViewBuilder
+    private func controllersSection(twoColumns: Bool) -> some View {
         if !state.controllerCards.isEmpty {
             SectionEyebrow(title: state.controllersTitle, color: DishTheme.muted)
                 .accessibilityIdentifier("home.availableControllers")
@@ -184,6 +243,10 @@ struct HomePageBody: View {
                 }
             }
         }
+    }
+
+    @ViewBuilder
+    private func connectionsSection(twoColumns: Bool) -> some View {
         if !state.connectionCards.isEmpty {
             SectionEyebrow(title: state.connectionsTitle, color: DishTheme.muted)
             grid(twoColumns: twoColumns) {

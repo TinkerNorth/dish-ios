@@ -341,5 +341,59 @@ final class PcDetailMappersTests: XCTestCase {
         let fullDetail = try XCTUnwrap(PcFixture.detail(fullHost))
         XCTAssertNil(fullDetail.carrying.bindTitle, "full 4-of-4 Moonlight host hides Bind a controller")
         XCTAssertTrue(fullDetail.carrying.bindCandidates.isEmpty)
+        XCTAssertNil(fullDetail.screenAndSound, "Moonlight hosts never show Screen and sound")
+    }
+}
+
+final class PcDetailScreenMappersTests: XCTestCase {
+    private func makeCastScreenFact(for pc: ConnectionFact) -> PcScreenFact {
+        let apps = [
+            ScreenAppDto(id: "desktop", kind: "desktop", name: "Desktop", running: true, closing: false),
+            ScreenAppDto(id: "steam", kind: "steamBigPicture", name: "Steam Big Picture", running: true, closing: false)
+        ]
+        var response = ScreenStateResponse()
+        response.apps = apps
+        response.app = ScreenCurrentAppDto(id: "steam", state: "running")
+        response.video = ScreenVideoLocationDto(on: "cast", target: "tv1", name: "Living room TV", sentBy: "self")
+        response.audio = ScreenAudioLocationDto(on: "self", route: "device")
+        var targets = ScreenTargetsResponse()
+        targets.targets = [CastTargetDto(id: "tv1", name: "Living room TV")]
+        return PcScreenFact(
+            id: pc.id,
+            pcName: pc.name,
+            linkState: .connected,
+            showsPlayCard: true,
+            screenCapabilityPresent: true,
+            screenSupported: true,
+            soundSupported: true,
+            screenGranted: true,
+            state: response,
+            targets: targets
+        )
+    }
+
+    func testScreenAndSoundSectionMapsAppsCastTargetsSoundRoutesAndCastLeaveCopy() throws {
+        let pc = PcFixture.pc()
+        let page = pcDetailPageState(
+            facts: FactsFixture.shell(paired: [pc]),
+            screen: ScreenPlayFacts(pcs: [makeCastScreenFact(for: pc)]),
+            id: pc.id
+        )
+        guard case let .pc(detail) = page.content else {
+            return XCTFail("expected pc detail")
+        }
+        let section = try XCTUnwrap(detail.screenAndSound)
+        XCTAssertEqual(section.title, "Screen and sound")
+        XCTAssertEqual(section.screenValue, "Allowed")
+        XCTAssertEqual(section.liveStatus?.text, "On Living room TV")
+        XCTAssertEqual(section.apps.count, 2)
+        XCTAssertNil(section.apps[0].closeConfirm, "Desktop never offers Close")
+        XCTAssertTrue(section.apps[1].selected)
+        XCTAssertEqual(section.apps[1].closeConfirm?.title, "Close Steam Big Picture?")
+        XCTAssertTrue(section.apps[1].closeConfirm?.message.contains("The picture stops on every device when it has closed.") == true)
+        XCTAssertTrue(section.showOnOptions.contains { $0.title == "Living room TV" && $0.selected })
+        XCTAssertTrue(section.soundOptions.contains { $0.title == "This phone" && $0.selected })
+        XCTAssertEqual(detail.disconnectNote, "The screen stays on Living room TV.")
+        XCTAssertTrue(detail.forget.message.contains("Also stops the screen on Living room TV."))
     }
 }

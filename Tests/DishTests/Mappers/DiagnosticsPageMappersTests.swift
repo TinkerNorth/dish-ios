@@ -44,7 +44,7 @@ final class DiagnosticsPageMappersTests: XCTestCase {
     private static let emptyTranscript = """
     Dish
     App version: 0.1.0
-    Protocol: v5
+    Protocol: v6
     Local Network: Not asked yet
     Controller database: Version 0, built in
     Built-in version: v0

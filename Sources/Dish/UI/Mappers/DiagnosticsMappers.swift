@@ -389,12 +389,12 @@ func lockLines(_ locks: [LockFact], words: L10n = .app) -> [FactLine] {
 func threadRoleText(_ role: ThreadRole, words: L10n = .app) -> String {
     switch role {
     case .input: words.roleInput
-    case .receive: words.roleReceive
+    case .receive, .mediaReceive: words.roleReceive
     case .heartbeat: words.roleHeartbeat
     case .feedback: words.roleFeedback
     case .moonlightUdp: words.roleMoonlightControl
     case .main: words.roleMain
-    case .other: words.roleOther
+    case .other, .audioRender: words.roleOther
     }
 }
 

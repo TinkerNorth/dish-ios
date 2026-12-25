@@ -82,6 +82,7 @@ The low-power dim, which must not light the panel (D-73):
 | `DishTheme.dimBackground` | `0x000000` | `0x000000` | True black in either appearance, so an OLED panel is off |
 | `DishTheme.dimText` | `0x8F8A80` | `0x8F8A80` | Warm OLED foreground (`B <= R && B <= G`, 6.12:1 on black, zero cyan chrome) |
 | `DishTheme.dimCard` | `0x0A0E1C` | `0x0A0E1C` | The dim's session card, a shade off black |
+| `DishTheme.pictureGround` | `0x000000` | `0x000000` | Pure black ground behind a PC's fitted picture in every theme (`D-91`) |
 | `DishTheme.padGreen` | `0x7DB82A` | `0x7DB82A` | Xbox's A and PlayStation's triangle on the on-screen gamepad (the play screens are always dark) |
 | `DishTheme.padRed` | `0xE8492F` | `0xE8492F` | Xbox's B and PlayStation's circle |
 | `DishTheme.padBlue` | `0x1E9BEA` | `0x1E9BEA` | Xbox's X and PlayStation's cross |
@@ -209,6 +210,13 @@ Points. Every size a kit component sets is one of these names.
 | `DishSize.padTrackpadHeightRegular` | 150 | Its height there |
 | `DishSize.padUprightHeight` | 440 | The band along the bottom the gamepad stands in on tall upright tablets (`>= 600 × >= 900`) |
 | `DishSize.setupColumn` | 600 | The readable column the setup cover stands in on a regular width (an iPad) |
+| `DishSize.appTileHeight` | 54 | D-91 app tile height floor on iPhone and iPad (grows cleanly to 67+ pt for two-line names) |
+| `DishSize.appTileGlyph` | 22 | D-91 app tile glyph size on iPhone and iPad |
+| `DishSize.appTileBarWidth` | 16 | D-91 selected app tile foot bar width |
+| `DishSize.appTileBarHeight` | 3 | D-91 selected app tile foot bar height |
+| `DishSize.appRowBarWidth` | 3 | D-91 selected app row leading bar width on PC detail and stacked tiles |
+| `DishSize.appRowBarHeight` | 16 | D-91 selected app row leading bar height on PC detail and stacked tiles |
+| `DishSize.soundActiveStroke` | 2 | Active `Sound here` toggle border width (`DishTheme.primary`, D-91) |
 
 The gamepad's measures scale dynamically from `PadLayoutMath` (in `DishCore`)
 against the measured inner play bounds (`PlayCover`'s `onGeometryChange`),
@@ -315,6 +323,15 @@ mapper, and the tab bar's from `tabSymbol` in `ShellMappers.swift`.
 | `DishSymbol.micMute` | `mic.slash` | DualSense mic-mute indicator on the on-screen pad |
 | `DishSymbol.check` | `checkmark.circle.fill` | A confirmation toast's checkmark |
 | `DishSymbol.skin` | `gamecontroller.fill` | The skin picker on the on-screen pad |
+| `DishSymbol.appPlaynite` | `square.grid.3x2.fill` | Playnite app tile and detail row glyph |
+| `DishSymbol.appGeneric` | `app` | Unknown-kind app tile and detail row glyph |
+| `DishSymbol.allApps` | `circle.grid.3x3.fill` | Overflow `All apps` tile glyph |
+| `DishSymbol.stop` | `stop.fill` | Stop picture or sound button on a Play card |
+| `DishSymbol.soundIdle` | `speaker.fill` | `Sound here` toggle when sound is not here |
+| `DishSymbol.soundActive` | `speaker.wave.2.fill` | `Sound here` toggle when sound plays on this device |
+| `DishSymbol.soundOff` | `speaker.slash.fill` | `Sound here` toggle while sound is off everywhere or unsupported |
+| `DishSymbol.picture` | `tv` | `Show here` and `No controls` play layer glyph |
+| `DishSymbol.pillMenu` | `ellipsis` | Play pill overflow menu button over a live PC picture |
 
 SF Symbols has no satellite. The antenna, `antenna.radiowaves.left.and.right`
 (`satelliteSymbol` in `ShellMappers.swift`), stands in for it on the
@@ -327,6 +344,7 @@ custom glyph is drawn (`Tests/PARITY.md`).
 |---|---|---|
 | `DishImage.mark` | `DishMark` in `Sources/Dish/Resources/Media.xcassets` | The app mark, version B: the dish tilted 28 degrees, shown on the welcome. Rendered by `scripts/render-icon.sh` from `Resources/Dish.svg`, the fleet's SVG byte for byte, as 1x, 2x and 3x PNGs, since the asset catalog drops the SVG mask that cuts the gear ring. |
 | `DishImage.adapter` | `LightningAdapter` in `Sources/Dish/Resources/Media.xcassets` | Apple's Lightning to USB Camera Adapter as a template SVG, tinted in the accent on the Wired on this iPhone sheet: the Lightning plug on its cable, the body with its USB port and its power port, and the controller's USB plug coming in. |
+| `DishImage.appBigPicture` | `AppBigPicture` in `Sources/Dish/Resources/Media.xcassets` | Dish's own template SVG glyph for Steam Big Picture (a gamepad on a screen), drawn in Play card app tiles and PC detail app rows (D-91). |
 
 ## Components
 

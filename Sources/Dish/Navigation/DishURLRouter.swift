@@ -306,6 +306,8 @@ private func playRoutePlan(
     words: L10n
 ) -> DishURLPlan {
     switch screen {
+    case .picture:
+        return DishURLPlan(events: [.wake, .openPlay(.picture)])
     case .gamepad:
         return DishURLPlan(events: [.wake, .openPlay(.gamepad)])
     case .mouse:

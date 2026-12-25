@@ -1,0 +1,109 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+// Copyright (C) 2026 Dish contributors.
+
+import DishCore
+import Foundation
+
+/// Protocol 6 `/api/screen` REST routes on `HTTPClient`.
+extension HTTPClient {
+
+    /// `GET /api/screen` — current screen, apps, sound route, stream offer and ended reason.
+    func getScreen(
+        ip: String,
+        port: Int,
+        deviceId: String,
+        hmacProof: String,
+        acceptLanguage: String? = nil
+    ) async -> ScreenStateResponse {
+        let raw = await perform(
+            path: "/api/screen",
+            ip: ip,
+            port: port,
+            method: "GET",
+            body: nil,
+            deviceId: deviceId,
+            hmacProof: hmacProof,
+            acceptLanguage: acceptLanguage
+        )
+        return stampScreen(decode(ScreenStateResponse.self, from: raw), raw)
+    }
+
+    /// `POST /api/screen` — sparse delta write (only changed fields encoded).
+    func postScreen(
+        ip: String,
+        port: Int,
+        deviceId: String,
+        hmacProof: String,
+        request: ScreenWriteRequest,
+        acceptLanguage: String? = nil
+    ) async -> ScreenStateResponse {
+        let body = try? JSONEncoder().encode(request)
+        let raw = await perform(
+            path: "/api/screen",
+            ip: ip,
+            port: port,
+            method: "POST",
+            body: body,
+            deviceId: deviceId,
+            hmacProof: hmacProof,
+            acceptLanguage: acceptLanguage
+        )
+        return stampScreen(decode(ScreenStateResponse.self, from: raw), raw)
+    }
+
+    /// `DELETE /api/screen/apps/{id}` — politely asks the PC to close an app.
+    func deleteScreenApp(
+        ip: String,
+        port: Int,
+        appId: String,
+        deviceId: String,
+        hmacProof: String,
+        acceptLanguage: String? = nil
+    ) async -> ScreenStateResponse {
+        let encodedId = appId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? appId
+        let raw = await perform(
+            path: "/api/screen/apps/\(encodedId)",
+            ip: ip,
+            port: port,
+            method: "DELETE",
+            body: nil,
+            deviceId: deviceId,
+            hmacProof: hmacProof,
+            acceptLanguage: acceptLanguage
+        )
+        return stampScreen(decode(ScreenStateResponse.self, from: raw), raw)
+    }
+
+    /// `GET /api/screen/targets` — Cast devices discovered by the PC (polled every 2 s while picker open).
+    func getScreenTargets(
+        ip: String,
+        port: Int,
+        deviceId: String,
+        hmacProof: String
+    ) async -> ScreenTargetsResponse {
+        let raw = await perform(
+            path: "/api/screen/targets",
+            ip: ip,
+            port: port,
+            method: "GET",
+            body: nil,
+            deviceId: deviceId,
+            hmacProof: hmacProof
+        )
+        return stampTargets(decode(ScreenTargetsResponse.self, from: raw), raw)
+    }
+
+    private func stampScreen(_ decoded: ScreenStateResponse?, _ raw: RawReply) -> ScreenStateResponse {
+        var out = decoded ?? ScreenStateResponse()
+        out.httpStatus = raw.status
+        out.reachable = raw.reachable
+        return out
+    }
+
+    private func stampTargets(_ decoded: ScreenTargetsResponse?, _ raw: RawReply) -> ScreenTargetsResponse {
+        var out = decoded ?? ScreenTargetsResponse()
+        out.httpStatus = raw.status
+        out.reachable = raw.reachable
+        return out
+    }
+}

@@ -222,10 +222,10 @@ package extension AppModel {
         network.moonlight.retrySessions()
     }
 
-    /// Stop the host's session for now; its pads stay bound and the next
-    /// use opens it again.
+    /// Stop the host's session for now; its pads stay bound and silent
+    /// reconnects leave it alone until asked again or Dish restarts (D-91).
     func disconnectMoonlightHost(_ hostId: String) {
-        network.moonlight.disconnect(hostId: hostId)
+        network.moonlight.disconnect(hostId: hostId, suppressAutoReconnect: true)
     }
 
     /// Forget This PC for a host: every pad bound there lets go, then the
@@ -254,7 +254,7 @@ package extension AppModel {
         switch action {
         case .pair, .rePair: pairMoonlight(hostId)
         case .disconnect: disconnectMoonlightHost(hostId)
-        case .reconnect, .startSession, .retry: retryMoonlightSessions()
+        case .reconnect, .startSession, .retry: network.moonlight.retrySessions(hostId: hostId)
         case .quitApp: quitMoonlightApp(hostId)
         }
     }

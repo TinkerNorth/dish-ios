@@ -479,10 +479,9 @@ func idleTimerDisabled(facts: ShellFacts) -> Bool {
     idleTimerDisabled(sessions: facts.sessions, preferences: facts.preferences)
 }
 
-/// M-7 multi-PC wake-lock union: iOS holds the idle timer off whenever ANY live
-/// session is streaming with an active binding and Keep screen on is enabled.
-func idleTimerDisabled(sessions: [SessionFact], preferences: PreferencesFacts) -> Bool {
-    screenHeld(sessions: sessions, keepScreenOn: preferences.keepScreenOn)
+/// M-7 multi-PC wake-lock union + D-91 moving-picture hold (lapses after 10 min still, never for sound alone).
+func idleTimerDisabled(sessions: [SessionFact], preferences: PreferencesFacts, pictureHoldingAwake: Bool = false) -> Bool {
+    pictureHoldingAwake || screenHeld(sessions: sessions, keepScreenOn: preferences.keepScreenOn)
 }
 
 /// Single-session convenience wrapper.

@@ -36,6 +36,12 @@ final class ImportBoundariesTests: XCTestCase {
                 "Security",
                 "CryptoKit",
                 "Darwin",
+                "VideoToolbox",
+                "CoreMedia",
+                "CoreVideo",
+                "AudioToolbox",
+                "AVFoundation",
+                "MediaPlayer",
                 "DishCore",
                 "DishKernel"
             ]
@@ -43,7 +49,8 @@ final class ImportBoundariesTests: XCTestCase {
         Layer(
             directory: "Sources/Dish",
             allowed: [
-                "Foundation", "Observation", "SwiftUI", "UIKit", "AppIntents", "CoreSpotlight", "TipKit", "MessageUI",
+                "Foundation", "Observation", "SwiftUI", "UIKit", "Metal", "QuartzCore", "CoreVideo",
+                "AppIntents", "CoreSpotlight", "TipKit", "MessageUI",
                 "DishCore", "DishEngine", "DishKernel", "DishTokens"
             ]
         ),
@@ -59,7 +66,8 @@ final class ImportBoundariesTests: XCTestCase {
     /// at once; a SwiftUI gesture waits on arbitration).
     private static let uikitFiles: Set = [
         "Sources/Dish/UI/Theme.swift", "Sources/Dish/DishScene.swift", "Sources/Dish/Scene/Orientation.swift",
-        "Sources/Dish/Scene/LowPowerScreen.swift", "Sources/Dish/Scene/DiagnosticsMailComposer.swift", "Sources/Dish/UI/Kit/Fingers.swift"
+        "Sources/Dish/Scene/LowPowerScreen.swift", "Sources/Dish/Scene/DiagnosticsMailComposer.swift",
+        "Sources/Dish/UI/Kit/Fingers.swift", "Sources/Dish/UI/Kit/PictureSurfaceView.swift"
     ]
     /// The one file that may import MessageUI: the scene's mail seam, which
     /// presents the compose sheet the diagnostics bundle rides.
@@ -78,6 +86,8 @@ final class ImportBoundariesTests: XCTestCase {
     /// The one kit file over UIKit: the touch surface the play controls read
     /// their fingers from.
     private static let fingerSurface = "Sources/Dish/UI/Kit/Fingers.swift"
+    /// The zero-copy Metal surface presenting decoded PC video frames.
+    private static let pictureSurface = "Sources/Dish/UI/Kit/PictureSurfaceView.swift"
 
     func testEveryLayerHasSources() {
         for layer in Self.layers {
@@ -169,7 +179,14 @@ final class ImportBoundariesTests: XCTestCase {
         for file in kit {
             let source = try RepoFiles.read(file)
             let imports = RepoFiles.imports(of: source)
-            let allowed = ["Foundation", "SwiftUI", "TipKit"] + (file == Self.fingerSurface ? ["UIKit"] : [])
+            let extra: [String] = if file == Self.fingerSurface {
+                ["UIKit"]
+            } else if file == Self.pictureSurface {
+                ["UIKit", "Metal", "QuartzCore", "CoreVideo"]
+            } else {
+                []
+            }
+            let allowed = ["Foundation", "SwiftUI", "TipKit"] + extra
             XCTAssertEqual(imports.filter { !allowed.contains($0) }, [], "\(file) reaches past values")
             let environment = modelEnvironment.firstMatch(in: source, range: NSRange(source.startIndex..., in: source))
             XCTAssertNil(environment, "\(file) reads a model from the environment")
