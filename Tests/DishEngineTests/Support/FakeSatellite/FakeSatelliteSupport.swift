@@ -211,8 +211,8 @@ final class FakeSatelliteStore: @unchecked Sendable {
         var screenDenyReason = "disabledByHost"
         var screenEpoch: UInt32 = 1
         var screenStateJSON: String?
-        var screenPostHandler: (([String: Any]) -> (status: Int, body: String))?
-        var screenDeleteAppHandler: ((String) -> (status: Int, body: String))?
+        var screenPostHandler: (@Sendable ([String: Any]) -> (status: Int, body: String))?
+        var screenDeleteAppHandler: (@Sendable (String) -> (status: Int, body: String))?
         var screenTargetsJSON = #"{"searching":true,"targets":[]}"#
         var screenPosts: [[String: Any]] = []
         var screenDeletes: [String] = []

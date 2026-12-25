@@ -1,0 +1,321 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+// Copyright (C) 2026 Dish contributors.
+
+import CoreVideo
+import DishCore
+import Foundation
+import Observation
+
+/// Narrow per-PC screen/sound snapshot observed by Play cards, PC detail, and
+/// Play surface mappers without subscribing to 1 Hz RTT heartbeats.
+package struct PcScreenSnapshot: Equatable {
+    package var state: ScreenStateResponse?
+    package var stats: ScreenStreamStats
+    package var targets: ScreenTargetsResponse
+    package var pendingAppId: String?
+    package var closingAppIds: Set<String>
+    package var stillRunningNoticeUntil: Date?
+    package var soundErrorNoticeUntil: Date?
+    package var soundOffNoticeUntil: Date?
+    package var lastReportedEndedEpoch: UInt32
+    package var pictureFailedNotice: Bool
+
+    package init(
+        state: ScreenStateResponse? = nil,
+        stats: ScreenStreamStats = ScreenStreamStats(),
+        targets: ScreenTargetsResponse = ScreenTargetsResponse(),
+        pendingAppId: String? = nil,
+        closingAppIds: Set<String> = [],
+        stillRunningNoticeUntil: Date? = nil,
+        soundErrorNoticeUntil: Date? = nil,
+        soundOffNoticeUntil: Date? = nil,
+        lastReportedEndedEpoch: UInt32 = 0,
+        pictureFailedNotice: Bool = false
+    ) {
+        self.state = state
+        self.stats = stats
+        self.targets = targets
+        self.pendingAppId = pendingAppId
+        self.closingAppIds = closingAppIds
+        self.stillRunningNoticeUntil = stillRunningNoticeUntil
+        self.soundErrorNoticeUntil = soundErrorNoticeUntil
+        self.soundOffNoticeUntil = soundOffNoticeUntil
+        self.lastReportedEndedEpoch = lastReportedEndedEpoch
+        self.pictureFailedNotice = pictureFailedNotice
+    }
+}
+
+/// One-shot user-visible screen/sound event emitted by `ScreenSessionManager`
+/// for the shell to present as a tier-4 toast or open/close the play surface.
+package enum ScreenUiEvent: Equatable {
+    case openPictureSurface(pcId: String)
+    case closePictureSurface(pcId: String)
+    case soundEnded(pcId: String, pcName: String, reason: ScreenEndReason)
+    case controllersAutoBound(pcId: String, pcName: String, slotIds: [String])
+    case pictureFailed(pcId: String)
+    case soundFailed(pcId: String)
+    case nothingPlayable(pcId: String)
+    case castTargetGone(pcId: String)
+}
+
+/// Coordinates Protocol 6 `/api/screen` control-plane state, live UDP 9880
+/// `ScreenMediaClient`s, background sound-alone survival, Now Playing controls,
+/// 2 s Cast target polling, and 10-minute still-picture wake-lock lapsing.
+@MainActor
+@Observable
+package final class ScreenSessionManager {
+
+    /// 10-minute still-picture wake-lock lapse (D-91).
+    static let stillPictureLapseSeconds: TimeInterval = 600
+    /// 10-second cap keeping picture open while an app is closing (D-91).
+    static let closeAppWatchSeconds: TimeInterval = 10
+    /// 3-second transient pill notice window (`Still running`, `Sound off`, etc.).
+    static let transientNoticeSeconds: TimeInterval = 3
+
+    package internal(set) var snapshots: [String: PcScreenSnapshot] = [:]
+    /// PC currently showing its picture on this device; nil when none.
+    package internal(set) var activePicturePcId: String?
+    /// True while a picture stream is actively moving (holds display awake;
+    /// lapses after 10 minutes with zero new decoded frames).
+    package internal(set) var pictureHoldingScreenAwake = false
+    /// PC currently holding background-eligible sound alone, or paired with picture.
+    package internal(set) var activeSoundPcId: String?
+    /// True when the last sound pause came from Lock Screen / Control Center
+    /// so Now Playing stays visible in `.paused` state while PC stays live.
+    package internal(set) var nowPlayingPausedPcId: String?
+
+    @ObservationIgnored let wifi: WifiConnectionManager
+    @ObservationIgnored let nowPlaying: any NowPlayingControlling
+    @ObservationIgnored let now: @MainActor () -> Date
+    @ObservationIgnored var displayMetrics = ScreenDisplayMetrics()
+    @ObservationIgnored var nowPlayingTitle = "PC sound"
+    @ObservationIgnored var acceptLanguage: String?
+    @ObservationIgnored var enableAudioHardware = true
+    @ObservationIgnored package var onEvent: (@MainActor (ScreenUiEvent) -> Void)?
+    @ObservationIgnored var isSceneActive: @MainActor () -> Bool = { true }
+    @ObservationIgnored var autoBindUnboundControllers: @MainActor (String) -> [String] = { _ in [] }
+    @ObservationIgnored var undoAutoBoundControllers: @MainActor ([String]) -> Void = { _ in }
+
+    @ObservationIgnored var mediaClients: [String: ScreenMediaClient] = [:]
+    @ObservationIgnored var activeStreamIds: [String: UInt32] = [:]
+    @ObservationIgnored var targetPollTasks: [String: Task<Void, Never>] = [:]
+    @ObservationIgnored var closeWatchTasks: [String: Task<Void, Never>] = [:]
+    @ObservationIgnored var stillPictureTask: Task<Void, Never>?
+    @ObservationIgnored var lastPictureFrameCount: Int64 = 0
+    @ObservationIgnored var lastPictureFrameTime = Date()
+    @ObservationIgnored var checkedStaleViewer: Set<String> = []
+    @ObservationIgnored var lastSoundOnlyViewerPcId: String?
+
+    package init(
+        wifi: WifiConnectionManager,
+        nowPlaying: any NowPlayingControlling = SystemNowPlayingController(),
+        now: @escaping @MainActor () -> Date = Date.init
+    ) {
+        self.wifi = wifi
+        self.nowPlaying = nowPlaying
+        self.now = now
+        wireNowPlaying()
+    }
+
+    // MARK: - Scene & Wiring
+
+    package func updateDisplayMetrics(_ metrics: ScreenDisplayMetrics) {
+        displayMetrics = metrics
+    }
+
+    package func updateNowPlayingTitle(_ title: String) {
+        nowPlayingTitle = title
+        syncNowPlaying()
+    }
+
+    package func snapshot(for pcId: String) -> PcScreenSnapshot {
+        snapshots[pcId] ?? PcScreenSnapshot()
+    }
+
+    /// Lock-free pull of the latest decoded `CVPixelBuffer` for the active
+    /// picture surface, safe to call directly from `PictureSurfaceView`'s
+    /// `CADisplayLink` on the main thread.
+    package func takeLatestPictureFrame() -> CVPixelBuffer? {
+        guard let pcId = activePicturePcId, let client = mediaClients[pcId] else { return nil }
+        let frame = client.frameMailbox.takeLatest()
+        if frame != nil {
+            let posted = client.frameMailbox.framesPosted
+            if posted != lastPictureFrameCount {
+                lastPictureFrameCount = posted
+                lastPictureFrameTime = now()
+                if !pictureHoldingScreenAwake {
+                    pictureHoldingScreenAwake = true
+                }
+            }
+        }
+        return frame
+    }
+
+    /// True if this device is currently holding sound ALONE on `pcId`
+    /// (`audio.location == .selfDevice` and `video.placement != .selfDevice`).
+    package func isHoldingSoundAlone(on pcId: String) -> Bool {
+        guard let state = snapshots[pcId]?.state else { return false }
+        return state.audio.location == .selfDevice && state.video.placement != .selfDevice
+    }
+
+    /// The single PC id (if any) whose 9876 + 9880 session must stay alive
+    /// when Dish enters the background (D-91: sound alone continues; picture stops).
+    package func backgroundKeptConnectionIds() -> Set<String> {
+        if let soundPcId = activeSoundPcId, isHoldingSoundAlone(on: soundPcId) {
+            return [soundPcId]
+        }
+        return []
+    }
+
+    /// Called when Dish enters the background:
+    /// - Stops any picture showing on this device (`POST /api/screen {"video":"none"}`),
+    ///   closing the play surface (and stopping sound that accompanied the picture).
+    /// - Keeps a single sound-alone PC's 9876 session and 9880 media lane alive.
+    /// - Tears down any other media clients and target pollers.
+    package func enteredBackground() -> Set<String> {
+        cancelAllTargetPolling()
+        clearAllPendingTiles()
+
+        if let picturePcId = activePicturePcId {
+            stopPictureForBackground(on: picturePcId)
+        }
+
+        let kept = backgroundKeptConnectionIds()
+        for pcId in Array(mediaClients.keys) where !kept.contains(pcId) {
+            teardownMediaClient(for: pcId)
+        }
+        if kept.isEmpty {
+            nowPlayingPausedPcId = nil
+            nowPlaying.clear()
+        }
+        return kept
+    }
+
+    /// Called when Dish returns to the foreground: refreshes `/api/screen` on
+    /// every live session that holds the screen grant.
+    package func enteredForeground() {
+        for (pcId, conn) in wifi.connections where conn.hasLiveSession && conn.screenGranted {
+            Task { [weak self] in
+                await self?.refreshScreenState(for: pcId)
+            }
+        }
+    }
+
+    // MARK: - Control-plane notifications from WifiConnectionManager
+
+    package func handleGrantChanged(pcId: String, granted: Bool, denyReason _: String?) {
+        if granted {
+            Task { [weak self] in
+                await self?.refreshScreenState(for: pcId)
+                await self?.fulfillPendingTileIfReady(for: pcId)
+            }
+        } else {
+            checkedStaleViewer.remove(pcId)
+            clearPendingTile(for: pcId)
+            teardownMediaClient(for: pcId)
+            if activePicturePcId == pcId {
+                closeActivePicture(pcId: pcId)
+            }
+            if activeSoundPcId == pcId {
+                activeSoundPcId = nil
+            }
+            if nowPlayingPausedPcId == pcId {
+                nowPlayingPausedPcId = nil
+            }
+            syncNowPlaying()
+        }
+    }
+
+    package func handleEpochNoticed(pcId: String, epoch: UInt32) {
+        let current = snapshots[pcId]?.state?.epoch ?? 0
+        guard epoch == 0 || epoch != current else { return }
+        Task { [weak self] in
+            await self?.refreshScreenState(for: pcId)
+        }
+    }
+
+    package func handleConnectionDropped(pcId: String) {
+        checkedStaleViewer.remove(pcId)
+        cancelTargetPolling(for: pcId)
+        cancelCloseWatch(for: pcId)
+        teardownMediaClient(for: pcId)
+        if activePicturePcId == pcId {
+            closeActivePicture(pcId: pcId)
+        }
+        if activeSoundPcId == pcId {
+            activeSoundPcId = nil
+        }
+        if nowPlayingPausedPcId == pcId {
+            nowPlayingPausedPcId = nil
+        }
+        syncNowPlaying()
+    }
+
+    // MARK: - Now Playing
+
+    private func wireNowPlaying() {
+        nowPlaying.setHandlers(
+            onPlay: { [weak self] in
+                guard let self, let pcId = nowPlayingPausedPcId ?? activeSoundPcId else { return }
+                nowPlayingPausedPcId = nil
+                Task { [weak self] in
+                    await self?.setSoundHere(true, on: pcId)
+                }
+            },
+            onPause: { [weak self] in
+                guard let self, let pcId = activeSoundPcId else { return }
+                nowPlayingPausedPcId = pcId
+                Task { [weak self] in
+                    await self?.pauseSoundFromSystem(on: pcId, keepNowPlayingPaused: true)
+                }
+            }
+        )
+    }
+
+    func syncNowPlaying() {
+        if let activePc = activeSoundPcId, let conn = wifi.get(activePc), conn.hasLiveSession {
+            nowPlaying.update(title: nowPlayingTitle, playing: true)
+        } else if let pausedPc = nowPlayingPausedPcId, let conn = wifi.get(pausedPc), conn.hasLiveSession, conn.screenGranted {
+            nowPlaying.update(title: nowPlayingTitle, playing: false)
+        } else {
+            nowPlayingPausedPcId = nil
+            nowPlaying.clear()
+        }
+    }
+
+    // MARK: - Still-picture 10-min wake-lock watcher
+
+    func startStillPictureWatch() {
+        stillPictureTask?.cancel()
+        lastPictureFrameTime = now()
+        pictureHoldingScreenAwake = true
+        stillPictureTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 15_000_000_000)
+                guard !Task.isCancelled, let self else { return }
+                guard let pcId = activePicturePcId, let client = mediaClients[pcId] else {
+                    pictureHoldingScreenAwake = false
+                    return
+                }
+                let posted = client.frameMailbox.framesPosted
+                if posted != lastPictureFrameCount {
+                    lastPictureFrameCount = posted
+                    lastPictureFrameTime = now()
+                    if !pictureHoldingScreenAwake {
+                        pictureHoldingScreenAwake = true
+                    }
+                } else if now().timeIntervalSince(lastPictureFrameTime) >= Self.stillPictureLapseSeconds {
+                    if pictureHoldingScreenAwake {
+                        pictureHoldingScreenAwake = false
+                    }
+                }
+            }
+        }
+    }
+
+    func stopStillPictureWatch() {
+        stillPictureTask?.cancel()
+        stillPictureTask = nil
+        pictureHoldingScreenAwake = false
+    }
+}

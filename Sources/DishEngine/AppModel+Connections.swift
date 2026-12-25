@@ -270,6 +270,7 @@ package extension AppModel {
             return
         }
         stopReaching(id)
+        screen.handleConnectionDropped(pcId: id)
         network.wifi.disconnect(id: id, suppressAutoReconnect: true)
     }
 
@@ -283,6 +284,7 @@ package extension AppModel {
         stopReaching(id)
         clearNotice(id)
         forgetApply(on: id)
+        screen.handleConnectionDropped(pcId: id)
         network.hub.forgetBindings(of: id)
         network.wifi.forget(id: id)
         refreshRouting()

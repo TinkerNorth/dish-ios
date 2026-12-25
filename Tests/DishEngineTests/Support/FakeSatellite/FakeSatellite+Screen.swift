@@ -36,12 +36,12 @@ extension FakeSatellite {
         set { store.with { $0.screenTargetsJSON = newValue } }
     }
 
-    var screenPostHandler: (([String: Any]) -> (status: Int, body: String))? {
+    var screenPostHandler: (@Sendable ([String: Any]) -> (status: Int, body: String))? {
         get { store.with { $0.screenPostHandler } }
         set { store.with { $0.screenPostHandler = newValue } }
     }
 
-    var screenDeleteAppHandler: ((String) -> (status: Int, body: String))? {
+    var screenDeleteAppHandler: (@Sendable (String) -> (status: Int, body: String))? {
         get { store.with { $0.screenDeleteAppHandler } }
         set { store.with { $0.screenDeleteAppHandler = newValue } }
     }

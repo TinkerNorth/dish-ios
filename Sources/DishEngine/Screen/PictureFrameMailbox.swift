@@ -1,0 +1,90 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+// Copyright (C) 2026 Dish contributors.
+
+import CoreVideo
+import Foundation
+
+/// Zero-lock, zero-copy latest-frame slot handing decoded `CVPixelBuffer`s from
+/// VideoToolbox's async output callback to `PictureSurfaceView`'s Metal render
+/// loop. Mirrors `Mailbox`'s retained-pointer exchange over `AtomicWord`.
+package final class PictureFrameMailbox: Sendable {
+    private let slot = AtomicWord(0)
+    private let publishedCount = AtomicWord(0)
+
+    package init() {}
+
+    deinit {
+        releaseBuffer(slot.exchange(0))
+    }
+
+    /// Publishes the newest decoded `CVPixelBuffer`, releasing any superseded
+    /// buffer that the display link had not yet consumed.
+    package func post(_ buffer: CVPixelBuffer) {
+        let bits = Int64(Int(bitPattern: Unmanaged.passRetained(buffer).toOpaque()))
+        let replaced = slot.exchange(bits)
+        releaseBuffer(replaced)
+        publishedCount.fetchAddRelaxed(1)
+    }
+
+    /// Takes ownership of the newest `CVPixelBuffer`, or nil if none arrived
+    /// since the last take.
+    package func takeLatest() -> CVPixelBuffer? {
+        let bits = slot.exchange(0)
+        guard let raw = UnsafeRawPointer(bitPattern: Int(bits)) else { return nil }
+        return Unmanaged<CVPixelBuffer>.fromOpaque(raw).takeRetainedValue()
+    }
+
+    /// Drops any pending frame immediately (called on stream teardown).
+    package func clear() {
+        releaseBuffer(slot.exchange(0))
+    }
+
+    /// Monotonic count of frames posted since creation (diagnostic/test helper).
+    package var framesPosted: Int64 {
+        publishedCount.loadRelaxed()
+    }
+
+    private func releaseBuffer(_ bits: Int64) {
+        guard let raw = UnsafeRawPointer(bitPattern: Int(bits)) else { return }
+        Unmanaged<CVPixelBuffer>.fromOpaque(raw).release()
+    }
+}
+
+/// Live stream telemetry snapshotted lock-free from the media lane for UI
+/// readouts (`Picture: 1920 × 1080 · 60 fps · 14 ms`) and pill status.
+package struct ScreenStreamStats: Equatable, Sendable {
+    package var width: Int
+    package var height: Int
+    package var fps: Int
+    package var latencyMs: Int?
+    package var stalled: Bool
+    package var videoBlocked: Bool
+    package var hasPicture: Bool
+
+    package init(
+        width: Int = 0,
+        height: Int = 0,
+        fps: Int = 0,
+        latencyMs: Int? = nil,
+        stalled: Bool = false,
+        videoBlocked: Bool = false,
+        hasPicture: Bool = false
+    ) {
+        self.width = width
+        self.height = height
+        self.fps = fps
+        self.latencyMs = latencyMs
+        self.stalled = stalled
+        self.videoBlocked = videoBlocked
+        self.hasPicture = hasPicture
+    }
+}
+
+/// Reference wrapper so `ScreenStreamStats` can ride a lock-free `Mailbox`.
+package final class ScreenStreamStatsBox: Sendable {
+    package let stats: ScreenStreamStats
+
+    package init(_ stats: ScreenStreamStats) {
+        self.stats = stats
+    }
+}

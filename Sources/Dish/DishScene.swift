@@ -195,6 +195,7 @@ public struct DishScene: Scene {
             dim(false)
         case .active:
             orientation.bindQuickActionHandler { handleQuickAction($0) }
+            syncDisplayMetrics()
             model.enteredForeground()
             watchTouches()
             dim(navigation.state.dimmed)
@@ -206,6 +207,17 @@ public struct DishScene: Scene {
 
     private var windowScenes: [UIWindowScene] {
         UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+    }
+
+    private func syncDisplayMetrics() {
+        guard let screen = windowScenes.first?.screen else { return }
+        let native = screen.nativeBounds
+        let metrics = ScreenDisplayMetrics(
+            widthPx: Int(max(native.width, native.height).rounded()),
+            heightPx: Int(min(native.width, native.height).rounded()),
+            maxFps: max(screen.maximumFramesPerSecond, 60)
+        )
+        model.updateDisplayMetrics(metrics)
     }
 
     private func dim(_ dimmed: Bool) {
@@ -285,7 +297,8 @@ private struct SceneRoot {
             controllerDbCache: ControllerDbCache(directory: ControllerDbCache.defaultDirectory()),
             identity: identity,
             mailer: DiagnosticsMailComposer(presenter: frontController),
-            deviceConditions: SystemDeviceConditions(process: ProcessInfo.processInfo)
+            deviceConditions: SystemDeviceConditions(process: ProcessInfo.processInfo),
+            nowPlaying: SystemNowPlayingController()
         )
         let navigation = NavigationStore(
             onboarding: model.onboarding,

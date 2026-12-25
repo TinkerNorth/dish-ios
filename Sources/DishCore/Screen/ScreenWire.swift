@@ -24,6 +24,7 @@ package enum MediaFlags {
     package static let reportGap: UInt8 = 0x01
     package static let reportNeedKeyframe: UInt8 = 0x02
     package static let reportBehind: UInt8 = 0x04
+    package static let idleBlocked: UInt8 = 0x01
     package static let nothingToEcho: UInt16 = 0xFFFF
     package static let probeTokenBytes = 8
     package static let reportHeaderBytes = 40
