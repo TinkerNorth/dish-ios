@@ -41,6 +41,11 @@ struct PlayCover: View {
         .onChange(of: voiceOverEnabled, initial: true) { _, active in
             model.setPictureVoiceOverActive(active)
         }
+        .onChange(of: screen) { _, next in
+            if next == .picture {
+                model.notePictureSurfaceTouched()
+            }
+        }
         .statusBarHidden()
         .persistentSystemOverlays(.hidden)
         .defersSystemGestures(on: .all)
@@ -70,7 +75,8 @@ struct PlayCover: View {
             selectScreen: selectScreen,
             togglePictureSound: model.togglePicturePlaySound,
             closePictureApp: model.closeActivePictureApp,
-            surfaceTouched: model.notePictureSurfaceTouched
+            surfaceTouched: model.notePictureSurfaceTouched,
+            setPicturePillMenuOpen: model.setPicturePillMenuOpen
         )
     }
 
@@ -80,7 +86,6 @@ struct PlayCover: View {
 
     private func stop() {
         navigation.send(.closePlay)
-        model.leavePlayCover()
     }
 }
 

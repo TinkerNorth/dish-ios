@@ -237,9 +237,13 @@ extension L10n {
         " · "
     }
 
+    func framesPerSecond(_ fps: Int) -> String {
+        catalog.format("%lld fps", fps)
+    }
+
     func pictureStats(width: Int, height: Int, fps: Int, latencyMs: Int?) -> String {
         let dims = "\(width) × \(height)"
-        let rate = "\(fps) fps"
+        let rate = framesPerSecond(fps)
         if let latencyMs {
             return [dims, rate, latency(latencyMs)].joined(separator: pictureStatsSeparator)
         }

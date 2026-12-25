@@ -378,11 +378,12 @@ struct PlayTopBar<Pill: View, Leading: View, Trailing: View>: View {
     @ViewBuilder let leading: () -> Leading
     @ViewBuilder let trailing: () -> Trailing
 
+    /// Auto-hide applies strictly to pure `.picture` (`No controls`) mode where
+    /// the unobstructed ground tap wakes the pill. Touch/control layers keep
+    /// `PlayTopBar` visible so Back and the menu remain reachable above them.
     private var pillHidden: Bool {
-        if let picture = state.picture {
-            return picture.pillHidden
-        }
-        return false
+        guard state.screen == .picture, let picture = state.picture else { return false }
+        return picture.pillHidden
     }
 
     var body: some View {
@@ -398,7 +399,8 @@ struct PlayTopBar<Pill: View, Leading: View, Trailing: View>: View {
                         size: buttonSize,
                         selectScreen: actions.selectScreen,
                         toggleSound: actions.togglePictureSound,
-                        closeApp: actions.closePictureApp
+                        closeApp: actions.closePictureApp,
+                        setMenuOpen: actions.setPicturePillMenuOpen
                     )
                 }
             }

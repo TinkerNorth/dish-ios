@@ -6,14 +6,79 @@ import Foundation
 /// Encoders and decoders for every protocol 6 media-lane inner message.
 package enum ScreenWire {
 
+    // MARK: - Zero-allocation buffer encoders (uplink hot path)
+
+    package static let pingBytes = 16
+    package static let probeAckBytes = 14
+    package static let maxReportBytes = MediaFlags.reportHeaderBytes
+        + MediaFlags.maxReportTimings * MediaFlags.reportTimingBytes
+        + 4
+        + MediaFlags.maxReportNeeded
+
+    @discardableResult
+    package static func writePing(seq: UInt32, clientTimeUs: UInt64, into buf: UnsafeMutableRawBufferPointer) -> Int {
+        precondition(buf.count >= pingBytes)
+        buf[0] = MediaMessageKind.ping
+        buf[1] = 0
+        buf[2] = 0
+        buf[3] = 0
+        storeU32BE(seq, into: buf, at: 4)
+        storeU64BE(clientTimeUs, into: buf, at: 8)
+        return pingBytes
+    }
+
+    @discardableResult
+    package static func writeProbeAck(
+        probeId: UInt16,
+        datagramBytes: UInt16,
+        token: Data,
+        into buf: UnsafeMutableRawBufferPointer
+    ) -> Int {
+        precondition(token.count == MediaFlags.probeTokenBytes && buf.count >= probeAckBytes)
+        buf[0] = MediaMessageKind.probeAck
+        buf[1] = 0
+        storeU16BE(probeId, into: buf, at: 2)
+        storeU16BE(datagramBytes, into: buf, at: 4)
+        _ = token.copyBytes(to: UnsafeMutableRawBufferPointer(rebasing: buf[6 ..< 14]))
+        return probeAckBytes
+    }
+
+    @discardableResult
+    package static func writeReport(_ report: MediaReportPacket, into buf: UnsafeMutableRawBufferPointer) -> Int {
+        let timingCount = min(report.timing.count, MediaFlags.maxReportTimings)
+        let hasGap = (report.flags & MediaFlags.reportGap) != 0
+        let neededCount = hasGap ? min(report.needed.count, MediaFlags.maxReportNeeded) : 0
+        let totalBytes = MediaFlags.reportHeaderBytes
+            + timingCount * MediaFlags.reportTimingBytes
+            + (hasGap ? (4 + neededCount) : 0)
+        precondition(buf.count >= totalBytes)
+        writeReportHeader(report, timingCount: timingCount, neededCount: neededCount, into: buf)
+        var cursor = MediaFlags.reportHeaderBytes
+        for index in 0 ..< timingCount {
+            let entry = report.timing[index]
+            storeU32BE(entry.frame, into: buf, at: cursor)
+            storeU32BE(entry.firstArrivalUs, into: buf, at: cursor + 4)
+            storeU16BE(entry.spanUs, into: buf, at: cursor + 8)
+            storeU16BE(entry.packets, into: buf, at: cursor + 10)
+            cursor += MediaFlags.reportTimingBytes
+        }
+        if hasGap {
+            storeU32BE(report.gapFrame, into: buf, at: cursor)
+            cursor += 4
+            for index in 0 ..< neededCount {
+                buf[cursor] = report.needed[index]
+                cursor += 1
+            }
+        }
+        return totalBytes
+    }
+
     // MARK: - Encoders
 
     package static func encodePing(seq: UInt32, clientTimeUs: UInt64) -> Data {
-        var out = Data(count: 16)
+        var out = Data(count: pingBytes)
         out.withUnsafeMutableBytes { buf in
-            buf[0] = MediaMessageKind.ping
-            storeU32BE(seq, into: buf, at: 4)
-            storeU64BE(clientTimeUs, into: buf, at: 8)
+            _ = writePing(seq: seq, clientTimeUs: clientTimeUs, into: buf)
         }
         return out
     }
@@ -44,13 +109,9 @@ package enum ScreenWire {
     }
 
     package static func encodeProbeAck(probeId: UInt16, datagramBytes: UInt16, token: Data) -> Data {
-        precondition(token.count == MediaFlags.probeTokenBytes)
-        var out = Data(count: 14)
+        var out = Data(count: probeAckBytes)
         out.withUnsafeMutableBytes { buf in
-            buf[0] = MediaMessageKind.probeAck
-            storeU16BE(probeId, into: buf, at: 2)
-            storeU16BE(datagramBytes, into: buf, at: 4)
-            _ = token.copyBytes(to: UnsafeMutableRawBufferPointer(rebasing: buf[6 ..< 14]))
+            _ = writeProbeAck(probeId: probeId, datagramBytes: datagramBytes, token: token, into: buf)
         }
         return out
     }
@@ -112,31 +173,15 @@ package enum ScreenWire {
     }
 
     package static func encodeReport(_ report: MediaReportPacket) -> Data {
-        let timings = Array(report.timing.prefix(MediaFlags.maxReportTimings))
+        let timingCount = min(report.timing.count, MediaFlags.maxReportTimings)
         let hasGap = (report.flags & MediaFlags.reportGap) != 0
-        let needed = hasGap ? Array(report.needed.prefix(MediaFlags.maxReportNeeded)) : []
+        let neededCount = hasGap ? min(report.needed.count, MediaFlags.maxReportNeeded) : 0
         let totalBytes = MediaFlags.reportHeaderBytes
-            + timings.count * MediaFlags.reportTimingBytes
-            + (hasGap ? (4 + needed.count) : 0)
+            + timingCount * MediaFlags.reportTimingBytes
+            + (hasGap ? (4 + neededCount) : 0)
         var out = Data(count: totalBytes)
         out.withUnsafeMutableBytes { buf in
-            writeReportHeader(report, timingCount: timings.count, neededCount: needed.count, into: buf)
-            var cursor = MediaFlags.reportHeaderBytes
-            for entry in timings {
-                storeU32BE(entry.frame, into: buf, at: cursor)
-                storeU32BE(entry.firstArrivalUs, into: buf, at: cursor + 4)
-                storeU16BE(entry.spanUs, into: buf, at: cursor + 8)
-                storeU16BE(entry.packets, into: buf, at: cursor + 10)
-                cursor += MediaFlags.reportTimingBytes
-            }
-            if hasGap {
-                storeU32BE(report.gapFrame, into: buf, at: cursor)
-                cursor += 4
-                for byte in needed {
-                    buf[cursor] = byte
-                    cursor += 1
-                }
-            }
+            _ = writeReport(report, into: buf)
         }
         return out
     }
@@ -165,12 +210,15 @@ package enum ScreenWire {
     }
 
     // MARK: - Decoders
+}
 
-    package static func parseDownlink(_ inner: Data) -> MediaDownlinkMessage? {
+package extension ScreenWire {
+
+    static func parseDownlink(_ inner: Data) -> MediaDownlinkMessage? {
         inner.withUnsafeBytes { parseDownlink($0) }
     }
 
-    package static func parseDownlink(_ buf: UnsafeRawBufferPointer) -> MediaDownlinkMessage? {
+    static func parseDownlink(_ buf: UnsafeRawBufferPointer) -> MediaDownlinkMessage? {
         guard let kind = buf.first else { return nil }
         switch kind {
         case MediaMessageKind.video: return parseVideo(buf).map(MediaDownlinkMessage.video)
@@ -183,7 +231,7 @@ package enum ScreenWire {
         }
     }
 
-    package static func parseVideo(_ buf: UnsafeRawBufferPointer) -> MediaVideoPacket? {
+    static func parseVideo(_ buf: UnsafeRawBufferPointer) -> MediaVideoPacket? {
         guard buf.count > ShardPlan.videoHeaderBytes, buf[0] == MediaMessageKind.video else { return nil }
         let frameBytes = loadU32BE(buf, at: 12)
         let dataShards = loadU16BE(buf, at: 16)
@@ -205,7 +253,7 @@ package enum ScreenWire {
         )
     }
 
-    package static func parseAudio(_ buf: UnsafeRawBufferPointer) -> MediaAudioPacket? {
+    static func parseAudio(_ buf: UnsafeRawBufferPointer) -> MediaAudioPacket? {
         guard buf.count >= 16, buf[0] == MediaMessageKind.audio else { return nil }
         let flags = buf[1]
         let primaryLen = Int(loadU16BE(buf, at: 2))
@@ -226,7 +274,7 @@ package enum ScreenWire {
         )
     }
 
-    package static func parseProbe(_ buf: UnsafeRawBufferPointer) -> MediaProbePacket? {
+    static func parseProbe(_ buf: UnsafeRawBufferPointer) -> MediaProbePacket? {
         guard buf.count >= 12, buf[0] == MediaMessageKind.probe else { return nil }
         return MediaProbePacket(
             probeId: loadU16BE(buf, at: 2),
@@ -234,7 +282,7 @@ package enum ScreenWire {
         )
     }
 
-    package static func parsePong(_ buf: UnsafeRawBufferPointer) -> MediaPongPacket? {
+    static func parsePong(_ buf: UnsafeRawBufferPointer) -> MediaPongPacket? {
         guard buf.count >= 32, buf[0] == MediaMessageKind.pong else { return nil }
         return MediaPongPacket(
             seq: loadU32BE(buf, at: 4),
@@ -244,7 +292,7 @@ package enum ScreenWire {
         )
     }
 
-    package static func parseIdle(_ buf: UnsafeRawBufferPointer) -> MediaIdlePacket? {
+    static func parseIdle(_ buf: UnsafeRawBufferPointer) -> MediaIdlePacket? {
         guard buf.count >= 12, buf[0] == MediaMessageKind.idle else { return nil }
         return MediaIdlePacket(
             state: buf[1],
@@ -253,16 +301,16 @@ package enum ScreenWire {
         )
     }
 
-    package static func parseEnd(_ buf: UnsafeRawBufferPointer) -> MediaEndPacket? {
+    static func parseEnd(_ buf: UnsafeRawBufferPointer) -> MediaEndPacket? {
         guard buf.count >= 4, buf[0] == MediaMessageKind.end else { return nil }
         return MediaEndPacket(reasonByte: buf[1])
     }
 
-    package static func parseReport(_ inner: Data) -> MediaReportPacket? {
+    static func parseReport(_ inner: Data) -> MediaReportPacket? {
         inner.withUnsafeBytes { parseReport($0) }
     }
 
-    package static func parseReport(_ buf: UnsafeRawBufferPointer) -> MediaReportPacket? {
+    static func parseReport(_ buf: UnsafeRawBufferPointer) -> MediaReportPacket? {
         guard buf.count >= MediaFlags.reportHeaderBytes, buf[0] == MediaMessageKind.report else { return nil }
         let flags = buf[1]
         let timingCount = Int(buf[2])

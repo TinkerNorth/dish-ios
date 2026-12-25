@@ -192,14 +192,24 @@ public struct DishScene: Scene {
 
     /// iOS suspends Dish in the background, so its sessions close the
     /// graceful way there and are reached for again on the way back.
+    /// Wraps background close with `UIApplication.beginBackgroundTask` so the
+    /// ordered `POST /api/screen {"video":"none"}` and `DELETE /api/connections/{id}`
+    /// writes finish before iOS suspends the process.
     private func scenePhaseChanged(_ phase: ScenePhase) {
         switch phase {
         case .background:
-            model.enteredBackground()
+            let app = UIApplication.shared
+            let bgTask = root.value.backgroundCloseTask
+            bgTask.begin(on: app)
+            model.enteredBackground {
+                bgTask.end(on: app)
+            }
             dim(false)
         case .active:
+            root.value.backgroundCloseTask.end(on: UIApplication.shared)
             orientation.bindQuickActionHandler { handleQuickAction($0) }
             syncDisplayMetrics()
+            model.updateAcceptLanguage(Locale.preferredLanguages.first)
             model.enteredForeground()
             watchTouches()
             dim(navigation.state.dimmed)
@@ -276,6 +286,8 @@ private struct SceneRoot {
     let router: IntentRouter
     /// Keeps the brightness the dim found, to give it back.
     let dimmer = ScreenDimmer()
+    /// Holds the `UIApplication` background task across graceful background close.
+    let backgroundCloseTask = BackgroundCloseTask()
     /// Serializes CoreSpotlight indexing so rapid Forget + update never race.
     let spotlightSync = SpotlightSyncController()
     /// Lazy cached reader/parser for `THIRD_PARTY.md` (zero launch I/O).
@@ -305,6 +317,7 @@ private struct SceneRoot {
             nowPlaying: SystemNowPlayingController()
         )
         model.updateNowPlayingTitle(L10n.app.pcSoundNowPlaying)
+        model.updateAcceptLanguage(Locale.preferredLanguages.first)
         let navigation = NavigationStore(
             onboarding: model.onboarding,
             startSetup: { model.startSetup(setupStart($0)) },

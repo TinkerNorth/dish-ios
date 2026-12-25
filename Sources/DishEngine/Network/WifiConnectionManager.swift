@@ -120,8 +120,12 @@ package final class WifiConnectionManager {
     @ObservationIgnored var onScreenGrantChanged: (@MainActor (String, Bool, String?) -> Void)?
     /// Protocol 6 `MSG_SCREEN_STATE` (0x0018) arrived for a live session.
     @ObservationIgnored var onScreenEpochNoticed: (@MainActor (String, UInt32) -> Void)?
+    /// A live session dropped unexpectedly (`handleDead`, `handleClose`, or terminal auth).
+    @ObservationIgnored var onConnectionDropped: (@MainActor (String) -> Void)?
     /// Continuous discovery observed OS Local Network policy denial.
     @ObservationIgnored var onLocalNetworkDenied: (@MainActor () -> Void)?
+    /// Ordered background `POST /api/screen` stop tasks awaited before `DELETE /api/connections/{id}`.
+    @ObservationIgnored var pendingBackgroundStops: [String: Task<Void, Never>] = [:]
     @ObservationIgnored var continuousHandle: ContinuousDiscoveryHandle?
     @ObservationIgnored var continuousGeneration = 0
 
@@ -391,7 +395,8 @@ package final class WifiConnectionManager {
     /// survive. When `suppressAutoReconnect` is true (an explicit user
     /// Disconnect), the PC is parked out of silent reconnects and foreground
     /// sweeps until the person asks for it again or Dish restarts (D-91).
-    func disconnect(id: String, suppressAutoReconnect: Bool = false) {
+    @discardableResult
+    func disconnect(id: String, suppressAutoReconnect: Bool = false) -> Task<Void, Never>? {
         cancelConnectTask(id)
         dropPairing(id)
         if suppressAutoReconnect {
@@ -399,7 +404,8 @@ package final class WifiConnectionManager {
         } else {
             clearRetry(id)
         }
-        guard let conn = connections[id] else { return }
+        let pendingScreenStop = pendingBackgroundStops.removeValue(forKey: id)
+        guard let conn = connections[id] else { return pendingScreenStop }
         let server = conn.server
         let connectionId = conn.connectionId
         let did = deviceId
@@ -408,9 +414,10 @@ package final class WifiConnectionManager {
             store.markSeen(id, at: now())
         }
         conn.markDisconnected()
-        guard let connectionId else { return }
+        guard let connectionId else { return pendingScreenStop }
         let http = http
-        Task.detached(priority: .utility) {
+        return Task.detached(priority: .utility) {
+            await pendingScreenStop?.value
             await http.deleteSession(ip: server.ip, port: server.httpPort, connectionId: connectionId, deviceId: did, hmacProof: proof)
         }
     }
@@ -432,26 +439,6 @@ package final class WifiConnectionManager {
         clearStale(id)
         clearRetry(id)
         onPoolChanged?()
-    }
-
-    private func selfUnpair(_ id: String) {
-        let proof = proofFor(id)
-        guard let endpoint = rememberedEndpoint(id), !proof.isEmpty else { return }
-        let did = deviceId
-        let http = http
-        Task.detached(priority: .utility) {
-            await http.unpair(ip: endpoint.ip, port: endpoint.httpPort, deviceId: did, hmacProof: proof)
-        }
-    }
-
-    private func rememberedEndpoint(_ id: String) -> (ip: String, httpPort: Int)? {
-        if let pooled = connections[id] {
-            return (pooled.server.ip, pooled.server.httpPort)
-        }
-        if let cached = rememberedServer(id: id) {
-            return (cached.ip, cached.httpPort)
-        }
-        return store.remembered().first { $0.id == id }.map { ($0.ip, $0.httpPort) }
     }
 
     // MARK: - Auth material
@@ -477,6 +464,7 @@ package final class WifiConnectionManager {
         markStale(id)
         clearRetry(id)
         connections[id]?.markDisconnected()
+        onConnectionDropped?(id)
         if loud {
             emit(.failure(serverId: id, .repairNeeded, attempt: .own))
         }

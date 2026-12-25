@@ -10,18 +10,22 @@ import Foundation
 /// for `MediaReceiveRunner` (runs exclusively on `ThreadRole.mediaReceive`).
 extension MediaReceiveRunner {
 
+    private static let uplinkPlaintextCapacity = 256
+    private static let uplinkDatagramCapacity = 320
+
     func drainDecodedEvents(nowUs: UInt64) -> Bool {
         var urgentReport = false
         var statsChanged = false
         client.decodedRing.drain { event in
             if event.failed {
+                videoDecoder?.reset()
                 frameStore.resetDecoder()
                 decoderLoad.reset()
                 urgentReport = true
                 return
             }
             frameStore.markPictureDecoded(frame: event.frame, isKeyframe: event.isKeyframe)
-            if decoderLoad.pictureLeft(at: nowUs) {
+            if decoderLoad.pictureLeft(at: nowUs) || decoderLoad.isBehind {
                 urgentReport = true
             }
             if nowUs >= event.arrivalUs {
@@ -67,7 +71,7 @@ extension MediaReceiveRunner {
         }
 
         var wantReport = forceReport
-        if config.videoEnabled {
+        if videoEnabled {
             if decoderLoad.isStalled(nowUs: nowUs) {
                 videoDecoder?.reset()
                 frameStore.resetDecoder()
@@ -100,22 +104,30 @@ extension MediaReceiveRunner {
         let seq = nextPingSeq
         nextPingSeq &+= 1
         lastPingUs = nowUs
-        sendInner(ScreenWire.encodePing(seq: seq, clientTimeUs: nowUs))
+        sendInner { buf in
+            ScreenWire.writePing(seq: seq, clientTimeUs: nowUs, into: buf)
+        }
+    }
+
+    func sendProbeAck(probeId: UInt16, datagramBytes: UInt16, token: Data) {
+        sendInner { buf in
+            ScreenWire.writeProbeAck(probeId: probeId, datagramBytes: datagramBytes, token: token, into: buf)
+        }
     }
 
     func sendReport(nowUs: UInt64) {
         lastReportUs = nowUs
         framesSinceReport = 0
         pathWindow.noteReportSent(at: nowUs)
-        let behind = config.videoEnabled && (decoderLoad.isBehind || pathWindow.pathBehind)
+        let behind = videoEnabled && decoderLoad.isBehind
         var flags: UInt8 = 0
-        if config.videoEnabled, frameStore.needKeyframe {
+        if videoEnabled, frameStore.needKeyframe {
             flags |= MediaFlags.reportNeedKeyframe
         }
         if behind {
             flags |= MediaFlags.reportBehind
         }
-        let gap = config.videoEnabled ? frameStore.lateGap(nowUs: nowUs) : nil
+        let gap = videoEnabled ? frameStore.lateGap(nowUs: nowUs) : nil
         if let gap {
             flags |= MediaFlags.reportGap
             lastGapReportedFrame = gap.frame
@@ -124,48 +136,55 @@ extension MediaReceiveRunner {
         }
         let report = MediaReportPacket(
             flags: flags,
-            ackFrame: config.videoEnabled ? frameStore.ackFrame : 0,
-            ackMask: config.videoEnabled ? frameStore.ackMask : 0,
-            highestFrame: config.videoEnabled ? frameStore.highestFrame : 0,
+            ackFrame: videoEnabled ? frameStore.ackFrame : 0,
+            ackMask: videoEnabled ? frameStore.ackMask : 0,
+            highestFrame: videoEnabled ? frameStore.highestFrame : 0,
             highestPacket: frameStore.highestPacketLow32,
             receivedPackets: frameStore.receivedPacketsLow32,
             echoSendTimeUs: frameStore.hasEcho ? frameStore.echoSendTimeUs : 0,
             echoArrivalUs: frameStore.hasEcho ? UInt32(truncatingIfNeeded: frameStore.echoArrivalUs) : 0,
             holdUs: frameStore.echoHoldUs(nowUs: nowUs),
             maxLossRun: frameStore.maxLossRun(nowUs: nowUs),
-            pipelineUs: config.videoEnabled ? lastPipelineUs : 0,
-            decode10us: config.videoEnabled ? decoderLoad.decode10us(nowUs: nowUs) : 0,
-            timing: config.videoEnabled ? frameStore.recentTimings : [],
+            pipelineUs: videoEnabled ? lastPipelineUs : 0,
+            decode10us: videoEnabled ? decoderLoad.decode10us(nowUs: nowUs) : 0,
+            timing: videoEnabled ? frameStore.recentTimings : [],
             gapFrame: gap?.frame ?? 0,
             needed: gap?.needed ?? []
         )
-        sendInner(ScreenWire.encodeReport(report))
+        sendInner { buf in
+            ScreenWire.writeReport(report, into: buf)
+        }
     }
 
-    func sendInner(_ plaintext: Data) {
+    func sendInner(_ writePlaintext: (UnsafeMutableRawBufferPointer) -> Int) {
         let number = nextUpPacketNumber
         nextUpPacketNumber &+= 1
-        guard let datagram = try? MediaCrypto.seal(
-            aead: config.aead,
-            key: config.upKey,
-            streamId: config.streamId,
-            packetNumber: number,
-            plaintext: plaintext
-        ) else { return }
-        var dest = config.destination
-        blockingRegion("screen.sendto")
-        datagram.withUnsafeBytes { raw in
-            guard let base = raw.baseAddress else { return }
-            _ = withUnsafePointer(to: &dest) { ptr in
-                ptr.withMemoryRebound(to: sockaddr.self, capacity: 1) { sa in
-                    Darwin.sendto(
-                        client.socketFd,
-                        base,
-                        raw.count,
-                        MSG_DONTWAIT,
-                        sa,
-                        socklen_t(MemoryLayout<sockaddr_in>.size)
-                    )
+        withUnsafeTemporaryAllocation(byteCount: Self.uplinkPlaintextCapacity, alignment: 8) { plainBuf in
+            let plainLen = writePlaintext(plainBuf)
+            guard plainLen > 0, plainLen <= plainBuf.count else { return }
+            let plainSlice = UnsafeRawBufferPointer(rebasing: plainBuf[..<plainLen])
+            withUnsafeTemporaryAllocation(byteCount: Self.uplinkDatagramCapacity, alignment: 8) { dgBuf in
+                guard let dgLen = try? MediaCrypto.seal(
+                    aead: config.aead,
+                    key: config.upKey,
+                    streamId: config.streamId,
+                    packetNumber: number,
+                    plaintext: plainSlice,
+                    into: dgBuf
+                ), let base = dgBuf.baseAddress else { return }
+                var dest = config.destination
+                blockingRegion("screen.sendto")
+                _ = withUnsafePointer(to: &dest) { ptr in
+                    ptr.withMemoryRebound(to: sockaddr.self, capacity: 1) { sa in
+                        Darwin.sendto(
+                            client.socketFd,
+                            base,
+                            dgLen,
+                            MSG_DONTWAIT,
+                            sa,
+                            socklen_t(MemoryLayout<sockaddr_in>.size)
+                        )
+                    }
                 }
             }
         }

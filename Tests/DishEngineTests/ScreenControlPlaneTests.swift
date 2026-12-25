@@ -201,16 +201,31 @@ final class ScreenControlPlaneTests: XCTestCase {
         let live = await fixture.connectPaired()
         XCTAssertTrue(live)
 
-        // Sparse write with ONLY audio="self" must omit app, video, viewer.
-        let write = ScreenWriteRequest(audio: "self")
-        let response = await fixture.network.wifi.writeScreen(for: fixture.serverId, request: write)
+        // Sparse write asking for "self" without viewer or keep must fail with HTTP 400.
+        let rejected = await fixture.network.wifi.writeScreen(
+            for: fixture.serverId,
+            request: ScreenWriteRequest(audio: "self"),
+            acceptLanguage: "de-DE"
+        )
+        XCTAssertEqual(rejected.httpStatus, 400)
+        XCTAssertEqual(fixture.satellite.lastScreenAcceptLanguage, "de-DE")
+
+        // Valid sparse write with ONLY audio="none" must omit app, video, viewer, keep.
+        let write = ScreenWriteRequest(audio: "none")
+        let response = await fixture.network.wifi.writeScreen(
+            for: fixture.serverId,
+            request: write,
+            acceptLanguage: "bs-BA"
+        )
         XCTAssertEqual(response.httpStatus, 200)
+        XCTAssertEqual(fixture.satellite.lastScreenAcceptLanguage, "bs-BA")
 
         let post = try XCTUnwrap(fixture.satellite.screenPosts.last)
-        XCTAssertEqual(post["audio"] as? String, "self")
+        XCTAssertEqual(post["audio"] as? String, "none")
         XCTAssertNil(post["app"], "nil sparse fields must be omitted")
         XCTAssertNil(post["video"], "nil sparse fields must be omitted")
         XCTAssertNil(post["viewer"], "nil sparse fields must be omitted")
+        XCTAssertNil(post["keep"], "nil sparse fields must be omitted")
 
         // DELETE /api/screen/apps/{id}.
         let closed = await fixture.network.wifi.closeScreenApp("steamBigPicture", on: fixture.serverId)

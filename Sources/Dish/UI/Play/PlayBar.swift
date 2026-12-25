@@ -20,6 +20,7 @@ struct PlayActions {
     let togglePictureSound: @MainActor () -> Void
     let closePictureApp: @MainActor (String) -> Void
     let surfaceTouched: @MainActor () -> Void
+    let setPicturePillMenuOpen: @MainActor (Bool) -> Void
 
     init(
         pad: @escaping @MainActor (OnScreenPadEvent) -> Void,
@@ -33,7 +34,8 @@ struct PlayActions {
         selectScreen: @escaping @MainActor (PlayScreen) -> Void = { _ in },
         togglePictureSound: @escaping @MainActor () -> Void = {},
         closePictureApp: @escaping @MainActor (String) -> Void = { _ in },
-        surfaceTouched: @escaping @MainActor () -> Void = {}
+        surfaceTouched: @escaping @MainActor () -> Void = {},
+        setPicturePillMenuOpen: @escaping @MainActor (Bool) -> Void = { _ in }
     ) {
         self.pad = pad
         self.touch = touch
@@ -47,6 +49,7 @@ struct PlayActions {
         self.togglePictureSound = togglePictureSound
         self.closePictureApp = closePictureApp
         self.surfaceTouched = surfaceTouched
+        self.setPicturePillMenuOpen = setPicturePillMenuOpen
     }
 }
 
@@ -97,6 +100,7 @@ struct PicturePillMenuButton: View {
     let selectScreen: @MainActor (PlayScreen) -> Void
     let toggleSound: @MainActor () -> Void
     let closeApp: @MainActor (String) -> Void
+    var setMenuOpen: @MainActor (Bool) -> Void = { _ in }
 
     @State private var closingApp: CloseAppConfirmState?
 
@@ -104,7 +108,10 @@ struct PicturePillMenuButton: View {
         Menu {
             Menu(state.controlsTitle) {
                 ForEach(state.controls) { option in
-                    Button { selectScreen(option.screen) } label: {
+                    Button {
+                        setMenuOpen(false)
+                        selectScreen(option.screen)
+                    } label: {
                         controlLabel(option)
                     }
                 }
@@ -128,7 +135,14 @@ struct PicturePillMenuButton: View {
                 .background(Circle().fill(DishTheme.surface))
                 .overlay(Circle().stroke(DishTheme.outline, lineWidth: DishSize.padStroke))
         }
+        .simultaneousGesture(TapGesture().onEnded { setMenuOpen(true) })
         .accessibilityLabel(Text(state.menuLabel))
+        .onChange(of: closingApp != nil) { _, open in
+            setMenuOpen(open)
+        }
+        .onDisappear {
+            setMenuOpen(false)
+        }
         .modifier(CloseAppDialog(state: $closingApp, confirm: closeApp))
     }
 
@@ -143,12 +157,18 @@ struct PicturePillMenuButton: View {
 
     @ViewBuilder private var soundMenuItem: some View {
         if let disabledDetail = state.soundDisabledDetail {
-            Button(action: toggleSound) {
+            Button {
+                setMenuOpen(false)
+                toggleSound()
+            } label: {
                 Label(disabledDetail, systemImage: state.soundSymbol)
             }
             .disabled(true)
         } else {
-            Button(action: toggleSound) {
+            Button {
+                setMenuOpen(false)
+                toggleSound()
+            } label: {
                 Label(state.soundTitle, systemImage: state.soundSymbol)
             }
             .disabled(state.soundDisabled)

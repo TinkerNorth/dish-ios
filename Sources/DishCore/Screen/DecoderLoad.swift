@@ -18,12 +18,13 @@ package struct DecoderLoad: Equatable, Sendable {
     }
 
     package private(set) var inFlight = 0
-    /// Smallest number of frames held in the decoder right after a picture left;
-    /// nil before the first picture leaves.
-    package private(set) var baseline: Int?
-    package private(set) var baselineIsGuess = false
     package private(set) var isBehind = false
 
+    /// Smallest number of frames truly observed in the decoder right after a
+    /// picture left; preserved across a 100 ms `BEHIND` timeout guess.
+    private var minObservedBaseline: Int?
+    /// Temporary baseline guess taken when `BEHIND` hits 100 ms without output.
+    private var guessedBaseline: Int?
     private var behindSinceUs: UInt64?
     private var prevLeaveUs: UInt64?
     private var prevLeaveHadWaiting = false
@@ -32,6 +33,18 @@ package struct DecoderLoad: Equatable, Sendable {
     private var samples: [DecodeSample] = []
 
     package init() {}
+
+    /// Active steady-state baseline: the temporary 100 ms guess when active,
+    /// otherwise the smallest observed `inFlight` right after a picture left;
+    /// nil before the first picture leaves.
+    package var baseline: Int? {
+        guessedBaseline ?? minObservedBaseline
+    }
+
+    /// True while `baseline` reflects an unconfirmed 100 ms timeout guess.
+    package var baselineIsGuess: Bool {
+        guessedBaseline != nil
+    }
 
     /// Frames currently waiting beyond the decoder's steady-state baseline.
     package var waitingFrames: Int {
@@ -42,8 +55,8 @@ package struct DecoderLoad: Equatable, Sendable {
     /// Resets all decoder load state after starting or restarting the decoder.
     package mutating func reset() {
         inFlight = 0
-        baseline = nil
-        baselineIsGuess = false
+        minObservedBaseline = nil
+        guessedBaseline = nil
         isBehind = false
         behindSinceUs = nil
         prevLeaveUs = nil
@@ -85,12 +98,8 @@ package struct DecoderLoad: Equatable, Sendable {
         let waitingNow = waitingFrames
         let wasBehind = isBehind
         if waitingNow >= 2 {
-            if !isBehind {
-                isBehind = true
-                behindSinceUs = nowUs
-            } else {
-                behindSinceUs = nowUs
-            }
+            isBehind = true
+            behindSinceUs = nowUs
         } else if waitingNow <= 1 {
             isBehind = false
             behindSinceUs = nil
@@ -108,8 +117,8 @@ package struct DecoderLoad: Equatable, Sendable {
         guard isBehind, let since = behindSinceUs, nowUs >= since + Self.behindTimeoutUs else {
             return false
         }
-        baseline = inFlight
-        baselineIsGuess = true
+        guessedBaseline = inFlight
+        submittedSinceLastLeave = false
         isBehind = false
         behindSinceUs = nil
         return true
@@ -133,17 +142,21 @@ package struct DecoderLoad: Equatable, Sendable {
     }
 
     private mutating func updateBaselineOnLeave() {
-        if let current = baseline {
-            if baselineIsGuess, !submittedSinceLastLeave {
-                baseline = inFlight
-                baselineIsGuess = false
-            } else if inFlight < current {
-                baseline = inFlight
-                baselineIsGuess = false
+        if let guess = guessedBaseline {
+            if !submittedSinceLastLeave || inFlight < guess {
+                guessedBaseline = nil
+                recordObservedBaseline(inFlight)
             }
+            return
+        }
+        recordObservedBaseline(inFlight)
+    }
+
+    private mutating func recordObservedBaseline(_ value: Int) {
+        if let prev = minObservedBaseline {
+            minObservedBaseline = min(prev, value)
         } else {
-            baseline = inFlight
-            baselineIsGuess = false
+            minObservedBaseline = value
         }
     }
 

@@ -217,6 +217,9 @@ final class FakeSatelliteStore: @unchecked Sendable {
         var screenPosts: [[String: Any]] = []
         var screenDeletes: [String] = []
         var screenTargetGets = 0
+        var activeScreenStreamId: UInt32?
+        var screenRequestLog: [String] = []
+        var lastScreenAcceptLanguage: String?
         var lastSessionSaltHex: String?
         /// Knobs.
         var forced401Code: String?

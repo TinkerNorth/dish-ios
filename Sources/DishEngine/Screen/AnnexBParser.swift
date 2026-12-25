@@ -3,10 +3,10 @@
 
 import Foundation
 
-/// Video codec selected by `POST /api/screen` (`stream.codec`).
+/// Video codec selected by `POST /api/screen` (`stream.video.codec`).
 package enum ScreenVideoCodec: String, Equatable, Sendable {
     case h264
-    case h265
+    case hevc
 }
 
 /// Extracted parameter sets and 4-byte length-prefixed AVCC/HVCC sample bytes
@@ -27,6 +27,17 @@ package struct ParsedAnnexBFrame: Equatable, Sendable {
     }
 }
 
+/// Zero-slice-copy scan result over one Annex B access unit so callers can
+/// copy length-prefixed slices directly into a `CMBlockBuffer`.
+package struct ScannedAnnexBFrame: Equatable, Sendable {
+    package var vps: [Data] = []
+    package var sps: [Data] = []
+    package var pps: [Data] = []
+    package var sliceRanges: [Range<Int>] = []
+    package var sampleByteCount = 0
+    package var isKeyframe = false
+}
+
 /// Pure Annex B (`00 00 01` / `00 00 00 01`) NAL parser for H.264 and HEVC.
 /// Converts wire Annex B access units into AVCC/HVCC 4-byte big-endian length-
 /// prefixed sample buffers and separates VPS/SPS/PPS for `CMVideoFormatDescription`.
@@ -34,16 +45,86 @@ package enum AnnexBParser {
 
     /// Splits an Annex B byte stream into individual raw NAL units (start codes stripped).
     package static func splitNALUnits(_ data: Data) -> [Data] {
-        let bytes = [UInt8](data)
-        let count = bytes.count
-        var units: [Data] = []
+        data.withUnsafeBytes { raw in
+            var units: [Data] = []
+            forEachNALRange(in: raw) { range in
+                units.append(Data(UnsafeRawBufferPointer(rebasing: raw[range])))
+            }
+            return units
+        }
+    }
+
+    /// Scans an Annex B access unit in one pass without copying slice payloads.
+    package static func inspect(_ data: Data, codec: ScreenVideoCodec) -> ScannedAnnexBFrame {
+        data.withUnsafeBytes { raw in
+            var scanned = ScannedAnnexBFrame()
+            forEachNALRange(in: raw) { range in
+                guard !range.isEmpty else { return }
+                switch codec {
+                case .h264:
+                    classifyH264(range: range, raw: raw, into: &scanned)
+                case .hevc:
+                    classifyHEVC(range: range, raw: raw, into: &scanned)
+                }
+            }
+            return scanned
+        }
+    }
+
+    /// Parses one Annex B access unit into parameter sets and AVCC/HVCC sample data.
+    package static func parse(_ data: Data, codec: ScreenVideoCodec) -> ParsedAnnexBFrame {
+        let scanned = inspect(data, codec: codec)
+        var sampleData = Data(count: scanned.sampleByteCount)
+        if scanned.sampleByteCount > 0 {
+            sampleData.withUnsafeMutableBytes { dst in
+                guard let dstBase = dst.baseAddress else { return }
+                writeLengthPrefixedSlices(from: data, ranges: scanned.sliceRanges, into: dstBase)
+            }
+        }
+        return ParsedAnnexBFrame(
+            vps: scanned.vps,
+            sps: scanned.sps,
+            pps: scanned.pps,
+            sampleData: sampleData,
+            isKeyframe: scanned.isKeyframe
+        )
+    }
+
+    /// Copies each NAL slice range preceded by its 4-byte big-endian length
+    /// directly into caller-provided storage (`destination` must hold at least
+    /// `scanned.sampleByteCount` bytes).
+    package static func writeLengthPrefixedSlices(
+        from data: Data,
+        ranges: [Range<Int>],
+        into destination: UnsafeMutableRawPointer
+    ) {
+        data.withUnsafeBytes { raw in
+            guard let srcBase = raw.baseAddress else { return }
+            var offset = 0
+            for range in ranges {
+                let count = range.count
+                var lengthBE = UInt32(count).bigEndian
+                withUnsafeBytes(of: &lengthBE) { lenBytes in
+                    if let lenBase = lenBytes.baseAddress {
+                        destination.advanced(by: offset).copyMemory(from: lenBase, byteCount: 4)
+                    }
+                }
+                offset += 4
+                destination.advanced(by: offset).copyMemory(from: srcBase.advanced(by: range.lowerBound), byteCount: count)
+                offset += count
+            }
+        }
+    }
+
+    private static func forEachNALRange(in raw: UnsafeRawBufferPointer, body: (Range<Int>) -> Void) {
+        let count = raw.count
         var index = 0
         var nalStart: Int?
 
         while index < count {
-            if let codeLen = startCodeLength(bytes, at: index) {
+            if let codeLen = startCodeLength(raw, at: index) {
                 if let start = nalStart, start < index {
-                    units.append(Data(bytes[start ..< index]))
+                    body(start ..< index)
                 }
                 index += codeLen
                 nalStart = index
@@ -52,73 +133,56 @@ package enum AnnexBParser {
             }
         }
         if let start = nalStart, start < count {
-            units.append(Data(bytes[start ..< count]))
+            body(start ..< count)
         }
-        return units
     }
 
-    /// Parses one Annex B access unit into parameter sets and AVCC/HVCC sample data.
-    package static func parse(_ data: Data, codec: ScreenVideoCodec) -> ParsedAnnexBFrame {
-        let units = splitNALUnits(data)
-        var parsed = ParsedAnnexBFrame()
-        parsed.sampleData.reserveCapacity(data.count + units.count * 4)
-
-        for nal in units where !nal.isEmpty {
-            switch codec {
-            case .h264:
-                classifyH264(nal, into: &parsed)
-            case .h265:
-                classifyHEVC(nal, into: &parsed)
-            }
-        }
-        return parsed
-    }
-
-    private static func classifyH264(_ nal: Data, into parsed: inout ParsedAnnexBFrame) {
-        let nalType = nal[nal.startIndex] & 0x1F
+    private static func classifyH264(range: Range<Int>, raw: UnsafeRawBufferPointer, into scanned: inout ScannedAnnexBFrame) {
+        let nalType = raw[range.lowerBound] & 0x1F
         switch nalType {
-        case 7: parsed.sps.append(nal)
-        case 8: parsed.pps.append(nal)
-        case 9: break // Access Unit Delimiter
+        case 7:
+            scanned.sps.append(Data(UnsafeRawBufferPointer(rebasing: raw[range])))
+        case 8:
+            scanned.pps.append(Data(UnsafeRawBufferPointer(rebasing: raw[range])))
+        case 9:
+            break // Access Unit Delimiter
         default:
             if nalType == 5 {
-                parsed.isKeyframe = true
+                scanned.isKeyframe = true
             }
-            appendLengthPrefixed(nal, to: &parsed.sampleData)
+            scanned.sliceRanges.append(range)
+            scanned.sampleByteCount += 4 + range.count
         }
     }
 
-    private static func classifyHEVC(_ nal: Data, into parsed: inout ParsedAnnexBFrame) {
-        guard nal.count >= 2 else { return }
-        let nalType = (nal[nal.startIndex] >> 1) & 0x3F
+    private static func classifyHEVC(range: Range<Int>, raw: UnsafeRawBufferPointer, into scanned: inout ScannedAnnexBFrame) {
+        guard range.count >= 2 else { return }
+        let nalType = (raw[range.lowerBound] >> 1) & 0x3F
         switch nalType {
-        case 32: parsed.vps.append(nal)
-        case 33: parsed.sps.append(nal)
-        case 34: parsed.pps.append(nal)
-        case 35: break // Access Unit Delimiter
+        case 32:
+            scanned.vps.append(Data(UnsafeRawBufferPointer(rebasing: raw[range])))
+        case 33:
+            scanned.sps.append(Data(UnsafeRawBufferPointer(rebasing: raw[range])))
+        case 34:
+            scanned.pps.append(Data(UnsafeRawBufferPointer(rebasing: raw[range])))
+        case 35:
+            break // Access Unit Delimiter
         default:
             if nalType >= 16, nalType <= 21 {
-                parsed.isKeyframe = true
+                scanned.isKeyframe = true
             }
-            appendLengthPrefixed(nal, to: &parsed.sampleData)
+            scanned.sliceRanges.append(range)
+            scanned.sampleByteCount += 4 + range.count
         }
     }
 
-    private static func appendLengthPrefixed(_ nal: Data, to output: inout Data) {
-        let length = UInt32(nal.count)
-        output.append(UInt8((length >> 24) & 0xFF))
-        output.append(UInt8((length >> 16) & 0xFF))
-        output.append(UInt8((length >> 8) & 0xFF))
-        output.append(UInt8(length & 0xFF))
-        output.append(nal)
-    }
-
-    private static func startCodeLength(_ bytes: [UInt8], at index: Int) -> Int? {
-        let count = bytes.count
-        if index + 3 < count, bytes[index] == 0, bytes[index + 1] == 0, bytes[index + 2] == 0, bytes[index + 3] == 1 {
+    private static func startCodeLength(_ raw: UnsafeRawBufferPointer, at index: Int) -> Int? {
+        let count = raw.count
+        guard raw[index] == 0 else { return nil }
+        if index + 3 < count, raw[index + 1] == 0, raw[index + 2] == 0, raw[index + 3] == 1 {
             return 4
         }
-        if index + 2 < count, bytes[index] == 0, bytes[index + 1] == 0, bytes[index + 2] == 1 {
+        if index + 2 < count, raw[index + 1] == 0, raw[index + 2] == 1 {
             return 3
         }
         return nil

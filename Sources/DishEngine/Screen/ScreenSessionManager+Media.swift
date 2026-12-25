@@ -22,6 +22,9 @@ package extension ScreenSessionManager {
     }
 
     func notePictureSurfaceTouched() {
+        if pillMenuOpen {
+            pillMenuOpen = false
+        }
         if picturePillHidden {
             picturePillHidden = false
         }
@@ -141,7 +144,15 @@ package extension ScreenSessionManager {
             return
         }
 
-        if activeStreamIds[pcId] == stream.id, mediaClients[pcId] != nil {
+        if activeStreamIds[pcId] == stream.id, let client = mediaClients[pcId] {
+            if !client.updateMedia(
+                stream: stream,
+                videoEnabled: videoHere,
+                audioEnabled: audioHere,
+                enableAudioHardware: enableAudioHardware
+            ) {
+                teardownMediaClient(for: pcId)
+            }
             return
         }
         openMediaLane(stream: stream, videoHere: videoHere, audioHere: audioHere, for: pcId)

@@ -103,7 +103,7 @@ final class ScreenSessionManagerTests: XCTestCase {
         XCTAssertEqual(nowPlaying.updates.last, .init(title: "PC sound", playing: true))
     }
 
-    func testBackgroundStopsPictureAndClosesSurface() async {
+    func testBackgroundStopsPictureAndClosesSurface() async throws {
         let live = await fixture.connectPaired()
         XCTAssertTrue(live)
         let hostSalt = String(repeating: "bb", count: 16)
@@ -119,13 +119,125 @@ final class ScreenSessionManagerTests: XCTestCase {
 
         let kept = manager.enteredBackground()
         XCTAssertTrue(kept.isEmpty, "picture stops on background; sound tied to picture stops with it")
+        fixture.network.wifi.closeSessionsForBackground(excluding: kept)
         XCTAssertNil(manager.activePicturePcId)
         XCTAssertFalse(manager.pictureHoldingScreenAwake)
         XCTAssertTrue(events.contains(.closePictureSurface(pcId: fixture.serverId)))
-        let sentStop = await fixture.waitUntil(timeout: 5) {
+        let orderedClose = await fixture.waitUntil(timeout: 5) {
             self.fixture.satellite.screenPosts.last?["video"] as? String == "none"
+                && self.fixture.satellite.screenRequestLog.contains("DELETE /api/connections")
         }
-        XCTAssertTrue(sentStop)
+        XCTAssertTrue(orderedClose, "background close must send POST /api/screen before DELETE /api/connections")
+        let log = fixture.satellite.screenRequestLog
+        let lastPostIdx = try XCTUnwrap(log.lastIndex(of: "POST /api/screen"))
+        let deleteIdx = try XCTUnwrap(log.firstIndex(of: "DELETE /api/connections"))
+        XCTAssertLessThan(lastPostIdx, deleteIdx, "POST /api/screen {video:none} must arrive BEFORE DELETE /api/connections")
+    }
+
+    func testAddingPictureToSoundAloneSendsKeepAndDynamicallyEnablesVideo() async throws {
+        let live = await fixture.connectPaired()
+        XCTAssertTrue(live)
+        let hostSalt = String(repeating: "cc", count: 16)
+
+        fixture.satellite.screenPostHandler = { body in
+            let video = body["video"] as? String
+            let viewer = body["viewer"] as? [String: Any]
+            let viewerSaltHex = viewer?["salt"] as? String ?? ""
+            let tag = hexToBytes(viewerSaltHex).map { MediaCrypto.viewerTagHex(viewerSalt: $0) } ?? ""
+            if video == "self" {
+                let json = """
+                {"epoch":4,"apps":[{"id":"desktop","kind":"desktop","name":"Desktop","running":true}],
+                 "app":{"id":"desktop","state":"running"},
+                 "video":{"on":"self"},
+                 "audio":{"on":"self","route":"device"},
+                 "stream":{"id":11,"port":9880,"salt":"\(hostSalt)","viewerTag":"\(tag)","aead":"chacha20poly1305",
+                           "video":{"codec":"hevc","width":1920,"height":1080,"fps":60},
+                           "audio":{"codec":"opus","channels":2,"sampleRate":48000,"frameUs":5000},"reportEveryFrames":1},
+                 "ended":null}
+                """
+                return (200, json)
+            }
+            let json = """
+            {"epoch":2,"apps":[{"id":"desktop","kind":"desktop","name":"Desktop","running":true}],
+             "app":{"id":"desktop","state":"running"},
+             "video":{"on":"none"},
+             "audio":{"on":"self","route":"device"},
+             "stream":{"id":11,"port":9880,"salt":"\(hostSalt)","viewerTag":"\(tag)","aead":"chacha20poly1305",
+                       "audio":{"codec":"opus","channels":2,"sampleRate":48000,"frameUs":5000},"reportEveryFrames":1},
+             "ended":null}
+            """
+            return (200, json)
+        }
+
+        await manager.setSoundHere(true, on: fixture.serverId)
+        XCTAssertEqual(manager.activeStreamIds[fixture.serverId], 11)
+        let originalClient = try XCTUnwrap(manager.mediaClients[fixture.serverId])
+
+        // Adding picture ("Show here") on the existing self stream must carry `keep: 11` and reuse the client!
+        await manager.showHere(on: fixture.serverId)
+        let lastPost = try XCTUnwrap(fixture.satellite.screenPosts.last)
+        XCTAssertEqual((lastPost["keep"] as? NSNumber)?.uint32Value, 11)
+        XCTAssertEqual(lastPost["video"] as? String, "self")
+        XCTAssertEqual(manager.activePicturePcId, fixture.serverId)
+        XCTAssertTrue(manager.mediaClients[fixture.serverId] === originalClient)
+    }
+
+    func testStreamReplacementAfterRestartReusesSameMediaClientSocketAndSalt() async throws {
+        let live = await fixture.connectPaired()
+        XCTAssertTrue(live)
+        let hostSalt = String(repeating: "dd", count: 16)
+        fixture.satellite.screenPostHandler = Self.makePictureHandler(hostSalt: hostSalt)
+
+        await manager.pressAppTile(appId: "desktop", on: fixture.serverId, cardStaysInView: false)
+        XCTAssertEqual(manager.activeStreamIds[fixture.serverId], 21)
+        let client = try XCTUnwrap(manager.mediaClients[fixture.serverId])
+
+        // Host replaces stream 21 with stream 22 carrying the same viewerTag after display-mode switch.
+        fixture.satellite.screenStateJSON = """
+        {"epoch":8,"apps":[{"id":"desktop","kind":"desktop","name":"Desktop","running":true}],
+         "app":{"id":"desktop","state":"running"},
+         "video":{"on":"self"},
+         "audio":{"on":"self","route":"picture"},
+         "stream":{"id":22,"port":9880,"salt":"\(hostSalt)","viewerTag":"\(client.expectedViewerTag)","aead":"chacha20poly1305",
+                   "video":{"codec":"hevc","width":2560,"height":1440,"fps":120},"reportEveryFrames":1},
+         "ended":null}
+        """
+        _ = await manager.refreshScreenState(for: fixture.serverId)
+        XCTAssertEqual(manager.activeStreamIds[fixture.serverId], 22)
+        XCTAssertTrue(manager.mediaClients[fixture.serverId] === client, "replacement stream must reuse socket and viewerSalt")
+    }
+
+    func testLockScreenPlayAfterBackgroundSessionDropReconnectsAndResumesSound() async {
+        let live = await fixture.connectPaired()
+        XCTAssertTrue(live)
+        let hostSalt = String(repeating: "ee", count: 16)
+        fixture.satellite.screenPostHandler = Self.makeSoundAloneHandler(hostSalt: hostSalt)
+        fixture.network.wifi.onScreenGrantChanged = { [weak self] pcId, granted, reason in
+            self?.manager.handleGrantChanged(pcId: pcId, granted: granted, denyReason: reason)
+        }
+        fixture.network.wifi.onConnectionDropped = { [weak self] pcId in
+            self?.manager.handleConnectionDropped(pcId: pcId)
+        }
+
+        await manager.setSoundHere(true, on: fixture.serverId)
+        XCTAssertTrue(manager.isHoldingSoundAlone(on: fixture.serverId))
+
+        // User pauses from Lock Screen, then iOS suspends Dish and 9876 drops.
+        nowPlaying.onPause?()
+        let paused = await fixture.waitUntil(timeout: 5) {
+            self.fixture.satellite.screenPosts.last?["audio"] as? String == "none"
+        }
+        XCTAssertTrue(paused)
+        fixture.network.wifi.handleDead(fixture.serverId)
+        XCTAssertNil(manager.activeSoundPcId)
+
+        // Tapping Play in Now Playing reconnects the PC and automatically resumes sound alone!
+        nowPlaying.onPlay?()
+        let resumed = await fixture.waitUntil(timeout: 5) {
+            self.manager.isHoldingSoundAlone(on: self.fixture.serverId)
+        }
+        XCTAssertTrue(resumed)
+        XCTAssertEqual(nowPlaying.updates.last, .init(title: "PC sound", playing: true))
     }
 
     func testStaleViewerOnInitialRefreshIsCleanedUp() async {

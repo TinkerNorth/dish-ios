@@ -5,16 +5,87 @@ import Foundation
 
 /// 10-second sliding-window minimum for the media lane's late-datagram detector
 /// (`satellite/docs/contract.md`, "A path that is behind").
+/// Uses a bounded circular ring buffer so monotonic deque pushes and evictions
+/// run in O(1) amortized time with bounded memory.
 package struct WindowedMinimum: Equatable, Sendable {
     package static let windowUs: UInt64 = 10_000_000
     package static let minLateThresholdUs: UInt64 = 10000
+    package static let maxSamples = 4096
 
     private struct Sample: Equatable, Sendable {
         let arrivalUs: UInt64
         let deltaUs: Int64
     }
 
-    private var deque: [Sample] = []
+    private struct SampleRing: Equatable, Sendable {
+        private var storage: [Sample] = []
+        private var head = 0
+        private(set) var length = 0
+
+        var isEmpty: Bool {
+            length == 0
+        }
+
+        var first: Sample? {
+            isEmpty ? nil : storage[head]
+        }
+
+        var last: Sample? {
+            isEmpty ? nil : storage[(head + length - 1) & (storage.count - 1)]
+        }
+
+        mutating func popFirst() {
+            guard !isEmpty else { return }
+            head = (head + 1) & (storage.count - 1)
+            length -= 1
+        }
+
+        mutating func popLast() {
+            guard !isEmpty else { return }
+            length -= 1
+        }
+
+        mutating func pushLast(_ sample: Sample) {
+            if storage.isEmpty {
+                storage = [Sample](repeating: sample, count: 16)
+                head = 0
+                length = 1
+                return
+            }
+            if length == storage.count {
+                guard storage.count < WindowedMinimum.maxSamples else { return }
+                grow(placeholder: sample)
+            }
+            let tail = (head + length) & (storage.count - 1)
+            storage[tail] = sample
+            length += 1
+        }
+
+        private mutating func grow(placeholder: Sample) {
+            let newCapacity = min(storage.count * 2, WindowedMinimum.maxSamples)
+            var next = [Sample](repeating: placeholder, count: newCapacity)
+            let oldMask = storage.count - 1
+            for index in 0 ..< length {
+                next[index] = storage[(head + index) & oldMask]
+            }
+            storage = next
+            head = 0
+        }
+
+        static func == (lhs: SampleRing, rhs: SampleRing) -> Bool {
+            guard lhs.length == rhs.length else { return false }
+            let leftMask = lhs.storage.count - 1
+            let rightMask = rhs.storage.count - 1
+            for index in 0 ..< lhs.length
+                where lhs.storage[(lhs.head + index) & leftMask] != rhs.storage[(rhs.head + index) & rightMask]
+            {
+                return false
+            }
+            return true
+        }
+    }
+
+    private var ring = SampleRing()
     private var lastRawDelta: UInt32 = 0
     private var unwrappedDelta: Int64 = 0
     private var hasSample = false
@@ -41,7 +112,7 @@ package struct WindowedMinimum: Equatable, Sendable {
     ) -> Observation {
         let delta = nextUnwrappedDelta(arrivalUs: arrivalUs, sendTimeUs: sendTimeUs)
         push(arrivalUs: arrivalUs, deltaUs: delta)
-        let minimum = deque.first?.deltaUs ?? delta
+        let minimum = ring.first?.deltaUs ?? delta
         let lateUs = delta > minimum ? UInt64(delta - minimum) : 0
         let threshold = max(frameIntervalUs, Self.minLateThresholdUs)
         let isLate = lateUs > threshold
@@ -61,7 +132,12 @@ package struct WindowedMinimum: Equatable, Sendable {
 
     /// Current minimum unwrapped delta inside the 10 s window, if any.
     package var currentMinimum: Int64? {
-        deque.first?.deltaUs
+        ring.first?.deltaUs
+    }
+
+    /// Number of samples retained in the monotonic ring (diagnostic/test helper).
+    package var bufferedSampleCount: Int {
+        ring.length
     }
 
     private mutating func nextUnwrappedDelta(arrivalUs: UInt64, sendTimeUs: UInt32) -> Int64 {
@@ -80,17 +156,13 @@ package struct WindowedMinimum: Equatable, Sendable {
 
     private mutating func push(arrivalUs: UInt64, deltaUs: Int64) {
         let cutoff = arrivalUs >= Self.windowUs ? (arrivalUs - Self.windowUs) : 0
-        var head = 0
-        while head < deque.count, deque[head].arrivalUs < cutoff {
-            head += 1
+        while let front = ring.first, front.arrivalUs < cutoff {
+            ring.popFirst()
         }
-        if head > 0 {
-            deque.removeFirst(head)
+        while let back = ring.last, back.deltaUs >= deltaUs {
+            ring.popLast()
         }
-        while let last = deque.last, last.deltaUs >= deltaUs {
-            deque.removeLast()
-        }
-        deque.append(Sample(arrivalUs: arrivalUs, deltaUs: deltaUs))
+        ring.pushLast(Sample(arrivalUs: arrivalUs, deltaUs: deltaUs))
     }
 
     private mutating func evaluateReport(isLate: Bool, arrivalUs: UInt64, frameIntervalUs: UInt64) -> Bool {

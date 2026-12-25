@@ -76,31 +76,103 @@ final class OpusAudioToolboxProbeTests: XCTestCase {
     func testScreenAudioPlayerRecoversSinglePacketLossViaRedundantPayload() throws {
         let packets = try Self.tonePacketsHex.map(Self.decodeHex)
         let player = ScreenAudioPlayer()
+        let decoder = try XCTUnwrap(Opus5msDecoder())
         XCTAssertTrue(player.start(enableHardwareOutput: false))
         defer { player.stop() }
 
-        player.ingestPacket(MediaAudioPacket(flags: 0, seq: 1, sendTimeUs: 1000, captureAgeUs: 500, primary: packets[0], previous: nil))
-        player.ingestPacket(MediaAudioPacket(
+        decoder.ingest(
+            MediaAudioPacket(flags: 0, seq: 1, sendTimeUs: 1000, captureAgeUs: 500, primary: packets[0], previous: nil),
+            into: player
+        )
+        decoder.ingest(MediaAudioPacket(
             flags: MediaFlags.audioRedundant,
             seq: 3,
             sendTimeUs: 11000,
             captureAgeUs: 500,
             primary: packets[2],
             previous: packets[1]
-        ))
-        player.ingestPacket(MediaAudioPacket(
+        ), into: player)
+        decoder.ingest(MediaAudioPacket(
             flags: MediaFlags.audioRedundant,
             seq: 3,
             sendTimeUs: 11000,
             captureAgeUs: 500,
             primary: packets[2],
             previous: packets[1]
-        ))
+        ), into: player)
 
-        let counts = player.decodeCounts
-        XCTAssertEqual(counts.decoded, 3, "seq 1 + recovered seq 2 + seq 3 decoded; duplicate ignored")
-        XCTAssertEqual(counts.recovered, 1)
+        XCTAssertEqual(decoder.packetsDecoded, 3, "seq 1 + recovered seq 2 + seq 3 decoded; duplicate ignored")
+        XCTAssertEqual(decoder.redundantRecoveries, 1)
         XCTAssertEqual(player.ring.bufferedFrames, 120 + 240 + 240)
+    }
+
+    func testScreenAudioPlayerStopDrainsConcurrentProducerWithoutCorruptingRing() {
+        let player = ScreenAudioPlayer()
+        XCTAssertTrue(player.start(enableHardwareOutput: false))
+        let stopFlag = AtomicBool(false)
+        let group = DispatchGroup()
+        group.enter()
+        let producer = Thread {
+            defer { group.leave() }
+            let samples = [Float](repeating: 0.25, count: 240 * 2)
+            while !stopFlag.get() {
+                samples.withUnsafeBufferPointer { buf in
+                    if let base = buf.baseAddress {
+                        _ = player.writeInterleavedFloat32(base, frameCount: 240)
+                    }
+                }
+            }
+        }
+        producer.start()
+
+        for _ in 0 ..< 50 {
+            player.stop()
+            XCTAssertEqual(player.ring.bufferedFrames, 0)
+            XCTAssertTrue(player.start(enableHardwareOutput: false))
+            XCTAssertLessThanOrEqual(player.ring.bufferedFrames, AudioRingBuffer.defaultFrameCapacity)
+        }
+        stopFlag.set(true)
+        XCTAssertEqual(group.wait(timeout: .now() + 5), .success)
+        player.stop()
+        XCTAssertEqual(player.ring.bufferedFrames, 0)
+    }
+
+    func testScreenAudioRenderCallbackValidatesBufferCountAndByteSize() {
+        let ring = AudioRingBuffer(frameCapacity: 512)
+        let chunk = [Float](repeating: 0.5, count: 64 * 2)
+        XCTAssertEqual(writeRing(ring, from: chunk, frameCount: 64), 64)
+
+        // Zero buffers is ignored without touching the ring.
+        var emptyList = AudioBufferList(
+            mNumberBuffers: 0,
+            mBuffers: AudioBuffer(mNumberChannels: 2, mDataByteSize: 0, mData: nil)
+        )
+        XCTAssertEqual(ScreenAudioPlayer.invokeRenderCallbackForTesting(ring: ring, frameCount: 32, bufferList: &emptyList), noErr)
+        XCTAssertEqual(ring.bufferedFrames, 64)
+
+        // Under-sized mDataByteSize is rejected safely without reading or writing out of bounds.
+        var tiny = [Float](repeating: -1, count: 8)
+        tiny.withUnsafeMutableBytes { raw in
+            var shortList = AudioBufferList(
+                mNumberBuffers: 1,
+                mBuffers: AudioBuffer(mNumberChannels: 2, mDataByteSize: UInt32(raw.count), mData: raw.baseAddress)
+            )
+            XCTAssertEqual(ScreenAudioPlayer.invokeRenderCallbackForTesting(ring: ring, frameCount: 32, bufferList: &shortList), noErr)
+        }
+        XCTAssertEqual(tiny, [Float](repeating: -1, count: 8))
+        XCTAssertEqual(ring.bufferedFrames, 64)
+
+        // Properly sized buffer pulls exact PCM frames.
+        var full = [Float](repeating: -1, count: 32 * 2)
+        full.withUnsafeMutableBytes { raw in
+            var validList = AudioBufferList(
+                mNumberBuffers: 1,
+                mBuffers: AudioBuffer(mNumberChannels: 2, mDataByteSize: UInt32(raw.count), mData: raw.baseAddress)
+            )
+            XCTAssertEqual(ScreenAudioPlayer.invokeRenderCallbackForTesting(ring: ring, frameCount: 32, bufferList: &validList), noErr)
+        }
+        XCTAssertEqual(full.first, 0.5)
+        XCTAssertEqual(ring.bufferedFrames, 32)
     }
 
     func testAudioRingBufferWrapsCleanlyAndFillsSilenceOnUnderrun() {

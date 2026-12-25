@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // Copyright (C) 2026 Dish contributors.
 
+import CoreVideo
 import DishCore
 import DishEngine
 import SwiftUI
+import UIKit
 import XCTest
 @testable import Dish
 
@@ -387,6 +389,53 @@ final class PlayPictureMappersTests: XCTestCase {
         let noKeep = PreferencesFacts(deviceName: "iPhone", keepScreenOn: false, dimAfter: .never, appearance: .system)
         XCTAssertTrue(idleTimerDisabled(sessions: [], preferences: noKeep, pictureHoldingAwake: true))
         XCTAssertFalse(idleTimerDisabled(sessions: [], preferences: noKeep, pictureHoldingAwake: false))
+        XCTAssertEqual(L10n.app.framesPerSecond(120), "120 fps")
+    }
+
+    @MainActor
+    func testPictureMetalUIViewRespectsIsActiveAndClearsStaleBufferOnDeactivate() throws {
+        var buffer: CVPixelBuffer?
+        let status = CVPixelBufferCreate(
+            kCFAllocatorDefault,
+            64,
+            64,
+            kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+            nil,
+            &buffer
+        )
+        XCTAssertEqual(status, kCVReturnSuccess)
+        let pixelBuffer = try XCTUnwrap(buffer)
+        var pending: CVPixelBuffer? = pixelBuffer
+
+        let view = PictureMetalUIView(
+            takeLatestFrame: {
+                defer { pending = nil }
+                return pending
+            },
+            maxFps: 60,
+            active: false
+        )
+        view.attachedToWindowOverrideForTesting = true
+        view.didMoveToWindow()
+        XCTAssertFalse(view.isDisplayLinkRunning, "attaching while inactive must not start CADisplayLink")
+
+        view.updateDisplayRate(maxFps: 120, active: true)
+        XCTAssertTrue(view.isDisplayLinkRunning)
+        view.pollFrameForTesting()
+        XCTAssertTrue(view.hasRetainedFrame)
+
+        view.updateDisplayRate(maxFps: 120, active: false)
+        XCTAssertFalse(view.isDisplayLinkRunning)
+        XCTAssertFalse(view.hasRetainedFrame, "deactivating must clear stale lastBuffer")
+
+        pending = pixelBuffer
+        view.updateDisplayRate(maxFps: 120, active: true)
+        view.pollFrameForTesting()
+        XCTAssertTrue(view.hasRetainedFrame)
+        view.attachedToWindowOverrideForTesting = false
+        view.didMoveToWindow()
+        XCTAssertFalse(view.isDisplayLinkRunning)
+        XCTAssertFalse(view.hasRetainedFrame, "detaching from window must clear stale lastBuffer")
     }
 }
 

@@ -115,6 +115,13 @@ package final class ScreenSessionManager {
     @ObservationIgnored var lastPictureFrameTime = Date()
     @ObservationIgnored var checkedStaleViewer: Set<String> = []
     @ObservationIgnored var lastSoundOnlyViewerPcId: String?
+    @ObservationIgnored var closingPicturePcIds: Set<String> = []
+    /// PC id waiting to resume live sound after a Lock Screen Play tap while
+    /// the 9876 session had dropped during iOS background suspension.
+    @ObservationIgnored var pendingSoundResumePcId: String?
+    /// Last PC paused from Lock Screen / Control Center so a queued Play tap
+    /// can reconnect even if the 9876 session dropped while Dish was suspended.
+    @ObservationIgnored var lastPausedSoundPcId: String?
 
     package init(
         wifi: WifiConnectionManager,
@@ -136,6 +143,10 @@ package final class ScreenSessionManager {
     package func updateNowPlayingTitle(_ title: String) {
         nowPlayingTitle = title
         syncNowPlaying()
+    }
+
+    package func updateAcceptLanguage(_ language: String?) {
+        acceptLanguage = language
     }
 
     package func snapshot(for pcId: String) -> PcScreenSnapshot {
@@ -218,10 +229,17 @@ package final class ScreenSessionManager {
             Task { [weak self] in
                 await self?.refreshScreenState(for: pcId)
                 await self?.fulfillPendingTileIfReady(for: pcId)
+                await self?.fulfillPendingSoundResumeIfReady(for: pcId)
             }
         } else {
             checkedStaleViewer.remove(pcId)
             clearPendingTile(for: pcId)
+            if pendingSoundResumePcId == pcId {
+                pendingSoundResumePcId = nil
+            }
+            if lastPausedSoundPcId == pcId {
+                lastPausedSoundPcId = nil
+            }
             teardownMediaClient(for: pcId)
             if activePicturePcId == pcId {
                 closeActivePicture(pcId: pcId)
@@ -244,8 +262,9 @@ package final class ScreenSessionManager {
         }
     }
 
-    package func handleConnectionDropped(pcId: String) {
+    package func handleConnectionDropped(pcId: String, explicit: Bool = false) {
         checkedStaleViewer.remove(pcId)
+        clearPendingTile(for: pcId)
         cancelTargetPolling(for: pcId)
         cancelCloseWatch(for: pcId)
         teardownMediaClient(for: pcId)
@@ -258,23 +277,41 @@ package final class ScreenSessionManager {
         if nowPlayingPausedPcId == pcId {
             nowPlayingPausedPcId = nil
         }
+        if explicit {
+            if lastPausedSoundPcId == pcId {
+                lastPausedSoundPcId = nil
+            }
+            if pendingSoundResumePcId == pcId {
+                pendingSoundResumePcId = nil
+            }
+        }
         syncNowPlaying()
     }
 
     // MARK: - Now Playing
 
+    /// Lock Screen / Control Center Play & Pause wiring.
+    ///
+    /// Pausing sends `POST /api/screen {"audio":"none"}` and tears down
+    /// `ScreenAudioPlayer` (which deactivates `AVAudioSession` cleanly rather
+    /// than playing silent audio while paused, complying with iOS background
+    /// execution rules). If iOS suspends Dish during a background pause and the
+    /// 9876 session drops, tapping Play reconnects the PC and automatically
+    /// resumes live sound (`{"audio":"self"}`) once the screen grant returns.
     private func wireNowPlaying() {
         nowPlaying.setHandlers(
             onPlay: { [weak self] in
-                guard let self, let pcId = nowPlayingPausedPcId ?? activeSoundPcId else { return }
+                guard let self, let pcId = nowPlayingPausedPcId ?? activeSoundPcId ?? lastPausedSoundPcId else { return }
                 nowPlayingPausedPcId = nil
+                lastPausedSoundPcId = nil
                 Task { [weak self] in
-                    await self?.setSoundHere(true, on: pcId)
+                    await self?.resumeSoundFromNowPlaying(on: pcId)
                 }
             },
             onPause: { [weak self] in
                 guard let self, let pcId = activeSoundPcId else { return }
                 nowPlayingPausedPcId = pcId
+                lastPausedSoundPcId = pcId
                 Task { [weak self] in
                     await self?.pauseSoundFromSystem(on: pcId, keepNowPlayingPaused: true)
                 }

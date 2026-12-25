@@ -58,6 +58,19 @@ extension FakeSatellite {
         store.with { $0.screenTargetGets }
     }
 
+    var screenRequestLog: [String] {
+        store.with { $0.screenRequestLog }
+    }
+
+    var lastScreenAcceptLanguage: String? {
+        store.with { $0.lastScreenAcceptLanguage }
+    }
+
+    var activeScreenStreamId: UInt32? {
+        get { store.with { $0.activeScreenStreamId } }
+        set { store.with { $0.activeScreenStreamId = newValue } }
+    }
+
     var lastScreenRequested: Bool {
         store.with { $0.lastScreenRequested }
     }

@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Dish contributors.
 
 import AudioToolbox
+import DishCore
 import Foundation
 
 /// Sentinel status returned by `opusDecoderInputProc` once the single queued
@@ -16,7 +17,19 @@ private final class OpusDecodeInputState {
     var packetPointer: UnsafeRawPointer?
     var packetByteCount: UInt32 = 0
     var supplied = false
-    var packetDescription = AudioStreamPacketDescription()
+    /// Heap-allocated packet description with a stable address across
+    /// `opusDecoderInputProc` and `AudioConverterFillComplexBuffer`.
+    let packetDescription: UnsafeMutablePointer<AudioStreamPacketDescription>
+
+    init() {
+        packetDescription = .allocate(capacity: 1)
+        packetDescription.initialize(to: AudioStreamPacketDescription())
+    }
+
+    deinit {
+        packetDescription.deinitialize(count: 1)
+        packetDescription.deallocate()
+    }
 }
 
 private func opusDecoderInputProc(
@@ -37,7 +50,7 @@ private func opusDecoderInputProc(
     }
     state.supplied = true
     ioNumberDataPackets.pointee = 1
-    state.packetDescription = AudioStreamPacketDescription(
+    state.packetDescription.pointee = AudioStreamPacketDescription(
         mStartOffset: 0,
         mVariableFramesInPacket: UInt32(Opus5msDecoder.framesPerPacket),
         mDataByteSize: state.packetByteCount
@@ -47,15 +60,14 @@ private func opusDecoderInputProc(
     ioData.pointee.mBuffers.mDataByteSize = state.packetByteCount
     ioData.pointee.mBuffers.mData = UnsafeMutableRawPointer(mutating: state.packetPointer)
     if let outDesc = outDataPacketDescription {
-        withUnsafeMutablePointer(to: &state.packetDescription) { ptr in
-            outDesc.pointee = ptr
-        }
+        outDesc.pointee = state.packetDescription
     }
     return noErr
 }
 
 /// Native Apple `AudioToolbox` decoder for protocol 6's 48 kHz stereo 5 ms
-/// CELT low-delay Opus packets (240 stereo frames per packet).
+/// CELT low-delay Opus packets (240 stereo frames per packet), including
+/// sequence tracking and 1-packet `REDUNDANT` recovery.
 ///
 /// Single-threaded ownership: driven exclusively on the media receive thread.
 package final class Opus5msDecoder {
@@ -67,6 +79,10 @@ package final class Opus5msDecoder {
     private let converter: AudioConverterRef
     private let inputState = OpusDecodeInputState()
     private var pcmScratch: [Float]
+    private var hasLastSeq = false
+    private var lastSeq: UInt32 = 0
+    package private(set) var packetsDecoded: UInt64 = 0
+    package private(set) var redundantRecoveries: UInt64 = 0
 
     package init?() {
         var inDesc = AudioStreamBasicDescription(
@@ -107,11 +123,59 @@ package final class Opus5msDecoder {
         AudioConverterReset(converter)
     }
 
+    /// Resets sequence tracking and decoder state (e.g. when audio re-enables).
+    package func resetStream() {
+        hasLastSeq = false
+        lastSeq = 0
+        AudioConverterReset(converter)
+    }
+
+    /// Decodes one protocol 6 `AUDIO` packet (recovering a single-packet drop
+    /// via `REDUNDANT` `previous` payload) and writes PCM through `player`'s
+    /// lock-free producer-gated ring write.
+    package func ingest(_ packet: MediaAudioPacket, into player: ScreenAudioPlayer) {
+        guard player.isRunning else { return }
+        if hasLastSeq {
+            let delta = packet.seq &- lastSeq
+            if delta == 0 || delta >= 0x8000_0000 {
+                return
+            }
+            if delta == 2, let previous = packet.previous {
+                if decode(previous, into: player) != nil {
+                    packetsDecoded += 1
+                    redundantRecoveries += 1
+                }
+            } else if delta > 2 {
+                reset()
+            }
+        }
+        hasLastSeq = true
+        lastSeq = packet.seq
+        if decode(packet.primary, into: player) != nil {
+            packetsDecoded += 1
+        }
+    }
+
+    /// Decodes one 5 ms Opus packet and pushes the interleaved Float32 stereo
+    /// frames through `player`'s producer-gated ring write.
+    @discardableResult
+    package func decode(_ packet: Data, into player: ScreenAudioPlayer) -> Int? {
+        decodeInto(packet) { base, frames in
+            _ = player.writeInterleavedFloat32(base, frameCount: frames)
+        }
+    }
+
     /// Decodes one 5 ms Opus packet and pushes the interleaved Float32 stereo
     /// frames directly into `ring`. Returns the number of decoded stereo frames,
     /// or `nil` if decoding failed.
     @discardableResult
     package func decode(_ packet: Data, into ring: AudioRingBuffer) -> Int? {
+        decodeInto(packet) { base, frames in
+            _ = ring.writeInterleavedFloat32(base, frameCount: frames)
+        }
+    }
+
+    private func decodeInto(_ packet: Data, write: (UnsafePointer<Float>, Int) -> Void) -> Int? {
         guard !packet.isEmpty else { return nil }
         var outputFrames = UInt32(Self.framesPerPacket)
         let status: OSStatus = packet.withUnsafeBytes { rawIn in
@@ -148,7 +212,7 @@ package final class Opus5msDecoder {
         if decodedCount > 0 {
             pcmScratch.withUnsafeBufferPointer { buf in
                 if let base = buf.baseAddress {
-                    ring.writeInterleavedFloat32(base, frameCount: decodedCount)
+                    write(base, decodedCount)
                 }
             }
         }

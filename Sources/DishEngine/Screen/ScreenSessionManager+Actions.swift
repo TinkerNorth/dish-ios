@@ -73,6 +73,27 @@ package extension ScreenSessionManager {
         await executePlayApp(appId: appId, on: pcId, cardStaysInView: false)
     }
 
+    internal func fulfillPendingSoundResumeIfReady(for pcId: String) async {
+        guard pendingSoundResumePcId == pcId else { return }
+        pendingSoundResumePcId = nil
+        await setSoundHere(true, on: pcId)
+    }
+
+    /// Resumes PC sound from Lock Screen / Control Center Play. If the 9876
+    /// session dropped while Dish was suspended during a background pause,
+    /// triggers a user-initiated reconnect and resumes sound once granted.
+    func resumeSoundFromNowPlaying(on pcId: String) async {
+        if let conn = wifi.get(pcId), conn.hasLiveSession, conn.screenGranted {
+            pendingSoundResumePcId = nil
+            await setSoundHere(true, on: pcId)
+            return
+        }
+        pendingSoundResumePcId = pcId
+        if let server = wifi.knownServer(pcId) {
+            wifi.connect(to: server, intent: .userInitiated)
+        }
+    }
+
     private func executePlayApp(appId: String, on pcId: String, cardStaysInView: Bool) async {
         let state = snapshots[pcId]?.state
         let placement = state?.video.placement ?? .none
@@ -87,7 +108,7 @@ package extension ScreenSessionManager {
             hasCurrentApp: state?.app != nil
         )
         if intent.video == "self" {
-            await releaseOtherPcAudioIfNeeded(except: pcId)
+            await releaseOtherPcIfNeeded(except: pcId)
         }
         let result = await performWrite(intent: intent, on: pcId)
         if result.httpStatus == 200 {
@@ -110,7 +131,7 @@ package extension ScreenSessionManager {
             audioRoute: state?.audio.parsedRoute,
             hasCurrentApp: state?.app != nil
         )
-        await releaseOtherPcAudioIfNeeded(except: pcId)
+        await releaseOtherPcIfNeeded(except: pcId)
         let result = await performWrite(intent: intent, on: pcId)
         if result.httpStatus == 200, result.video.placement == .selfDevice {
             emitEvent(.openPictureSurface(pcId: pcId))
@@ -139,9 +160,9 @@ package extension ScreenSessionManager {
         let state = snapshots[pcId]?.state
         let placement = state?.video.placement ?? .none
         if enabled {
-            await releaseOtherPcAudioIfNeeded(except: pcId)
-        } else if nowPlayingPausedPcId == pcId {
-            nowPlayingPausedPcId = nil
+            await releaseOtherPcIfNeeded(except: pcId)
+        } else {
+            clearPausedSoundMarkers(for: pcId)
         }
         let act: ScreenAct = if enabled {
             .soundHereOn
@@ -190,9 +211,7 @@ package extension ScreenSessionManager {
 
     /// `Off` under `Sound` on PC detail: ALWAYS writes `audio: "none"`.
     func setSoundOff(on pcId: String) async {
-        if nowPlayingPausedPcId == pcId {
-            nowPlayingPausedPcId = nil
-        }
+        clearPausedSoundMarkers(for: pcId)
         let state = snapshots[pcId]?.state
         let intent = ScreenDecisions.writeIntent(
             for: .soundOff,
@@ -209,9 +228,7 @@ package extension ScreenSessionManager {
 
     /// `Sound with the screen` (`audio: "picture"`).
     func setSoundWithPicture(on pcId: String) async {
-        if nowPlayingPausedPcId == pcId {
-            nowPlayingPausedPcId = nil
-        }
+        clearPausedSoundMarkers(for: pcId)
         let state = snapshots[pcId]?.state
         let intent = ScreenDecisions.writeIntent(
             for: .soundWithScreen,
@@ -222,23 +239,19 @@ package extension ScreenSessionManager {
         _ = await performWrite(intent: intent, on: pcId)
     }
 
-    /// Play card `Stop` button: stops picture & sound held by this device
-    /// (including a Cast picture started by this device).
+    /// Play card `Stop` button: stops any active picture on the PC (including
+    /// another device's or Cast picture per contract) and stops device-routed
+    /// sound held on this device.
     func stopStreaming(on pcId: String) async {
-        if nowPlayingPausedPcId == pcId {
-            nowPlayingPausedPcId = nil
-        }
+        clearPausedSoundMarkers(for: pcId)
         let state = snapshots[pcId]?.state
         let placement = state?.video.placement ?? .none
         let audioHere = state?.audio.location == .selfDevice
-        let stopsPicture = switch placement {
-        case .selfDevice: true
-        case let .cast(_, _, sentBySelf): sentBySelf
-        case .none, .otherDevice: false
-        }
+        let stopsPicture = placement != .none
+        let stopsDeviceSound = audioHere && state?.audio.parsedRoute == .device
         let intent = ScreenWriteIntent(
             video: stopsPicture ? "none" : nil,
-            audio: (!stopsPicture && audioHere) ? "none" : nil
+            audio: (stopsDeviceSound || (!stopsPicture && audioHere)) ? "none" : nil
         )
         guard !intent.isEmpty else { return }
         _ = await performWrite(intent: intent, on: pcId)
@@ -246,7 +259,10 @@ package extension ScreenSessionManager {
 
     /// Closing the full-screen Play surface stops the picture here (`video: "none"`).
     func closePictureSurface(on pcId: String) async {
-        guard snapshots[pcId]?.state?.video.placement == .selfDevice || activePicturePcId == pcId else { return }
+        guard !closingPicturePcIds.contains(pcId),
+              snapshots[pcId]?.state?.video.placement == .selfDevice || activePicturePcId == pcId else { return }
+        closingPicturePcIds.insert(pcId)
+        defer { closingPicturePcIds.remove(pcId) }
         _ = await performWrite(intent: ScreenWriteIntent(video: "none"), on: pcId)
     }
 
@@ -287,28 +303,62 @@ package extension ScreenSessionManager {
 
     // MARK: - Write execution & Media Client Sync
 
-    private func releaseOtherPcAudioIfNeeded(except pcId: String) async {
-        guard let otherPc = activeSoundPcId, otherPc != pcId else { return }
-        let intent = ScreenWriteIntent(audio: "none")
-        _ = await performWrite(intent: intent, on: otherPc)
+    /// Contract: a device shows one PC's picture and plays one PC's sound at a
+    /// time. Starting another PC's picture or sound stops the first PC's picture
+    /// (`"video":"none"`, plus `"audio":"none"` if device-routed) and any sound
+    /// held alone (`"audio":"none"`, never `"picture"`).
+    private func releaseOtherPcIfNeeded(except pcId: String) async {
+        let otherPicturePc = activePicturePcId != pcId ? activePicturePcId : nil
+        let otherSoundPc = activeSoundPcId != pcId ? activeSoundPcId : nil
+        if let pausedPc = lastPausedSoundPcId, pausedPc != pcId {
+            clearPausedSoundMarkers(for: pausedPc)
+        }
+        if let picPc = otherPicturePc {
+            clearPausedSoundMarkers(for: picPc)
+            let stopDeviceAudio = (otherSoundPc == picPc)
+                && (snapshots[picPc]?.state?.audio.parsedRoute == .device)
+            let intent = ScreenWriteIntent(video: "none", audio: stopDeviceAudio ? "none" : nil)
+            _ = await performWrite(intent: intent, on: picPc)
+        }
+        if let soundPc = otherSoundPc, soundPc != otherPicturePc {
+            clearPausedSoundMarkers(for: soundPc)
+            let intent = ScreenWriteIntent(audio: "none")
+            _ = await performWrite(intent: intent, on: soundPc)
+        }
+    }
+
+    private func clearPausedSoundMarkers(for pcId: String) {
+        if nowPlayingPausedPcId == pcId {
+            nowPlayingPausedPcId = nil
+        }
+        if lastPausedSoundPcId == pcId {
+            lastPausedSoundPcId = nil
+        }
+        if pendingSoundResumePcId == pcId {
+            pendingSoundResumePcId = nil
+        }
     }
 
     @discardableResult
     internal func performWrite(intent: ScreenWriteIntent, on pcId: String) async -> ScreenStateResponse {
         guard !intent.isEmpty else { return ScreenStateResponse() }
         var viewerDesc: ScreenViewerDescription?
+        var keepStreamId: UInt32?
         var preparedClient: ScreenMediaClient?
         if intent.needsViewer {
             let state = snapshots[pcId]?.state
             let alreadySelf = (state?.video.placement == .selfDevice) || (state?.audio.location == .selfDevice)
-            if mediaClients[pcId] == nil || activeStreamIds[pcId] == nil || !alreadySelf {
+            if let existing = mediaClients[pcId], let activeId = activeStreamIds[pcId], alreadySelf {
+                keepStreamId = activeId
+                viewerDesc = existing.makeViewerDescription(display: displayMetrics)
+            } else {
                 teardownMediaClient(for: pcId)
                 preparedClient = prepareMediaClient(for: pcId)
                 viewerDesc = preparedClient?.makeViewerDescription(display: displayMetrics)
             }
         }
 
-        let request = ScreenWriteRequest(intent: intent, viewer: viewerDesc)
+        let request = ScreenWriteRequest(intent: intent, keep: keepStreamId, viewer: viewerDesc)
         let response = await wifi.writeScreen(for: pcId, request: request, acceptLanguage: acceptLanguage)
         if response.httpStatus == 200 {
             if let preparedClient {
@@ -331,16 +381,18 @@ package extension ScreenSessionManager {
     }
 
     internal func stopPictureForBackground(on pcId: String) {
+        let stopDeviceAudio = snapshots[pcId]?.state?.audio.location == .selfDevice
+            && snapshots[pcId]?.state?.audio.parsedRoute == .device
         closeActivePicture(pcId: pcId)
         teardownMediaClient(for: pcId)
         if activeSoundPcId == pcId {
             activeSoundPcId = nil
         }
-        let wifi = wifi
-        let lang = acceptLanguage
-        Task {
-            _ = await wifi.writeScreen(for: pcId, request: ScreenWriteRequest(video: "none"), acceptLanguage: lang)
-        }
+        wifi.sendScreenStopBeforeClose(
+            for: pcId,
+            request: ScreenWriteRequest(video: "none", audio: stopDeviceAudio ? "none" : nil),
+            acceptLanguage: acceptLanguage
+        )
     }
 
     internal func applyServerState(_ response: ScreenStateResponse, for pcId: String) {

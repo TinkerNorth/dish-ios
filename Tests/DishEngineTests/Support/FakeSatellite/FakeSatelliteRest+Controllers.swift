@@ -66,6 +66,8 @@ extension FakeSatelliteRest {
         guard id == connectionId else { return notFound() }
         return store.with { state -> FakeSatelliteHttp.Response in
             guard state.activeToken != nil else { return self.notFound() }
+            state.screenRequestLog.append("DELETE /api/connections")
+            state.activeScreenStreamId = nil
             state.sessions.removeAll()
             state.activeToken = nil
             if !state.controllers.isEmpty {

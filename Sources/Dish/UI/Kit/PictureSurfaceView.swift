@@ -19,7 +19,7 @@ struct PictureSurfaceView: UIViewRepresentable {
     let isActive: Bool
 
     func makeUIView(context: Context) -> PictureMetalUIView {
-        PictureMetalUIView(takeLatestFrame: takeLatestFrame, maxFps: maxFps)
+        PictureMetalUIView(takeLatestFrame: takeLatestFrame, maxFps: maxFps, active: isActive)
     }
 
     func updateUIView(_ view: PictureMetalUIView, context: Context) {
@@ -42,10 +42,12 @@ final class PictureMetalUIView: UIView {
     private var lastBuffer: CVPixelBuffer?
     private var lastDrawableSize: CGSize = .zero
     private var currentMaxFps: Int
+    private var isActive: Bool
 
-    init(takeLatestFrame: @escaping @MainActor () -> CVPixelBuffer?, maxFps: Int) {
+    init(takeLatestFrame: @escaping @MainActor () -> CVPixelBuffer?, maxFps: Int, active: Bool = true) {
         self.takeLatestFrame = takeLatestFrame
         currentMaxFps = max(maxFps, 60)
+        isActive = active
         renderer = NV12MetalRenderer()
         super.init(frame: .zero)
         backgroundColor = .clear
@@ -56,6 +58,23 @@ final class PictureMetalUIView: UIView {
     @available(*, unavailable)
     required init?(coder: NSCoder) {
         fatalError("init(coder:) is not supported")
+    }
+
+    /// Optional window-attachment override for headless unit tests without a UIWindowScene.
+    var attachedToWindowOverrideForTesting: Bool?
+
+    private var isAttachedToWindow: Bool {
+        attachedToWindowOverrideForTesting ?? (window != nil)
+    }
+
+    /// Exposed for unit tests verifying attach/deactivate lifecycle behavior.
+    var isDisplayLinkRunning: Bool {
+        displayLink != nil
+    }
+
+    /// Exposed for unit tests verifying stale frame eviction on deactivate/detach.
+    var hasRetainedFrame: Bool {
+        lastBuffer != nil
     }
 
     private var metalLayer: CAMetalLayer? {
@@ -75,32 +94,44 @@ final class PictureMetalUIView: UIView {
     override func layoutSubviews() {
         super.layoutSubviews()
         syncDrawableSize()
-        if let lastBuffer {
+        if isActive, let lastBuffer {
             render(buffer: lastBuffer)
         }
     }
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
-        if window == nil {
+        if !isAttachedToWindow {
             stopDisplayLink()
+            lastBuffer = nil
+            renderer?.flushCache()
         } else {
             syncDrawableSize()
-            startDisplayLinkIfNeeded()
+            if isActive {
+                startDisplayLinkIfNeeded()
+            }
         }
     }
 
     func updateDisplayRate(maxFps: Int, active: Bool) {
+        isActive = active
         let clamped = max(maxFps, 60)
         if clamped != currentMaxFps {
             currentMaxFps = clamped
             applyPreferredFrameRate()
         }
-        if active, window != nil {
+        if active, isAttachedToWindow {
             startDisplayLinkIfNeeded()
         } else if !active {
             stopDisplayLink()
+            lastBuffer = nil
+            renderer?.flushCache()
         }
+    }
+
+    /// Test seam exercising a single frame poll + retain cycle.
+    func pollFrameForTesting() {
+        handleDisplayLink()
     }
 
     private func syncDrawableSize() {
@@ -135,7 +166,7 @@ final class PictureMetalUIView: UIView {
     }
 
     @objc private func handleDisplayLink() {
-        guard let buffer = takeLatestFrame() else { return }
+        guard isActive, let buffer = takeLatestFrame() else { return }
         lastBuffer = buffer
         render(buffer: buffer)
     }
@@ -168,6 +199,14 @@ private final class NV12MetalRenderer {
         textureCache = cache
     }
 
+    deinit {
+        flushCache()
+    }
+
+    func flushCache() {
+        CVMetalTextureCacheFlush(textureCache, 0)
+    }
+
     func draw(pixelBuffer: CVPixelBuffer, into layer: CAMetalLayer) {
         let width = CVPixelBufferGetWidth(pixelBuffer)
         let height = CVPixelBufferGetHeight(pixelBuffer)
@@ -197,8 +236,21 @@ private final class NV12MetalRenderer {
         encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
         encoder.endEncoding()
 
+        // Retain `CVMetalTexture` wrappers until the GPU finishes reading their
+        // backing IOSurface planes, then release via Sendable opaque pointers.
+        let yBits = Int(bitPattern: Unmanaged.passRetained(yTex).toOpaque())
+        let uvBits = Int(bitPattern: Unmanaged.passRetained(uvTex).toOpaque())
+        cmdBuffer.addCompletedHandler { _ in
+            if let ptr = UnsafeRawPointer(bitPattern: yBits) {
+                Unmanaged<CVMetalTexture>.fromOpaque(ptr).release()
+            }
+            if let ptr = UnsafeRawPointer(bitPattern: uvBits) {
+                Unmanaged<CVMetalTexture>.fromOpaque(ptr).release()
+            }
+        }
         cmdBuffer.present(drawable)
         cmdBuffer.commit()
+        CVMetalTextureCacheFlush(textureCache, 0)
     }
 
     private func makeTexture(

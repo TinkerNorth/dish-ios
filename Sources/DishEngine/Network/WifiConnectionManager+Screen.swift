@@ -47,6 +47,37 @@ extension WifiConnectionManager {
         return response
     }
 
+    /// Captures the live session's endpoint and auth proof BEFORE any
+    /// synchronous `markDisconnected()` and sends `POST /api/screen` in a
+    /// tracked task so `closeSessionsForBackground` / `disconnect` awaits it
+    /// before sending `DELETE /api/connections/{id}`.
+    @discardableResult
+    func sendScreenStopBeforeClose(
+        for id: String,
+        request: ScreenWriteRequest,
+        acceptLanguage: String? = nil
+    ) -> Task<Void, Never>? {
+        guard let conn = connections[id], conn.hasLiveSession else { return nil }
+        let server = conn.server
+        let did = deviceId
+        let proof = proofFor(id)
+        let http = http
+        let previous = pendingBackgroundStops[id]
+        let task = Task.detached(priority: .utility) {
+            await previous?.value
+            _ = await http.postScreen(
+                ip: server.ip,
+                port: server.httpPort,
+                deviceId: did,
+                hmacProof: proof,
+                request: request,
+                acceptLanguage: acceptLanguage
+            )
+        }
+        pendingBackgroundStops[id] = task
+        return task
+    }
+
     /// `DELETE /api/screen/apps/{id}` — politely asks the PC to close an app.
     func closeScreenApp(
         _ appId: String,

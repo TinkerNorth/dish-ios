@@ -78,6 +78,7 @@ final class ScreenMediaClientTests: XCTestCase {
             video: ScreenStreamVideoDto(codec: "h264", width: 1920, height: 1080, fps: 60),
             reportEveryFrames: 1
         )
+        // First open of stream 7 succeeds; reopening the SAME stream 7 is rejected.
         XCTAssertTrue(client.openStream(
             hostIP: "127.0.0.1",
             stream: goodStream,
@@ -88,7 +89,7 @@ final class ScreenMediaClientTests: XCTestCase {
         ))
         XCTAssertFalse(
             client.openStream(hostIP: "127.0.0.1", stream: goodStream, videoEnabled: true, audioEnabled: false, enableAudioHardware: false),
-            "each viewer may open at most one stream"
+            "each stream.id may be opened at most once"
         )
     }
 

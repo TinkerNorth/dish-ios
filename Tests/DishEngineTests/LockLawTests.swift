@@ -120,10 +120,14 @@ final class LockLawTests: XCTestCase {
     /// ring — both with ZERO tracked locks and ZERO blocking-under-lock edges.
     func testTheScreenMediaLaneTakesNoLock() throws {
         let run = try LockLawScreenRun.run()
-        XCTAssertGreaterThan(run.videoFramesAssembled, 0, "video frames were FEC-assembled")
-        XCTAssertGreaterThan(run.audioFramesRead, 0, "audio frames crossed the lock-free ring")
+        XCTAssertGreaterThan(run.videoFramesDecoded, 0, "video frames decoded through VideoToolbox into the mailbox")
+        XCTAssertGreaterThan(run.audioCallbacksRun, 0, "audio render callback pulled PCM from the lock-free ring")
         XCTAssertGreaterThan(run.reportsReceived, 0, "uplink reports left the media thread")
         let snapshot = run.snapshot
+        XCTAssertTrue(
+            snapshot.acquired(by: .main).contains("screen.lifecycle"),
+            "the run exercised a tracked lock on main, so an empty list on hot roles means something"
+        )
         expectExactly("MediaReceive may acquire", observed: snapshot.acquired(by: .mediaReceive), listed: [])
         expectExactly("AudioRender may acquire", observed: snapshot.acquired(by: .audioRender), listed: [])
         expectExactly("held across a blocking call on the screen media lane", observed: Set(snapshot.blocking.keys.map(label)), listed: [])

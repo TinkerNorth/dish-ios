@@ -151,10 +151,13 @@ final class ScreenCoreUnitTests: XCTestCase {
         XCTAssertEqual(load.baseline, 4)
         XCTAssertTrue(load.baselineIsGuess)
 
-        // Picture leaves with nothing new submitted => guess is withdrawn!
-        load.pictureLeft(at: 150_000)
+        // Picture leaves with nothing new submitted => guess is withdrawn,
+        // restoring the true minimum baseline (0) and immediately re-entering BEHIND!
+        XCTAssertTrue(load.pictureLeft(at: 150_000), "withdrawing guess with 3 waiting re-enters BEHIND")
         XCTAssertFalse(load.baselineIsGuess)
-        XCTAssertEqual(load.baseline, 3)
+        XCTAssertEqual(load.baseline, 0)
+        XCTAssertTrue(load.isBehind)
+        XCTAssertEqual(load.waitingFrames, 3)
 
         // Two-second stall detection from last leave while frames remain in flight.
         XCTAssertFalse(load.isStalled(nowUs: 2_149_999))

@@ -46,9 +46,9 @@ package enum ScreenHardwareCaps {
     /// HEVC hardware decode is preferred first when supported, with H.264 always offered.
     package static func supportedVideoCodecs() -> [String] {
         if VTIsHardwareDecodeSupported(kCMVideoCodecType_HEVC) {
-            return ["h265", "h264"]
+            return [ScreenVideoCodec.hevc.rawValue, ScreenVideoCodec.h264.rawValue]
         }
-        return ["h264"]
+        return [ScreenVideoCodec.h264.rawValue]
     }
 
     /// Mint 16 cryptographically random bytes for a viewer's ephemeral `viewerSalt`.

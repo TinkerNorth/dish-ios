@@ -47,11 +47,11 @@ final class FakeSatellite: @unchecked Sendable {
         instanceCount.wrappingAdd(1, ordering: .relaxed).newValue
     }
 
-    init(operatorPin: String = "1234", machineId: String? = nil) throws {
+    init(operatorPin: String = "1234", machineId: String? = nil, identity sharedIdentity: FakeSatelliteIdentity? = nil) throws {
         let number = Self.nextInstanceNumber()
         self.operatorPin = operatorPin
         self.machineId = machineId ?? "fake-sat-\(number)"
-        identity = try FakeSatelliteCertificateMint.mint(number: number)
+        identity = try sharedIdentity ?? FakeSatelliteCertificateMint.mint(number: number)
         udp = FakeSatelliteUdp(store: store)
         rest = FakeSatelliteRest(
             store: store,

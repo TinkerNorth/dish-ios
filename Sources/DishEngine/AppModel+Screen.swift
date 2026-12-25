@@ -18,6 +18,9 @@ package extension AppModel {
         wifi.onScreenEpochNoticed = { [weak self] pcId, epoch in
             self?.screen.handleEpochNoticed(pcId: pcId, epoch: epoch)
         }
+        wifi.onConnectionDropped = { [weak self] pcId in
+            self?.screen.handleConnectionDropped(pcId: pcId)
+        }
         screen.isSceneActive = { [weak self] in
             self?.isSceneActive ?? false
         }
@@ -112,6 +115,10 @@ package extension AppModel {
 
     func updateNowPlayingTitle(_ title: String) {
         screen.updateNowPlayingTitle(title)
+    }
+
+    func updateAcceptLanguage(_ language: String?) {
+        screen.updateAcceptLanguage(language)
     }
 
     func consumeScreenEvent(_ id: UUID) {

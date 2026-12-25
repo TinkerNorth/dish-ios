@@ -239,14 +239,16 @@ package extension AppModel {
 
     /// The app is leaving the foreground: iOS will suspend it unless holding PC
     /// sound alone in the background (D-91). Any picture showing on this device
-    /// stops immediately; if sound alone is playing on one PC, that PC's 9876
-    /// session and 9880 media lane stay alive while every other session closes.
-    func enteredBackground() {
+    /// stops immediately (`POST /api/screen {"video":"none"}` ordered strictly
+    /// BEFORE `DELETE /api/connections/{id}`); if sound alone is playing on one
+    /// PC, that PC's 9876 session and 9880 media lane stay alive while every
+    /// other session closes.
+    func enteredBackground(onNetworkDone: (@MainActor () -> Void)? = nil) {
         isSceneActive = false
         localNetwork.pauseWatch()
         syncContinuousDiscovery()
         let keptSoundIds = screen.enteredBackground()
-        network.wifi.closeSessionsForBackground(excluding: keptSoundIds)
+        network.wifi.closeSessionsForBackground(excluding: keptSoundIds, onComplete: onNetworkDone)
         network.moonlight.stopSessionsForBackground()
         controllerDb.pause()
     }
