@@ -11,9 +11,12 @@ struct FrameEntry: Sendable {
     let frame: UInt32
     let refFrame: UInt32
     let isKeyframe: Bool
+    let isHdr10: Bool
     let plan: ShardPlan
     let sendTimeUs: UInt32
     let captureAgeUs: UInt32
+    var capture10us: UInt16
+    var encode10us: UInt16
     let firstArrivalUs: UInt64
     var packetsReceived = 0
     var dataShards: [Data?]
@@ -29,9 +32,12 @@ struct FrameEntry: Sendable {
         frame = packet.frame
         refFrame = packet.refFrame
         isKeyframe = packet.isKeyframe
+        isHdr10 = packet.isHdr10
         self.plan = plan
         sendTimeUs = packet.sendTimeUs
         captureAgeUs = packet.captureAgeUs
+        capture10us = packet.capture10us
+        encode10us = packet.encode10us
         firstArrivalUs = arrivalUs
         dataShards = [Data?](repeating: nil, count: plan.dataShards)
         blockCounts = [Int](repeating: 0, count: plan.blocks)
@@ -52,11 +58,18 @@ struct FrameEntry: Sendable {
         packet.frameBytes == UInt32(plan.frameBytes)
             && packet.dataShards == UInt16(plan.dataShards)
             && packet.isKeyframe == isKeyframe
+            && packet.isHdr10 == isHdr10
             && packet.refFrame == refFrame
             && plan.expectedShardLength(for: Int(packet.shard)) == packet.payload.count
     }
 
     mutating func addShard(_ packet: MediaVideoPacket, arrivalUs: UInt64) -> Int {
+        if capture10us == 0, packet.capture10us != 0 {
+            capture10us = packet.capture10us
+        }
+        if encode10us == 0, packet.encode10us != 0 {
+            encode10us = packet.encode10us
+        }
         let shardIndex = Int(packet.shard)
         if shardIndex < plan.dataShards {
             guard dataShards[shardIndex] == nil else { return 0 }

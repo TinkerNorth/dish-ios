@@ -7,17 +7,33 @@ import Foundation
 import Security
 import VideoToolbox
 
-/// Display geometry and refresh ceiling read on the scene side and carried into
-/// `POST /api/screen` `viewer` requests.
+/// Display geometry, refresh ceiling, and EDR headroom read on the scene side
+/// and carried into `POST /api/screen` `viewer` requests.
 package struct ScreenDisplayMetrics: Equatable, Sendable {
     package var widthPx: Int
     package var heightPx: Int
     package var maxFps: Int
+    /// Maximum potential EDR headroom (`UIScreen.potentialEDRHeadroom`); `<= 1.0` on SDR-only displays.
+    package var maxEdrHeadroom: Double
+    /// Optional peak luminance estimate in nits when the display supports HDR10/EDR.
+    package var maxLuminanceNits: Int?
 
-    package init(widthPx: Int = 1920, heightPx: Int = 1080, maxFps: Int = 60) {
+    package var supportsHdr10Display: Bool {
+        maxEdrHeadroom > 1.0
+    }
+
+    package init(
+        widthPx: Int = 1920,
+        heightPx: Int = 1080,
+        maxFps: Int = 60,
+        maxEdrHeadroom: Double = 1.0,
+        maxLuminanceNits: Int? = nil
+    ) {
         self.widthPx = max(widthPx, 320)
         self.heightPx = max(heightPx, 240)
         self.maxFps = max(maxFps, 30)
+        self.maxEdrHeadroom = max(maxEdrHeadroom, 1.0)
+        self.maxLuminanceNits = maxLuminanceNits
     }
 }
 
@@ -51,6 +67,41 @@ package enum ScreenHardwareCaps {
         return [ScreenVideoCodec.h264.rawValue]
     }
 
+    /// True when VideoToolbox exposes 10-bit hardware decode for `codec` (HEVC Main10).
+    package static func supportsHdr10Decode(for codec: ScreenVideoCodec) -> Bool {
+        switch codec {
+        case .hevc:
+            VTIsHardwareDecodeSupported(kCMVideoCodecType_HEVC)
+        case .h264:
+            false
+        }
+    }
+
+    /// True when both the device display has EDR headroom (`> 1.0`) and VideoToolbox
+    /// supports 10-bit hardware decode for `codec`.
+    package static func shouldAdvertiseHdr10(
+        for codec: ScreenVideoCodec,
+        display: ScreenDisplayMetrics,
+        hevcHardwareDecode: Bool? = nil
+    ) -> Bool {
+        guard display.supportsHdr10Display else { return false }
+        switch codec {
+        case .hevc:
+            return hevcHardwareDecode ?? VTIsHardwareDecodeSupported(kCMVideoCodecType_HEVC)
+        case .h264:
+            return false
+        }
+    }
+
+    /// Peak luminance estimate in nits for `viewer.display.maxLuminanceNits` when EDR > 1.0.
+    package static func estimatedMaxLuminanceNits(for display: ScreenDisplayMetrics) -> Int? {
+        if let explicit = display.maxLuminanceNits, explicit > 0 {
+            return explicit
+        }
+        guard display.supportsHdr10Display else { return nil }
+        return max(200, min(Int((display.maxEdrHeadroom * 100.0).rounded()), 4000))
+    }
+
     /// Mint 16 cryptographically random bytes for a viewer's ephemeral `viewerSalt`.
     package static func randomViewerSalt() -> Data {
         var bytes = [UInt8](repeating: 0, count: MediaCrypto.saltBytes)
@@ -67,16 +118,22 @@ package enum ScreenHardwareCaps {
     package static func viewerDescription(
         port: UInt16,
         viewerSalt: Data,
-        display: ScreenDisplayMetrics
+        display: ScreenDisplayMetrics,
+        cursor: Bool? = nil,
+        hevcHardwareDecode: Bool? = nil
     ) -> ScreenViewerDescription {
-        let videoCaps = supportedVideoCodecs().map { codec in
+        let hasHevc = hevcHardwareDecode ?? VTIsHardwareDecodeSupported(kCMVideoCodecType_HEVC)
+        let codecs: [ScreenVideoCodec] = hasHevc ? [.hevc, .h264] : [.h264]
+        let videoCaps = codecs.map { codec in
             ScreenViewerVideoCapability(
-                codec: codec,
+                codec: codec.rawValue,
                 maxWidth: display.widthPx,
                 maxHeight: display.heightPx,
-                maxFps: display.maxFps
+                maxFps: display.maxFps,
+                hdr10: shouldAdvertiseHdr10(for: codec, display: display, hevcHardwareDecode: hasHevc)
             )
         }
+        let advertiseDisplayHdr10 = shouldAdvertiseHdr10(for: .hevc, display: display, hevcHardwareDecode: hasHevc)
         return ScreenViewerDescription(
             port: Int(port),
             salt: hexEncodeLower(viewerSalt),
@@ -84,10 +141,13 @@ package enum ScreenHardwareCaps {
             display: ScreenViewerDisplay(
                 width: display.widthPx,
                 height: display.heightPx,
-                refreshHz: display.maxFps
+                refreshHz: display.maxFps,
+                hdr10: advertiseDisplayHdr10,
+                maxLuminanceNits: advertiseDisplayHdr10 ? estimatedMaxLuminanceNits(for: display) : nil
             ),
             audio: ScreenViewerAudioCapability(),
-            aead: supportedAeads()
+            aead: supportedAeads(),
+            cursor: cursor
         )
     }
 

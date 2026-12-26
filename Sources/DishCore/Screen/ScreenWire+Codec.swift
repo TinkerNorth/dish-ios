@@ -157,16 +157,45 @@ package enum ScreenWire {
         out.withUnsafeMutableBytes { buf in
             buf[0] = MediaMessageKind.video
             buf[1] = packet.flags
+            storeU16BE(packet.capture10us, into: buf, at: 2)
             storeU32BE(packet.frame, into: buf, at: 4)
             storeU32BE(packet.refFrame, into: buf, at: 8)
             storeU32BE(packet.frameBytes, into: buf, at: 12)
             storeU16BE(packet.dataShards, into: buf, at: 16)
             storeU16BE(packet.parityShards, into: buf, at: 18)
             storeU16BE(packet.shard, into: buf, at: 20)
+            storeU16BE(packet.encode10us, into: buf, at: 22)
             storeU32BE(packet.sendTimeUs, into: buf, at: 24)
             storeU32BE(packet.captureAgeUs, into: buf, at: 28)
             if !packet.payload.isEmpty {
                 _ = packet.payload.copyBytes(to: UnsafeMutableRawBufferPointer(rebasing: buf[ShardPlan.videoHeaderBytes...]))
+            }
+        }
+        return out
+    }
+
+    package static func encodeCursor(_ packet: MediaCursorPacket) -> Data {
+        let hasShape = packet.shapeChunk != nil
+        let flags: UInt8 = hasShape ? (packet.flags | MediaFlags.cursorHasShape) : (packet.flags & ~MediaFlags.cursorHasShape)
+        let shapeExtra = packet.shapeChunk.map { MediaFlags.cursorShapeHeaderBytes + $0.bytes.count } ?? 0
+        var out = Data(count: MediaFlags.cursorHeaderBytes + shapeExtra)
+        out.withUnsafeMutableBytes { buf in
+            buf[0] = MediaMessageKind.cursor
+            buf[1] = flags
+            storeU16BE(packet.shapeGen, into: buf, at: 2)
+            storeU16BE(UInt16(bitPattern: packet.x), into: buf, at: 4)
+            storeU16BE(UInt16(bitPattern: packet.y), into: buf, at: 6)
+            storeU16BE(packet.hotspotX, into: buf, at: 8)
+            storeU16BE(packet.hotspotY, into: buf, at: 10)
+            if let chunk = packet.shapeChunk {
+                storeU16BE(chunk.width, into: buf, at: 12)
+                storeU16BE(chunk.height, into: buf, at: 14)
+                buf[16] = chunk.chunkIndex
+                buf[17] = chunk.chunkTotal
+                if !chunk.bytes.isEmpty {
+                    let start = MediaFlags.cursorHeaderBytes + MediaFlags.cursorShapeHeaderBytes
+                    _ = chunk.bytes.copyBytes(to: UnsafeMutableRawBufferPointer(rebasing: buf[start...]))
+                }
             }
         }
         return out
@@ -227,6 +256,7 @@ package extension ScreenWire {
         case MediaMessageKind.pong: return parsePong(buf).map(MediaDownlinkMessage.pong)
         case MediaMessageKind.idle: return parseIdle(buf).map(MediaDownlinkMessage.idle)
         case MediaMessageKind.end: return parseEnd(buf).map(MediaDownlinkMessage.end)
+        case MediaMessageKind.cursor: return parseCursor(buf).map(MediaDownlinkMessage.cursor)
         default: return .unknown(kind)
         }
     }
@@ -241,15 +271,44 @@ package extension ScreenWire {
               buf.count - ShardPlan.videoHeaderBytes == expectedLen else { return nil }
         return MediaVideoPacket(
             flags: buf[1],
+            capture10us: loadU16BE(buf, at: 2),
             frame: loadU32BE(buf, at: 4),
             refFrame: loadU32BE(buf, at: 8),
             frameBytes: frameBytes,
             dataShards: dataShards,
             parityShards: loadU16BE(buf, at: 18),
             shard: shard,
+            encode10us: loadU16BE(buf, at: 22),
             sendTimeUs: loadU32BE(buf, at: 24),
             captureAgeUs: loadU32BE(buf, at: 28),
             payload: Data(UnsafeRawBufferPointer(rebasing: buf[ShardPlan.videoHeaderBytes...]))
+        )
+    }
+
+    static func parseCursor(_ buf: UnsafeRawBufferPointer) -> MediaCursorPacket? {
+        guard buf.count >= MediaFlags.cursorHeaderBytes, buf[0] == MediaMessageKind.cursor else { return nil }
+        let flags = buf[1]
+        let hasShape = (flags & MediaFlags.cursorHasShape) != 0
+        var shapeChunk: MediaCursorShapeChunk?
+        if hasShape {
+            let headerEnd = MediaFlags.cursorHeaderBytes + MediaFlags.cursorShapeHeaderBytes
+            guard buf.count >= headerEnd else { return nil }
+            shapeChunk = MediaCursorShapeChunk(
+                width: loadU16BE(buf, at: 12),
+                height: loadU16BE(buf, at: 14),
+                chunkIndex: buf[16],
+                chunkTotal: buf[17],
+                bytes: buf.count > headerEnd ? Data(UnsafeRawBufferPointer(rebasing: buf[headerEnd...])) : Data()
+            )
+        }
+        return MediaCursorPacket(
+            flags: flags,
+            shapeGen: loadU16BE(buf, at: 2),
+            x: Int16(bitPattern: loadU16BE(buf, at: 4)),
+            y: Int16(bitPattern: loadU16BE(buf, at: 6)),
+            hotspotX: loadU16BE(buf, at: 8),
+            hotspotY: loadU16BE(buf, at: 10),
+            shapeChunk: shapeChunk
         )
     }
 

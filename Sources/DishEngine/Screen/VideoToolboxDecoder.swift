@@ -4,65 +4,15 @@
 import CoreMedia
 import CoreVideo
 import Foundation
-import Synchronization
 import VideoToolbox
 
-/// Completion reported asynchronously by `VideoToolboxDecoder` when a submitted
-/// access unit finishes decoding (or fails).
-package struct DecodedVideoEvent: Sendable {
-    package let frame: UInt32
-    package let isKeyframe: Bool
-    package let sendTimeUs: UInt32
-    package let captureAgeUs: UInt32
-    package let arrivalUs: UInt64
-    package let decodeUs: UInt64
-    package let width: Int
-    package let height: Int
-    package let failed: Bool
-
-    package init(
-        frame: UInt32,
-        isKeyframe: Bool,
-        sendTimeUs: UInt32 = 0,
-        captureAgeUs: UInt32 = 0,
-        arrivalUs: UInt64,
-        decodeUs: UInt64,
-        width: Int,
-        height: Int,
-        failed: Bool
-    ) {
-        self.frame = frame
-        self.isKeyframe = isKeyframe
-        self.sendTimeUs = sendTimeUs
-        self.captureAgeUs = captureAgeUs
-        self.arrivalUs = arrivalUs
-        self.decodeUs = decodeUs
-        self.width = width
-        self.height = height
-        self.failed = failed
-    }
-}
-
-/// Atomic generation token gating asynchronous VideoToolbox callbacks so stale
-/// completions from a reset, replaced, or invalidated session are discarded.
-private final class DecoderGeneration: Sendable {
-    private let counter = Atomic<UInt64>(0)
-
-    var current: UInt64 {
-        counter.load(ordering: .acquiring)
-    }
-
-    func advance() {
-        counter.wrappingAdd(1, ordering: .acquiringAndReleasing)
-    }
-}
-
 /// Hardware-accelerated (with automatic software fallback on Simulator)
-/// VideoToolbox H.264 / HEVC decoder producing zero-copy Metal-compatible NV12
-/// `CVPixelBuffer`s directly into `PictureFrameMailbox`.
+/// VideoToolbox H.264 / HEVC (8-bit SDR NV12 and 10-bit HDR10 P010) decoder
+/// producing zero-copy Metal-compatible `CVPixelBuffer`s directly into
+/// `PictureFrameMailbox` via a zero-allocation C output callback.
 ///
 /// Single-threaded ownership: `submit`, `reset`, and `invalidate` run on the
-/// media receive thread; only the async VT output closure runs on VT's decode
+/// media receive thread; only the async VT output callback runs on VT's decode
 /// thread, posting to lock-free `PictureFrameMailbox` and `onDecoded`.
 /// Every teardown advances `generation` and drains in-flight async frames via
 /// `VTDecompressionSessionWaitForAsynchronousFrames` before invalidating so
@@ -71,13 +21,14 @@ private final class DecoderGeneration: Sendable {
 package final class VideoToolboxDecoder {
 
     private let codec: ScreenVideoCodec
-    private let mailbox: PictureFrameMailbox
-    private let onDecoded: @Sendable (DecodedVideoEvent) -> Void
+    private let streamHdr10: Bool
+    private let callbackContext: DecodeCallbackContext
     private let onFatalError: @Sendable () -> Void
-    private let generation = DecoderGeneration()
 
     private var formatDescription: CMVideoFormatDescription?
     private var session: VTDecompressionSession?
+    private var sessionIsHdr10 = false
+    private var nextMetaSlot = 0
     private var lastVPS: [Data] = []
     private var lastSPS: [Data] = []
     private var lastPPS: [Data] = []
@@ -86,18 +37,48 @@ package final class VideoToolboxDecoder {
 
     package init(
         codec: ScreenVideoCodec,
+        streamHdr10: Bool = false,
         mailbox: PictureFrameMailbox,
         onDecoded: @escaping @Sendable (DecodedVideoEvent) -> Void,
         onFatalError: @escaping @Sendable () -> Void
     ) {
         self.codec = codec
-        self.mailbox = mailbox
-        self.onDecoded = onDecoded
+        self.streamHdr10 = streamHdr10
+        callbackContext = DecodeCallbackContext(mailbox: mailbox, onDecoded: onDecoded)
         self.onFatalError = onFatalError
     }
 
     deinit {
         invalidate()
+    }
+
+    /// Selects 10-bit bi-planar P010 (`420YpCbCr10BiPlanarVideoRange`) for HDR10
+    /// frames/streams and 8-bit bi-planar NV12 (`420YpCbCr8BiPlanarVideoRange`) for SDR.
+    package static func preferredPixelFormat(
+        isHdr10: Bool,
+        formatDescription: CMVideoFormatDescription? = nil
+    ) -> OSType {
+        if isHdr10 || formatDescriptionIndicatesHdr10(formatDescription) {
+            return kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange
+        }
+        return kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+    }
+
+    package static func formatDescriptionIndicatesHdr10(_ formatDescription: CMVideoFormatDescription?) -> Bool {
+        guard let formatDescription else { return false }
+        if let bits = CMFormatDescriptionGetExtension(
+            formatDescription,
+            extensionKey: kCMFormatDescriptionExtension_BitsPerComponent
+        ) as? NSNumber, bits.intValue >= 10 {
+            return true
+        }
+        if let transfer = CMFormatDescriptionGetExtension(
+            formatDescription,
+            extensionKey: kCMFormatDescriptionExtension_TransferFunction
+        ) as? String, transfer == (kCMFormatDescriptionTransferFunction_SMPTE_ST_2084_PQ as String) {
+            return true
+        }
+        return false
     }
 
     /// Tears down the decompression session, draining in-flight callbacks, and
@@ -125,6 +106,9 @@ package final class VideoToolboxDecoder {
         frame: UInt32,
         annexB: Data,
         isKeyframe: Bool,
+        isHdr10: Bool = false,
+        captureUs: UInt32 = 0,
+        encodeUs: UInt32 = 0,
         sendTimeUs: UInt32 = 0,
         captureAgeUs: UInt32 = 0,
         arrivalUs: UInt64,
@@ -139,18 +123,26 @@ package final class VideoToolboxDecoder {
         if awaitingKeyframe, !keyframe {
             return false
         }
-        if session == nil, !createSession(formatDescription: formatDescription) {
+        let wantsHdr10 = isHdr10 || streamHdr10 || Self.formatDescriptionIndicatesHdr10(formatDescription)
+        if session != nil, wantsHdr10 != sessionIsHdr10 {
+            teardownSession()
+        }
+        if session == nil, !createSession(formatDescription: formatDescription, isHdr10: wantsHdr10) {
             notifyFatalOnce()
             return false
         }
         guard let session,
-              let sampleBuffer = makeSampleBuffer(from: annexB, scanned: scanned, format: formatDescription, frame: frame) else
+              let sampleBuffer = Self.makeSampleBuffer(from: annexB, scanned: scanned, format: formatDescription, frame: frame) else
         {
             return false
         }
         let meta = DecodeMeta(
+            expectedGeneration: callbackContext.generation.current,
             frame: frame,
             isKeyframe: keyframe,
+            isHdr10: wantsHdr10,
+            captureUs: captureUs,
+            encodeUs: encodeUs,
             sendTimeUs: sendTimeUs,
             captureAgeUs: captureAgeUs,
             arrivalUs: arrivalUs,
@@ -166,9 +158,10 @@ package final class VideoToolboxDecoder {
     // MARK: - Format & Session
 
     private func teardownSession() {
-        generation.advance()
+        callbackContext.generation.advance()
         guard let existing = session else { return }
         session = nil
+        sessionIsHdr10 = false
         VTDecompressionSessionWaitForAsynchronousFrames(existing)
         VTDecompressionSessionInvalidate(existing)
     }
@@ -226,9 +219,10 @@ package final class VideoToolboxDecoder {
         return status == noErr ? format : nil
     }
 
-    private func createSession(formatDescription: CMVideoFormatDescription) -> Bool {
+    private func createSession(formatDescription: CMVideoFormatDescription, isHdr10: Bool) -> Bool {
+        let pixelFormat = Self.preferredPixelFormat(isHdr10: isHdr10, formatDescription: formatDescription)
         let pixelAttributes: [CFString: Any] = [
-            kCVPixelBufferPixelFormatTypeKey: Int(kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange),
+            kCVPixelBufferPixelFormatTypeKey: Int(pixelFormat),
             kCVPixelBufferMetalCompatibilityKey: true
         ]
         // Prefer hardware decode; VideoToolbox automatically falls back to
@@ -236,91 +230,24 @@ package final class VideoToolboxDecoder {
         let decoderSpec: [CFString: Any] = [
             kVTVideoDecoderSpecification_EnableHardwareAcceleratedVideoDecoder: true
         ]
+        var callbackRecord = VTDecompressionOutputCallbackRecord(
+            decompressionOutputCallback: videoToolboxOutputCallback,
+            decompressionOutputRefCon: Unmanaged.passUnretained(callbackContext).toOpaque()
+        )
         var created: VTDecompressionSession?
         let status = VTDecompressionSessionCreate(
             allocator: kCFAllocatorDefault,
             formatDescription: formatDescription,
             decoderSpecification: decoderSpec as CFDictionary,
             imageBufferAttributes: pixelAttributes as CFDictionary,
-            outputCallback: nil,
+            outputCallback: &callbackRecord,
             decompressionSessionOut: &created
         )
         guard status == noErr, let created else { return false }
         VTSessionSetProperty(created, key: kVTDecompressionPropertyKey_RealTime, value: kCFBooleanTrue)
         session = created
+        sessionIsHdr10 = isHdr10
         return true
-    }
-
-    private func makeSampleBuffer(
-        from annexB: Data,
-        scanned: ScannedAnnexBFrame,
-        format: CMVideoFormatDescription,
-        frame: UInt32
-    ) -> CMSampleBuffer? {
-        guard let blockBuffer = makeBlockBuffer(from: annexB, scanned: scanned) else { return nil }
-        var timing = CMSampleTimingInfo(
-            duration: CMTime.invalid,
-            presentationTimeStamp: CMTime(value: CMTimeValue(frame), timescale: 90000),
-            decodeTimeStamp: CMTime.invalid
-        )
-        var sampleSize = scanned.sampleByteCount
-        var sampleBuffer: CMSampleBuffer?
-        let status = CMSampleBufferCreateReady(
-            allocator: kCFAllocatorDefault,
-            dataBuffer: blockBuffer,
-            formatDescription: format,
-            sampleCount: 1,
-            sampleTimingEntryCount: 1,
-            sampleTimingArray: &timing,
-            sampleSizeEntryCount: 1,
-            sampleSizeArray: &sampleSize,
-            sampleBufferOut: &sampleBuffer
-        )
-        return status == noErr ? sampleBuffer : nil
-    }
-
-    private func makeBlockBuffer(from annexB: Data, scanned: ScannedAnnexBFrame) -> CMBlockBuffer? {
-        var blockBuffer: CMBlockBuffer?
-        let length = scanned.sampleByteCount
-        var status = CMBlockBufferCreateWithMemoryBlock(
-            allocator: kCFAllocatorDefault,
-            memoryBlock: nil,
-            blockLength: length,
-            blockAllocator: kCFAllocatorDefault,
-            customBlockSource: nil,
-            offsetToData: 0,
-            dataLength: length,
-            flags: 0,
-            blockBufferOut: &blockBuffer
-        )
-        guard status == kCMBlockBufferNoErr, let blockBuffer, CMBlockBufferAssureBlockMemory(blockBuffer) == kCMBlockBufferNoErr else {
-            return nil
-        }
-        var dataPointer: UnsafeMutablePointer<Int8>?
-        var totalLength = 0
-        status = CMBlockBufferGetDataPointer(
-            blockBuffer,
-            atOffset: 0,
-            lengthAtOffsetOut: nil,
-            totalLengthOut: &totalLength,
-            dataPointerOut: &dataPointer
-        )
-        guard status == kCMBlockBufferNoErr, let dataPointer, totalLength >= length else { return nil }
-        AnnexBParser.writeLengthPrefixedSlices(
-            from: annexB,
-            ranges: scanned.sliceRanges,
-            into: UnsafeMutableRawPointer(dataPointer)
-        )
-        return blockBuffer
-    }
-
-    private struct DecodeMeta: Sendable {
-        let frame: UInt32
-        let isKeyframe: Bool
-        let sendTimeUs: UInt32
-        let captureAgeUs: UInt32
-        let arrivalUs: UInt64
-        let submitUs: UInt64
     }
 
     private func decode(
@@ -328,69 +255,22 @@ package final class VideoToolboxDecoder {
         on session: VTDecompressionSession,
         meta: DecodeMeta
     ) -> Bool {
-        let mailbox = mailbox
-        let onDecoded = onDecoded
-        let generation = generation
-        let expectedGeneration = generation.current
+        let slot = nextMetaSlot & DecodeCallbackContext.slotMask
+        nextMetaSlot &+= 1
+        callbackContext.storeMeta(meta, at: slot)
+        let refCon = UnsafeMutableRawPointer(bitPattern: slot + 1)
         var infoFlags = VTDecodeInfoFlags()
         let status = VTDecompressionSessionDecodeFrame(
             session,
             sampleBuffer: sampleBuffer,
             flags: [._EnableAsynchronousDecompression],
+            frameRefcon: refCon,
             infoFlagsOut: &infoFlags
-        ) { decodeStatus, _, imageBuffer, _, _ in
-            guard generation.current == expectedGeneration else { return }
-            Self.deliverDecodedFrame(
-                decodeStatus: decodeStatus,
-                imageBuffer: imageBuffer,
-                meta: meta,
-                mailbox: mailbox,
-                onDecoded: onDecoded
-            )
-        }
+        )
         if status == kVTInvalidSessionErr {
             reset()
         }
         return status == noErr
-    }
-
-    private static func deliverDecodedFrame(
-        decodeStatus: OSStatus,
-        imageBuffer: CVImageBuffer?,
-        meta: DecodeMeta,
-        mailbox: PictureFrameMailbox,
-        onDecoded: @Sendable (DecodedVideoEvent) -> Void
-    ) {
-        let doneUs = monotonicMicrosNow()
-        let decodeUs = doneUs > meta.submitUs ? (doneUs - meta.submitUs) : 0
-        guard decodeStatus == noErr, let pixelBuffer = imageBuffer else {
-            onDecoded(DecodedVideoEvent(
-                frame: meta.frame,
-                isKeyframe: meta.isKeyframe,
-                sendTimeUs: meta.sendTimeUs,
-                captureAgeUs: meta.captureAgeUs,
-                arrivalUs: meta.arrivalUs,
-                decodeUs: decodeUs,
-                width: 0,
-                height: 0,
-                failed: true
-            ))
-            return
-        }
-        let width = CVPixelBufferGetWidth(pixelBuffer)
-        let height = CVPixelBufferGetHeight(pixelBuffer)
-        mailbox.post(pixelBuffer)
-        onDecoded(DecodedVideoEvent(
-            frame: meta.frame,
-            isKeyframe: meta.isKeyframe,
-            sendTimeUs: meta.sendTimeUs,
-            captureAgeUs: meta.captureAgeUs,
-            arrivalUs: meta.arrivalUs,
-            decodeUs: decodeUs,
-            width: width,
-            height: height,
-            failed: false
-        ))
     }
 
     private func notifyFatalOnce() {
@@ -398,28 +278,4 @@ package final class VideoToolboxDecoder {
         fatalNotified = true
         onFatalError()
     }
-}
-
-/// Recursive helper giving `CMVideoFormatDescriptionCreateFrom*ParameterSets`
-/// valid `UnsafePointer<UInt8>` pointers spanning every `Data` buffer.
-private func withParameterSetPointers<R>(
-    _ sets: [Data],
-    accumulated: [UnsafePointer<UInt8>] = [],
-    body: ([UnsafePointer<UInt8>]) -> R
-) -> R {
-    let index = accumulated.count
-    guard index < sets.count else {
-        return body(accumulated)
-    }
-    return sets[index].withUnsafeBytes { raw in
-        guard let typed = raw.bindMemory(to: UInt8.self).baseAddress else {
-            return body(accumulated)
-        }
-        return withParameterSetPointers(sets, accumulated: accumulated + [typed], body: body)
-    }
-}
-
-/// Monotonic uptime clock in microseconds matching `CLOCK_UPTIME_RAW`.
-package func monotonicMicrosNow() -> UInt64 {
-    clock_gettime_nsec_np(CLOCK_UPTIME_RAW) / 1000
 }

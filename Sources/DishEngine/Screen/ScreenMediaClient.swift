@@ -34,30 +34,6 @@ package struct ScreenMediaCallbacks: Sendable {
 /// a real VideoToolbox session.
 package typealias VideoFrameSink = @Sendable (AssembledFrame) -> DecodedVideoEvent?
 
-/// Lock-free dynamic toggle payload delivered via `Mailbox` to `mediaReceive`
-/// when `videoHere` or `audioHere` changes on the same `stream.id`.
-final class MediaToggleUpdate: Sendable {
-    let videoEnabled: Bool
-    let audioEnabled: Bool
-    let codec: ScreenVideoCodec?
-    let videoFps: Int
-    let maxFrameBytes: Int
-
-    init(
-        videoEnabled: Bool,
-        audioEnabled: Bool,
-        codec: ScreenVideoCodec?,
-        videoFps: Int,
-        maxFrameBytes: Int
-    ) {
-        self.videoEnabled = videoEnabled
-        self.audioEnabled = audioEnabled
-        self.codec = codec
-        self.videoFps = videoFps
-        self.maxFrameBytes = maxFrameBytes
-    }
-}
-
 /// Protocol 6 UDP 9880 media-lane client owning:
 /// - one raw POSIX UDP socket (`IP_TOS = 0x88`, `SO_RCVBUF` 4/2 MiB, `SO_NOSIGPIPE`)
 ///   bound to an ephemeral local port (`localPort`)
@@ -78,6 +54,7 @@ package final class ScreenMediaClient: Sendable {
     package let expectedViewerTag: String
     package let localPort: UInt16
     package let frameMailbox = PictureFrameMailbox()
+    package let telemetrySeqlock = ScreenTelemetrySeqlock()
     package let audioPlayer: ScreenAudioPlayer
 
     let pairingKey: Data
@@ -89,6 +66,13 @@ package final class ScreenMediaClient: Sendable {
     let running = AtomicBool(false)
     let wakeWriteFd = AtomicWord(-1)
     let threadDrained = DispatchGroup()
+    let descriptorCodecWord = AtomicWord(0)
+    let descriptorDisplayModeWord = AtomicWord(0)
+    let descriptorStrategyWord = AtomicWord(0)
+    let descriptorSoundStrategyWord = AtomicWord(0)
+    let descriptorRefreshHzWord = AtomicWord(0)
+    let descriptorSoftwareEncoderWord = AtomicWord(0)
+    let descriptorStreamHdrWord = AtomicWord(0)
 
     /// Lifecycle-only state guarded by `TrackedLock` (never touched by hot roles).
     private let lifecycle = TrackedLock(LifecycleState(), "screen.lifecycle")
@@ -160,6 +144,7 @@ package final class ScreenMediaClient: Sendable {
             audioEnabled: effectiveAudio,
             customVideoSink: customVideoSink
         )
+        publishDescriptorMetadata(from: stream)
         guard let (readFd, drained) = commitOpenStream(
             streamId: stream.id,
             videoEnabled: videoEnabled,
@@ -254,6 +239,7 @@ package final class ScreenMediaClient: Sendable {
             audioPlayer.stop()
         }
 
+        publishDescriptorMetadata(from: stream)
         let posted = lifecycle.withLock { state -> Bool in
             guard !state.closed, state.activeStreamId == stream.id else { return false }
             state.activeVideoEnabled = videoEnabled
@@ -263,6 +249,7 @@ package final class ScreenMediaClient: Sendable {
                 audioEnabled: effectiveAudio,
                 codec: codec,
                 videoFps: stream.video?.fps ?? 0,
+                streamHdr10: stream.video?.isHdr10 ?? false,
                 maxFrameBytes: Self.clampedMaxFrameBytes(stream.maxFrameBytes)
             ))
             signalWakeUnchecked()
@@ -290,6 +277,7 @@ package final class ScreenMediaClient: Sendable {
         threadDrained.wait()
         audioPlayer.stop()
         frameMailbox.clear()
+        telemetrySeqlock.reset()
         _ = mediaUpdateMailbox.take()
         lifecycle.withLock { _ in
             closeWakeWriteFdLocked()
@@ -326,6 +314,7 @@ package final class ScreenMediaClient: Sendable {
         threadDrained.wait()
         audioPlayer.stop()
         frameMailbox.clear()
+        telemetrySeqlock.reset()
         _ = mediaUpdateMailbox.take()
         lifecycle.withLock { state in
             state.activeStreamId = nil
@@ -407,6 +396,7 @@ extension ScreenMediaClient {
             destination: validated.destination,
             codec: validated.codec,
             videoFps: stream.video?.fps ?? 0,
+            streamHdr10: stream.video?.isHdr10 ?? false,
             maxFrameBytes: Self.clampedMaxFrameBytes(stream.maxFrameBytes),
             videoEnabled: videoEnabled,
             audioEnabled: audioEnabled,
@@ -476,20 +466,4 @@ extension ScreenMediaClient {
         let ok = ip.withCString { Darwin.inet_pton(AF_INET, $0, &addr.sin_addr) }
         return ok == 1 ? addr : nil
     }
-}
-
-/// Immutable initial configuration handed once to the `mediaReceive` thread.
-struct MediaLoopConfig: Sendable {
-    let streamId: UInt32
-    let aead: MediaAead
-    let upKey: SymmetricKey
-    let downKey: SymmetricKey
-    let destination: sockaddr_in
-    let codec: ScreenVideoCodec?
-    let videoFps: Int
-    let maxFrameBytes: Int
-    let videoEnabled: Bool
-    let audioEnabled: Bool
-    let reportEveryFrames: Int
-    let customVideoSink: VideoFrameSink?
 }

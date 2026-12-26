@@ -129,6 +129,253 @@ struct ServerHostFeature: Decodable, Equatable {
     }
 }
 
+/// One display or sound strategy advertised in `capabilities.host.{screen,sound}.strategies[]`.
+package struct HostStrategyOption: Decodable, Equatable, Sendable, Identifiable {
+    package var id: String
+    package var supported: Bool
+    package var available: Bool
+    package var reason: String?
+
+    package init(id: String = "", supported: Bool = false, available: Bool = false, reason: String? = nil) {
+        self.id = id
+        self.supported = supported
+        self.available = available
+        self.reason = reason
+    }
+
+    private enum CodingKeys: String, CodingKey { case id, supported, available, reason }
+
+    package init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decodeIfPresent(String.self, forKey: .id) ?? ""
+        supported = try container.decodeIfPresent(Bool.self, forKey: .supported) ?? false
+        available = try container.decodeIfPresent(Bool.self, forKey: .available) ?? false
+        reason = try nonEmpty(container.decodeIfPresent(String.self, forKey: .reason))
+    }
+}
+
+/// Host virtual display driver summary in `capabilities.host.screen.virtualDisplayDriver`.
+package struct HostVirtualDisplayDriver: Decodable, Equatable, Sendable {
+    package var id: String
+    package var installed: Bool
+    package var version: String?
+    package var bundledVersion: String?
+    package var versionState: String?
+    package var inDriverEncode: Bool
+    package var maxRefreshHz: Int
+
+    package init(
+        id: String = "none",
+        installed: Bool = false,
+        version: String? = nil,
+        bundledVersion: String? = nil,
+        versionState: String? = nil,
+        inDriverEncode: Bool = false,
+        maxRefreshHz: Int = 0
+    ) {
+        self.id = id
+        self.installed = installed
+        self.version = version
+        self.bundledVersion = bundledVersion
+        self.versionState = versionState
+        self.inDriverEncode = inDriverEncode
+        self.maxRefreshHz = maxRefreshHz
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, installed, version, bundledVersion, versionState, inDriverEncode, maxRefreshHz
+    }
+
+    package init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decodeIfPresent(String.self, forKey: .id) ?? "none"
+        installed = try container.decodeIfPresent(Bool.self, forKey: .installed) ?? false
+        version = try nonEmpty(container.decodeIfPresent(String.self, forKey: .version))
+        bundledVersion = try nonEmpty(container.decodeIfPresent(String.self, forKey: .bundledVersion))
+        versionState = try nonEmpty(container.decodeIfPresent(String.self, forKey: .versionState))
+        inDriverEncode = try container.decodeIfPresent(Bool.self, forKey: .inDriverEncode) ?? false
+        maxRefreshHz = try container.decodeIfPresent(Int.self, forKey: .maxRefreshHz) ?? 0
+    }
+}
+
+/// Privacy-safe display descriptor in `capabilities.host.screen.displays[]`.
+package struct HostDisplayDescriptor: Decodable, Equatable, Sendable, Identifiable {
+    package var id: String
+    package var label: String
+    package var width: Int
+    package var height: Int
+    package var refreshHz: Int
+    package var hdr10: Bool
+    package var primary: Bool
+    package var virtual: Bool
+
+    package init(
+        id: String = "",
+        label: String = "",
+        width: Int = 0,
+        height: Int = 0,
+        refreshHz: Int = 0,
+        hdr10: Bool = false,
+        primary: Bool = false,
+        virtual: Bool = false
+    ) {
+        self.id = id
+        self.label = label
+        self.width = width
+        self.height = height
+        self.refreshHz = refreshHz
+        self.hdr10 = hdr10
+        self.primary = primary
+        self.virtual = virtual
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, label, width, height, refreshHz, hdr10, primary, virtual
+    }
+
+    package init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decodeIfPresent(String.self, forKey: .id) ?? ""
+        label = try container.decodeIfPresent(String.self, forKey: .label) ?? ""
+        width = try container.decodeIfPresent(Int.self, forKey: .width) ?? 0
+        height = try container.decodeIfPresent(Int.self, forKey: .height) ?? 0
+        refreshHz = try container.decodeIfPresent(Int.self, forKey: .refreshHz) ?? 0
+        hdr10 = try container.decodeIfPresent(Bool.self, forKey: .hdr10) ?? false
+        primary = try container.decodeIfPresent(Bool.self, forKey: .primary) ?? false
+        virtual = try container.decodeIfPresent(Bool.self, forKey: .virtual) ?? false
+    }
+}
+
+/// Additive D-95 `capabilities.host.screen` block. Backward-compatible with
+/// earlier Protocol 6 Satellites that emit only `{ "supported", "available" }`.
+package struct ServerHostScreenCapabilities: Decodable, Equatable, Sendable {
+    package var supported = false
+    package var available = false
+    package var strategyConfigured: String?
+    package var strategyActive: String?
+    package var strategies: [HostStrategyOption] = []
+    package var virtualDisplayDriver: HostVirtualDisplayDriver?
+    package var hdrMode: String?
+    package var hdr10Supported = false
+    package var matchClientMode: Bool?
+    package var refreshMultiplier: String?
+    package var blankPhysicalSupported = false
+    package var blankPhysicalEnabled = false
+    package var encoderName: String?
+    package var softwareEncoder = false
+    package var displays: [HostDisplayDescriptor] = []
+
+    /// True when the host advertised any D-95 strategy or encoder metadata.
+    package var hasStrategyMetadata: Bool {
+        strategyActive != nil
+            || strategyConfigured != nil
+            || hdrMode != nil
+            || virtualDisplayDriver != nil
+            || encoderName != nil
+            || softwareEncoder
+    }
+
+    package init(
+        supported: Bool = false,
+        available: Bool = false,
+        strategyConfigured: String? = nil,
+        strategyActive: String? = nil,
+        strategies: [HostStrategyOption] = [],
+        virtualDisplayDriver: HostVirtualDisplayDriver? = nil,
+        hdrMode: String? = nil,
+        hdr10Supported: Bool = false,
+        matchClientMode: Bool? = nil,
+        refreshMultiplier: String? = nil,
+        blankPhysicalSupported: Bool = false,
+        blankPhysicalEnabled: Bool = false,
+        encoderName: String? = nil,
+        softwareEncoder: Bool = false,
+        displays: [HostDisplayDescriptor] = []
+    ) {
+        self.supported = supported
+        self.available = available
+        self.strategyConfigured = strategyConfigured
+        self.strategyActive = strategyActive
+        self.strategies = strategies
+        self.virtualDisplayDriver = virtualDisplayDriver
+        self.hdrMode = hdrMode
+        self.hdr10Supported = hdr10Supported
+        self.matchClientMode = matchClientMode
+        self.refreshMultiplier = refreshMultiplier
+        self.blankPhysicalSupported = blankPhysicalSupported
+        self.blankPhysicalEnabled = blankPhysicalEnabled
+        self.encoderName = encoderName
+        self.softwareEncoder = softwareEncoder
+        self.displays = displays
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case supported, available, strategyConfigured, strategyActive, strategies
+        case virtualDisplayDriver, hdrMode, hdr10Supported, matchClientMode, refreshMultiplier
+        case blankPhysicalSupported, blankPhysicalEnabled, encoderName, softwareEncoder, displays
+    }
+
+    package init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        supported = try container.decodeIfPresent(Bool.self, forKey: .supported) ?? false
+        available = try container.decodeIfPresent(Bool.self, forKey: .available) ?? false
+        strategyConfigured = try nonEmpty(container.decodeIfPresent(String.self, forKey: .strategyConfigured))
+        strategyActive = try nonEmpty(container.decodeIfPresent(String.self, forKey: .strategyActive))
+        strategies = (try? container.decodeIfPresent([HostStrategyOption].self, forKey: .strategies)) ?? []
+        virtualDisplayDriver = try? container.decodeIfPresent(HostVirtualDisplayDriver.self, forKey: .virtualDisplayDriver)
+        hdrMode = try nonEmpty(container.decodeIfPresent(String.self, forKey: .hdrMode))
+        hdr10Supported = try container.decodeIfPresent(Bool.self, forKey: .hdr10Supported) ?? false
+        matchClientMode = try container.decodeIfPresent(Bool.self, forKey: .matchClientMode)
+        refreshMultiplier = try nonEmpty(container.decodeIfPresent(String.self, forKey: .refreshMultiplier))
+        blankPhysicalSupported = try container.decodeIfPresent(Bool.self, forKey: .blankPhysicalSupported) ?? false
+        blankPhysicalEnabled = try container.decodeIfPresent(Bool.self, forKey: .blankPhysicalEnabled) ?? false
+        encoderName = try nonEmpty(container.decodeIfPresent(String.self, forKey: .encoderName))
+        softwareEncoder = try container.decodeIfPresent(Bool.self, forKey: .softwareEncoder) ?? false
+        displays = (try? container.decodeIfPresent([HostDisplayDescriptor].self, forKey: .displays)) ?? []
+    }
+}
+
+/// Additive D-95 `capabilities.host.sound` block. Backward-compatible with
+/// earlier Protocol 6 Satellites that emit only `{ "supported", "available" }`.
+package struct ServerHostSoundCapabilities: Decodable, Equatable, Sendable {
+    package var supported = false
+    package var available = false
+    package var strategyConfigured: String?
+    package var strategyActive: String?
+    package var strategies: [HostStrategyOption] = []
+    package var periodMs: Double?
+
+    package init(
+        supported: Bool = false,
+        available: Bool = false,
+        strategyConfigured: String? = nil,
+        strategyActive: String? = nil,
+        strategies: [HostStrategyOption] = [],
+        periodMs: Double? = nil
+    ) {
+        self.supported = supported
+        self.available = available
+        self.strategyConfigured = strategyConfigured
+        self.strategyActive = strategyActive
+        self.strategies = strategies
+        self.periodMs = periodMs
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case supported, available, strategyConfigured, strategyActive, strategies, periodMs
+    }
+
+    package init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        supported = try container.decodeIfPresent(Bool.self, forKey: .supported) ?? false
+        available = try container.decodeIfPresent(Bool.self, forKey: .available) ?? false
+        strategyConfigured = try nonEmpty(container.decodeIfPresent(String.self, forKey: .strategyConfigured))
+        strategyActive = try nonEmpty(container.decodeIfPresent(String.self, forKey: .strategyActive))
+        strategies = (try? container.decodeIfPresent([HostStrategyOption].self, forKey: .strategies)) ?? []
+        periodMs = try container.decodeIfPresent(Double.self, forKey: .periodMs)
+    }
+}
+
 /// The receiver's own inventory. `catalog.supported` is the presence signal:
 /// a server that emits the block sets it, so a default here means an older
 /// satellite.
@@ -137,10 +384,10 @@ struct ServerHostFeatures: Decodable, Equatable {
     var mouseControl = ServerHostFeature()
     var keyboardControl = ServerHostFeature()
     var rumble = ServerHostFeature()
-    var screen = ServerHostFeature()
+    var screen = ServerHostScreenCapabilities()
     /// True when `host.screen` was present in the JSON (absent on Satellites older than protocol 6).
     var screenPresent = false
-    var sound = ServerHostFeature()
+    var sound = ServerHostSoundCapabilities()
 
     init() {}
 
@@ -153,10 +400,11 @@ struct ServerHostFeatures: Decodable, Equatable {
         keyboardControl = try container.decodeIfPresent(ServerHostFeature.self, forKey: .keyboardControl)
             ?? ServerHostFeature()
         rumble = try container.decodeIfPresent(ServerHostFeature.self, forKey: .rumble) ?? ServerHostFeature()
-        let decodedScreen = try container.decodeIfPresent(ServerHostFeature.self, forKey: .screen)
-        screen = decodedScreen ?? ServerHostFeature()
+        let decodedScreen = try container.decodeIfPresent(ServerHostScreenCapabilities.self, forKey: .screen)
+        screen = decodedScreen ?? ServerHostScreenCapabilities()
         screenPresent = decodedScreen != nil
-        sound = try container.decodeIfPresent(ServerHostFeature.self, forKey: .sound) ?? ServerHostFeature()
+        sound = try container.decodeIfPresent(ServerHostSoundCapabilities.self, forKey: .sound)
+            ?? ServerHostSoundCapabilities()
     }
 }
 

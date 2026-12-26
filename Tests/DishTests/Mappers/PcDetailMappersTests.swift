@@ -393,7 +393,95 @@ final class PcDetailScreenMappersTests: XCTestCase {
         XCTAssertTrue(section.apps[1].closeConfirm?.message.contains("The picture stops on every device when it has closed.") == true)
         XCTAssertTrue(section.showOnOptions.contains { $0.title == "Living room TV" && $0.selected })
         XCTAssertTrue(section.soundOptions.contains { $0.title == "This phone" && $0.selected })
+        XCTAssertNil(section.hostPipelineRow, "legacy Protocol 6 host without strategy metadata omits Host pipeline")
         XCTAssertEqual(detail.disconnectNote, "The screen stays on Living room TV.")
         XCTAssertTrue(detail.forget.message.contains("Also stops the screen on Living room TV."))
+    }
+
+    func testHostPipelineRowFormatsVirtualHdrSoundAndSoftwareNote() throws {
+        let pc = PcFixture.pc()
+        let virtualFact = makeVirtualPipelineFact(for: pc)
+        let virtualSection = try XCTUnwrap(pcScreenSectionState(pc: pc, screen: virtualFact))
+        XCTAssertEqual(virtualSection.hostPipelineRow?.label, "Host pipeline")
+        XCTAssertEqual(virtualSection.hostPipelineRow?.value, "Virtual display · HDR10 · Virtual sound")
+        XCTAssertNil(virtualSection.hostPipelineRow?.note)
+
+        var swFact = virtualFact
+        swFact.state = makeSoftwareTelemetryState()
+        let swSection = try XCTUnwrap(pcScreenSectionState(pc: pc, screen: swFact))
+        XCTAssertEqual(swSection.hostPipelineRow?.value, "Physical monitor · SDR · Shared speakers")
+        XCTAssertEqual(swSection.hostPipelineRow?.note, "Using software encoding on the PC.")
+
+        let swOnlyFact = PcScreenFact(
+            id: pc.id,
+            pcName: pc.name,
+            linkState: .connected,
+            screenCapabilityPresent: true,
+            screenSupported: true,
+            soundSupported: true,
+            hostScreenCapabilities: ServerHostScreenCapabilities(supported: true, available: true, softwareEncoder: true),
+            screenGranted: true
+        )
+        let swOnlySection = try XCTUnwrap(pcScreenSectionState(pc: pc, screen: swOnlyFact))
+        XCTAssertEqual(swOnlySection.hostPipelineRow?.value, "Software encoding")
+        XCTAssertEqual(swOnlySection.hostPipelineRow?.note, "Using software encoding on the PC.")
+    }
+
+    func testHostPipelineRowResolvesLocalizedD95Copy() throws {
+        let pc = PcFixture.pc()
+        let virtualFact = makeVirtualPipelineFact(for: pc)
+        var swFact = virtualFact
+        swFact.state = makeSoftwareTelemetryState()
+
+        let deSection = try XCTUnwrap(pcScreenSectionState(pc: pc, screen: virtualFact, words: L10nFixture.language("de")))
+        XCTAssertEqual(deSection.hostPipelineRow?.label, "PC-Pipeline")
+        XCTAssertEqual(deSection.hostPipelineRow?.value, "Virtuelle Anzeige · HDR10 · Virtueller Ton")
+        let frSection = try XCTUnwrap(pcScreenSectionState(pc: pc, screen: swFact, words: L10nFixture.language("fr")))
+        XCTAssertEqual(frSection.hostPipelineRow?.label, "Chaîne du PC")
+        XCTAssertEqual(frSection.hostPipelineRow?.value, "Moniteur physique · SDR · Haut-parleurs partagés")
+        XCTAssertEqual(frSection.hostPipelineRow?.note, "Encodage logiciel utilisé sur le PC.")
+    }
+
+    private func makeVirtualPipelineFact(for pc: ConnectionFact) -> PcScreenFact {
+        PcScreenFact(
+            id: pc.id,
+            pcName: pc.name,
+            linkState: .connected,
+            showsPlayCard: true,
+            screenCapabilityPresent: true,
+            screenSupported: true,
+            soundSupported: true,
+            hostScreenCapabilities: ServerHostScreenCapabilities(
+                supported: true,
+                available: true,
+                strategyConfigured: "auto",
+                strategyActive: "virtual_driver_encode",
+                hdrMode: "auto",
+                hdr10Supported: true,
+                softwareEncoder: false
+            ),
+            hostSoundCapabilities: ServerHostSoundCapabilities(
+                supported: true,
+                available: true,
+                strategyConfigured: "auto",
+                strategyActive: "virtual_sink"
+            ),
+            screenGranted: true
+        )
+    }
+
+    private func makeSoftwareTelemetryState() -> ScreenStateResponse {
+        var state = ScreenStateResponse()
+        state.stream = ScreenStreamDto(
+            video: ScreenStreamVideoDto(codec: "h264", width: 1920, height: 1080, fps: 60, hdr: "sdr", displayMode: "physical_mirror"),
+            audio: ScreenStreamAudioDto(soundStrategy: "loopback_shared"),
+            telemetry: ScreenStreamTelemetryDto(
+                hdr: "sdr",
+                strategyActive: "physical_mirror",
+                soundStrategyActive: "loopback_shared",
+                softwareEncoder: true
+            )
+        )
+        return state
     }
 }

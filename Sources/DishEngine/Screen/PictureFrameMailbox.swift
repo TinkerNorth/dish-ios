@@ -10,6 +10,7 @@ import Foundation
 package final class PictureFrameMailbox: Sendable {
     private let slot = AtomicWord(0)
     private let publishedCount = AtomicWord(0)
+    private let hdr10Flag = AtomicBool(false)
 
     package init() {}
 
@@ -19,7 +20,8 @@ package final class PictureFrameMailbox: Sendable {
 
     /// Publishes the newest decoded `CVPixelBuffer`, releasing any superseded
     /// buffer that the display link had not yet consumed.
-    package func post(_ buffer: CVPixelBuffer) {
+    package func post(_ buffer: CVPixelBuffer, isHdr10: Bool = false) {
+        hdr10Flag.set(isHdr10)
         let bits = Int64(Int(bitPattern: Unmanaged.passRetained(buffer).toOpaque()))
         let replaced = slot.exchange(bits)
         releaseBuffer(replaced)
@@ -34,8 +36,23 @@ package final class PictureFrameMailbox: Sendable {
         return Unmanaged<CVPixelBuffer>.fromOpaque(raw).takeRetainedValue()
     }
 
+    /// Takes ownership of the newest `CVPixelBuffer` together with its HDR10 flag.
+    package func takeLatestFrame() -> (buffer: CVPixelBuffer, isHdr10: Bool)? {
+        let bits = slot.exchange(0)
+        guard let raw = UnsafeRawPointer(bitPattern: Int(bits)) else { return nil }
+        let buffer = Unmanaged<CVPixelBuffer>.fromOpaque(raw).takeRetainedValue()
+        let tenBit = CVPixelBufferGetPixelFormatType(buffer) == kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange
+        return (buffer, tenBit || hdr10Flag.get())
+    }
+
+    /// True when the most recently published frame carried HDR10 (`0x04` / 10-bit PQ).
+    package var isLatestHdr10: Bool {
+        hdr10Flag.get()
+    }
+
     /// Drops any pending frame immediately (called on stream teardown).
     package func clear() {
+        hdr10Flag.set(false)
         releaseBuffer(slot.exchange(0))
     }
 
@@ -60,6 +77,7 @@ package struct ScreenStreamStats: Equatable, Sendable {
     package var stalled: Bool
     package var videoBlocked: Bool
     package var hasPicture: Bool
+    package var hdr10: Bool
 
     package init(
         width: Int = 0,
@@ -68,7 +86,8 @@ package struct ScreenStreamStats: Equatable, Sendable {
         latencyMs: Int? = nil,
         stalled: Bool = false,
         videoBlocked: Bool = false,
-        hasPicture: Bool = false
+        hasPicture: Bool = false,
+        hdr10: Bool = false
     ) {
         self.width = width
         self.height = height
@@ -77,6 +96,7 @@ package struct ScreenStreamStats: Equatable, Sendable {
         self.stalled = stalled
         self.videoBlocked = videoBlocked
         self.hasPicture = hasPicture
+        self.hdr10 = hdr10
     }
 }
 

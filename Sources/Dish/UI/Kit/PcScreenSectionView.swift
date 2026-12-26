@@ -22,6 +22,9 @@ struct PcScreenSectionView: View {
             if state.soundUnsupportedTitle != nil || !state.soundOptions.isEmpty {
                 soundGroup
             }
+            if let pipeline = state.hostPipelineRow {
+                hostPipelineRow(pipeline)
+            }
             if let picture = state.pictureRow {
                 pictureStatsRow(picture)
             }
@@ -137,6 +140,28 @@ struct PcScreenSectionView: View {
                 }
             }
         }
+    }
+
+    private func hostPipelineRow(_ pipeline: PcScreenHostPipelineRowState) -> some View {
+        VStack(alignment: .leading, spacing: DishSpace.s2) {
+            HStack(alignment: .firstTextBaseline, spacing: DishSpace.s3) {
+                Text(pipeline.label)
+                    .font(DishFont.body)
+                    .foregroundStyle(DishTheme.onSurface)
+                Spacer()
+                Text(pipeline.value)
+                    .font(DishFont.subheadline)
+                    .foregroundStyle(DishTheme.muted)
+                    .multilineTextAlignment(.trailing)
+            }
+            if let note = pipeline.note {
+                Text(note)
+                    .font(DishFont.detail)
+                    .foregroundStyle(DishTheme.muted)
+            }
+        }
+        .padding(.vertical, DishSpace.s1)
+        .accessibilityElement(children: .combine)
     }
 
     private func pictureStatsRow(_ picture: PcScreenPictureRowState) -> some View {

@@ -8,15 +8,29 @@ package struct AssembledFrame: Equatable, Sendable {
     package let frame: UInt32
     package let refFrame: UInt32
     package let isKeyframe: Bool
+    package let isHdr10: Bool
+    package let capture10us: UInt16
+    package let encode10us: UInt16
     package let sendTimeUs: UInt32
     package let captureAgeUs: UInt32
     package let completedAtUs: UInt64
     package let bytes: Data
 
+    package var captureUs: UInt32 {
+        UInt32(capture10us) * 10
+    }
+
+    package var encodeUs: UInt32 {
+        UInt32(encode10us) * 10
+    }
+
     package init(
         frame: UInt32,
         refFrame: UInt32,
         isKeyframe: Bool,
+        isHdr10: Bool = false,
+        capture10us: UInt16 = 0,
+        encode10us: UInt16 = 0,
         sendTimeUs: UInt32,
         captureAgeUs: UInt32,
         completedAtUs: UInt64,
@@ -25,6 +39,9 @@ package struct AssembledFrame: Equatable, Sendable {
         self.frame = frame
         self.refFrame = refFrame
         self.isKeyframe = isKeyframe
+        self.isHdr10 = isHdr10
+        self.capture10us = capture10us
+        self.encode10us = encode10us
         self.sendTimeUs = sendTimeUs
         self.captureAgeUs = captureAgeUs
         self.completedAtUs = completedAtUs
@@ -175,10 +192,15 @@ package struct FrameStore: Sendable {
         guard packet.frame > droppedBelow, !submittedFrames.contains(packet.frame) else {
             return []
         }
-        if frames[packet.frame] == nil, !prepareSlotForNewFrame(packet.frame) {
-            return []
+        // Detach the entry from the dictionary before mutating so `dataShards`
+        // keeps refcount == 1 and avoids per-shard Copy-on-Write clones.
+        var entry: FrameEntry
+        if let existing = frames.removeValue(forKey: packet.frame) {
+            entry = existing
+        } else {
+            guard prepareSlotForNewFrame(packet.frame) else { return [] }
+            entry = FrameEntry(packet: packet, plan: plan, arrivalUs: arrivalUs)
         }
-        var entry = frames[packet.frame] ?? FrameEntry(packet: packet, plan: plan, arrivalUs: arrivalUs)
         let wasComplete = entry.complete
         bufferedBytes += entry.addShard(packet, arrivalUs: arrivalUs)
         if !wasComplete, entry.complete {
@@ -353,6 +375,9 @@ private extension FrameStore {
                     frame: entry.frame,
                     refFrame: entry.refFrame,
                     isKeyframe: entry.isKeyframe,
+                    isHdr10: entry.isHdr10,
+                    capture10us: entry.capture10us,
+                    encode10us: entry.encode10us,
                     sendTimeUs: entry.sendTimeUs,
                     captureAgeUs: entry.captureAgeUs,
                     completedAtUs: entry.completedAtUs,
