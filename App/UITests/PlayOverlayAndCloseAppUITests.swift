@@ -13,6 +13,10 @@ import XCTest
 final class PlayOverlayAndCloseAppUITests: XCTestCase {
 
     private static let emptyList = ShellUI.plistData("[]")
+    /// Generous overlay timeout for tests that exercise multi-step overlay
+    /// interactions rather than auto-dismiss timing, so slow CI AX snapshots
+    /// never race with a 4 s timer.
+    private static let interactiveOverlayTimeout = "15.0"
 
     private var satellite: LoopbackSatellite?
 
@@ -21,16 +25,69 @@ final class PlayOverlayAndCloseAppUITests: XCTestCase {
         satellite = nil
     }
 
-    func testZeroChromeAtRestOverlayAutoDismissTelemetryControlsAndLeaveStream() throws {
+    func testZeroChromeAtRestAndFourSecondOverlayAutoDismiss() throws {
         let sat = LoopbackSatellite(prePairedKeyHex: String(repeating: "ab", count: 32))
         try sat.start()
         satellite = sat
 
         let app = launchPairedHome(sat: sat, overlayHideSeconds: "4.0")
         openAppTile("Steam Big Picture", in: app)
-        verifyZeroChromeAtRestAndAutoDismiss(in: app)
-        verifyTelemetryHudSoundAndControls(in: app)
-        verifyLeaveStreamKeepsAppAlive(in: app, sat: sat)
+
+        XCTAssertFalse(app.buttons["play.overlay.resume"].exists, "Zero chrome at rest: overlay must start hidden")
+        XCTAssertFalse(app.otherElements["play.telemetryHud"].exists, "Telemetry HUD must be off by default")
+        XCTAssertFalse(app.buttons["play.summonHandle"].exists, "Summon handle stays hidden when no touch controls are active")
+
+        summonOverlay(in: app)
+        for identifier in [
+            "play.overlay.resume",
+            "play.overlay.leaveStream",
+            "play.overlay.closeApp",
+            "play.overlay.telemetry",
+            "play.overlay.sound",
+            "play.overlay.controls"
+        ] {
+            XCTAssertTrue(app.buttons[identifier].firstMatch.exists, "Missing D-96 overlay button \(identifier)")
+        }
+        XCTAssertTrue(
+            app.buttons["play.overlay.resume"].waitForNonExistence(timeout: 10),
+            "Command overlay must auto-dismiss after 4 seconds of inactivity"
+        )
+    }
+
+    func testTelemetryHudSoundControlsAndLeaveStream() throws {
+        let sat = LoopbackSatellite(prePairedKeyHex: String(repeating: "ab", count: 32))
+        try sat.start()
+        satellite = sat
+
+        let app = launchPairedHome(sat: sat, overlayHideSeconds: Self.interactiveOverlayTimeout)
+        openAppTile("Steam Big Picture", in: app)
+
+        summonOverlay(in: app)
+        app.buttons["play.overlay.telemetry"].firstMatch.tap()
+        app.buttons["play.overlay.sound"].firstMatch.tap()
+        app.buttons["play.overlay.resume"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["play.overlay.resume"].waitForNonExistence(timeout: ShellUI.patience))
+
+        let hud = app.descendants(matching: .any)["play.telemetryHud"].firstMatch
+        XCTAssertTrue(hud.waitForExistence(timeout: ShellUI.patience), "Telemetry HUD must stay visible at rest once toggled on")
+        XCTAssertTrue(hud.label.contains("320"), "Telemetry HUD should display decoded stream resolution, got '\(hud.label)'")
+
+        summonOverlay(in: app)
+        app.buttons["play.overlay.controls"].firstMatch.tap()
+        let gamepadOption = app.buttons["Gamepad"].firstMatch
+        XCTAssertTrue(gamepadOption.waitForExistence(timeout: ShellUI.patience))
+        gamepadOption.tap()
+
+        let summonHandle = app.buttons["play.summonHandle"].firstMatch
+        XCTAssertTrue(summonHandle.waitForExistence(timeout: ShellUI.patience))
+        summonHandle.tap()
+        XCTAssertTrue(app.buttons["play.overlay.leaveStream"].waitForExistence(timeout: ShellUI.patience))
+
+        app.buttons["play.overlay.leaveStream"].firstMatch.tap()
+        XCTAssertTrue(app.otherElements["play.pictureSurface"].waitForNonExistence(timeout: ShellUI.patience))
+        XCTAssertTrue(sat.screenDeletes.isEmpty, "Leave stream must never DELETE the running app")
+        XCTAssertTrue(sat.isAppRunning, "Leave stream must keep Steam Big Picture running on the PC")
+        XCTAssertEqual(sat.screenPosts.last?["video"] as? String, "none")
     }
 
     func testCloseAppAndForceCloseEscalation() throws {
@@ -39,7 +96,11 @@ final class PlayOverlayAndCloseAppUITests: XCTestCase {
         try sat.start()
         satellite = sat
 
-        let app = launchPairedHome(sat: sat, closeWatchSeconds: "1.5")
+        let app = launchPairedHome(
+            sat: sat,
+            closeWatchSeconds: "1.5",
+            overlayHideSeconds: Self.interactiveOverlayTimeout
+        )
         openAppTile("Steam Big Picture", in: app)
 
         summonOverlay(in: app)
@@ -70,13 +131,14 @@ final class PlayOverlayAndCloseAppUITests: XCTestCase {
         try sat.start()
         satellite = sat
 
-        let app = launchPairedHome(sat: sat)
+        let app = launchPairedHome(sat: sat, overlayHideSeconds: Self.interactiveOverlayTimeout)
         openAppTile("Desktop", in: app)
         summonOverlay(in: app)
-        XCTAssertTrue(app.buttons["play.overlay.leaveStream"].waitForExistence(timeout: ShellUI.patience))
+        let leave = app.buttons["play.overlay.leaveStream"].firstMatch
+        XCTAssertTrue(leave.exists, "Desktop overlay must expose Leave stream")
         XCTAssertFalse(app.buttons["play.overlay.closeApp"].exists, "Desktop stream must never expose Close app")
 
-        app.buttons["play.overlay.leaveStream"].firstMatch.tap()
+        leave.tap()
         XCTAssertTrue(app.otherElements["play.pictureSurface"].waitForNonExistence(timeout: ShellUI.patience))
     }
 
@@ -124,59 +186,6 @@ final class PlayOverlayAndCloseAppUITests: XCTestCase {
         let surface = app.otherElements["play.pictureSurface"].firstMatch
         surface.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         XCTAssertTrue(app.buttons["play.overlay.resume"].waitForExistence(timeout: ShellUI.patience))
-    }
-
-    private func verifyZeroChromeAtRestAndAutoDismiss(in app: XCUIApplication) {
-        XCTAssertFalse(app.buttons["play.overlay.resume"].exists, "Zero chrome at rest: overlay must start hidden")
-        XCTAssertFalse(app.otherElements["play.telemetryHud"].exists, "Telemetry HUD must be off by default")
-        XCTAssertFalse(app.buttons["play.summonHandle"].exists, "Summon handle stays hidden when no touch controls are active")
-
-        summonOverlay(in: app)
-        for identifier in [
-            "play.overlay.resume",
-            "play.overlay.leaveStream",
-            "play.overlay.closeApp",
-            "play.overlay.telemetry",
-            "play.overlay.sound",
-            "play.overlay.controls"
-        ] {
-            XCTAssertTrue(app.buttons[identifier].firstMatch.exists, "Missing D-96 overlay button \(identifier)")
-        }
-        XCTAssertTrue(
-            app.buttons["play.overlay.resume"].waitForNonExistence(timeout: 10),
-            "Command overlay must auto-dismiss after 4 seconds of inactivity"
-        )
-    }
-
-    private func verifyTelemetryHudSoundAndControls(in app: XCUIApplication) {
-        summonOverlay(in: app)
-        app.buttons["play.overlay.telemetry"].firstMatch.tap()
-        app.buttons["play.overlay.sound"].firstMatch.tap()
-        app.buttons["play.overlay.resume"].firstMatch.tap()
-        XCTAssertTrue(app.buttons["play.overlay.resume"].waitForNonExistence(timeout: ShellUI.patience))
-
-        let hud = app.descendants(matching: .any)["play.telemetryHud"].firstMatch
-        XCTAssertTrue(hud.waitForExistence(timeout: ShellUI.patience), "Telemetry HUD must stay visible at rest once toggled on")
-        XCTAssertTrue(hud.label.contains("320"), "Telemetry HUD should display decoded stream resolution, got '\(hud.label)'")
-
-        summonOverlay(in: app)
-        app.buttons["play.overlay.controls"].firstMatch.tap()
-        let gamepadOption = app.buttons["Gamepad"].firstMatch
-        XCTAssertTrue(gamepadOption.waitForExistence(timeout: ShellUI.patience))
-        gamepadOption.tap()
-
-        let summonHandle = app.buttons["play.summonHandle"].firstMatch
-        XCTAssertTrue(summonHandle.waitForExistence(timeout: ShellUI.patience))
-        summonHandle.tap()
-        XCTAssertTrue(app.buttons["play.overlay.leaveStream"].waitForExistence(timeout: ShellUI.patience))
-    }
-
-    private func verifyLeaveStreamKeepsAppAlive(in app: XCUIApplication, sat: LoopbackSatellite) {
-        app.buttons["play.overlay.leaveStream"].firstMatch.tap()
-        XCTAssertTrue(app.otherElements["play.pictureSurface"].waitForNonExistence(timeout: ShellUI.patience))
-        XCTAssertTrue(sat.screenDeletes.isEmpty, "Leave stream must never DELETE the running app")
-        XCTAssertTrue(sat.isAppRunning, "Leave stream must keep Steam Big Picture running on the PC")
-        XCTAssertEqual(sat.screenPosts.last?["video"] as? String, "none")
     }
 
     private func tapDialogDestructiveButton(_ title: String, excludingIdentifier: String, in app: XCUIApplication) {
