@@ -63,8 +63,9 @@ signing tools are in the summary table above.
 | Component | Version | SPDX | Used for |
 |---|---|---|---|
 | [actions/checkout](https://github.com/actions/checkout) | v7.0.1 | `MIT` | every workflow |
-| [actions/upload-artifact](https://github.com/actions/upload-artifact) | v7.0.2 | `MIT` | the simulator `.app`, the release payload, the gitleaks report |
-| [actions/download-artifact](https://github.com/actions/download-artifact) | v8.0.2 | `MIT` | `release.yml` |
+| [actions/cache](https://github.com/actions/cache) | v6.1.0 | `MIT` | `ios-ci.yml`, `e2e.yml` |
+| [actions/upload-artifact](https://github.com/actions/upload-artifact) | v7.0.2 | `MIT` | the simulator `.app`, test products, the release payload, the gitleaks report |
+| [actions/download-artifact](https://github.com/actions/download-artifact) | v8.0.2 | `MIT` | `ios-ci.yml`, `release.yml` |
 | [actions/setup-python](https://github.com/actions/setup-python) | v7.1.0 | `MIT` | the allowlist gate |
 | [actions/dependency-review-action](https://github.com/actions/dependency-review-action) | v5.0.1 | `MIT` | `security.yml` |
 | [github/codeql-action](https://github.com/github/codeql-action) | v4.39.7 | `MIT` | `codeql.yml`, and the Grype SARIF upload |

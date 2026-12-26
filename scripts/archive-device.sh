@@ -32,6 +32,7 @@ xcodebuild archive \
     -destination "generic/platform=iOS" \
     -archivePath "$archive" \
     ${quiet[@]+"${quiet[@]}"} \
+    COMPILER_INDEX_STORE_ENABLE=NO \
     "$@"
 
 app="$archive/Products/Applications/Dish.app"

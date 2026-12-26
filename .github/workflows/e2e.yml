@@ -14,10 +14,10 @@ name: e2e (real satellite)
 # slot; game adoption and the live return paths still need entitled hardware.
 #
 # The satellite is a tag, not a branch, so a green run here means the same
-# thing next month: the tag dish-mac's lane pins.
-#
-# No build cache, as on the merge gate: a restored DerivedData carries the
-# previous commit's objects.
+# thing next month: the tag dish-mac's lane pins. Because the tag is immutable,
+# the built satellite.app bundle is cached by tag + runner OS/arch + Homebrew
+# library versions; dish-ios itself is always built cold (DishEngineTests
+# only, concurrently with simulator boot inside scripts/e2e_local.sh).
 
 on:
   push:
@@ -27,7 +27,7 @@ on:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -36,7 +36,7 @@ jobs:
   e2e:
     name: Pair, stream and tear down against the real satellite
     runs-on: macos-26
-    timeout-minutes: 60
+    timeout-minutes: 45
     env:
       # The satellite release this client is verified against. Bump it in
       # its own commit, with the CHANGELOG line that says what changed.
@@ -59,30 +59,42 @@ jobs:
       - name: Select Xcode
         run: scripts/select-xcode.sh
 
-      - name: Create and boot the simulator the driver runs on
-        run: |
-          set -euo pipefail
-          udid="$(scripts/ci-simulator.sh create "e2e iPhone" "iPhone 17 Pro")"
-          echo "DISH_SIM_DESTINATION=platform=iOS Simulator,id=$udid" >> "$GITHUB_ENV"
-
       # The satellite's own macOS lane's list. The runner image ships some of
       # these already, and `brew install` of a present formula warns, so only
-      # the missing ones are installed.
+      # the missing ones are installed. Disable Homebrew auto-update and
+      # cleanup so installing a missing bottle takes seconds instead of a
+      # full index refresh.
       - name: Install the satellite's build dependencies
+        id: deps
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
         run: |
+          set -euo pipefail
           for formula in cmake pkg-config libsodium opus; do
             brew list --versions "$formula" > /dev/null 2>&1 || brew install "$formula"
           done
           cmake --version
-          pkg-config --modversion libsodium
-          pkg-config --modversion opus
+          libsodium_ver="$(pkg-config --modversion libsodium)"
+          opus_ver="$(pkg-config --modversion opus)"
+          echo "libsodium=${libsodium_ver}"
+          echo "opus=${opus_ver}"
+          echo "libsodium=${libsodium_ver}" >> "$GITHUB_OUTPUT"
+          echo "opus=${opus_ver}" >> "$GITHUB_OUTPUT"
 
-      # The script builds the satellite (Release; its own CMake convention
-      # drops the bundle at the repo root), starts it headless with an
-      # isolated HOME, waits for both surfaces, runs the env-gated driver on
-      # the simulator and tears everything down; a failure prints the
-      # satellite's log tail.
+      - name: Cache built satellite bundle
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: satellite/satellite.app
+          key: satellite-app-${{ runner.os }}-${{ runner.arch }}-${{ env.SATELLITE_TAG }}-sodium-${{ steps.deps.outputs.libsodium }}-opus-${{ steps.deps.outputs.opus }}
+
+      # The script boots a fresh iPhone simulator in the background while
+      # compiling satellite (on cache miss) and DishEngineTests, starts the
+      # satellite headless with an isolated HOME, waits for both surfaces,
+      # runs the env-gated driver on the simulator and tears everything down;
+      # a failure prints the satellite's log tail.
       - name: Build the satellite and drive the session
         env:
           SATELLITE_REPO: ${{ github.workspace }}/satellite
+          DISH_E2E_CREATE_SIM: "1"
         run: bash scripts/e2e_local.sh

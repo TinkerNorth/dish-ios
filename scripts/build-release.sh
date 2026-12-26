@@ -20,4 +20,5 @@ xcodebuild build \
     -destination "generic/platform=iOS Simulator" \
     -derivedDataPath build \
     ${quiet[@]+"${quiet[@]}"} \
+    COMPILER_INDEX_STORE_ENABLE=NO \
     CODE_SIGNING_ALLOWED=NO

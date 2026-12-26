@@ -45,6 +45,10 @@
 #    BUILD_TYPE            cmake build type (default: Release)
 #    DISH_SIM_DESTINATION  the xcodebuild destination; default
 #                          "platform=iOS Simulator,name=iPhone 17 Pro"
+#    DISH_E2E_CREATE_SIM   when "1" and DISH_SIM_DESTINATION is unset, create
+#                          and boot a fresh simulator via ci-simulator.sh in
+#                          parallel with compiling DishEngineTests and delete
+#                          it on exit (used by e2e.yml).
 #
 #  Requires: Xcode with an iOS simulator, cmake and the satellite's deps
 #  (Homebrew libsodium, opus, pkg-config) to build it, and a logged-in GUI
@@ -59,6 +63,7 @@ DISH_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 SATELLITE_REPO="${SATELLITE_REPO:-$(cd "${DISH_ROOT}/.." && pwd)/satellite}"
 SATELLITE_BUILD_DIR="${SATELLITE_BUILD_DIR:-build-e2e}"
 BUILD_TYPE="${BUILD_TYPE:-Release}"
+CREATE_SIM="${DISH_E2E_CREATE_SIM:-0}"
 # The newest available "iPhone 17 Pro" by id. A bare name means OS=latest,
 # which fails on a Mac whose newest runtime has no such device, and a runner
 # whose device set is not created yet lists none at all.
@@ -81,7 +86,6 @@ print(max(found)[1] if found else "")
         echo "platform=iOS Simulator,name=iPhone 17 Pro"
     fi
 }
-DESTINATION="${DISH_SIM_DESTINATION:-$(default_destination)}"
 
 REST_PORT=9443   # compile-time constant in the satellite (DEFAULT_CLIENT_PORT)
 ADMIN_PORT=9877  # loopback admin surface (DEFAULT_WEB_PORT)
@@ -100,6 +104,46 @@ done
 # the satellite's bind fail (or a stray listener eat the datagrams).
 if lsof -nP -iUDP:"${UDP_PORT}" >/dev/null 2>&1; then
     fail "UDP port ${UDP_PORT} is already bound; is a real satellite running? Stop it first."
+fi
+
+E2E_WORK="$(mktemp -d "${TMPDIR:-/tmp}/dish-ios-e2e-work.XXXXXX")"
+E2E_HOME="$(mktemp -d /tmp/dish-ios-e2e-home.XXXXXX)"
+SAT_LOG="${E2E_HOME}/satellite.log"
+SAT_PID=""
+SIM_PID=""
+SIM_UDID=""
+SIM_OUT="${E2E_WORK}/sim.udid"
+SIM_ERR="${E2E_WORK}/sim.log"
+
+cleanup() {
+    if [ -n "${SAT_PID}" ] && kill -0 "${SAT_PID}" >/dev/null 2>&1; then
+        log "stopping satellite (pid ${SAT_PID})"
+        kill -TERM "${SAT_PID}" >/dev/null 2>&1 || true
+        for _ in $(seq 1 20); do
+            kill -0 "${SAT_PID}" >/dev/null 2>&1 || break
+            sleep 0.25
+        done
+        kill -KILL "${SAT_PID}" >/dev/null 2>&1 || true
+    fi
+    if [ -n "${SIM_PID}" ]; then
+        wait "${SIM_PID}" >/dev/null 2>&1 || true
+    fi
+    if [ -z "${SIM_UDID}" ] && [ -s "${SIM_OUT}" ]; then
+        SIM_UDID="$(cat "${SIM_OUT}")"
+    fi
+    if [ -n "${SIM_UDID}" ]; then
+        xcrun simctl delete "${SIM_UDID}" >/dev/null 2>&1 || true
+    fi
+    rm -rf "${E2E_HOME}" "${E2E_WORK}"
+}
+trap cleanup EXIT
+
+# When CI requests a managed simulator, create and boot it in the background
+# now so Data Migration overlaps with compiling satellite and DishEngineTests.
+if [ -z "${DISH_SIM_DESTINATION:-}" ] && [ "${CREATE_SIM}" = "1" ]; then
+    log "creating and booting simulator in background while building"
+    ("${DISH_ROOT}/scripts/ci-simulator.sh" create "e2e iPhone" "iPhone 17 Pro" >"${SIM_OUT}" 2>"${SIM_ERR}") &
+    SIM_PID=$!
 fi
 
 # ------------------------------------------------------------------- build
@@ -122,25 +166,47 @@ else
 fi
 [ -x "${SATELLITE_BIN}" ] || fail "satellite binary not found/executable at ${SATELLITE_BIN}"
 
-# ------------------------------------------------------------------ launch
-E2E_HOME="$(mktemp -d /tmp/dish-ios-e2e-home.XXXXXX)"
-SAT_LOG="${E2E_HOME}/satellite.log"
-SAT_PID=""
+# Build only DishEngineTests (and its direct package dependencies: DishCore,
+# DishKernel, DishEngine) so the e2e lane does not compile the SwiftUI app or
+# unrelated test targets.
+log "building DishEngineTests for the iOS simulator"
+E2E_WORKSPACE="$("${DISH_ROOT}/scripts/engine-workspace.sh" "${E2E_WORK}")"
+E2E_DD="${E2E_WORK}/dd"
+quiet=()
+[ -n "${GITHUB_ACTIONS:-}" ] || quiet=(-quiet)
+(
+    cd "${DISH_ROOT}"
+    xcodebuild build-for-testing \
+        -workspace "${E2E_WORKSPACE}" \
+        -scheme DishEngineTests \
+        -destination "generic/platform=iOS Simulator" \
+        -derivedDataPath "${E2E_DD}" \
+        ${quiet[@]+"${quiet[@]}"} \
+        ARCHS=arm64 \
+        ONLY_ACTIVE_ARCH=YES \
+        SWIFT_COMPILATION_MODE=wholemodule \
+        SWIFT_OPTIMIZATION_LEVEL=-Onone \
+        COMPILER_INDEX_STORE_ENABLE=NO \
+        CODE_SIGNING_ALLOWED=NO
+)
+XCTESTRUN="$(find "${E2E_DD}/Build/Products" -maxdepth 1 -name '*.xctestrun' | head -n 1)"
+[ -n "${XCTESTRUN}" ] || fail "no .xctestrun produced in ${E2E_DD}/Build/Products"
 
-cleanup() {
-    if [ -n "${SAT_PID}" ] && kill -0 "${SAT_PID}" >/dev/null 2>&1; then
-        log "stopping satellite (pid ${SAT_PID})"
-        kill -TERM "${SAT_PID}" >/dev/null 2>&1 || true
-        for _ in $(seq 1 20); do
-            kill -0 "${SAT_PID}" >/dev/null 2>&1 || break
-            sleep 0.25
-        done
-        kill -KILL "${SAT_PID}" >/dev/null 2>&1 || true
+if [ -n "${SIM_PID}" ]; then
+    sim_status=0
+    wait "${SIM_PID}" || sim_status=$?
+    SIM_PID=""
+    if [ -s "${SIM_ERR}" ]; then
+        cat "${SIM_ERR}" >&2
     fi
-    rm -rf "${E2E_HOME}"
-}
-trap cleanup EXIT
+    [ "${sim_status}" -eq 0 ] || fail "simulator boot failed (exit ${sim_status})"
+    SIM_UDID="$(cat "${SIM_OUT}")"
+    DESTINATION="platform=iOS Simulator,id=${SIM_UDID}"
+else
+    DESTINATION="${DISH_SIM_DESTINATION:-$(default_destination)}"
+fi
 
+# ------------------------------------------------------------------ launch
 # Hermetic: a test lane never phones GitHub for updates. The isolated HOME
 # seeds the satellite's config with the update check off (dish-mac's lane
 # found that the update check, left on, crashed satellite 2.1.3 mid-run), and
@@ -180,16 +246,27 @@ log "driving the session from the dish-ios engine on ${DESTINATION}"
 status=0
 (
     cd "${DISH_ROOT}"
-    TEST_RUNNER_DISH_E2E_LIVE=1 \
-    TEST_RUNNER_DISH_E2E_HOST=127.0.0.1 \
-    TEST_RUNNER_DISH_E2E_REST_PORT="${REST_PORT}" \
-    TEST_RUNNER_DISH_E2E_UDP_PORT="${UDP_PORT}" \
-    TEST_RUNNER_DISH_E2E_ADMIN_PORT="${ADMIN_PORT}" \
-        xcodebuild test \
-            -project Dish.xcodeproj \
-            -scheme DishApp \
-            -destination "${DESTINATION}" \
-            -only-testing:DishEngineTests/IntegrationLiveSatelliteE2ETests
+    if [ -n "${SIM_UDID}" ]; then
+        TEST_RUNNER_DISH_E2E_LIVE=1 \
+        TEST_RUNNER_DISH_E2E_HOST=127.0.0.1 \
+        TEST_RUNNER_DISH_E2E_REST_PORT="${REST_PORT}" \
+        TEST_RUNNER_DISH_E2E_UDP_PORT="${UDP_PORT}" \
+        TEST_RUNNER_DISH_E2E_ADMIN_PORT="${ADMIN_PORT}" \
+            scripts/ci-simulator.sh run "${SIM_UDID}" "e2e iPhone" "iPhone 17 Pro" \
+                xcodebuild test-without-building \
+                -xctestrun "${XCTESTRUN}" \
+                -only-testing:DishEngineTests/IntegrationLiveSatelliteE2ETests
+    else
+        TEST_RUNNER_DISH_E2E_LIVE=1 \
+        TEST_RUNNER_DISH_E2E_HOST=127.0.0.1 \
+        TEST_RUNNER_DISH_E2E_REST_PORT="${REST_PORT}" \
+        TEST_RUNNER_DISH_E2E_UDP_PORT="${UDP_PORT}" \
+        TEST_RUNNER_DISH_E2E_ADMIN_PORT="${ADMIN_PORT}" \
+            xcodebuild test-without-building \
+                -xctestrun "${XCTESTRUN}" \
+                -destination "${DESTINATION}" \
+                -only-testing:DishEngineTests/IntegrationLiveSatelliteE2ETests
+    fi
 ) || status=$?
 
 # ------------------------------------------------------------------ report

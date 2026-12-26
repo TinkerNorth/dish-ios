@@ -7,10 +7,13 @@ name: iOS CI
 # calls the same scripts in the same order; the header of ci-local.sh lists
 # the few things only CI runs.
 #
-# No build cache. The package has no dependencies, so there is nothing to
-# resolve or download, and a restored DerivedData carries the previous
-# commit's objects and compiled resource bundles, which is how a stale
-# catalog shadows the current one. A cold build is the honest one.
+# No DerivedData build cache across commits: the package has no third-party
+# dependencies, and a restored DerivedData carries the previous commit's
+# objects and compiled resource bundles. Instead, `build-and-lint` performs
+# one cold `build-for-testing` per commit and hands the resulting `.xctestrun`
+# products to parallel `test-without-building` jobs, while `release-and-archive`
+# and `lock-stats` run concurrently from the start. Only the pinned SHA-256
+# verified lint/format/codegen binaries under `.build/tools` are cached.
 
 on:
   push:
@@ -21,21 +24,22 @@ on:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
 
 jobs:
-  ci:
-    name: Build, test, lint, format
+  # Fast text/project gates + one cold build-for-testing for the iOS Simulator.
+  # Every test job below runs `test-without-building` against this commit's
+  # exact build products instead of recompiling 838 Swift files repeatedly.
+  build-and-lint:
+    name: Build for testing, lint, format
     # Xcode is selected by the version pinned in scripts/tools.sh, so an image
     # update cannot change the toolchain; the iOS 26 SDK is the deployment
     # floor. Bump together with CONTRIBUTING.md.
     runs-on: macos-26
-    # The steps add up to 47 to 51 minutes on a quick runner and past an hour on
-    # a slow one: the release build alone has taken 4 minutes and 13.
-    timeout-minutes: 90
+    timeout-minutes: 30
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -47,6 +51,15 @@ jobs:
 
       - name: Swift version
         run: swift --version
+
+      # scripts/tools.sh verifies each binary by SHA-256 and skips the download
+      # when its recorded digest matches; caching .build/tools avoids repeated
+      # GitHub release downloads while keeping the exact pins.
+      - name: Cache pinned gate tools
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .build/tools
+          key: tools-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/tools.sh') }}
 
       # Release binaries at pinned versions, not `brew install`: Homebrew
       # tracks its latest, and a new formatter rule turns the check red
@@ -61,25 +74,166 @@ jobs:
       - name: Dish.xcodeproj matches project.yml
         run: scripts/generate-project.sh --check
 
-      # Builds the app and runs every package test target the scheme lists.
-      - name: Build and test on an iPhone
+      - name: Build for testing (iOS Simulator)
+        run: |
+          set -euo pipefail
+          xcodebuild build-for-testing \
+            -project Dish.xcodeproj \
+            -scheme DishApp \
+            -destination "generic/platform=iOS Simulator" \
+            -derivedDataPath "$RUNNER_TEMP/test-dd" \
+            ARCHS=arm64 \
+            ONLY_ACTIVE_ARCH=YES \
+            SWIFT_COMPILATION_MODE=wholemodule \
+            SWIFT_OPTIMIZATION_LEVEL=-Onone \
+            COMPILER_INDEX_STORE_ENABLE=NO \
+            CODE_SIGNING_ALLOWED=NO
+
+      # Tar preserves executable bits and symlinks inside .app/.xctest bundles
+      # across upload-artifact/download-artifact; object files and swiftmodules
+      # are excluded because test-without-building does not read them.
+      - name: Package test products
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/test-products"
+          rsync -a --exclude='*.o' --exclude='*.swiftmodule' \
+            "$RUNNER_TEMP/test-dd/Build/Products/" "$RUNNER_TEMP/test-products/"
+          tar -cf "$RUNNER_TEMP/test-products.tar" -C "$RUNNER_TEMP/test-products" .
+          ls -lh "$RUNNER_TEMP/test-products.tar"
+
+      - name: Upload test products
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-products
+          path: ${{ runner.temp }}/test-products.tar
+          compression-level: 1
+          if-no-files-found: error
+          retention-days: 1
+
+  # All five package test targets (DishCoreTests, DishKernelTests,
+  # DishEngineTests, DishTests, ArchitectureTests) plus every DishUITests
+  # suite except ConnectionsUITests (which runs in parallel below). The two
+  # iPhone jobs use complementary -skip-testing / -only-testing filters so any
+  # newly added UI test class or method runs automatically.
+  test-iphone-unit-and-ui:
+    name: Unit tests and iPhone UI tests (non-Connections)
+    needs: [build-and-lint]
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Select Xcode
+        run: scripts/select-xcode.sh
+
+      - name: Download test products
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: test-products
+          path: ${{ runner.temp }}/test-products-archive
+
+      - name: Extract test products
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/test-products"
+          tar -xf "$RUNNER_TEMP/test-products-archive/test-products.tar" -C "$RUNNER_TEMP/test-products"
+          xctestrun="$(find "$RUNNER_TEMP/test-products" -maxdepth 1 -name '*.xctestrun' | head -n 1)"
+          [ -n "$xctestrun" ] || { echo "::error::no .xctestrun in test-products"; exit 1; }
+          echo "DISH_XCTESTRUN=$xctestrun" >> "$GITHUB_ENV"
+
+      - name: Run unit tests and non-Connections UI tests on an iPhone
+        env:
+          DISH_SKIP_TESTING: DishUITests/ConnectionsUITests
         run: scripts/test.sh iphone
 
-      # The UI tests again on an iPad, where the tabs open into a sidebar,
-      # Controllers and Connections split, and the windows turn with the
-      # device. The package's suites do not depend on the device, so only the
-      # UI bundle runs.
-      #
-      # test.sh creates the iPad through scripts/ci-simulator.sh, which reads
-      # it back from `simctl list` as Booted after `bootstatus` and again right
-      # before xcodebuild (recreating it when it is not), and runs xcodebuild
-      # once more only when the runner, not a test, failed. Run 43076579363:
-      # attempt 2's `bootstatus -b` returned after 3:22 with no boot stage
-      # printed and a minute later xcodebuild listed no simulator at all;
-      # attempt 3 found the iPad and the UI test runner timed out loading
-      # Accessibility before any test ran.
+  test-iphone-ui-connections:
+    name: iPhone UI tests (Connections)
+    needs: [build-and-lint]
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Select Xcode
+        run: scripts/select-xcode.sh
+
+      - name: Download test products
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: test-products
+          path: ${{ runner.temp }}/test-products-archive
+
+      - name: Extract test products
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/test-products"
+          tar -xf "$RUNNER_TEMP/test-products-archive/test-products.tar" -C "$RUNNER_TEMP/test-products"
+          xctestrun="$(find "$RUNNER_TEMP/test-products" -maxdepth 1 -name '*.xctestrun' | head -n 1)"
+          [ -n "$xctestrun" ] || { echo "::error::no .xctestrun in test-products"; exit 1; }
+          echo "DISH_XCTESTRUN=$xctestrun" >> "$GITHUB_ENV"
+
+      - name: Run Connections UI tests on an iPhone
+        env:
+          DISH_ONLY_TESTING: DishUITests/ConnectionsUITests
+        run: scripts/test.sh iphone
+
+  # The UI tests again on an iPad, where the tabs open into a sidebar,
+  # Controllers and Connections split, and the windows turn with the device.
+  # Runs in parallel with the iPhone test jobs against the same prebuilt
+  # `.xctestrun` products.
+  test-ipad-ui:
+    name: UI tests on an iPad
+    needs: [build-and-lint]
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Select Xcode
+        run: scripts/select-xcode.sh
+
+      - name: Download test products
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: test-products
+          path: ${{ runner.temp }}/test-products-archive
+
+      - name: Extract test products
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/test-products"
+          tar -xf "$RUNNER_TEMP/test-products-archive/test-products.tar" -C "$RUNNER_TEMP/test-products"
+          xctestrun="$(find "$RUNNER_TEMP/test-products" -maxdepth 1 -name '*.xctestrun' | head -n 1)"
+          [ -n "$xctestrun" ] || { echo "::error::no .xctestrun in test-products"; exit 1; }
+          echo "DISH_XCTESTRUN=$xctestrun" >> "$GITHUB_ENV"
+
       - name: UI tests on an iPad
         run: scripts/test.sh ipad
+
+  # Release simulator build + unsigned generic iOS device archive, run
+  # immediately in parallel with build-and-lint so the hardening dry run
+  # finishes minutes into the run instead of waiting on UI tests.
+  release-and-archive:
+    name: Release build and unsigned device archive
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Select Xcode
+        run: scripts/select-xcode.sh
 
       - name: Build release
         run: scripts/build-release.sh
@@ -114,6 +268,41 @@ jobs:
           retention-days: 1
           if-no-files-found: error
 
+  # Branch protection requires the check named "Build, test, lint, format".
+  # This fast fan-in gate asserts every parallel build, test and archive job
+  # succeeded.
+  ci:
+    name: Build, test, lint, format
+    if: ${{ always() }}
+    needs:
+      - build-and-lint
+      - test-iphone-unit-and-ui
+      - test-iphone-ui-connections
+      - test-ipad-ui
+      - release-and-archive
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Verify all iOS CI gates succeeded
+        env:
+          BUILD_AND_LINT: ${{ needs.build-and-lint.result }}
+          TEST_IPHONE_UNIT_AND_UI: ${{ needs.test-iphone-unit-and-ui.result }}
+          TEST_IPHONE_UI_CONNECTIONS: ${{ needs.test-iphone-ui-connections.result }}
+          TEST_IPAD_UI: ${{ needs.test-ipad-ui.result }}
+          RELEASE_AND_ARCHIVE: ${{ needs.release-and-archive.result }}
+        run: |
+          set -euo pipefail
+          fail=0
+          for check in BUILD_AND_LINT TEST_IPHONE_UNIT_AND_UI TEST_IPHONE_UI_CONNECTIONS TEST_IPAD_UI RELEASE_AND_ARCHIVE; do
+            result="${!check}"
+            printf '%s: %s\n' "$check" "$result"
+            if [ "$result" != "success" ]; then
+              echo "::error::${check} finished with status '${result}'"
+              fail=1
+            fi
+          done
+          exit "$fail"
+
   # The release's scan, SBOMs, checksums and signing, on the PR-built IPA: the
   # shared workflow release.yml calls on a tag, with a throwaway key and nothing
   # published. contents: read is all it needs, so it runs on a fork's pull
@@ -121,7 +310,7 @@ jobs:
   release-dry-run:
     name: Release hardening (dry run)
     if: ${{ github.event_name == 'pull_request' }}
-    needs: [ci]
+    needs: [release-and-archive]
     permissions:
       contents: read
     uses: ./.github/workflows/_release_harden.yml
@@ -132,11 +321,12 @@ jobs:
 
   # The LOCK_STATS build counts every tracked lock by thread role; the
   # lock-law test and the tracked-lock tests run only there. A cold build of
-  # its own, as the merge gate's is. ci-local.sh --with-lock-stats runs it.
+  # its own, compiling only DishEngineTests and its dependencies while booting
+  # the simulator concurrently. ci-local.sh --with-lock-stats runs it.
   lock-stats:
     name: Lock statistics build and tests
     runs-on: macos-26
-    timeout-minutes: 45
+    timeout-minutes: 30
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
