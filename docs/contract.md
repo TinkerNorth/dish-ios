@@ -3,7 +3,7 @@
 The protocol contract (REST surface, UDP streams, crypto, liveness,
 identity) lives in ONE place: **`satellite/docs/contract.md`** in the
 [TinkerNorth/satellite](https://github.com/TinkerNorth/satellite) repo. This
-client offers protocol 5 and still speaks 1, as the fleet does, with control
+client offers protocol 6 and still speaks 1, as the fleet does, with control
 on `:9443` (HTTPS REST) and data on `:9876` (encrypted UDP); this file
 records only the iOS-side mapping. When code and contract disagree, the
 contract wins.
@@ -21,10 +21,10 @@ names its files; what is not built is in [`Tests/PARITY.md`](../Tests/PARITY.md)
 
 | Contract concept | dish-ios home |
 |---|---|
-| Ports (9443 control, 9876 data) and the protocol constants (version 5, `MSG_POINTER = 0x0016`, `MSG_POINTER_REFUSED = 0x0017`, the caps, the extended-button bits, the cadences) | `Sources/DishCore/ProtocolConstants.swift`; the defaults a discovery result falls back to in `Sources/DishEngine/Models/SatelliteModels.swift`; `ProtocolConstantsTests` |
+| Ports (9443 control, 9876 data, 9880 media) and the protocol constants (version 6, `MSG_POINTER = 0x0016`, `MSG_POINTER_REFUSED = 0x0017`, `MSG_SCREEN_STATE = 0x0018`, the caps, the extended-button bits, the cadences) | `Sources/DishCore/ProtocolConstants.swift`; the defaults a discovery result falls back to in `Sources/DishEngine/Models/SatelliteModels.swift`; `ProtocolConstantsTests` |
 | HKDF session key, `hmacProof`, packet AEAD (direction nonce, AAD = token) | `Sources/DishCore/Wire/SessionCrypto.swift` (cross-repo vectors: `SessionCryptoVectorTests`) |
 | Packet framing (`token(4)‖counter(4)` header, `msgType‖msgLen‖payload` inner frame) | `Sources/DishCore/Wire/PacketCodec.swift` |
-| Stream payloads up (input 13, or 17 from version 4; motion 17, battery 3, touchpad 16, the 0x000C POINTER frame from version 2, session-scoped `MSG_POINTER = 0x0016` 18-byte frame from version 5) and down (heartbeat ack, rumble, light bar, trigger effects, player LEDs, UIPI `MSG_POINTER_REFUSED = 0x0017` 1-byte state from version 5) | `Sources/DishCore/Wire/Encoders.swift`, `FeedbackCommands.swift`; the shape by the settled version in `SatelliteClient.sendTouchpad`, `SatelliteClient.sendPointer` and `SatelliteClient.sendReport` (`Sources/DishEngine/Network/SatelliteClient+Streams.swift`) |
+| Stream payloads up (input 13, or 17 from version 4; motion 17, battery 3, touchpad 16, the 0x000C POINTER frame from version 2, session-scoped `MSG_POINTER = 0x0016` 18-byte frame from version 5, 4-byte `screenEpoch` on `HEARTBEAT` from version 6 when screen is granted) and down (heartbeat ack, rumble, light bar, trigger effects, player LEDs, UIPI `MSG_POINTER_REFUSED = 0x0017` 1-byte state from version 5, `MSG_SCREEN_STATE = 0x0018` 4-byte epoch notice from version 6) | `Sources/DishCore/Wire/Encoders.swift`, `FeedbackCommands.swift`; the shape by the settled version in `SatelliteClient.sendTouchpad`, `SatelliteClient.sendPointer`, `SatelliteClient.sendHeartbeat` and `SatelliteClient.sendReport` (`Sources/DishEngine/Network/SatelliteClient+Streams.swift`) |
 | INPUT 0x0001's extended-buttons word (version 4, 17 bytes; SDL's names, `extButton*`) and the `extendedButtons` cap, a claim that the pad sources the word | `GamepadReport.extButtons` and `Encoders.writeInputPayload` in `Sources/DishCore/Wire/`; an Xbox Elite's paddles into the word in `Sources/DishEngine/Input/GameControllerInput+Paddles.swift`; the claim from `ControllerCapabilities.hasExtendedButtons` in `Sources/DishEngine/Network/DescriptorCaps.swift` |
 | Which battery a MSG_BATTERY carries: the lower of the pad's own and the device's (the fleet's client rule; the contract fixes only the payload) | `Sources/DishCore/Reducers/BatteryRouting.swift` (`routeBattery`), applied by `forwardBattery` in `Sources/DishEngine/Input/GameControllerInput+Battery.swift` over the scene's `DeviceBattery`; the same reading feeds a Moonlight host's CONTROLLER_BATTERY; `BatteryRoutingTests` |
 | Controller audio frames (0x0012 to 0x0015) | `Sources/DishCore/Wire/AudioFrames.swift`; the receive loop recognises and skips them, since iOS gives apps no pad audio |
@@ -51,12 +51,15 @@ names its files; what is not built is in [`Tests/PARITY.md`](../Tests/PARITY.md)
 | Discovery: mDNS `_satellite._udp` and its TXT record (`udp`, `pair`, `http`, `mid`) | `Sources/DishEngine/Network/MdnsBrowser.swift` over `BonjourScan.swift`; the Local Network status from the browse in `LocalNetworkProbe.swift` and `BonjourLocalNetworkAccess` (`Sources/DishEngine/LocalNetwork/LocalNetworkAccess.swift`); `MdnsDiscoveryTests`, `BonjourScanTests`, `LocalNetworkProbeTests` |
 | Discovery: the legacy UDP `:9879` beacon | not built: listening needs the multicast entitlement (`Tests/PARITY.md`, section 3) |
 | Return paths to the pad bound to each index | `FeedbackRoutes` and `ReturnPathRouter` in `Sources/DishEngine/Input/ReturnPathRouter.swift`, installed on the client by `WifiConnection+ReturnPaths.swift` |
+| Protocol 6 screen, sound and apps REST surface (`GET`/`POST /api/screen` with `Accept-Language`, sparse delta writes, `keep` and `viewer`, `DELETE /api/screen/apps/{id}`, 2 s `GET /api/screen/targets`), remembered grants and apps (`screen_grants_v1`), and pure wire decisions | `Sources/DishCore/Screen/ScreenDecisions.swift`; `Sources/DishEngine/Network/ScreenRestModels.swift`, `HTTPClient+Screen.swift`, `WifiConnectionManager+Screen.swift`, `ScreenGrantStore.swift`; `Sources/DishEngine/Screen/ScreenSessionManager*.swift`, `ScreenHardwareCaps.swift`, `NowPlayingController.swift`; `ScreenControlPlaneTests`, `ScreenSessionManagerTests` |
+| Protocol 6 UDP 9880 media lane: dual-salt HKDF-SHA256 keys, `viewerTag`, AEAD (`aes256gcm` / `chacha20poly1305`), 16,384-packet `ReplayWindow`, GF(2^8) Cauchy RS FEC (`ShardPlan`, `FrameStore`), `DecoderLoad` (`BEHIND` / `decode10us` / 2 s stall), `WindowedMinimum` late-path detector, `StreamClock`, lock-free `ScreenMediaClient` (`ThreadRole.mediaReceive`), VideoToolbox H.264/HEVC decode, BT.709 NV12 Metal surface, and 5 ms CELT Opus `AudioToolbox` player (`ThreadRole.audioRender`) | `Sources/DishCore/Screen/` (`MediaCrypto.swift`, `GF256.swift`, `ShardPlan.swift`, `ScreenWire.swift`, `ScreenWire+Codec.swift`, `FrameStore.swift`, `DecoderLoad.swift`, `WindowedMinimum.swift`, `StreamClock.swift`); `Sources/DishEngine/Screen/` (`ScreenMediaClient*.swift`, `AnnexBParser.swift`, `VideoToolboxDecoder.swift`, `DecodeCompletionRing.swift`, `PictureFrameMailbox.swift`, `Opus5msDecoder.swift`, `AudioRingBuffer.swift`, `ScreenAudioPlayer.swift`); `Sources/Dish/UI/Kit/PictureSurfaceView.swift`; `ScreenVectorTests`, `ScreenCoreUnitTests`, `VideoToolboxDecoderTests`, `OpusAudioToolboxProbeTests`, `ScreenMediaClientTests`, `LockLawTests` |
 | The admin API (loopback `:9877`) | not applicable to the app: the satellite's operator surface. The loopback driver (`IntegrationLiveSatelliteE2ETests`, `scripts/e2e_local.sh`) reads it as the server's truth |
 
 Test double: `Tests/DishEngineTests/Support/FakeSatellite/` is dish-mac's
 in-process satellite, ported: REST over TLS with an identity imported from a
 PKCS#12 fixture (two, so a pin taken from one instance is refused by the
-next), a protocol range of 1...5 like the real one's, the UDP data plane with
+next), a protocol range of 1...6 like the real one's (including `/api/screen*`
+routes and `0x0018 SCREEN_STATE`), the UDP data plane with
 its own CryptoKit crypto asserted against the same pinned vectors and INPUT
 read by length (the extended-buttons word from 17 bytes, 0 below), and every
 return path injectable. The control-plane,
@@ -85,10 +88,13 @@ data-plane, approval, hub, model and `Integration*` suites drive it.
 - **Pairing**: no PIN-free path; both paths run at once from the card, and
   whichever lands first opens the session and stops the other. Forget
   self-unpairs (`DELETE /api/pair`) before the local key goes.
-- **Backgrounding**: iOS suspends a backgrounded app, so the engine's
-  `enteredBackground()` closes every session the graceful way and
-  `enteredForeground()` reaches for the remembered satellites again, as
-  `DishScene` calls them on the scene phase.
+- **Backgrounding**: iOS suspends a backgrounded app unless it is actively
+  playing audio, so `enteredBackground()` stops any active picture with
+  `POST /api/screen {"video":"none"}` ordered strictly before
+  `DELETE /api/connections/{id}`, keeps a single PC holding sound alone alive
+  in the background, and closes every other session the graceful way;
+  `enteredForeground()` reaches for the remembered satellites again and
+  refreshes `/api/screen`, as `DishScene` calls them on the scene phase.
 
 ## Moonlight hosts: the other protocol
 

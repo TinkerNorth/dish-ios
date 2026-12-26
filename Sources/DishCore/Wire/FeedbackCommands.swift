@@ -87,3 +87,22 @@ package struct PointerRefusedCommand: Equatable {
         return PointerRefusedCommand(state: first)
     }
 }
+
+/// Decoded MSG_SCREEN_STATE (0x0018, protocol 6): the PC's current screen epoch
+/// (`screenEpoch(u32 BE)`). Extra trailing bytes are ignored.
+package struct ScreenStateCommand: Equatable, Sendable {
+    package let screenEpoch: UInt32
+
+    package init(screenEpoch: UInt32) {
+        self.screenEpoch = screenEpoch
+    }
+
+    package static func parse(_ payload: Data) -> ScreenStateCommand? {
+        guard payload.count >= ProtocolConstants.screenStatePayloadBytes else { return nil }
+        let epoch = UInt32(payload.byte(0)) << 24
+            | UInt32(payload.byte(1)) << 16
+            | UInt32(payload.byte(2)) << 8
+            | UInt32(payload.byte(3))
+        return ScreenStateCommand(screenEpoch: epoch)
+    }
+}

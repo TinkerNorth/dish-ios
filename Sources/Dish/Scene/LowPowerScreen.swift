@@ -81,3 +81,27 @@ final class ScreenDimmer {
         }
     }
 }
+
+/// Holds a single `UIApplication` background task identifier around graceful
+/// background screen/session teardown so local-LAN HTTPS closes finish cleanly.
+@MainActor
+final class BackgroundCloseTask {
+    private var identifier: UIBackgroundTaskIdentifier = .invalid
+
+    func begin(on app: UIApplication) {
+        end(on: app)
+        identifier = app.beginBackgroundTask(withName: "dish.background.close") { [weak self, weak app] in
+            Task { @MainActor [weak self, weak app] in
+                guard let app else { return }
+                self?.end(on: app)
+            }
+        }
+    }
+
+    func end(on app: UIApplication) {
+        guard identifier != .invalid else { return }
+        let current = identifier
+        identifier = .invalid
+        app.endBackgroundTask(current)
+    }
+}

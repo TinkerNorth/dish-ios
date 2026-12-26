@@ -41,7 +41,7 @@ Most controllers reach Dish through iOS's own game controller support, over Blue
 | Controller | How Dish reads it | Notes |
 |---|---|---|
 | Pads iOS supports | iOS's game controller support | A pad iOS lists without the full gamepad layout shows as Not supported |
-| Xbox Elite Series 2 | iOS's game controller support | Its four paddles reach a Satellite that speaks protocol 5, only while the pad is on its default profile; a virtual DualSense Edge has the back buttons to put them on |
+| Xbox Elite Series 2 | iOS's game controller support | Its four paddles reach a Satellite that speaks protocol 6, only while the pad is on its default profile; a virtual DualSense Edge has the back buttons to put them on |
 | Steam Controller (2015 on its Bluetooth firmware, and 2026) | Bluetooth, once you turn on Settings › Steam Controllers › Read over Bluetooth | Back buttons, grips, gyro and trackpads; the 2026 one also rumbles |
 | The phone's screen | Open gamepad, Open touchpad, Open mouse | Motion from the phone's sensors, rumble on its Taptic Engine |
 
@@ -61,7 +61,7 @@ iOS 26 or later, on an iPhone or an iPad. There is no version for an older iOS. 
 
 Dish asks for Local Network access the first time it looks for a PC, and for Bluetooth only if you turn on Read over Bluetooth for a Steam Controller. It asks for nothing else. Its settings live in its own preferences and the keys from pairing in the Keychain.
 
-Network: the phone and the PC on the same local network. Dish finds Satellite over mDNS, pairs and talks to it over HTTPS on TCP 9443, and streams on UDP 9876.
+Network: the phone and the PC on the same local network. Dish finds Satellite over mDNS, pairs and talks to it over HTTPS on TCP 9443, streams controllers on UDP 9876, and streams a PC's screen and sound on UDP 9880.
 
 ## Trust and privacy
 

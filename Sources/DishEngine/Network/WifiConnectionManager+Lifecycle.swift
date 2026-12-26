@@ -45,6 +45,7 @@ extension WifiConnectionManager {
         let neverAnswered = conn.latencySamples == 0
         store.markSeen(id, at: now())
         conn.parkStaleAwaitingRetry()
+        onConnectionDropped?(id)
         if neverAnswered {
             emit(.failure(serverId: id, .dataPathBlocked, attempt: .silent))
         }
@@ -61,10 +62,12 @@ extension WifiConnectionManager {
             handleTerminalAuth(id, loud: true)
         case .stayDown:
             conn.markDisconnected()
+            onConnectionDropped?(id)
             suppressRetry(id)
             emit(.failure(serverId: id, .sessionReplaced, attempt: .silent))
         case .backoffRetry:
             conn.parkStaleAwaitingRetry()
+            onConnectionDropped?(id)
             let close = CloseReason(rawValue: reasonByte) ?? .shutdown
             let failure: ConnectionFailure = close == .kicked ? .disconnectedOnPC : .satelliteStopped
             emit(.failure(serverId: id, failure, attempt: .silent))
@@ -116,6 +119,11 @@ extension WifiConnectionManager {
         let benignDrift = appliedMatchesDesired(desired: conn.desiredSlots(), applied: applied)
         if benignDrift {
             conn.setLastAppliedEpoch(view.epoch)
+            let previousScreen = (conn.screenGranted, conn.screenDenyReason)
+            applyScreenGrant(view.screen, to: conn, serverId: conn.id)
+            if previousScreen.0 != conn.screenGranted || previousScreen.1 != conn.screenDenyReason {
+                onScreenGrantChanged?(conn.id, conn.screenGranted, conn.screenDenyReason)
+            }
             if view.mouseControl.granted != conn.wantsMouseControl {
                 await rekeySession(conn)
             }
@@ -200,12 +208,37 @@ extension WifiConnectionManager {
         return existing.state == .idle || existing.state == .stale
     }
 
-    /// The app is leaving the foreground: every session closes the graceful
-    /// way and its row rests, so the return's reconnect is its next attempt.
-    func closeSessionsForBackground() {
-        let open = connections.values.filter(\.hasSession).map(\.id)
+    /// The app is leaving the foreground: every session not listed in
+    /// `excluding` (e.g., one holding background PC sound alone) closes the
+    /// graceful way without suppressing foreground auto-reconnect. Any queued
+    /// `POST /api/screen` stop for a session finishes BEFORE `DELETE /api/connections/{id}`.
+    func closeSessionsForBackground(
+        excluding keptIds: Set<String> = [],
+        onComplete: (@MainActor () -> Void)? = nil
+    ) {
+        let open = connections.values.filter { $0.hasSession && !keptIds.contains($0.id) }.map(\.id)
+        var tasks: [Task<Void, Never>] = []
         for id in open.sorted() {
-            disconnect(id: id)
+            if let task = disconnect(id: id, suppressAutoReconnect: false) {
+                tasks.append(task)
+            }
+        }
+        for id in Array(pendingBackgroundStops.keys) where !keptIds.contains(id) {
+            if let task = pendingBackgroundStops.removeValue(forKey: id) {
+                tasks.append(task)
+            }
+        }
+        guard let onComplete else { return }
+        if tasks.isEmpty {
+            onComplete()
+            return
+        }
+        let pending = tasks
+        Task { @MainActor in
+            for task in pending {
+                await task.value
+            }
+            onComplete()
         }
     }
 
@@ -295,6 +328,7 @@ extension WifiConnectionManager {
             capabilities[newId] = caps
         }
         motionStatus.migrateConnection(from: oldId, to: newId)
+        screenGrants.migrate(from: oldId, to: newId)
         if let existing {
             connections.removeValue(forKey: oldId)
             let fresh = WifiConnection(id: newId, server: server, tickIntervalNs: tickIntervalNs)
@@ -304,5 +338,25 @@ extension WifiConnectionManager {
                 connect(to: server, intent: .userInitiated)
             }
         }
+    }
+
+    func selfUnpair(_ id: String) {
+        let proof = proofFor(id)
+        guard let endpoint = rememberedEndpoint(id), !proof.isEmpty else { return }
+        let did = deviceId
+        let http = http
+        Task.detached(priority: .utility) {
+            await http.unpair(ip: endpoint.ip, port: endpoint.httpPort, deviceId: did, hmacProof: proof)
+        }
+    }
+
+    private func rememberedEndpoint(_ id: String) -> (ip: String, httpPort: Int)? {
+        if let pooled = connections[id] {
+            return (pooled.server.ip, pooled.server.httpPort)
+        }
+        if let cached = rememberedServer(id: id) {
+            return (cached.ip, cached.httpPort)
+        }
+        return store.remembered().first { $0.id == id }.map { ($0.ip, $0.httpPort) }
     }
 }

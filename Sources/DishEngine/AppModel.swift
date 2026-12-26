@@ -24,6 +24,8 @@ package final class AppModel {
     package let pads: ControllerStack
     /// The satellite pool and the bindings.
     package let network: NetworkStack
+    /// Protocol 6 screen & sound sessions, media clients, and Now Playing.
+    package let screen: ScreenSessionManager
     /// The App Store, for Support Dish.
     let tips: any TipStore
     /// What the Diagnostics page reads, re-read once a second while it shows.
@@ -162,7 +164,8 @@ package final class AppModel {
         deviceConditions: any DeviceConditions = InertDeviceConditions(),
         benchTicker: any Ticker = TimerTicker(mode: .common),
         benchClock: any BenchClock = SystemBenchClock(),
-        phoneHaptics: Bool = phoneHasHaptics()
+        phoneHaptics: Bool = phoneHasHaptics(),
+        nowPlaying: any NowPlayingControlling = InertNowPlayingController()
     ) {
         self.onboarding = onboarding
         self.appearance = appearance
@@ -172,6 +175,7 @@ package final class AppModel {
         self.localNetwork = localNetwork
         self.pads = pads
         self.network = network
+        screen = ScreenSessionManager(wifi: network.wifi, nowPlaying: nowPlaying)
         self.tips = tips
         self.diagnostics = diagnostics
         self.pasteboard = pasteboard
@@ -204,6 +208,7 @@ package final class AppModel {
             applyStoredDeadzones()
             pads.source.processor.setDeadzones(deviceId: onScreenSlotId, GamepadInputProcessor.Deadzones())
             wireNetwork()
+            wireScreen()
             followReaching()
             wireDiagnostics()
             wireMoonlight()
@@ -254,7 +259,8 @@ package final class AppModel {
         deviceConditions: any DeviceConditions = InertDeviceConditions(),
         benchTicker: any Ticker = TimerTicker(mode: .common),
         benchClock: any BenchClock = SystemBenchClock(),
-        phoneHaptics: Bool = phoneHasHaptics()
+        phoneHaptics: Bool = phoneHasHaptics(),
+        nowPlaying: any NowPlayingControlling = InertNowPlayingController()
     ) {
         let device = DevicePreferenceStore(defaults: defaults)
         let network = NetworkStack(defaults: defaults, keyStore: keyStore, pins: pins) { wireDeviceName(device.state, on: deviceKind) }
@@ -293,7 +299,8 @@ package final class AppModel {
             deviceConditions: deviceConditions,
             benchTicker: benchTicker,
             benchClock: benchClock,
-            phoneHaptics: phoneHaptics
+            phoneHaptics: phoneHaptics,
+            nowPlaying: nowPlaying
         )
         Self.mintMoonlightIdentity(into: network)
     }

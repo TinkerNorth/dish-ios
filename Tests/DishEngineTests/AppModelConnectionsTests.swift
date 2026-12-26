@@ -179,7 +179,7 @@ final class AppModelConnectionsTests: XCTestCase {
         let row = fixture.model.shellFacts.paired.first
         XCTAssertEqual(row?.boundControllerIds, ["pad"])
         XCTAssertEqual(row?.satelliteVersion, "1.6.0")
-        XCTAssertEqual(row?.protocolVersion, 5)
+        XCTAssertEqual(row?.protocolVersion, 6)
         XCTAssertEqual(row?.features, SatelliteFeaturesFact(motion: true, rumble: true))
     }
 

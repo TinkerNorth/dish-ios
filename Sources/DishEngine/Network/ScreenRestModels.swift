@@ -1,0 +1,461 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+// Copyright (C) 2026 Dish contributors.
+
+import DishCore
+import Foundation
+
+// MARK: - Protocol 6 `/api/screen` DTOs (contract §Screen, sound and apps)
+
+/// One app listed by `GET /api/screen` (`apps[]`).
+package struct ScreenAppDto: Decodable, Equatable, Sendable, Identifiable {
+    package var id: String
+    package var kind: String
+    package var name: String
+    package var running: Bool
+    package var closing: Bool
+
+    package init(id: String = "", kind: String = "", name: String = "", running: Bool = false, closing: Bool = false) {
+        self.id = id
+        self.kind = kind
+        self.name = name
+        self.running = running
+        self.closing = closing
+    }
+
+    private enum CodingKeys: String, CodingKey { case id, kind, name, running, closing }
+
+    package init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decodeIfPresent(String.self, forKey: .id) ?? ""
+        kind = try container.decodeIfPresent(String.self, forKey: .kind) ?? ""
+        name = try container.decodeIfPresent(String.self, forKey: .name) ?? ""
+        running = try container.decodeIfPresent(Bool.self, forKey: .running) ?? false
+        closing = try container.decodeIfPresent(Bool.self, forKey: .closing) ?? false
+    }
+}
+
+/// The PC's current app (`app`: `{ "id", "state": "starting" | "running" }`).
+package struct ScreenCurrentAppDto: Decodable, Equatable, Sendable {
+    package var id: String
+    package var state: String
+
+    package var isStarting: Bool {
+        state == "starting"
+    }
+
+    package init(id: String = "", state: String = "") {
+        self.id = id
+        self.state = state
+    }
+
+    private enum CodingKeys: String, CodingKey { case id, state }
+
+    package init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decodeIfPresent(String.self, forKey: .id) ?? ""
+        state = try container.decodeIfPresent(String.self, forKey: .state) ?? ""
+    }
+}
+
+/// Where the PC's picture is (`video`).
+package struct ScreenVideoLocationDto: Decodable, Equatable, Sendable {
+    package var on: String
+    package var target: String?
+    package var name: String?
+    package var sentBy: String?
+
+    package var placement: ScreenVideoPlacement {
+        ScreenVideoPlacement.parse(on: on, target: target, name: name, sentBy: sentBy)
+    }
+
+    package init(on: String = "none", target: String? = nil, name: String? = nil, sentBy: String? = nil) {
+        self.on = on
+        self.target = target
+        self.name = name
+        self.sentBy = sentBy
+    }
+
+    private enum CodingKeys: String, CodingKey { case on, target, name, sentBy }
+
+    package init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        on = try container.decodeIfPresent(String.self, forKey: .on) ?? "none"
+        target = try nonEmpty(container.decodeIfPresent(String.self, forKey: .target))
+        name = try nonEmpty(container.decodeIfPresent(String.self, forKey: .name))
+        sentBy = try nonEmpty(container.decodeIfPresent(String.self, forKey: .sentBy))
+    }
+}
+
+/// Where the PC's sound is (`audio`).
+package struct ScreenAudioLocationDto: Decodable, Equatable, Sendable {
+    package var on: String
+    package var route: String?
+
+    package var location: ScreenAudioLocation {
+        ScreenAudioLocation.parse(on)
+    }
+
+    package var parsedRoute: ScreenAudioRoute? {
+        ScreenAudioRoute.parse(route)
+    }
+
+    package init(on: String = "none", route: String? = "picture") {
+        self.on = on
+        self.route = route
+    }
+
+    private enum CodingKeys: String, CodingKey { case on, route }
+
+    package init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        on = try container.decodeIfPresent(String.self, forKey: .on) ?? "none"
+        route = try nonEmpty(container.decodeIfPresent(String.self, forKey: .route))
+    }
+}
+
+/// Video format inside `stream.video`.
+package struct ScreenStreamVideoDto: Decodable, Equatable, Sendable {
+    package var codec: String
+    package var width: Int
+    package var height: Int
+    package var fps: Int
+
+    package init(codec: String = "", width: Int = 0, height: Int = 0, fps: Int = 0) {
+        self.codec = codec
+        self.width = width
+        self.height = height
+        self.fps = fps
+    }
+
+    private enum CodingKeys: String, CodingKey { case codec, width, height, fps }
+
+    package init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        codec = try container.decodeIfPresent(String.self, forKey: .codec) ?? ""
+        width = try container.decodeIfPresent(Int.self, forKey: .width) ?? 0
+        height = try container.decodeIfPresent(Int.self, forKey: .height) ?? 0
+        fps = try container.decodeIfPresent(Int.self, forKey: .fps) ?? 0
+    }
+}
+
+/// Audio format inside `stream.audio`.
+package struct ScreenStreamAudioDto: Decodable, Equatable, Sendable {
+    package var codec: String
+    package var channels: Int
+    package var sampleRate: Int
+    package var frameUs: Int
+
+    package init(codec: String = "opus", channels: Int = 2, sampleRate: Int = 48000, frameUs: Int = 5000) {
+        self.codec = codec
+        self.channels = channels
+        self.sampleRate = sampleRate
+        self.frameUs = frameUs
+    }
+
+    private enum CodingKeys: String, CodingKey { case codec, channels, sampleRate, frameUs }
+
+    package init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        codec = try container.decodeIfPresent(String.self, forKey: .codec) ?? ""
+        channels = try container.decodeIfPresent(Int.self, forKey: .channels) ?? 2
+        sampleRate = try container.decodeIfPresent(Int.self, forKey: .sampleRate) ?? 48000
+        frameUs = try container.decodeIfPresent(Int.self, forKey: .frameUs) ?? 5000
+    }
+}
+
+/// Active media-lane offer inside `GET / POST /api/screen`.
+package struct ScreenStreamDto: Decodable, Equatable, Sendable {
+    package var id: UInt32
+    package var port: Int
+    package var salt: String
+    package var viewerTag: String
+    package var aead: String
+    package var video: ScreenStreamVideoDto?
+    package var audio: ScreenStreamAudioDto?
+    package var reportEveryFrames: Int
+    package var maxFrameBytes: Int
+
+    package var parsedAead: MediaAead? {
+        MediaAead(rawValue: aead)
+    }
+
+    package init(
+        id: UInt32 = 0,
+        port: Int = ProtocolConstants.defaultScreenPort,
+        salt: String = "",
+        viewerTag: String = "",
+        aead: String = MediaAead.chacha20Poly1305.rawValue,
+        video: ScreenStreamVideoDto? = nil,
+        audio: ScreenStreamAudioDto? = nil,
+        reportEveryFrames: Int = 1,
+        maxFrameBytes: Int = ShardPlan.maxFrameBytes
+    ) {
+        self.id = id
+        self.port = port
+        self.salt = salt
+        self.viewerTag = viewerTag
+        self.aead = aead
+        self.video = video
+        self.audio = audio
+        self.reportEveryFrames = reportEveryFrames
+        self.maxFrameBytes = maxFrameBytes
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, port, salt, viewerTag, aead, video, audio, reportEveryFrames, maxFrameBytes
+    }
+
+    package init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decodeIfPresent(UInt32.self, forKey: .id) ?? 0
+        port = try container.decodeIfPresent(Int.self, forKey: .port) ?? ProtocolConstants.defaultScreenPort
+        salt = try container.decodeIfPresent(String.self, forKey: .salt) ?? ""
+        viewerTag = try container.decodeIfPresent(String.self, forKey: .viewerTag) ?? ""
+        aead = try container.decodeIfPresent(String.self, forKey: .aead) ?? ""
+        video = try container.decodeIfPresent(ScreenStreamVideoDto.self, forKey: .video)
+        audio = try container.decodeIfPresent(ScreenStreamAudioDto.self, forKey: .audio)
+        reportEveryFrames = try max(1, container.decodeIfPresent(Int.self, forKey: .reportEveryFrames) ?? 1)
+        maxFrameBytes = try container.decodeIfPresent(Int.self, forKey: .maxFrameBytes) ?? ShardPlan.maxFrameBytes
+    }
+}
+
+/// How this device's last viewing ended when not asked for by this device (`ended`).
+package struct ScreenEndedDto: Decodable, Equatable, Sendable {
+    package var reason: String
+    package var what: String
+    package var app: String?
+    package var epoch: UInt32
+
+    package var parsedReason: ScreenEndReason {
+        ScreenEndReason(wireName: reason)
+    }
+
+    package var parsedWhat: ScreenEndedKind? {
+        ScreenEndedKind.parse(what)
+    }
+
+    package init(reason: String = "", what: String = "", app: String? = nil, epoch: UInt32 = 0) {
+        self.reason = reason
+        self.what = what
+        self.app = app
+        self.epoch = epoch
+    }
+
+    private enum CodingKeys: String, CodingKey { case reason, what, app, epoch }
+
+    package init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        reason = try container.decodeIfPresent(String.self, forKey: .reason) ?? ""
+        what = try container.decodeIfPresent(String.self, forKey: .what) ?? ""
+        app = try nonEmpty(container.decodeIfPresent(String.self, forKey: .app))
+        epoch = try container.decodeIfPresent(UInt32.self, forKey: .epoch) ?? 0
+    }
+}
+
+/// Response body of `GET /api/screen`, `POST /api/screen`, and `DELETE /api/screen/apps/{id}`.
+package struct ScreenStateResponse: Decodable, Equatable, Sendable, RestStamped {
+    package var epoch: UInt32 = 0
+    package var apps: [ScreenAppDto] = []
+    package var app: ScreenCurrentAppDto?
+    package var video = ScreenVideoLocationDto()
+    package var audio = ScreenAudioLocationDto()
+    package var stream: ScreenStreamDto?
+    package var ended: ScreenEndedDto?
+    package var error: String?
+    package var code: String?
+    package var httpStatus = 0
+    package var reachable = false
+
+    package var unauthorized: Bool {
+        isTerminalAuthCode(code)
+    }
+
+    package var screenNotGranted: Bool {
+        httpStatus == 403 || code == ProtocolConstants.authCodeScreenNotGranted
+    }
+
+    package init() {}
+
+    private enum CodingKeys: String, CodingKey {
+        case epoch, apps, app, video, audio, stream, ended, error, code
+    }
+
+    package init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        epoch = try container.decodeIfPresent(UInt32.self, forKey: .epoch) ?? 0
+        apps = try container.decodeIfPresent([ScreenAppDto].self, forKey: .apps) ?? []
+        app = try container.decodeIfPresent(ScreenCurrentAppDto.self, forKey: .app)
+        video = try container.decodeIfPresent(ScreenVideoLocationDto.self, forKey: .video) ?? ScreenVideoLocationDto()
+        audio = try container.decodeIfPresent(ScreenAudioLocationDto.self, forKey: .audio) ?? ScreenAudioLocationDto()
+        stream = try container.decodeIfPresent(ScreenStreamDto.self, forKey: .stream)
+        ended = try container.decodeIfPresent(ScreenEndedDto.self, forKey: .ended)
+        error = try nonEmpty(container.decodeIfPresent(String.self, forKey: .error))
+        code = try nonEmpty(container.decodeIfPresent(String.self, forKey: .code))
+    }
+}
+
+// MARK: - Viewer & sparse delta write request (`POST /api/screen`)
+
+package struct ScreenViewerVideoCapability: Encodable, Equatable, Sendable {
+    package let codec: String
+    package let maxWidth: Int
+    package let maxHeight: Int
+    package let maxFps: Int
+
+    package init(codec: String, maxWidth: Int, maxHeight: Int, maxFps: Int) {
+        self.codec = codec
+        self.maxWidth = maxWidth
+        self.maxHeight = maxHeight
+        self.maxFps = maxFps
+    }
+}
+
+package struct ScreenViewerDisplay: Encodable, Equatable, Sendable {
+    package let width: Int
+    package let height: Int
+    package let refreshHz: Int
+
+    package init(width: Int, height: Int, refreshHz: Int) {
+        self.width = width
+        self.height = height
+        self.refreshHz = refreshHz
+    }
+}
+
+package struct ScreenViewerAudioCapability: Encodable, Equatable, Sendable {
+    package let codecs: [String]
+    package let maxChannels: Int
+
+    package init(codecs: [String] = ["opus"], maxChannels: Int = 2) {
+        self.codecs = codecs
+        self.maxChannels = maxChannels
+    }
+}
+
+package struct ScreenViewerDescription: Encodable, Equatable, Sendable {
+    package let port: Int
+    package let salt: String
+    package let video: [ScreenViewerVideoCapability]
+    package let display: ScreenViewerDisplay
+    package let audio: ScreenViewerAudioCapability
+    package let aead: [String]
+    package let link: String
+
+    package init(
+        port: Int,
+        salt: String,
+        video: [ScreenViewerVideoCapability],
+        display: ScreenViewerDisplay,
+        audio: ScreenViewerAudioCapability = ScreenViewerAudioCapability(),
+        aead: [String],
+        link: String = "wifi"
+    ) {
+        self.port = port
+        self.salt = salt
+        self.video = video
+        self.display = display
+        self.audio = audio
+        self.aead = aead
+        self.link = link
+    }
+}
+
+/// Sparse delta write for `POST /api/screen` (contract M1 & `play-states.md`):
+/// nil properties are strictly omitted from JSON so stale state is never written back.
+package struct ScreenWriteRequest: Encodable, Equatable, Sendable {
+    package var app: String?
+    package var video: String?
+    package var audio: String?
+    package var keep: UInt32?
+    package var viewer: ScreenViewerDescription?
+
+    package init(
+        app: String? = nil,
+        video: String? = nil,
+        audio: String? = nil,
+        keep: UInt32? = nil,
+        viewer: ScreenViewerDescription? = nil
+    ) {
+        self.app = app
+        self.video = video
+        self.audio = audio
+        self.keep = keep
+        self.viewer = viewer
+    }
+
+    package init(intent: ScreenWriteIntent, keep: UInt32? = nil, viewer: ScreenViewerDescription? = nil) {
+        app = intent.app
+        video = intent.video
+        audio = intent.audio
+        self.keep = keep
+        self.viewer = viewer
+    }
+
+    private enum CodingKeys: String, CodingKey { case app, video, audio, keep, viewer }
+
+    package func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        if let app {
+            try container.encode(app, forKey: .app)
+        }
+        if let video {
+            try container.encode(video, forKey: .video)
+        }
+        if let audio {
+            try container.encode(audio, forKey: .audio)
+        }
+        if let keep {
+            try container.encode(keep, forKey: .keep)
+        }
+        if let viewer {
+            try container.encode(viewer, forKey: .viewer)
+        }
+    }
+}
+
+// MARK: - Cast targets (`GET /api/screen/targets`)
+
+package struct CastTargetDto: Decodable, Equatable, Sendable, Identifiable {
+    package var id: String
+    package var kind: String
+    package var name: String
+    package var model: String?
+
+    package init(id: String = "", kind: String = "cast", name: String = "", model: String? = nil) {
+        self.id = id
+        self.kind = kind
+        self.name = name
+        self.model = model
+    }
+
+    private enum CodingKeys: String, CodingKey { case id, kind, name, model }
+
+    package init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decodeIfPresent(String.self, forKey: .id) ?? ""
+        kind = try container.decodeIfPresent(String.self, forKey: .kind) ?? "cast"
+        name = try container.decodeIfPresent(String.self, forKey: .name) ?? ""
+        model = try nonEmpty(container.decodeIfPresent(String.self, forKey: .model))
+    }
+}
+
+package struct ScreenTargetsResponse: Decodable, Equatable, Sendable, RestStamped {
+    package var searching = false
+    package var targets: [CastTargetDto] = []
+    package var error: String?
+    package var code: String?
+    package var httpStatus = 0
+    package var reachable = false
+
+    package init() {}
+
+    private enum CodingKeys: String, CodingKey { case searching, targets, error, code }
+
+    package init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        searching = try container.decodeIfPresent(Bool.self, forKey: .searching) ?? false
+        targets = try container.decodeIfPresent([CastTargetDto].self, forKey: .targets) ?? []
+        error = try nonEmpty(container.decodeIfPresent(String.self, forKey: .error))
+        code = try nonEmpty(container.decodeIfPresent(String.self, forKey: .code))
+    }
+}

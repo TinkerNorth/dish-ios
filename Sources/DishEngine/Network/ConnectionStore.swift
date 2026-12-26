@@ -43,6 +43,12 @@ package final class ConnectionStore {
         BindingMemoryStore(defaults: defaults)
     }
 
+    /// Per-PC screen grants and remembered apps persisted across restarts (D-91).
+    @MainActor
+    func makeScreenGrantStore() -> ScreenGrantStore {
+        ScreenGrantStore(defaults: defaults)
+    }
+
     // MARK: - Device id
 
     /// Stable per-install id, made once. Not a secret: it rides every REST

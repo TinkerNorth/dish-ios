@@ -9,15 +9,16 @@ import SwiftUI
 /// drops the PC and pops the page.
 struct PcActions {
     let act: @MainActor (PcAction) -> Void
+    let actScreen: @MainActor (PcScreenAction) -> Void
     let open: @MainActor (Page) -> Void
     let forget: @MainActor () -> Void
 
-    @MainActor static let preview = PcActions(act: { _ in }, open: { _ in }, forget: {})
+    @MainActor static let preview = PcActions(act: { _ in }, actScreen: { _ in }, open: { _ in }, forget: {})
 }
 
-/// Connections › a paired PC (D2, D-69, D-70, D-75): unified Satellite + Moonlight
-/// detail with SlotMeterView, privacy-isolated elsewhere count, Protocol v5
-/// Open mouse, TOFU security state, receiver capabilities, and Forget dialog.
+/// Connections › a paired PC (D2, D-69, D-70, D-75, D-91): unified Satellite + Moonlight
+/// detail with Screen and sound, SlotMeterView, privacy-isolated elsewhere count,
+/// Protocol v5 Open mouse, TOFU security state, receiver capabilities, and Forget dialog.
 struct PcDetailPage: View {
     let id: String
 
@@ -30,9 +31,10 @@ struct PcDetailPage: View {
                 paired: model.pairedConnectionsWithoutLatency,
                 now: model.clockNow,
                 controllers: model.controllersFacts.controllers,
+                screen: model.screenPlayFacts,
                 id: id
             ),
-            actions: PcActions(act: act, open: openPage, forget: forget),
+            actions: PcActions(act: act, actScreen: actScreen, open: openPage, forget: forget),
             liveStatus: { pc in
                 PcLiveOnlineStatusLabel(connectionId: pc.id, font: DishFont.headline, color: pc.status.lineColor)
             },
@@ -40,12 +42,40 @@ struct PcDetailPage: View {
                 PcLiveTelemetryObserver(connectionId: pc.id, backendName: pc.backendName)
             }
         )
-        .onAppear { model.pageAppeared(.pcDetail) }
-        .onDisappear { model.pageDisappeared(.pcDetail) }
+        .onAppear { enterDetail() }
+        .onDisappear { leaveDetail() }
+    }
+
+    private func enterDetail() {
+        model.pageAppeared(.pcDetail)
+        model.startScreenTargetsPolling(for: id)
+    }
+
+    private func leaveDetail() {
+        model.pageDisappeared(.pcDetail)
+        model.stopScreenTargetsPolling(for: id)
+        model.clearPendingPlayTiles()
     }
 
     private func openPage(_ page: Page) {
         navigation.send(.push(page))
+    }
+
+    private func actScreen(_ action: PcScreenAction) {
+        switch action {
+        case let .playApp(appId, cardStaysInView):
+            model.pressPlayAppTile(appId: appId, on: id, cardStaysInView: cardStaysInView)
+        case let .closeApp(appId):
+            model.closeScreenApp(appId, on: id)
+        case let .setVideoTarget(target):
+            model.setScreenVideoTarget(target, on: id)
+        case .setSoundWithScreen:
+            model.setScreenSoundWithPicture(on: id)
+        case .setSoundHere:
+            model.setScreenSoundHere(true, on: id)
+        case .setSoundOff:
+            model.setScreenSoundOff(on: id)
+        }
     }
 
     private func act(_ action: PcAction) {
@@ -139,6 +169,9 @@ private struct PcSections<LiveStatus: View, LiveTelemetry: View>: View {
             }
         }
         .listRowBackground(DishTheme.surface)
+        if let screenAndSound = state.screenAndSound {
+            PcScreenSectionView(state: screenAndSound, act: actions.actScreen)
+        }
         if let mouse = state.mouseAction {
             Section {
                 PcMouseActionRow(state: mouse) { actions.act(.openMouse) }
@@ -187,7 +220,7 @@ private struct PcSections<LiveStatus: View, LiveTelemetry: View>: View {
         Section {
             ForEach(state.actions) { action in
                 RowButton { actions.act(action.action) } label: {
-                    Text(action.title).font(DishFont.body).foregroundStyle(DishTheme.primary)
+                    actionRowLabel(action)
                 }
             }
             RowButton(action: askForget) {
@@ -196,6 +229,18 @@ private struct PcSections<LiveStatus: View, LiveTelemetry: View>: View {
             .modifier(ForgetDialog(state: state.forget, isPresented: $forgetAsked, forget: actions.forget))
         }
         .listRowBackground(DishTheme.surface)
+    }
+
+    @ViewBuilder
+    private func actionRowLabel(_ action: PcActionState) -> some View {
+        if action.action == .disconnect, let note = state.disconnectNote {
+            VStack(alignment: .leading, spacing: DishSpace.s1) {
+                Text(action.title).font(DishFont.body).foregroundStyle(DishTheme.primary)
+                Text(note).font(DishFont.detail).foregroundStyle(DishTheme.muted)
+            }
+        } else {
+            Text(action.title).font(DishFont.body).foregroundStyle(DishTheme.primary)
+        }
     }
 
     private func carriedRow(_ row: CarriedControllerState) -> some View {

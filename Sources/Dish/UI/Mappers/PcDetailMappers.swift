@@ -112,19 +112,23 @@ struct ForgetPcState: Equatable {
     let cancel: String
 }
 
-/// A paired PC's page (D2, D-69, D-70, D-75) unified for Satellite and Moonlight.
+/// A paired PC's page (D2, D-69, D-70, D-75, D-91) unified for Satellite and Moonlight.
 struct PcDetailState: Equatable {
     let id: String
     let backendName: String?
     let status: PcStatusState
     /// True when online with no failure notice so `PcStatusCard` reads 1 Hz RTT directly.
     let showsLiveLatency: Bool
+    /// D-91 `Screen and sound` section (Satellite PCs only).
+    let screenAndSound: PcScreenSectionState?
     let mouseAction: PcMouseActionState?
     let carrying: CarryingState
     /// Nil until the satellite was probed (or for Moonlight hosts).
     let carries: PcCarriesState?
     /// TOFU security state for Satellite PCs.
     let security: PcSecurityState?
+    /// Muted note beside `Disconnect` when a Cast TV is showing this PC's screen.
+    let disconnectNote: String?
     let actions: [PcActionState]
     let forget: ForgetPcState
 }
@@ -141,18 +145,24 @@ struct PcDetailPageState: Equatable {
 }
 
 /// The whole, for a test or a preview that holds one.
-func pcDetailPageState(facts: ShellFacts, id: String, words: L10n = .app) -> PcDetailPageState {
-    pcDetailPageState(connections: facts.connectionsFacts, controllers: facts.controllers, id: id, words: words)
+func pcDetailPageState(
+    facts: ShellFacts,
+    screen: ScreenPlayFacts = ScreenPlayFacts(),
+    id: String,
+    words: L10n = .app
+) -> PcDetailPageState {
+    pcDetailPageState(connections: facts.connectionsFacts, controllers: facts.controllers, screen: screen, id: id, words: words)
 }
 
 /// `controllers` name the pads the PC carries; `connections.now` words its last sighting.
 func pcDetailPageState(
     connections: ConnectionsFacts,
     controllers: [ControllerFact],
+    screen: ScreenPlayFacts = ScreenPlayFacts(),
     id: String,
     words: L10n = .app
 ) -> PcDetailPageState {
-    pcDetailPageState(paired: connections.paired, now: connections.now, controllers: controllers, id: id, words: words)
+    pcDetailPageState(paired: connections.paired, now: connections.now, controllers: controllers, screen: screen, id: id, words: words)
 }
 
 /// Narrow overload taking only paired PCs and the minute clock so `PcDetailPage`
@@ -161,20 +171,31 @@ func pcDetailPageState(
     paired: [ConnectionFact],
     now: Date,
     controllers: [ControllerFact],
+    screen: ScreenPlayFacts = ScreenPlayFacts(),
     id: String,
     words: L10n = .app
 ) -> PcDetailPageState {
     guard let pc = paired.first(where: { $0.id == id }) else {
         return PcDetailPageState(title: pageTitle(.pcDetail(id: id), words: words), content: .gone(message: words.pcNoLongerRemembered))
     }
+    let screenFact = screen.pcs.first { $0.id == id }
     return PcDetailPageState(
         title: connectionTitle(pc),
-        content: .pc(pcDetailState(pc, controllers: controllers, now: now, words: words))
+        content: .pc(pcDetailState(pc, controllers: controllers, screen: screenFact, now: now, words: words))
     )
 }
 
-private func pcDetailState(_ pc: ConnectionFact, controllers: [ControllerFact], now: Date, words: L10n) -> PcDetailState {
-    PcDetailState(
+private func pcDetailState(
+    _ pc: ConnectionFact,
+    controllers: [ControllerFact],
+    screen: PcScreenFact?,
+    now: Date,
+    words: L10n
+) -> PcDetailState {
+    let castInfo = castTargetInfo(for: screen)
+    let disconnectNote = castInfo.map { words.theScreenStaysOn($0.name) }
+    let forgetCastTarget = castInfo.flatMap { $0.sentBySelf ? $0.name : nil }
+    return PcDetailState(
         id: pc.id,
         backendName: pc.backendName,
         status: PcStatusState(
@@ -185,12 +206,14 @@ private func pcDetailState(_ pc: ConnectionFact, controllers: [ControllerFact], 
             detail: statusDetail(pc, words: words)
         ),
         showsLiveLatency: pcShowsLiveLatency(pc),
+        screenAndSound: pcScreenSectionState(pc: pc, screen: screen, words: words),
         mouseAction: pcMouseAction(pc, words: words),
         carrying: carrying(pc, controllers: controllers, words: words),
         carries: pc.features.map { carries($0, protocolVersion: pc.protocolVersion, words: words) },
         security: pcSecurity(pc, words: words),
+        disconnectNote: disconnectNote,
         actions: pcActions(pc, words: words),
-        forget: forgetState(bound: pc.boundControllerIds.count, words: words)
+        forget: forgetState(bound: pc.boundControllerIds.count, castTargetSentBySelf: forgetCastTarget, words: words)
     )
 }
 
@@ -390,13 +413,19 @@ private func pcActions(_ pc: ConnectionFact, words: L10n) -> [PcActionState] {
     }
 }
 
-/// Forget asks first and names what stops: the controllers the PC carries.
-func forgetState(bound: Int, words: L10n = .app) -> ForgetPcState {
+/// Forget asks first and names what stops: the controllers the PC carries,
+/// plus any Cast TV screen started by this device (D-91).
+func forgetState(bound: Int, castTargetSentBySelf: String? = nil, words: L10n = .app) -> ForgetPcState {
     let stops = bound > 0 ? words.controllersStopStreaming(bound) : words.youNeedThePinAgain
+    let message = if let target = castTargetSentBySelf {
+        paragraph(words.pairingKeyIsDeleted, stops, words.alsoStopsTheScreenOn(target))
+    } else {
+        paragraph(words.pairingKeyIsDeleted, stops)
+    }
     return ForgetPcState(
         button: words.forgetThisPC,
         title: words.forgetThisPC,
-        message: paragraph(words.pairingKeyIsDeleted, stops),
+        message: message,
         confirm: words.forget,
         cancel: words.cancel
     )

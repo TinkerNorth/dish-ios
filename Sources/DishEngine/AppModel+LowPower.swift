@@ -32,6 +32,7 @@ package extension AppModel {
             _ = streaming.state.dimAfter
             _ = streaming.state.keepScreenOn
             _ = dimAllowed.state
+            _ = screen.activePicturePcId
         } onChange: { [weak self] in
             Task { @MainActor [weak self] in self?.lowPowerInputsMoved() }
         }
@@ -43,9 +44,10 @@ package extension AppModel {
     }
 
     /// The count runs exactly while Dish holds the screen on (M-7 union across
-    /// ALL live sessions).
+    /// ALL live sessions), disabled while a live PC picture is showing (D-91).
     private func syncLowPower() {
         let held = screenHeld(sessions: liveSessionsWithoutLatency, keepScreenOn: streaming.state.keepScreenOn)
-        lowPower.arm(streaming.state.dimAfter, while: held && dimAllowed.state)
+        let showingPicture = screen.activePicturePcId != nil
+        lowPower.arm(streaming.state.dimAfter, while: held && dimAllowed.state && !showingPicture)
     }
 }

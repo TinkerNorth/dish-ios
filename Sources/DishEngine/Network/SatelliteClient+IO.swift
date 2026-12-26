@@ -100,10 +100,21 @@ extension SatelliteClient {
     }
 
     /// The ping clock starts on this beat's own stamp; an in-flight ping
-    /// keeps its clock, as `LatencyWindow` decides.
+    /// keeps its clock, as `LatencyWindow` decides. Protocol 6 sessions holding
+    /// the `screen` grant send `screenEpoch(u32 BE)` in the heartbeat payload.
     private func heartbeatTick() {
         guard heartbeatRunning.get() else { return }
-        sendEncrypted(msgType: ProtocolConstants.msgHeartbeat, payloadCount: 0) { _ in }
+        if ProtocolConstants.settledSpeaksV6(settledProtocolVersion), screenGranted.get() {
+            let epoch = UInt32(truncatingIfNeeded: lastReadScreenEpoch.loadRelaxed())
+            sendEncrypted(
+                msgType: ProtocolConstants.msgHeartbeat,
+                payloadCount: ProtocolConstants.heartbeatScreenEpochPayloadBytes
+            ) { out in
+                Encoders.writeHeartbeatScreenPayload(screenEpoch: epoch, into: out)
+            }
+        } else {
+            sendEncrypted(msgType: ProtocolConstants.msgHeartbeat, payloadCount: 0) { _ in }
+        }
         armLatencyPing(nowMs: Self.monotonicNowMs())
         if missedAcks.incrementAndGet() >= Self.heartbeatMissMax {
             connectionAlive.set(false)
@@ -276,6 +287,7 @@ extension SatelliteClient {
         case ProtocolConstants.msgPlayerLeds: route(playerLeds: inner.payload, through: handlers.feedback)
         case ProtocolConstants.msgSessionClose: close(inner.payload, relay: handlers.sessionClose)
         case ProtocolConstants.msgPointerRefused: handlePointerRefused(inner.payload, relay: handlers.pointerRefused)
+        case ProtocolConstants.msgScreenState: handleScreenState(inner.payload, relay: handlers.screenState)
         default: break
         }
     }
@@ -332,6 +344,13 @@ extension SatelliteClient {
         guard let command = PointerRefusedCommand.parse(payload) else { return }
         pointerRefused.set(command.isRefused)
         relay?(command.isRefused)
+    }
+
+    /// Protocol 6 MSG_SCREEN_STATE (0x0018): forwards the PC's new screen epoch
+    /// lock-free so the control plane reads `GET /api/screen`.
+    private func handleScreenState(_ payload: Data, relay: (@Sendable (UInt32) -> Void)?) {
+        guard let command = ScreenStateCommand.parse(payload) else { return }
+        relay?(command.screenEpoch)
     }
 }
 

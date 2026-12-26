@@ -205,9 +205,9 @@ struct NotificationToastHost: View {
     var body: some View {
         if let toast {
             HStack(spacing: DishSpace.s6) {
-                Image(systemName: DishSymbol.check)
+                Image(systemName: toast.tone == .success ? DishSymbol.check : DishSymbol.info)
                     .font(DishFont.headline)
-                    .foregroundStyle(DishTheme.success)
+                    .foregroundStyle(toast.tone == .success ? DishTheme.success : DishTheme.muted)
                 Text(toast.message)
                     .font(DishFont.subheadline)
                     .foregroundStyle(DishTheme.onSurface)

@@ -7,12 +7,15 @@ import XCTest
 final class Dish1CoreTests: XCTestCase {
 
     func testProtocolV5ConstantsAndPointerPayloadByteParity() {
-        XCTAssertEqual(ProtocolConstants.protocolVersion, 5)
+        XCTAssertEqual(ProtocolConstants.protocolVersion, 6)
         XCTAssertEqual(ProtocolConstants.protocolVersionMin, 1)
         XCTAssertTrue(ProtocolConstants.settledSpeaksV5(5))
         XCTAssertFalse(ProtocolConstants.settledSpeaksV5(4))
+        XCTAssertTrue(ProtocolConstants.settledSpeaksV6(6))
+        XCTAssertFalse(ProtocolConstants.settledSpeaksV6(5))
         XCTAssertEqual(ProtocolConstants.msgPointer, 0x0016)
         XCTAssertEqual(ProtocolConstants.msgPointerRefused, 0x0017)
+        XCTAssertEqual(ProtocolConstants.msgScreenState, 0x0018)
         XCTAssertEqual(ProtocolConstants.hostDenyDisabledByHost, "disabledByHost")
         XCTAssertEqual(ProtocolConstants.hostDenyNotSupported, "notSupported")
 

@@ -41,11 +41,11 @@ package final class WifiConnection: Identifiable, FeedbackRouteTarget {
 
     package let id: String
     private(set) var server: DiscoveredServer
-    package private(set) var state: SessionState = .idle
+    package internal(set) var state: SessionState = .idle
     /// The pads this session carries, each on its own controller index.
-    private(set) var slotTable = SatelliteSlotTable()
+    var slotTable = SatelliteSlotTable()
     /// True while the manager's per-slot PUT or DELETE is in flight.
-    private(set) var isRegisteringController = false
+    var isRegisteringController = false
     /// Dedicated narrow 1 Hz RTT holder observed only by leaf latency readouts.
     @ObservationIgnored package let telemetry = ConnectionTelemetry()
     /// Half the median round trip to 0.1 ms, nil until the first paired ack.
@@ -55,11 +55,11 @@ package final class WifiConnection: Identifiable, FeedbackRouteTarget {
 
     /// True once at least one heartbeat ack has paired this session; flips once
     /// per session so reaching/notice observers never wake on steady-state RTT ticks.
-    package private(set) var hasReached = false
-    @ObservationIgnored private(set) var latencySamples = 0
-    private(set) var connectionId: String?
+    package internal(set) var hasReached = false
+    @ObservationIgnored var latencySamples = 0
+    var connectionId: String?
     /// A renewal can keep both the connection ID and the UDP client.
-    @ObservationIgnored private(set) var sessionRevision: UInt64 = 0
+    @ObservationIgnored var sessionRevision: UInt64 = 0
     /// The live client, which every bound pad's route holds.
     package private(set) var client: SatelliteClient?
     /// What the last negotiation said about the satellite's version.
@@ -81,9 +81,9 @@ package final class WifiConnection: Identifiable, FeedbackRouteTarget {
     private(set) var offeredProtocolVersion = ProtocolConstants.protocolVersion
     /// Privacy-isolated count of slots held by other clients (`elsewhere`),
     /// computed from `HeartbeatAck` (`totalActive - popcount(activeBitmap)`).
-    package private(set) var otherSlots = 0
+    package internal(set) var otherSlots = 0
     /// Protocol 5 Windows UIPI pointer refusal active state (`0x0017`).
-    package private(set) var pointerRefused = false
+    package internal(set) var pointerRefused = false
     /// What the last session PUT/capabilities probe said of mouse control.
     package var mouseControlGranted = false {
         didSet {
@@ -93,14 +93,36 @@ package final class WifiConnection: Identifiable, FeedbackRouteTarget {
 
     /// Protocol deny reason (`disabledByHost`, `notSupported`, `backendUnavailable`, `denied`).
     package var mouseControlDenyReason: String?
+    /// Protocol 6 `hostFeatures.screen` grant; flips the 4-byte heartbeat payload lock-free.
+    package var screenGranted = false {
+        didSet {
+            client?.screenGranted.set(screenGranted)
+        }
+    }
+
+    /// Protocol 6 `hostFeatures.screen` deny reason (`disabledByHost`, `notSupported`, `backendUnavailable`).
+    package var screenDenyReason: String?
+    /// True when `/api/server/capabilities` included `host.screen` (false on Satellites older than protocol 6).
+    package var hostScreenPresent = false
+    /// True when `host.screen.supported` was reported true.
+    package var hostScreenSupported = false
+    /// True when `host.sound.supported` was reported true.
+    package var hostSoundSupported = false
+    /// Latest `GET /api/screen` epoch read for this PC; rides protocol 6 HEARTBEATs.
+    @ObservationIgnored package var lastScreenEpoch: UInt32 = 0 {
+        didSet {
+            client?.lastReadScreenEpoch.store(Int64(lastScreenEpoch))
+        }
+    }
+
     /// True while a Protocol 5 session-scoped mouse cover is open for this PC.
     package var sessionPointerActive = false
     /// Last authenticated close-notify reason, if the session was closed remotely.
     package private(set) var lastCloseReason: CloseReason?
 
     /// Publish only a change in bus health to the cards. Keep the raw ack for diagnostics.
-    private(set) var activeBusClosed = false
-    @ObservationIgnored private(set) var lastHeartbeatAck: HeartbeatAck? {
+    var activeBusClosed = false
+    @ObservationIgnored var lastHeartbeatAck: HeartbeatAck? {
         didSet {
             let closed = isSatelliteBackendUnavailable(
                 capabilitiesBackendAvailable: nil,
@@ -114,14 +136,14 @@ package final class WifiConnection: Identifiable, FeedbackRouteTarget {
     }
 
     /// The epoch of the topology last applied; -1 while no session.
-    @ObservationIgnored private(set) var lastAppliedEpoch = -1
+    @ObservationIgnored var lastAppliedEpoch = -1
     /// Set when the manager's reconcile GET launches, cleared when it lands.
-    @ObservationIgnored private(set) var reconcileInFlight = false
+    @ObservationIgnored var reconcileInFlight = false
     /// The controller indices whose descriptor changed while live and wait
     /// for the manager's per-slot PUT or DELETE.
-    @ObservationIgnored private var pendingIndices: Set<Int> = []
-    @ObservationIgnored private var syncingIndices: [Int: UInt64] = [:]
-    @ObservationIgnored private var slotSyncRevision: UInt64 = 0
+    @ObservationIgnored var pendingIndices: Set<Int> = []
+    @ObservationIgnored var syncingIndices: [Int: UInt64] = [:]
+    @ObservationIgnored var slotSyncRevision: UInt64 = 0
     /// A bound slot changed while live; the manager converges over REST.
     @ObservationIgnored var onTopologyChanged: (@MainActor () -> Void)?
     /// The send counter crossed the re-key threshold; fires once per approach.
@@ -130,13 +152,15 @@ package final class WifiConnection: Identifiable, FeedbackRouteTarget {
     @ObservationIgnored var onSessionClose: (@MainActor (CloseReason) -> Void)?
     /// The live client came or went: the pads' routes hold it.
     @ObservationIgnored var onClientChanged: (@MainActor () -> Void)?
+    /// Protocol 6 MSG_SCREEN_STATE (0x0018) reported a screen epoch on 9876.
+    @ObservationIgnored var onScreenStateNotice: (@MainActor (UInt32) -> Void)?
     /// The router's routes for this connection's indices, kept for a
     /// reconnect's fresh client.
     @ObservationIgnored var feedbackRoutes: FeedbackRoutes?
-    @ObservationIgnored private var hooks = SessionHooks()
-    @ObservationIgnored private let tickIntervalNs: UInt64
-    @ObservationIgnored private var aliveTask: Task<Void, Never>?
-    @ObservationIgnored private var rekeyRequested = false
+    @ObservationIgnored var hooks = SessionHooks()
+    @ObservationIgnored let tickIntervalNs: UInt64
+    @ObservationIgnored var aliveTask: Task<Void, Never>?
+    @ObservationIgnored var rekeyRequested = false
 
     init(id: String, server: DiscoveredServer, tickIntervalNs: UInt64 = 1_000_000_000) {
         self.id = id
@@ -267,6 +291,8 @@ package final class WifiConnection: Identifiable, FeedbackRouteTarget {
 
     private func installClientHandlers(_ client: SatelliteClient) {
         client.mouseControlGranted.set(mouseControlGranted)
+        client.screenGranted.set(screenGranted)
+        client.lastReadScreenEpoch.store(Int64(lastScreenEpoch))
         client.setFeedbackRoutes(feedbackRoutes)
         client.setSessionCloseHandler { [weak self] reason in
             Task { @MainActor [weak self] in
@@ -281,102 +307,10 @@ package final class WifiConnection: Identifiable, FeedbackRouteTarget {
                 }
             }
         }
-    }
-
-    private func startAliveTick() {
-        let interval = tickIntervalNs
-        aliveTask = Task { [weak self] in
-            while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: interval)
-                guard !Task.isCancelled, let self else { return }
-                if aliveTick() == .sessionEnded {
-                    return
-                }
+        client.setScreenStateHandler { [weak self] epoch in
+            Task { @MainActor [weak self] in
+                self?.onScreenStateNotice?(epoch)
             }
-        }
-    }
-
-    enum TickOutcome {
-        case running
-        case sessionEnded
-    }
-
-    /// One alive poll: a latched close first, then death, then the live and
-    /// faltering flip, then the readouts and the drift check.
-    @discardableResult
-    func aliveTick() -> TickOutcome {
-        guard let live = client else {
-            hooks.onDead()
-            return .sessionEnded
-        }
-        tickSnapshotsAndRekey(live)
-        let closeReason = live.sessionCloseReason.get()
-        if closeReason >= 0 {
-            hooks.onClose(UInt8(truncatingIfNeeded: closeReason))
-            return .sessionEnded
-        }
-        guard live.connectionAlive.get() else {
-            hooks.onDead()
-            return .sessionEnded
-        }
-        flipLiveOrFaltering(live)
-        publishLatency(live)
-        evaluateReconcile()
-        return .running
-    }
-
-    private func flipLiveOrFaltering(_ live: SatelliteClient) {
-        let faltering = live.missedAcks.get() >= ProtocolConstants.heartbeatMissNotResponding
-        let want: SessionState = faltering ? .faltering : .live
-        if state != want, hasLiveSession {
-            state = want
-        }
-    }
-
-    /// Written into the isolated telemetry holder only when the displayed figure
-    /// moved, so structural connection observers never churn on heartbeat ticks.
-    private func publishLatency(_ live: SatelliteClient) {
-        let snapshot = live.latencySnapshot()
-        let rounded = snapshot.p50OneWayMs.map { ($0 * 10).rounded() / 10 }
-        telemetry.update(rounded)
-        latencySamples = snapshot.samples
-        if snapshot.samples > 0, !hasReached {
-            hasReached = true
-        }
-    }
-
-    private func evaluateReconcile() {
-        guard !reconcileInFlight, let ack = lastHeartbeatAck else { return }
-        let drifted = reconcileNeeded(
-            serverEpoch: Int(ack.epoch),
-            serverBitmap: Int(ack.bitmap),
-            lastAppliedEpoch: lastAppliedEpoch,
-            expectedBitmap: expectedBitmap(slotTable.appliedSlots())
-        )
-        if drifted {
-            hooks.reconcile()
-        }
-    }
-
-    private func tickSnapshotsAndRekey(_ live: SatelliteClient) {
-        lastHeartbeatAck = live.heartbeatAckSnapshot()
-        let nextOther = lastHeartbeatAck.map {
-            SatelliteSlots.elsewhereSlots(totalActive: $0.activeCount, activeBitmap: $0.bitmap)
-        } ?? 0
-        if nextOther != otherSlots {
-            otherSlots = nextOther
-        }
-        let refused = live.pointerRefused.get()
-        if refused != pointerRefused {
-            pointerRefused = refused
-        }
-        let needsRekey = counterNeedsRepush(live.sendCounter)
-        if needsRekey, !rekeyRequested {
-            rekeyRequested = true
-            onRekeyNeeded?()
-        }
-        if !needsRekey {
-            rekeyRequested = false
         }
     }
 
@@ -410,6 +344,9 @@ package final class WifiConnection: Identifiable, FeedbackRouteTarget {
         otherSlots = 0
         pointerRefused = false
         mouseControlGranted = false
+        screenGranted = false
+        screenDenyReason = nil
+        lastScreenEpoch = 0
         lastAppliedEpoch = -1
         reconcileInFlight = false
         pendingIndices = []
@@ -425,73 +362,5 @@ package final class WifiConnection: Identifiable, FeedbackRouteTarget {
         if existing != nil {
             onClientChanged?()
         }
-    }
-}
-
-// MARK: - Controller requests
-
-extension WifiConnection {
-
-    /// Queue the indices for the manager's per-slot routes; nothing while no
-    /// session, whose next PUT carries the whole set.
-    func convergeIndices(_ indices: Set<Int>) {
-        guard hasLiveSession, !indices.isEmpty else { return }
-        for index in indices {
-            syncingIndices[index] = nil
-        }
-        pendingIndices.formUnion(indices)
-        onTopologyChanged?()
-    }
-
-    /// Reapplying the same pad can send an identical descriptor. Only the
-    /// latest request for its index can complete the current apply.
-    func takeSlotRequests() -> [SlotRequest] {
-        slotSyncRevision &+= 1
-        let requests = pendingIndices.sorted().map { SlotRequest(index: $0, revision: slotSyncRevision) }
-        pendingIndices = []
-        for request in requests {
-            syncingIndices[request.index] = request.revision
-        }
-        return requests
-    }
-
-    func isCurrent(_ request: SlotRequest) -> Bool {
-        syncingIndices[request.index] == request.revision
-    }
-
-    func finishSlotSync(_ request: SlotRequest) {
-        if isCurrent(request) {
-            syncingIndices[request.index] = nil
-        }
-    }
-}
-
-// MARK: - Reconcile state
-
-extension WifiConnection {
-
-    /// A new grant replaces the outstanding slot requests. Hand their
-    /// registrations to the grant before dropping replies to the old session.
-    func adoptRenewal(epoch: Int) -> Set<Int> {
-        let registering = pendingIndices.union(syncingIndices.keys)
-        syncingIndices = [:]
-        pendingIndices = []
-        sessionRevision &+= 1
-        isRegisteringController = false
-        reconcileInFlight = false
-        lastAppliedEpoch = epoch
-        return registering
-    }
-
-    func setLastAppliedEpoch(_ epoch: Int) {
-        lastAppliedEpoch = epoch
-    }
-
-    func setReconcileInFlight(_ inFlight: Bool) {
-        reconcileInFlight = inFlight
-    }
-
-    func setSlotSyncInFlight(_ inFlight: Bool) {
-        isRegisteringController = inFlight || !syncingIndices.isEmpty
     }
 }

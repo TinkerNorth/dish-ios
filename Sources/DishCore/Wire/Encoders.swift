@@ -193,6 +193,22 @@ package enum Encoders {
         writeTouchpadReportV2(sample: sample, eventTimeMs: eventTimeMs, scrollV: scrollV, into: out)
     }
 
+    /// MSG_HEARTBEAT (0x0002, protocol 6 with `screen` grant): `screenEpoch(u32 BE)`.
+    package static func heartbeatScreenPayload(screenEpoch: UInt32) -> Data {
+        payload(ProtocolConstants.heartbeatScreenEpochPayloadBytes) {
+            writeHeartbeatScreenPayload(screenEpoch: screenEpoch, into: $0)
+        }
+    }
+
+    /// `heartbeatScreenPayload` written into the first 4 bytes of `out`.
+    @inlinable
+    package static func writeHeartbeatScreenPayload(
+        screenEpoch: UInt32,
+        into out: UnsafeMutableRawBufferPointer
+    ) {
+        storeU32BE(screenEpoch, into: out, at: 0)
+    }
+
     /// The shared 18-byte TouchpadReportV2 layout written at offset 0 of `out`:
     /// `fingerFlags(1) + buttons(1) + f0(id1 + x2 + y2) + f1(id1 + x2 + y2) +
     /// eventTimeMs(u32 LE @ 12) + scrollV(i16 LE @ 16)`.

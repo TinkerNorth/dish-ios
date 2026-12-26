@@ -48,6 +48,8 @@ enum DishTheme {
     static let pulse = DishColor.pulse
     /// The dim's session card ground, a shade off black.
     static let dimCard = DishColor.dimCard
+    /// Pure black ground behind a PC's fitted picture in every theme (D-91).
+    static let pictureGround = DishColor.pictureGround
     /// Modal scrim behind ApplyOverlay and play link-loss guard.
     static let scrim = DishColor.scrim
 
@@ -127,6 +129,22 @@ enum DishSymbol {
     static let check = "checkmark.circle.fill"
     /// The skin picker on the on-screen pad.
     static let skin = "gamecontroller.fill"
+    /// Playnite app tile glyph.
+    static let appPlaynite = "square.grid.3x2.fill"
+    /// Unknown-kind app tile glyph.
+    static let appGeneric = "app"
+    /// Overflow "All apps" tile glyph.
+    static let allApps = "circle.grid.3x3.fill"
+    /// Stop picture or sound on a Play card.
+    static let stop = "stop.fill"
+    /// Sound here toggle (off), on, and muted/off-everywhere.
+    static let soundIdle = "speaker.fill"
+    static let soundActive = "speaker.wave.2.fill"
+    static let soundOff = "speaker.slash.fill"
+    /// Picture display glyph (Show here, No controls).
+    static let picture = "tv"
+    /// Play pill menu button over a live PC picture.
+    static let pillMenu = "ellipsis"
 }
 
 /// The images the views draw from the package's asset catalog.
@@ -137,6 +155,8 @@ enum DishImage {
     /// accent: the Lightning plug, the body with its USB port and its power
     /// port, and the controller's USB plug coming in.
     static let adapter = Image("LightningAdapter", bundle: .module)
+    /// Dish's own template glyph for Steam Big Picture (a gamepad on a screen).
+    static let appBigPicture = Image("AppBigPicture", bundle: .module)
 }
 
 /// The type scale, every name a Dynamic Type style so the words grow with
@@ -330,6 +350,18 @@ enum DishSize {
     static let padUprightHeight: CGFloat = 440
     /// The readable column setup stands in on a regular width.
     static let setupColumn: CGFloat = DishTokens.DishLayout.setupColumn
+    /// D-91 app tile height floor on iPhone/iPad (54 pt single-line, grows cleanly to 67+ pt for 2 lines).
+    static let appTileHeight: CGFloat = 54
+    /// D-91 app tile glyph size on iPhone/iPad (`22 pt`).
+    static let appTileGlyph: CGFloat = 22
+    /// D-91 selected app tile foot bar (`16 × 3 pt`).
+    static let appTileBarWidth: CGFloat = 16
+    static let appTileBarHeight: CGFloat = 3
+    /// D-91 selected app row leading bar on PC detail (`3 × 16 pt`).
+    static let appRowBarWidth: CGFloat = 3
+    static let appRowBarHeight: CGFloat = 16
+    /// Active `Sound here` toggle border width (`2 pt`, D-91).
+    static let soundActiveStroke: CGFloat = 2
 }
 
 /// The spacing scale, backed directly by `DishTokens.DishSpace`.

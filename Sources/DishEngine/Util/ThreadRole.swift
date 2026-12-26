@@ -17,6 +17,10 @@ package enum ThreadRole: Int, CaseIterable {
     case feedback
     /// The Moonlight control socket's queue.
     case moonlightUdp
+    /// The protocol 6 screen & sound media-lane receive thread.
+    case mediaReceive
+    /// The RemoteIO real-time audio render callback thread.
+    case audioRender
     /// The main thread, and so the main actor.
     case main
     /// Anything unmarked.
@@ -29,6 +33,8 @@ package enum ThreadRole: Int, CaseIterable {
         case .heartbeat: "Heartbeat"
         case .feedback: "Feedback"
         case .moonlightUdp: "MoonlightUdp"
+        case .mediaReceive: "MediaReceive"
+        case .audioRender: "AudioRender"
         case .main: "Main"
         case .other: "Other"
         }

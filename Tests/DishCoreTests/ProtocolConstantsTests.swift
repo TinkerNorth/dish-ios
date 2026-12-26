@@ -11,8 +11,8 @@ import XCTest
 
 final class ProtocolConstantsTests: XCTestCase {
 
-    func testTheClientOffersFiveAndStillSpeaksOne() {
-        XCTAssertEqual(ProtocolConstants.protocolVersion, 5)
+    func testTheClientOffersSixAndStillSpeaksOne() {
+        XCTAssertEqual(ProtocolConstants.protocolVersion, 6)
         XCTAssertEqual(ProtocolConstants.protocolVersionMin, 1)
     }
 

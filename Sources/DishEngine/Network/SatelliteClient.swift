@@ -102,6 +102,10 @@ package final class SatelliteClient: Sendable {
     /// Protocol 5 session-scoped mouse-control grant (`PUT /api/connections`);
     /// gates `MSG_POINTER (0x0016)` lock-free on the send path.
     let mouseControlGranted = AtomicBool(false)
+    /// Protocol 6 `screen` grant: switches `MSG_HEARTBEAT` to carry the 4-byte `screenEpoch`.
+    let screenGranted = AtomicBool(false)
+    /// Protocol 6 screen epoch last read from `GET /api/screen` (0 before first read).
+    let lastReadScreenEpoch = AtomicWord(0)
     /// The heartbeat arms the ping clock and the main actor reads the
     /// window, under the lock; the receive loop only leaves an ack's time.
     private let latency = TrackedLock(LatencyWindow(), "satellite.latency")
@@ -144,6 +148,11 @@ package final class SatelliteClient: Sendable {
     /// Called on the receive loop when MSG_POINTER_REFUSED (0x0017) flips UIPI state.
     func setPointerRefusedHandler(_ handler: (@Sendable (Bool) -> Void)?) {
         updateHandlers { $0.pointerRefused = handler }
+    }
+
+    /// Called on the receive loop when MSG_SCREEN_STATE (0x0018) carries a new screen epoch.
+    func setScreenStateHandler(_ handler: (@Sendable (UInt32) -> Void)?) {
+        updateHandlers { $0.screenState = handler }
     }
 
     var hasFeedbackRoutes: Bool {
@@ -227,6 +236,8 @@ package final class SatelliteClient: Sendable {
         sessionCloseReason.set(-1)
         pointerRefused.set(false)
         mouseControlGranted.set(false)
+        screenGranted.set(false)
+        lastReadScreenEpoch.store(0)
         let pending = pendingAckMs
         latency.withLock { window in
             pending.store(0)

@@ -82,12 +82,14 @@ extension WifiConnectionManager {
         refreshControllerTypes(conn, id: id)
         let sent = conn.slotTable
         let offered = conn.offeredProtocolVersion
+        let wantsScreen = capabilities[id]?.host.screen.supported == true
         let resp = await putSession(
             server: server,
             pairingKey: pairingKey,
             controllers: sent.descriptors,
             protocolVersion: offered,
-            mouseControl: conn.wantsMouseControl
+            mouseControl: conn.wantsMouseControl,
+            requestScreen: wantsScreen
         )
         guard isOpening(conn, revision: revision) else { return }
         switch Self.classifyOpen(resp) {
@@ -105,14 +107,16 @@ extension WifiConnectionManager {
         }
     }
 
-    /// `mouseControl` asks the host feature for the slots that want the
-    /// mouse; the grant comes back in the response.
+    /// `mouseControl` and `requestScreen` ask for host features; the grants
+    /// come back in the response. `screen` is asked only while capabilities say
+    /// `host.screen.supported` (contract §Session).
     private func putSession(
         server: DiscoveredServer,
         pairingKey: Data,
         controllers: [ControllerDescriptor],
         protocolVersion: Int,
-        mouseControl: Bool
+        mouseControl: Bool,
+        requestScreen: Bool
     ) async -> SessionResponse {
         let proof = SessionCrypto.hmacProofHex(pairingKey: pairingKey, deviceId: deviceId)
         return await http.putSession(
@@ -123,7 +127,8 @@ extension WifiConnectionManager {
             hmacProof: proof,
             controllers: controllers,
             protocolVersion: protocolVersion,
-            mouseControl: mouseControl
+            mouseControl: mouseControl,
+            requestScreen: requestScreen
         )
     }
 
@@ -290,6 +295,7 @@ extension WifiConnectionManager {
         clearRetry(id)
         conn.mouseControlGranted = response.mouseControl.granted
         conn.mouseControlDenyReason = response.mouseControl.granted ? nil : response.mouseControl.reason
+        applyScreenGrant(response.screen, to: conn, serverId: id)
         await fetchCatalog(id: id, server: server)
         if isOpening(conn, revision: opened.revision) {
             await fetchCapabilities(id: id, server: server)
@@ -301,6 +307,17 @@ extension WifiConnectionManager {
         let changed = recordSessionSlots(response.controllers, sent: opened.sent, on: conn)
         conn.markConnected(client: client, connectionId: opened.grant.connectionId, epoch: response.epoch, hooks: makeHooks(id: id))
         conn.convergeIndices(changed)
+        onScreenGrantChanged?(id, conn.screenGranted, conn.screenDenyReason)
+    }
+
+    /// Records the session's `hostFeatures.screen` verdict on `conn` and in the
+    /// persisted grant store when the PC supports screen streaming.
+    func applyScreenGrant(_ grant: HostFeatureGrant, to conn: WifiConnection, serverId: String) {
+        conn.screenGranted = grant.granted
+        conn.screenDenyReason = grant.granted ? nil : grant.reason
+        if grant.granted || screenGrants.showsPlayCard(for: serverId) {
+            screenGrants.recordGrant(grant.granted, for: serverId)
+        }
     }
 
     /// Each descriptor's type is resolved as a PUT is built, against the
@@ -381,6 +398,12 @@ extension WifiConnectionManager {
         conn.setMaxControllers(probe.maxControllers)
         let mouse = probe.host.mouseControl
         conn.setHostMouseControl(mouse.supported && mouse.available)
+        conn.hostScreenPresent = probe.host.screenPresent
+        conn.hostScreenSupported = probe.host.screen.supported
+        conn.hostSoundSupported = probe.host.sound.supported
+        if !probe.host.screenPresent || !probe.host.screen.supported, screenGrants.showsPlayCard(for: id) {
+            screenGrants.recordGrant(false, for: id)
+        }
         if !mouse.supported {
             conn.mouseControlDenyReason = ProtocolConstants.hostDenyNotSupported
         } else if !mouse.available {
@@ -405,12 +428,14 @@ extension WifiConnectionManager {
         guard let pairingKey = pairingKeyData(for: id) else { return }
         let revision = conn.sessionRevision
         let sent = conn.slotTable
+        let wantsScreen = capabilities[id]?.host.screen.supported == true
         let resp = await putSession(
             server: server,
             pairingKey: pairingKey,
             controllers: sent.descriptors,
             protocolVersion: conn.offeredProtocolVersion,
-            mouseControl: conn.wantsMouseControl
+            mouseControl: conn.wantsMouseControl,
+            requestScreen: wantsScreen
         )
         guard conn.sessionRevision == revision, conn.client === client else { return }
         if resp.unauthorized || resp.verdict == .unauthorized {
@@ -446,6 +471,11 @@ extension WifiConnectionManager {
         )
         conn.mouseControlGranted = resp.mouseControl.granted
         conn.mouseControlDenyReason = resp.mouseControl.granted ? nil : resp.mouseControl.reason
+        let previousScreen = (conn.screenGranted, conn.screenDenyReason)
+        applyScreenGrant(resp.screen, to: conn, serverId: conn.id)
+        if previousScreen.0 != conn.screenGranted || previousScreen.1 != conn.screenDenyReason {
+            onScreenGrantChanged?(conn.id, conn.screenGranted, conn.screenDenyReason)
+        }
         conn.setMaxControllers(resp.maxControllers)
         conn.adoptProtocol(negotiated)
         let registering = conn.adoptRenewal(epoch: resp.epoch)

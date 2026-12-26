@@ -4,8 +4,10 @@
 import DishCore
 import Foundation
 
-/// The three play screens, each a surface of the on-screen controller.
+/// The play surfaces: picture alone (no touch controls), or the three
+/// on-screen touch layers (each usable alone or layered over a live PC picture).
 package enum PlayScreen: CaseIterable, Hashable, Sendable {
+    case picture
     case gamepad
     case touchpad
     case mouse

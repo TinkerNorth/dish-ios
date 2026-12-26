@@ -68,6 +68,8 @@ let package = Package(
             name: "DishCoreTests",
             dependencies: ["DishCore"],
             path: "Tests/DishCoreTests",
+            // Read by path, byte for byte, as DishEngineTests reads its fixtures.
+            exclude: ["Fixtures"],
             swiftSettings: warningsAreErrors
         ),
         .testTarget(

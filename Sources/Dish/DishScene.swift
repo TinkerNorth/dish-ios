@@ -70,7 +70,11 @@ public struct DishScene: Scene {
                 .modifier(WindowReader())
                 .preferredColorScheme(colorScheme(for: model.preferencesFacts.appearance))
                 .onChange(
-                    of: idleTimerDisabled(sessions: model.liveSessionsWithoutLatency, preferences: model.preferencesFacts),
+                    of: idleTimerDisabled(
+                        sessions: model.liveSessionsWithoutLatency,
+                        preferences: model.preferencesFacts,
+                        pictureHoldingAwake: model.pictureHoldingScreenAwake
+                    ),
                     initial: true
                 ) { holdScreenOn($1) }
                 .onChange(of: screenOrientation(for: navigation.state.cover, idiom: idiom), initial: true) { turn(to: $1) }
@@ -188,13 +192,24 @@ public struct DishScene: Scene {
 
     /// iOS suspends Dish in the background, so its sessions close the
     /// graceful way there and are reached for again on the way back.
+    /// Wraps background close with `UIApplication.beginBackgroundTask` so the
+    /// ordered `POST /api/screen {"video":"none"}` and `DELETE /api/connections/{id}`
+    /// writes finish before iOS suspends the process.
     private func scenePhaseChanged(_ phase: ScenePhase) {
         switch phase {
         case .background:
-            model.enteredBackground()
+            let app = UIApplication.shared
+            let bgTask = root.value.backgroundCloseTask
+            bgTask.begin(on: app)
+            model.enteredBackground {
+                bgTask.end(on: app)
+            }
             dim(false)
         case .active:
+            root.value.backgroundCloseTask.end(on: UIApplication.shared)
             orientation.bindQuickActionHandler { handleQuickAction($0) }
+            syncDisplayMetrics()
+            model.updateAcceptLanguage(Locale.preferredLanguages.first)
             model.enteredForeground()
             watchTouches()
             dim(navigation.state.dimmed)
@@ -206,6 +221,17 @@ public struct DishScene: Scene {
 
     private var windowScenes: [UIWindowScene] {
         UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+    }
+
+    private func syncDisplayMetrics() {
+        guard let screen = windowScenes.first?.screen else { return }
+        let native = screen.nativeBounds
+        let metrics = ScreenDisplayMetrics(
+            widthPx: Int(max(native.width, native.height).rounded()),
+            heightPx: Int(min(native.width, native.height).rounded()),
+            maxFps: max(screen.maximumFramesPerSecond, 60)
+        )
+        model.updateDisplayMetrics(metrics)
     }
 
     private func dim(_ dimmed: Bool) {
@@ -260,6 +286,8 @@ private struct SceneRoot {
     let router: IntentRouter
     /// Keeps the brightness the dim found, to give it back.
     let dimmer = ScreenDimmer()
+    /// Holds the `UIApplication` background task across graceful background close.
+    let backgroundCloseTask = BackgroundCloseTask()
     /// Serializes CoreSpotlight indexing so rapid Forget + update never race.
     let spotlightSync = SpotlightSyncController()
     /// Lazy cached reader/parser for `THIRD_PARTY.md` (zero launch I/O).
@@ -285,8 +313,11 @@ private struct SceneRoot {
             controllerDbCache: ControllerDbCache(directory: ControllerDbCache.defaultDirectory()),
             identity: identity,
             mailer: DiagnosticsMailComposer(presenter: frontController),
-            deviceConditions: SystemDeviceConditions(process: ProcessInfo.processInfo)
+            deviceConditions: SystemDeviceConditions(process: ProcessInfo.processInfo),
+            nowPlaying: SystemNowPlayingController()
         )
+        model.updateNowPlayingTitle(L10n.app.pcSoundNowPlaying)
+        model.updateAcceptLanguage(Locale.preferredLanguages.first)
         let navigation = NavigationStore(
             onboarding: model.onboarding,
             startSetup: { model.startSetup(setupStart($0)) },

@@ -11,7 +11,7 @@ enum ToastTone: Equatable {
     case notice
 }
 
-/// A transient notification toast with an optional undo action (D-71).
+/// A transient notification toast with an optional undo action (D-71, D-91).
 struct ToastMessage: Equatable, Identifiable {
     let id = UUID()
     let message: String
@@ -19,19 +19,22 @@ struct ToastMessage: Equatable, Identifiable {
     let actionTitle: String?
     let undoSlotId: String?
     let undoConnectionId: String?
+    let undoAutoBoundSlotIds: [String]
 
     init(
         message: String,
         tone: ToastTone = .success,
         actionTitle: String? = nil,
         undoSlotId: String? = nil,
-        undoConnectionId: String? = nil
+        undoConnectionId: String? = nil,
+        undoAutoBoundSlotIds: [String] = []
     ) {
         self.message = message
         self.tone = tone
         self.actionTitle = actionTitle
         self.undoSlotId = undoSlotId
         self.undoConnectionId = undoConnectionId
+        self.undoAutoBoundSlotIds = undoAutoBoundSlotIds
     }
 }
 

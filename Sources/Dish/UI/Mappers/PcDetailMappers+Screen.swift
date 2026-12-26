@@ -1,0 +1,352 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+// Copyright (C) 2026 Dish contributors.
+
+import DishCore
+import DishEngine
+import SwiftUI
+
+/// Confirmation dialog state when closing a running PC app (D-91).
+struct CloseAppConfirmState: Equatable, Identifiable {
+    let id: String
+    let buttonTitle: String
+    let title: String
+    let message: String
+    let confirm: String
+    let cancel: String
+}
+
+/// Actions inside `PcDetailPage`'s `Screen and sound` section.
+enum PcScreenAction: Equatable {
+    case playApp(appId: String, cardStaysInView: Bool)
+    case closeApp(appId: String)
+    case setVideoTarget(String)
+    case setSoundWithScreen
+    case setSoundHere
+    case setSoundOff
+}
+
+/// One app row in `PcDetailPage`'s `Apps` subsection.
+struct PcScreenAppRowState: Equatable, Identifiable {
+    let id: String
+    let icon: AppTileIcon
+    let name: String
+    let statusText: String?
+    let selected: Bool
+    let playTitle: String
+    let playEnabled: Bool
+    let cardStaysInView: Bool
+    let closeConfirm: CloseAppConfirmState?
+}
+
+/// One choice in `PcDetailPage`'s `Show on` subsection.
+struct PcScreenShowOnOption: Equatable, Identifiable {
+    let id: String
+    let title: String
+    let selected: Bool
+    let selectable: Bool
+    let target: String?
+}
+
+/// One choice in `PcDetailPage`'s `Sound` subsection.
+struct PcScreenSoundOption: Equatable, Identifiable {
+    let id: String
+    let title: String
+    let selected: Bool
+    let selectable: Bool
+    let action: PcScreenAction?
+}
+
+/// Live `Picture` figures row (`1920 × 1080 · 60 fps · 14 ms`).
+struct PcScreenPictureRowState: Equatable {
+    let label: String
+    let value: String
+}
+
+/// Complete pure UI state for `PcDetailPage`'s D-91 `Screen and sound` section.
+struct PcScreenSectionState: Equatable {
+    let title: String
+    let screenLabel: String
+    let screenValue: String
+    let screenValueColor: Color
+    let screenHint: String?
+    let liveStatus: PlayCardStatusState?
+    let appsTitle: String
+    let apps: [PcScreenAppRowState]
+    let showOnTitle: String
+    let showOnOptions: [PcScreenShowOnOption]
+    let targetsScanning: Bool
+    let targetsFooter: String?
+    let soundTitle: String
+    let soundUnsupportedTitle: String?
+    let soundUnsupportedHint: String?
+    let soundOptions: [PcScreenSoundOption]
+    let pictureRow: PcScreenPictureRowState?
+}
+
+/// Builds a D-91 `Close app` confirmation dialog state for either `PcDetailPage`
+/// or `PlayCover`'s Play pill menu.
+func closeAppConfirmState(
+    appId: String,
+    appName: String,
+    pictureFollowsApp: Bool,
+    words: L10n = .app
+) -> CloseAppConfirmState {
+    let message = pictureFollowsApp
+        ? paragraph(words.closeAppConfirmBody, words.closeAppStopsEverywhereNote)
+        : words.closeAppConfirmBody
+    return CloseAppConfirmState(
+        id: appId,
+        buttonTitle: words.closeAction,
+        title: words.closeAppConfirmTitle(appName),
+        message: message,
+        confirm: words.closeAppAction,
+        cancel: words.cancel
+    )
+}
+
+/// Builds the D-91 `Screen and sound` section for a Satellite PC detail page.
+func pcScreenSectionState(
+    pc: ConnectionFact,
+    screen: PcScreenFact?,
+    words: L10n = .app
+) -> PcScreenSectionState? {
+    guard pc.kind == .satellite else { return nil }
+    let fact = screen ?? PcScreenFact(id: pc.id, pcName: connectionTitle(pc))
+    let header = resolveScreenHeader(fact, words: words)
+    let showControls = fact.linkState == .connected && fact.accessDecision == .allowed
+    let targetsFooter: String? = if showControls, fact.targets.targets.isEmpty {
+        fact.targets.searching ? words.lookingForTVs : words.noTVsFound
+    } else {
+        nil
+    }
+    let sound = showControls ? resolveSoundSection(fact, words: words) : SoundSectionData()
+    return PcScreenSectionState(
+        title: words.screenAndSoundSection,
+        screenLabel: words.screenLabel,
+        screenValue: header.value,
+        screenValueColor: header.color,
+        screenHint: header.hint,
+        liveStatus: header.liveStatus,
+        appsTitle: words.appsSection,
+        apps: resolveDetailApps(fact, words: words),
+        showOnTitle: words.showOn,
+        showOnOptions: showControls ? resolveShowOnOptions(fact, words: words) : [],
+        targetsScanning: showControls && fact.targets.targets.isEmpty && fact.targets.searching,
+        targetsFooter: targetsFooter,
+        soundTitle: words.soundLabel,
+        soundUnsupportedTitle: sound.unsupportedTitle,
+        soundUnsupportedHint: sound.unsupportedHint,
+        soundOptions: sound.options,
+        pictureRow: resolvePictureRow(fact, words: words)
+    )
+}
+
+/// Cast target name when the picture is currently showing on a Cast TV
+/// (used for `Disconnect`'s muted note and `Forget`'s confirmation copy).
+func castTargetInfo(for screen: PcScreenFact?) -> (name: String, sentBySelf: Bool)? {
+    guard let screen, screen.linkState == .connected || screen.linkState == .unstable else { return nil }
+    if case let .cast(_, name, sentBySelf) = screen.state?.video.placement {
+        return (name, sentBySelf)
+    }
+    return nil
+}
+
+// MARK: - Helpers
+
+private struct ScreenHeaderData {
+    let value: String
+    let color: Color
+    let hint: String?
+    let liveStatus: PlayCardStatusState?
+}
+
+private func resolveScreenHeader(_ fact: PcScreenFact, words: L10n) -> ScreenHeaderData {
+    if fact.linkState == .unstable {
+        return ScreenHeaderData(value: words.stoppedResponding, color: DishTheme.warning, hint: nil, liveStatus: nil)
+    }
+    guard fact.linkState == .connected else {
+        let starting = (fact.linkState == .ready || fact.linkState == .connecting) && fact.pendingAppId != nil
+        return ScreenHeaderData(
+            value: starting ? words.screenStarting : words.notAvailable,
+            color: DishTheme.muted,
+            hint: nil,
+            liveStatus: nil
+        )
+    }
+    return resolveLiveScreenHeader(fact, words: words)
+}
+
+private func resolveLiveScreenHeader(_ fact: PcScreenFact, words: L10n) -> ScreenHeaderData {
+    switch fact.accessDecision {
+    case .allowed:
+        let card = playCardState(fact, connection: nil, words: words)
+        let extra = (card.status.text != words.ready || card.status.soundOffSuffix != nil) ? card.status : nil
+        return ScreenHeaderData(value: words.localNetworkAllowed, color: DishTheme.success, hint: nil, liveStatus: extra)
+    case .disabledByHost:
+        return ScreenHeaderData(
+            value: words.screenOffOnThePC,
+            color: DishTheme.warning,
+            hint: words.turnOnAllowScreenHint,
+            liveStatus: nil
+        )
+    case .notSupported:
+        return ScreenHeaderData(
+            value: words.screenNotSupported,
+            color: DishTheme.muted,
+            hint: words.openSatelliteSettingsHint,
+            liveStatus: nil
+        )
+    case .notAvailable:
+        return ScreenHeaderData(
+            value: words.screenNotAvailable,
+            color: DishTheme.warning,
+            hint: words.openSatelliteSettingsHint,
+            liveStatus: nil
+        )
+    case .olderSatellite:
+        return ScreenHeaderData(value: words.needsSatelliteVersionOrLater("2.6"), color: DishTheme.muted, hint: nil, liveStatus: nil)
+    }
+}
+
+private func resolveDetailApps(_ fact: PcScreenFact, words: L10n) -> [PcScreenAppRowState] {
+    if fact.linkState == .connected, fact.accessDecision == .allowed, let liveApps = fact.state?.apps, !liveApps.isEmpty {
+        let placement = fact.state?.video.placement ?? .none
+        let currentAppId = placement != .none ? fact.state?.app?.id : nil
+        let staysInView = switch placement {
+        case .otherDevice, .cast: true
+        case .none, .selfDevice: false
+        }
+        return liveApps.map {
+            liveDetailAppRow($0, closingIds: fact.closingAppIds, currentAppId: currentAppId, staysInView: staysInView, words: words)
+        }
+    }
+    guard fact.linkState == .ready || fact.linkState == .connecting else { return [] }
+    return fact.rememberedApps.map { rememberedDetailAppRow($0, words: words) }
+}
+
+private func liveDetailAppRow(
+    _ app: ScreenAppDto,
+    closingIds: Set<String>,
+    currentAppId: String?,
+    staysInView: Bool,
+    words: L10n
+) -> PcScreenAppRowState {
+    let display = appDisplayName(kind: app.kind, rawName: app.name, words: words)
+    let isDesktop = app.kind == "desktop"
+    let closing = !isDesktop && (app.closing || closingIds.contains(app.id))
+    let running = !isDesktop && app.running
+    let selected = currentAppId == app.id
+    let statusText = closing ? words.appClosing : (running ? words.appRunning : nil)
+    let closeConfirm = (running && !closing)
+        ? closeAppConfirmState(appId: app.id, appName: display.name, pictureFollowsApp: selected, words: words)
+        : nil
+    return PcScreenAppRowState(
+        id: app.id,
+        icon: appIcon(for: app.kind),
+        name: display.name,
+        statusText: statusText,
+        selected: selected,
+        playTitle: words.playSection,
+        playEnabled: true,
+        cardStaysInView: staysInView,
+        closeConfirm: closeConfirm
+    )
+}
+
+private func rememberedDetailAppRow(_ app: RememberedScreenApp, words: L10n) -> PcScreenAppRowState {
+    let display = appDisplayName(kind: app.kind, rawName: app.name, words: words)
+    return PcScreenAppRowState(
+        id: app.id,
+        icon: appIcon(for: app.kind),
+        name: display.name,
+        statusText: nil,
+        selected: false,
+        playTitle: words.playSection,
+        playEnabled: true,
+        cardStaysInView: false,
+        closeConfirm: nil
+    )
+}
+
+private func resolveShowOnOptions(_ fact: PcScreenFact, words: L10n) -> [PcScreenShowOnOption] {
+    let placement = fact.state?.video.placement ?? .none
+    var options = [
+        PcScreenShowOnOption(id: "none", title: words.capabilityOff, selected: placement == .none, selectable: true, target: "none"),
+        PcScreenShowOnOption(id: "self", title: words.thisPhone, selected: placement == .selfDevice, selectable: true, target: "self")
+    ]
+    for target in fact.targets.targets {
+        let isSelected: Bool = if case let .cast(id, _, _) = placement {
+            id == target.id
+        } else {
+            false
+        }
+        options.append(PcScreenShowOnOption(
+            id: "cast.\(target.id)",
+            title: target.name,
+            selected: isSelected,
+            selectable: true,
+            target: target.id
+        ))
+    }
+    if case let .cast(id, name, _) = placement, !fact.targets.targets.contains(where: { $0.id == id }) {
+        options.append(PcScreenShowOnOption(id: "cast.\(id)", title: name, selected: true, selectable: true, target: id))
+    }
+    if placement == .otherDevice {
+        options.append(PcScreenShowOnOption(id: "other", title: words.onAnotherDevice, selected: true, selectable: false, target: nil))
+    }
+    return options
+}
+
+private struct SoundSectionData {
+    var unsupportedTitle: String?
+    var unsupportedHint: String?
+    var options: [PcScreenSoundOption] = []
+}
+
+private func resolveSoundSection(_ fact: PcScreenFact, words: L10n) -> SoundSectionData {
+    guard fact.soundSupported else {
+        return SoundSectionData(unsupportedTitle: words.soundNotSupported, unsupportedHint: words.openSatelliteSettingsHint)
+    }
+    let placement = fact.state?.video.placement ?? .none
+    let audio = fact.state?.audio ?? ScreenAudioLocationDto()
+    let route = audio.parsedRoute
+    var options = [
+        PcScreenSoundOption(
+            id: "picture",
+            title: words.withTheScreen,
+            selected: route == .picture,
+            selectable: true,
+            action: .setSoundWithScreen
+        )
+    ]
+    if placement != .selfDevice {
+        options.append(PcScreenSoundOption(
+            id: "self",
+            title: words.thisPhone,
+            selected: route == .device && audio.location == .selfDevice,
+            selectable: true,
+            action: .setSoundHere
+        ))
+    }
+    if placement != .none {
+        options.append(PcScreenSoundOption(
+            id: "off",
+            title: words.capabilityOff,
+            selected: route == .off,
+            selectable: true,
+            action: .setSoundOff
+        ))
+    }
+    if audio.location == .otherDevice {
+        options.append(PcScreenSoundOption(id: "other", title: words.onAnotherDevice, selected: true, selectable: false, action: nil))
+    }
+    return SoundSectionData(options: options)
+}
+
+private func resolvePictureRow(_ fact: PcScreenFact, words: L10n) -> PcScreenPictureRowState? {
+    guard fact.state?.video.placement == .selfDevice, fact.stats.hasPicture else { return nil }
+    return PcScreenPictureRowState(
+        label: words.pictureLabel,
+        value: words.pictureStats(width: fact.stats.width, height: fact.stats.height, fps: fact.stats.fps, latencyMs: fact.stats.latencyMs)
+    )
+}

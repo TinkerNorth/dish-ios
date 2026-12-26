@@ -192,7 +192,12 @@ package extension AppModel {
             applyRollback = nil
             advanceApply(.cancelled)
             if let connectionId, network.hub.summary(connectionId)?.live == .connecting {
-                disconnect(connectionId)
+                if ConnectionHub.isMoonlight(connectionId) {
+                    network.moonlight.disconnect(hostId: connectionId, suppressAutoReconnect: false)
+                } else {
+                    stopReaching(connectionId)
+                    network.wifi.disconnect(id: connectionId, suppressAutoReconnect: false)
+                }
             }
             if let rollback {
                 restoreApplyRollback(rollback)
