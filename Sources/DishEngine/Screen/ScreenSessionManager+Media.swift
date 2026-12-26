@@ -4,11 +4,12 @@
 import DishCore
 import Foundation
 
-/// Media lane lifecycle, decoder/stats synchronization, 3-second PlayPill
-/// auto-hide, and one-shot UI event delivery for `ScreenSessionManager`.
+/// Media lane lifecycle, 2 Hz leaf telemetry publishing, D-96 zero-chrome-at-rest
+/// command overlay auto-hide (4.0 s), 8 s close-app escalation, and one-shot UI
+/// event delivery for `ScreenSessionManager`.
 package extension ScreenSessionManager {
 
-    // MARK: - 3 s PlayPill auto-hide & UI events
+    // MARK: - D-96 Command Overlay (Zero Chrome At Rest, 4 s Auto-Dismiss)
 
     internal func emitEvent(_ event: ScreenUiEvent) {
         pendingUiEvent = ScreenEventEnvelope(event: event)
@@ -21,69 +22,120 @@ package extension ScreenSessionManager {
         }
     }
 
-    func notePictureSurfaceTouched() {
-        if pillMenuOpen {
-            pillMenuOpen = false
-        }
-        if picturePillHidden {
-            picturePillHidden = false
-        }
-        armPillAutoHideIfEligible()
-    }
-
-    func setPicturePillMenuOpen(_ open: Bool) {
-        pillMenuOpen = open
-        if open {
-            cancelPillAutoHide()
+    /// Tapping unobstructed video ground toggles the command overlay on/off.
+    func togglePictureOverlay() {
+        if pictureOverlayVisible {
+            dismissPictureOverlay()
         } else {
-            armPillAutoHideIfEligible()
+            summonPictureOverlay()
         }
     }
 
+    /// Explicitly summons the translucent command overlay and arms the 4 s timer.
+    func summonPictureOverlay() {
+        if !pictureOverlayVisible {
+            pictureOverlayVisible = true
+        }
+        armOverlayAutoHideIfEligible()
+    }
+
+    /// Immediately dismisses the command overlay back to clean zero-chrome video.
+    func dismissPictureOverlay() {
+        overlayHideTask?.cancel()
+        overlayHideTask = nil
+        overlayPaused = false
+        if pictureOverlayVisible {
+            pictureOverlayVisible = false
+        }
+    }
+
+    /// Resets the 4 s inactivity timer when the user interacts inside the overlay
+    /// (e.g., toggling Telemetry or Sound) without closing it.
+    func notePictureOverlayInteraction() {
+        guard pictureOverlayVisible else { return }
+        armOverlayAutoHideIfEligible()
+    }
+
+    /// Legacy alias: summons/toggles overlay on surface touch.
+    func notePictureSurfaceTouched() {
+        togglePictureOverlay()
+    }
+
+    /// Pauses or resumes the 4 s auto-hide timer while a confirmation dialog
+    /// (`Close app` / `Force close`) or Controls submenu is open.
+    func setPictureOverlayPaused(_ paused: Bool) {
+        overlayPaused = paused
+        if paused {
+            if !pictureOverlayVisible {
+                pictureOverlayVisible = true
+            }
+            overlayHideTask?.cancel()
+            overlayHideTask = nil
+        } else {
+            armOverlayAutoHideIfEligible()
+        }
+    }
+
+    /// Alias kept for existing callers/tests.
+    func setPicturePillMenuOpen(_ open: Bool) {
+        setPictureOverlayPaused(open)
+    }
+
+    /// VoiceOver active pauses auto-hide while the overlay is open (D-96).
     func setPictureVoiceOverActive(_ active: Bool) {
         voiceOverActive = active
         if active {
-            cancelPillAutoHide()
+            overlayHideTask?.cancel()
+            overlayHideTask = nil
         } else {
-            armPillAutoHideIfEligible()
+            armOverlayAutoHideIfEligible()
         }
     }
 
-    internal func armPillAutoHideIfEligible() {
-        pillHideTask?.cancel()
-        pillHideTask = nil
-        guard activePicturePcId != nil, !pillMenuOpen, !voiceOverActive, currentPictureStatus() == nil else {
-            if picturePillHidden {
-                picturePillHidden = false
-            }
+    internal func armOverlayAutoHideIfEligible() {
+        overlayHideTask?.cancel()
+        overlayHideTask = nil
+        guard activePicturePcId != nil, pictureOverlayVisible, !overlayPaused, !voiceOverActive else {
             return
         }
-        pillHideTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: UInt64(Self.pillAutoHideSeconds * 1_000_000_000))
+        let delayNs = UInt64(max(overlayAutoHideDuration, 0.05) * 1_000_000_000)
+        overlayHideTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: delayNs)
             guard !Task.isCancelled, let self else { return }
-            if activePicturePcId != nil, !pillMenuOpen, !voiceOverActive, currentPictureStatus() == nil {
-                picturePillHidden = true
+            if activePicturePcId != nil, !overlayPaused, !voiceOverActive {
+                pictureOverlayVisible = false
             }
         }
     }
 
-    internal func cancelPillAutoHide() {
-        pillHideTask?.cancel()
-        pillHideTask = nil
-        pillNoticeTask?.cancel()
-        pillNoticeTask = nil
-        if picturePillHidden {
-            picturePillHidden = false
+    internal func resetOverlayState() {
+        overlayHideTask?.cancel()
+        overlayHideTask = nil
+        bannerNoticeTask?.cancel()
+        bannerNoticeTask = nil
+        overlayPaused = false
+        if pictureOverlayVisible {
+            pictureOverlayVisible = false
         }
     }
 
-    internal func schedulePillNoticeRefresh() {
-        armPillAutoHideIfEligible()
-        pillNoticeTask?.cancel()
-        pillNoticeTask = Task { [weak self] in
+    internal func scheduleTransientBannerClear() {
+        bannerNoticeTask?.cancel()
+        bannerNoticeTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: UInt64((Self.transientNoticeSeconds + 0.1) * 1_000_000_000))
-            guard !Task.isCancelled, let self else { return }
-            armPillAutoHideIfEligible()
+            guard !Task.isCancelled, let self, let pcId = activePicturePcId else { return }
+            let currentTime = now()
+            updateSnapshot(for: pcId) { snap in
+                if let until = snap.soundErrorNoticeUntil, until <= currentTime {
+                    snap.soundErrorNoticeUntil = nil
+                }
+                if let until = snap.soundOffNoticeUntil, until <= currentTime {
+                    snap.soundOffNoticeUntil = nil
+                }
+                if let until = snap.stillRunningNoticeUntil, until <= currentTime {
+                    snap.stillRunningNoticeUntil = nil
+                }
+            }
         }
     }
 
@@ -91,19 +143,19 @@ package extension ScreenSessionManager {
         guard let pcId = activePicturePcId else { return nil }
         let snap = snapshots[pcId] ?? PcScreenSnapshot()
         let currentTime = now()
-        if snap.state?.app?.isStarting == true || (!snap.stats.hasPicture && !snap.stats.stalled && !snap.stats.videoBlocked) {
+        if snap.state?.app?.isStarting == true || (!snap.hasPicture && !snap.stalled && !snap.videoBlocked) {
             return .starting
         }
-        if snap.stats.stalled {
+        if snap.stalled {
             return .stoppedResponding
         }
-        if snap.stats.videoBlocked {
+        if snap.videoBlocked {
             return .screenNotAvailable
         }
         if !snap.closingAppIds.isEmpty {
             return .closing
         }
-        if let until = snap.stillRunningNoticeUntil, until > currentTime {
+        if snap.stillRunningAppId != nil || (snap.stillRunningNoticeUntil.map { $0 > currentTime } ?? false) {
             return .stillRunning
         }
         if let until = snap.soundErrorNoticeUntil, until > currentTime {
@@ -115,7 +167,7 @@ package extension ScreenSessionManager {
         return nil
     }
 
-    // MARK: - Media Client Sync & Teardown
+    // MARK: - Media Client Sync & Non-Blocking Teardown
 
     internal func syncMediaLane(_ response: ScreenStateResponse, for pcId: String) {
         let videoHere = response.video.placement == .selfDevice
@@ -124,6 +176,8 @@ package extension ScreenSessionManager {
         if videoHere {
             if activePicturePcId != pcId {
                 activePicturePcId = pcId
+                // D-96 zero-chrome-at-rest: overlay starts hidden when streaming begins.
+                resetOverlayState()
                 startStillPictureWatch()
             }
         } else if activePicturePcId == pcId {
@@ -155,10 +209,10 @@ package extension ScreenSessionManager {
             }
             return
         }
-        openMediaLane(stream: stream, videoHere: videoHere, audioHere: audioHere, for: pcId)
+        openMediaLane(stream: stream, videoHere: videoHere, audioEnabled: audioHere, for: pcId)
     }
 
-    private func openMediaLane(stream: ScreenStreamDto, videoHere: Bool, audioHere: Bool, for pcId: String) {
+    private func openMediaLane(stream: ScreenStreamDto, videoHere: Bool, audioEnabled: Bool, for pcId: String) {
         guard let hostIP = wifi.get(pcId)?.server.ip else { return }
         let client = mediaClients[pcId] ?? prepareMediaClient(for: pcId)
         guard let client else { return }
@@ -167,7 +221,7 @@ package extension ScreenSessionManager {
             hostIP: hostIP,
             stream: stream,
             videoEnabled: videoHere,
-            audioEnabled: audioHere,
+            audioEnabled: audioEnabled,
             enableAudioHardware: enableAudioHardware
         )
         if opened {
@@ -179,20 +233,27 @@ package extension ScreenSessionManager {
 
     internal func prepareMediaClient(for pcId: String) -> ScreenMediaClient? {
         guard let key = wifi.pairingKeyData(for: pcId) else { return nil }
+        let pending = statsPullPending[pcId] ?? {
+            let flag = AtomicBool(false)
+            statsPullPending[pcId] = flag
+            return flag
+        }()
         let callbacks = ScreenMediaCallbacks(
             onStreamEnded: { [weak self] _ in
                 Task { @MainActor [weak self] in
-                    await self?.refreshScreenState(for: pcId)
+                    self?.scheduleRefresh(for: pcId)
                 }
             },
             onStatsUpdated: { [weak self] in
+                guard !pending.getAndSet(true) else { return }
                 Task { @MainActor [weak self] in
+                    pending.set(false)
                     self?.pullMediaStats(for: pcId)
                 }
             },
             onPollScreenState: { [weak self] in
                 Task { @MainActor [weak self] in
-                    await self?.refreshScreenState(for: pcId)
+                    self?.scheduleRefresh(for: pcId)
                 }
             },
             onDecoderFatalError: { [weak self] in
@@ -216,25 +277,56 @@ package extension ScreenSessionManager {
         teardownMediaClient(for: pcId)
     }
 
-    private func pullMediaStats(for pcId: String) {
+    /// Stores fresh stats in `@ObservationIgnored` storage and publishes into
+    /// the isolated leaf `telemetry` store at <= 2 Hz, touching `snapshots` ONLY
+    /// when coarse status flags (`hasPicture`/`stalled`/`videoBlocked`) change.
+    internal func pullMediaStats(for pcId: String) {
         guard let client = mediaClients[pcId], let stats = client.takeLatestStats() else { return }
-        let hadPicture = snapshots[pcId]?.stats.hasPicture ?? false
-        let wasStalled = snapshots[pcId]?.stats.stalled ?? false
-        let wasBlocked = snapshots[pcId]?.stats.videoBlocked ?? false
-        updateSnapshot(for: pcId) { $0.stats = stats }
-        if activePicturePcId == pcId,
-           stats.hasPicture != hadPicture || stats.stalled != wasStalled || stats.videoBlocked != wasBlocked
-        {
-            armPillAutoHideIfEligible()
+        applyIncomingStats(stats, for: pcId)
+    }
+
+    /// Test & runtime funnel publishing coarse status transitions immediately
+    /// while throttling numeric telemetry updates to 2 Hz on the isolated leaf.
+    func applyIncomingStats(_ stats: ScreenStreamStats, for pcId: String) {
+        rawTelemetry[pcId] = stats
+        let snap = snapshots[pcId] ?? PcScreenSnapshot()
+        let structuralChanged = stats.hasPicture != snap.hasPicture
+            || stats.stalled != snap.stalled
+            || stats.videoBlocked != snap.videoBlocked
+        if structuralChanged {
+            updateSnapshot(for: pcId) { copy in
+                copy.hasPicture = stats.hasPicture
+                copy.stalled = stats.stalled
+                copy.videoBlocked = stats.videoBlocked
+            }
+        }
+        let currentTime = now()
+        let lastPub = lastTelemetryPublishAt[pcId]
+        let dueForPublish = structuralChanged
+            || lastPub == nil
+            || currentTime.timeIntervalSince(lastPub ?? .distantPast) >= Self.telemetryPublishIntervalSeconds
+        if dueForPublish {
+            lastTelemetryPublishAt[pcId] = currentTime
+            if telemetry.statsByPc[pcId] != stats {
+                telemetry.statsByPc[pcId] = stats
+            }
         }
     }
 
     internal func teardownMediaClient(for pcId: String) {
         activeStreamIds.removeValue(forKey: pcId)
+        statsPullPending.removeValue(forKey: pcId)
         if let existing = mediaClients.removeValue(forKey: pcId) {
-            existing.stop()
+            existing.stopAsync()
         }
-        updateSnapshot(for: pcId) { $0.stats = ScreenStreamStats() }
+        rawTelemetry.removeValue(forKey: pcId)
+        lastTelemetryPublishAt.removeValue(forKey: pcId)
+        telemetry.statsByPc.removeValue(forKey: pcId)
+        updateSnapshot(for: pcId) { snap in
+            snap.hasPicture = false
+            snap.stalled = false
+            snap.videoBlocked = false
+        }
     }
 
     internal func closeActivePicture(pcId: String) {
@@ -255,20 +347,24 @@ package extension ScreenSessionManager {
         emitEvent(.soundEnded(pcId: pcId, pcName: pcName, reason: ended.parsedReason))
     }
 
-    internal func armCloseWatch(appId: String, on pcId: String) {
+    /// D-96 8-second graceful close watch: if the app is still running after 8 s,
+    /// surfaces `<App> is still running.` with inline `Force close` escalation
+    /// that stays until dismissed, forced, or the app exits.
+    internal func armCloseWatch(appId: String, appName: String, on pcId: String) {
         cancelCloseWatch(for: pcId)
+        let delayNs = UInt64(max(closeAppWatchDuration, 0.05) * 1_000_000_000)
         closeWatchTasks[pcId] = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: UInt64(Self.closeAppWatchSeconds * 1_000_000_000))
+            try? await Task.sleep(nanoseconds: delayNs)
             guard !Task.isCancelled, let self else { return }
-            let stillOpen = snapshots[pcId]?.state?.apps.first(where: { $0.id == appId })?.running == true
+            let appDto = snapshots[pcId]?.state?.apps.first { $0.id == appId }
+            let stillOpen = appDto?.running == true
             updateSnapshot(for: pcId) { snap in
                 snap.closingAppIds.remove(appId)
                 if stillOpen {
+                    snap.stillRunningAppId = appId
+                    snap.stillRunningAppName = appDto?.name.isEmpty == false ? appDto?.name : appName
                     snap.stillRunningNoticeUntil = now().addingTimeInterval(Self.transientNoticeSeconds)
                 }
-            }
-            if activePicturePcId == pcId {
-                schedulePillNoticeRefresh()
             }
         }
     }

@@ -90,6 +90,7 @@ final class ScreenSessionManagerTests: XCTestCase {
         nowPlaying.onPause?()
         let paused = await fixture.waitUntil(timeout: 5) {
             self.fixture.satellite.screenPosts.last?["audio"] as? String == "none"
+                && !self.manager.isHoldingSoundAlone(on: self.fixture.serverId)
         }
         XCTAssertTrue(paused)
         XCTAssertEqual(nowPlaying.updates.last, .init(title: "PC sound", playing: false))

@@ -31,7 +31,28 @@ package struct NetworkStack {
     /// `pins`, the live LAN for both kinds of PC, and the name the satellite
     /// shows for this iPhone. The Moonlight hosts share the pin file, under
     /// their own ids.
-    package init(defaults: UserDefaults, keyStore: any KeyStore, pins: CertPins, deviceName: @escaping @MainActor () -> String) {
+    package struct Options {
+        package let approvalPolling: WifiConnectionManager.ApprovalPolling
+        package let discovery: WifiConnectionManager.DiscoveryPaths
+
+        package init(
+            approvalPolling: WifiConnectionManager.ApprovalPolling = .standard,
+            discovery: WifiConnectionManager.DiscoveryPaths = .live
+        ) {
+            self.approvalPolling = approvalPolling
+            self.discovery = discovery
+        }
+
+        package static let live = Options()
+    }
+
+    package init(
+        defaults: UserDefaults,
+        keyStore: any KeyStore,
+        pins: CertPins,
+        options: Options = .live,
+        deviceName: @escaping @MainActor () -> String
+    ) {
         let store = ConnectionStore(defaults: defaults, keyStore: keyStore, pins: pins)
         let gateway = MoonlightGateway(identity: nil, pins: pins)
         let moonlight = MoonlightConnectionManager(
@@ -47,7 +68,16 @@ package struct NetworkStack {
                 return WifiConnectionManager.ContinuousDiscoveryHandle(cancel: browse.cancel)
             }
         )
-        self.init(wifi: WifiConnectionManager(store: store, deviceName: deviceName), moonlight: moonlight, moonlightGateway: gateway)
+        self.init(
+            wifi: WifiConnectionManager(
+                store: store,
+                deviceName: deviceName,
+                approvalPolling: options.approvalPolling,
+                discovery: options.discovery
+            ),
+            moonlight: moonlight,
+            moonlightGateway: gateway
+        )
     }
 }
 

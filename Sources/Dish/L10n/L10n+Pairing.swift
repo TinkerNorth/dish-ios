@@ -95,6 +95,14 @@ extension L10n {
         catalog.text("Cancel")
     }
 
+    var pairingInProgress: String {
+        catalog.text("Pairing…")
+    }
+
+    var showCode: String {
+        catalog.text("Show code")
+    }
+
     // MARK: - Add a PC by address
 
     var enterThePCsAddress: String {

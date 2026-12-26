@@ -5,15 +5,25 @@ import DishCore
 import Foundation
 
 /// Control-plane actions, media-client synchronization, Cast target polling,
-/// pending tile presses, and close-app timers for `ScreenSessionManager`.
+/// pending tile presses, and D-96 two-stage close/force-close for `ScreenSessionManager`.
 package extension ScreenSessionManager {
 
     // MARK: - Read & Sync State
 
     @discardableResult
     func refreshScreenState(for pcId: String) async -> ScreenStateResponse {
+        let gen = stateGeneration[pcId] ?? 0
+        let sessionRevision = wifi.get(pcId)?.sessionRevision
         let response = await wifi.fetchScreen(for: pcId, acceptLanguage: acceptLanguage)
         guard response.httpStatus == 200 else { return response }
+        // Guard against stale GET responses that raced behind a newer POST/DELETE
+        // or a session drop/reconnect (fixes ScreenSessionRegressionTests race).
+        guard (stateGeneration[pcId] ?? 0) == gen,
+              wifi.get(pcId)?.sessionRevision == sessionRevision else { return response }
+        let currentEpoch = snapshots[pcId]?.state?.epoch ?? 0
+        if response.epoch > 0, currentEpoch > 0, response.epoch < currentEpoch {
+            return response
+        }
         applyServerState(response, for: pcId)
         await cleanStaleViewerIfNeeded(response, for: pcId)
         return response
@@ -40,11 +50,8 @@ package extension ScreenSessionManager {
         }
     }
 
-    // MARK: - User Intents (D-91 `play-states.md` "From an act to the wire")
+    // MARK: - User Intents
 
-    /// Pressing an app tile on a Play card or PC page.
-    /// If the PC is not connected yet, remembers the press (`Starting…`) and
-    /// opens the session so the app starts as soon as the PC answers.
     func pressAppTile(appId: String, on pcId: String, cardStaysInView: Bool) async {
         guard let conn = wifi.get(pcId), conn.hasLiveSession, conn.screenGranted else {
             updateSnapshot(for: pcId) { $0.pendingAppId = appId }
@@ -79,9 +86,6 @@ package extension ScreenSessionManager {
         await setSoundHere(true, on: pcId)
     }
 
-    /// Resumes PC sound from Lock Screen / Control Center Play. If the 9876
-    /// session dropped while Dish was suspended during a background pause,
-    /// triggers a user-initiated reconnect and resumes sound once granted.
     func resumeSoundFromNowPlaying(on pcId: String) async {
         if let conn = wifi.get(pcId), conn.hasLiveSession, conn.screenGranted {
             pendingSoundResumePcId = nil
@@ -97,7 +101,7 @@ package extension ScreenSessionManager {
     private func executePlayApp(appId: String, on pcId: String, cardStaysInView: Bool) async {
         let state = snapshots[pcId]?.state
         let placement = state?.video.placement ?? .none
-        if placement == .selfDevice, state?.app?.id == appId {
+        if placement == .selfDevice, state?.app?.id == appId, activePicturePcId == pcId, mediaClients[pcId] != nil {
             emitEvent(.openPictureSurface(pcId: pcId))
             return
         }
@@ -122,7 +126,6 @@ package extension ScreenSessionManager {
         }
     }
 
-    /// `Show here` from Play card context menu or PC page `Show on`.
     func showHere(on pcId: String) async {
         let state = snapshots[pcId]?.state
         let intent = ScreenDecisions.writeIntent(
@@ -138,7 +141,6 @@ package extension ScreenSessionManager {
         }
     }
 
-    /// `Show on` Cast target (`targetId`), `"self"`, or `"none"` (Off).
     func setVideoTarget(_ target: String, on pcId: String) async {
         if target == "self" {
             await showHere(on: pcId)
@@ -155,7 +157,6 @@ package extension ScreenSessionManager {
         _ = await performWrite(intent: intent, on: pcId)
     }
 
-    /// `Sound here` toggle (`true` -> `"self"`, `false` -> `"none"` when picture is here, else `"picture"`).
     func setSoundHere(_ enabled: Bool, on pcId: String) async {
         let state = snapshots[pcId]?.state
         let placement = state?.video.placement ?? .none
@@ -180,19 +181,17 @@ package extension ScreenSessionManager {
         let result = await performWrite(intent: intent, on: pcId)
         if result.httpStatus == 200, !enabled, result.video.placement == .selfDevice {
             updateSnapshot(for: pcId) { $0.soundOffNoticeUntil = now().addingTimeInterval(Self.transientNoticeSeconds) }
-            schedulePillNoticeRefresh()
+            scheduleTransientBannerClear()
         } else if result.httpStatus == 200, enabled, result.audio.location != .selfDevice, result.app != nil {
             if activePicturePcId == pcId {
                 updateSnapshot(for: pcId) { $0.soundErrorNoticeUntil = now().addingTimeInterval(Self.transientNoticeSeconds) }
-                schedulePillNoticeRefresh()
+                scheduleTransientBannerClear()
             } else {
                 emitEvent(.soundFailed(pcId: pcId))
             }
         }
     }
 
-    /// System pause (Lock Screen / Control Center Pause, headphone unplug, or
-    /// permanent audio interruption) ALWAYS writes `audio: "none"` (never `"picture"`).
     func pauseSoundFromSystem(on pcId: String, keepNowPlayingPaused: Bool) async {
         let state = snapshots[pcId]?.state
         if keepNowPlayingPaused {
@@ -209,7 +208,6 @@ package extension ScreenSessionManager {
         _ = await performWrite(intent: intent, on: pcId)
     }
 
-    /// `Off` under `Sound` on PC detail: ALWAYS writes `audio: "none"`.
     func setSoundOff(on pcId: String) async {
         clearPausedSoundMarkers(for: pcId)
         let state = snapshots[pcId]?.state
@@ -222,11 +220,10 @@ package extension ScreenSessionManager {
         let result = await performWrite(intent: intent, on: pcId)
         if result.httpStatus == 200, result.video.placement == .selfDevice {
             updateSnapshot(for: pcId) { $0.soundOffNoticeUntil = now().addingTimeInterval(Self.transientNoticeSeconds) }
-            schedulePillNoticeRefresh()
+            scheduleTransientBannerClear()
         }
     }
 
-    /// `Sound with the screen` (`audio: "picture"`).
     func setSoundWithPicture(on pcId: String) async {
         clearPausedSoundMarkers(for: pcId)
         let state = snapshots[pcId]?.state
@@ -239,9 +236,6 @@ package extension ScreenSessionManager {
         _ = await performWrite(intent: intent, on: pcId)
     }
 
-    /// Play card `Stop` button: stops any active picture on the PC (including
-    /// another device's or Cast picture per contract) and stops device-routed
-    /// sound held on this device.
     func stopStreaming(on pcId: String) async {
         clearPausedSoundMarkers(for: pcId)
         let state = snapshots[pcId]?.state
@@ -257,7 +251,7 @@ package extension ScreenSessionManager {
         _ = await performWrite(intent: intent, on: pcId)
     }
 
-    /// Closing the full-screen Play surface stops the picture here (`video: "none"`).
+    /// `Leave stream`: stops viewing here (`video: "none"`) while the app keeps running on the PC.
     func closePictureSurface(on pcId: String) async {
         guard !closingPicturePcIds.contains(pcId),
               snapshots[pcId]?.state?.video.placement == .selfDevice || activePicturePcId == pcId else { return }
@@ -266,22 +260,80 @@ package extension ScreenSessionManager {
         _ = await performWrite(intent: ScreenWriteIntent(video: "none"), on: pcId)
     }
 
-    /// Confirmed `Close app`: calls `DELETE /api/screen/apps/{id}`, keeps picture
-    /// open up to 10 s while `closing == true`, and raises `Still running` if
-    /// the app hasn't exited within 10 s.
+    /// Stage 1 of D-96 reliable app close: sends `DELETE /api/screen/apps/{id}`,
+    /// waits up to 8 s, and raises `<App> is still running.` + `Force close` if
+    /// the app hasn't exited (refuses `desktop` unconditionally).
     func closeApp(_ appId: String, on pcId: String) async {
-        updateSnapshot(for: pcId) { $0.closingAppIds.insert(appId) }
-        let response = await wifi.closeScreenApp(appId, on: pcId, acceptLanguage: acceptLanguage)
+        guard appId != ScreenDecisions.desktopAppId else { return }
+        bumpStateGeneration(for: pcId)
+        let appName = snapshots[pcId]?.state?.apps.first(where: { $0.id == appId })?.name ?? appId
+        updateSnapshot(for: pcId) { snap in
+            snap.closingAppIds.insert(appId)
+            if snap.stillRunningAppId == appId {
+                snap.stillRunningAppId = nil
+                snap.stillRunningAppName = nil
+            }
+        }
+        let response = await wifi.closeScreenApp(appId, on: pcId, force: false, acceptLanguage: acceptLanguage)
         if response.httpStatus == 200 {
             applyServerState(response, for: pcId)
-            armCloseWatch(appId: appId, on: pcId)
+            let appDto = response.apps.first { $0.id == appId }
+            if appDto?.running == true {
+                if appDto?.isStillRunning == true {
+                    updateSnapshot(for: pcId) { snap in
+                        snap.closingAppIds.remove(appId)
+                        snap.stillRunningAppId = appId
+                        snap.stillRunningAppName = appDto?.name.isEmpty == false ? appDto?.name : appName
+                    }
+                } else {
+                    armCloseWatch(appId: appId, appName: appName, on: pcId)
+                }
+            } else {
+                updateSnapshot(for: pcId) { $0.closingAppIds.remove(appId) }
+            }
         } else {
             updateSnapshot(for: pcId) { $0.closingAppIds.remove(appId) }
         }
     }
 
-    /// Starts 2 s polling of `GET /api/screen/targets` while the PC page's
-    /// `Show on` picker is visible.
+    /// Stage 2 of D-96 reliable app close: escalated `DELETE /api/screen/apps/{id}?force=true`
+    /// after second explicit confirmation when the app refused graceful close (never Desktop).
+    func forceCloseApp(_ appId: String, on pcId: String) async {
+        guard appId != ScreenDecisions.desktopAppId else { return }
+        bumpStateGeneration(for: pcId)
+        cancelCloseWatch(for: pcId)
+        let appName = snapshots[pcId]?.stillRunningAppName
+            ?? snapshots[pcId]?.state?.apps.first(where: { $0.id == appId })?.name
+            ?? appId
+        updateSnapshot(for: pcId) { snap in
+            snap.stillRunningAppId = nil
+            snap.stillRunningAppName = nil
+            snap.stillRunningNoticeUntil = nil
+            snap.closingAppIds.insert(appId)
+        }
+        let response = await wifi.closeScreenApp(appId, on: pcId, force: true, acceptLanguage: acceptLanguage)
+        if response.httpStatus == 200 {
+            applyServerState(response, for: pcId)
+            let appDto = response.apps.first { $0.id == appId }
+            if appDto?.running == true {
+                armCloseWatch(appId: appId, appName: appName, on: pcId)
+            } else {
+                updateSnapshot(for: pcId) { $0.closingAppIds.remove(appId) }
+            }
+        } else {
+            updateSnapshot(for: pcId) { $0.closingAppIds.remove(appId) }
+        }
+    }
+
+    /// Dismisses the `<App> is still running.` escalation banner without force-closing.
+    func dismissStillRunningNotice(on pcId: String) {
+        updateSnapshot(for: pcId) { snap in
+            snap.stillRunningAppId = nil
+            snap.stillRunningAppName = nil
+            snap.stillRunningNoticeUntil = nil
+        }
+    }
+
     func startTargetPolling(for pcId: String) {
         cancelTargetPolling(for: pcId)
         targetPollTasks[pcId] = wifi.startScreenTargetsPolling(for: pcId) { [weak self] targets in
@@ -303,10 +355,6 @@ package extension ScreenSessionManager {
 
     // MARK: - Write execution & Media Client Sync
 
-    /// Contract: a device shows one PC's picture and plays one PC's sound at a
-    /// time. Starting another PC's picture or sound stops the first PC's picture
-    /// (`"video":"none"`, plus `"audio":"none"` if device-routed) and any sound
-    /// held alone (`"audio":"none"`, never `"picture"`).
     private func releaseOtherPcIfNeeded(except pcId: String) async {
         let otherPicturePc = activePicturePcId != pcId ? activePicturePcId : nil
         let otherSoundPc = activeSoundPcId != pcId ? activeSoundPcId : nil
@@ -342,6 +390,7 @@ package extension ScreenSessionManager {
     @discardableResult
     internal func performWrite(intent: ScreenWriteIntent, on pcId: String) async -> ScreenStateResponse {
         guard !intent.isEmpty else { return ScreenStateResponse() }
+        bumpStateGeneration(for: pcId)
         var viewerDesc: ScreenViewerDescription?
         var keepStreamId: UInt32?
         var preparedClient: ScreenMediaClient?
@@ -366,7 +415,7 @@ package extension ScreenSessionManager {
             }
             applyServerState(response, for: pcId)
         } else {
-            preparedClient?.stop()
+            preparedClient?.stopAsync()
             handleWriteError(response, for: pcId)
         }
         return response
@@ -381,6 +430,7 @@ package extension ScreenSessionManager {
     }
 
     internal func stopPictureForBackground(on pcId: String) {
+        bumpStateGeneration(for: pcId)
         let stopDeviceAudio = snapshots[pcId]?.state?.audio.location == .selfDevice
             && snapshots[pcId]?.state?.audio.parsedRoute == .device
         closeActivePicture(pcId: pcId)
@@ -401,12 +451,21 @@ package extension ScreenSessionManager {
             snap.state = response
             let stillClosing = Set(response.apps.filter(\.closing).map(\.id))
             snap.closingAppIds = snap.closingAppIds.intersection(stillClosing)
+            if let stuckId = snap.stillRunningAppId {
+                let appStillRunning = response.apps.first(where: { $0.id == stuckId })?.running == true
+                if !appStillRunning {
+                    snap.stillRunningAppId = nil
+                    snap.stillRunningAppName = nil
+                    snap.stillRunningNoticeUntil = nil
+                }
+            }
+            if let timedOutApp = response.apps.first(where: { $0.running && $0.isStillRunning && $0.id != ScreenDecisions.desktopAppId }) {
+                snap.stillRunningAppId = timedOutApp.id
+                snap.stillRunningAppName = timedOutApp.name
+            }
         }
         syncMediaLane(response, for: pcId)
         emitSoundEndedIfNeeded(response, for: pcId, previousEpoch: previousEpoch)
         syncNowPlaying()
-        if activePicturePcId == pcId {
-            armPillAutoHideIfEligible()
-        }
     }
 }

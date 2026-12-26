@@ -67,7 +67,14 @@ extension FakeSatelliteRest {
             if let lang = request.headers["accept-language"] {
                 state.lastScreenAcceptLanguage = lang
             }
+            let force = request.query["force"] == "true"
             state.screenDeletes.append(appId)
+            if force {
+                state.screenForceDeletes.append(appId)
+            }
+            if let forceHandler = state.screenDeleteAppForceHandler {
+                return forceHandler(appId, force)
+            }
             if let handler = state.screenDeleteAppHandler {
                 return handler(appId)
             }

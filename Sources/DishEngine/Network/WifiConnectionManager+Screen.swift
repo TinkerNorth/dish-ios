@@ -78,10 +78,12 @@ extension WifiConnectionManager {
         return task
     }
 
-    /// `DELETE /api/screen/apps/{id}` — politely asks the PC to close an app.
+    /// `DELETE /api/screen/apps/{id}` (or `?force=true` on D-96 escalation) —
+    /// asks the PC to close an app gracefully, or force-close after 8 s.
     func closeScreenApp(
         _ appId: String,
         on id: String,
+        force: Bool = false,
         acceptLanguage: String? = nil
     ) async -> ScreenStateResponse {
         guard let conn = connections[id], conn.hasLiveSession else {
@@ -92,6 +94,7 @@ extension WifiConnectionManager {
             ip: server.ip,
             port: server.httpPort,
             appId: appId,
+            force: force,
             deviceId: deviceId,
             hmacProof: proofFor(id),
             acceptLanguage: acceptLanguage

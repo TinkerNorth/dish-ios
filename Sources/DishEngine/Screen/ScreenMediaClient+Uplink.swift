@@ -31,6 +31,9 @@ extension MediaReceiveRunner {
             if nowUs >= event.arrivalUs {
                 lastPipelineUs = saturateU16(nowUs - event.arrivalUs)
             }
+            if event.decodeUs > 0 {
+                lastDecodeUs = event.decodeUs
+            }
             if let e2e = streamClock.captureToDisplayUs(
                 sendTimeUs: event.sendTimeUs,
                 captureAgeUs: event.captureAgeUs,
@@ -200,11 +203,29 @@ extension MediaReceiveRunner {
         } else {
             nil
         }
+        let rttMs = streamClock.bestRttUs.map { Int(($0 + 500) / 1000) }
+        let decodeMs = lastDecodeUs.map { Int(($0 + 500) / 1000) }
+        let codecName: String? = switch codec {
+        case .hevc: "HEVC"
+        case .h264: "H.264"
+        case nil: nil
+        }
+        let strategyName: String? = switch config.captureStrategy?.lowercased() {
+        case "virtual": "Virtual"
+        case "mirror": "Mirror"
+        default: nil
+        }
         let stats = ScreenStreamStats(
             width: currentWidth,
             height: currentHeight,
             fps: measuredFps,
             latencyMs: latencyMs,
+            rttMs: rttMs,
+            decodeMs: decodeMs,
+            bitsPerSecond: measuredBitsPerSecond,
+            lossPercent: measuredLossPercent,
+            codec: codecName,
+            captureStrategy: strategyName,
             stalled: stalled,
             videoBlocked: videoBlocked,
             hasPicture: hasPicture
@@ -213,3 +234,33 @@ extension MediaReceiveRunner {
         client.callbacks.onStatsUpdated()
     }
 }
+
+extension ScreenMediaClient {
+    static func makeSockaddr(ip: String, port: UInt16) -> sockaddr_in? {
+        var addr = sockaddr_in()
+        addr.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        addr.sin_family = sa_family_t(AF_INET)
+        addr.sin_port = port.bigEndian
+        let ok = ip.withCString { Darwin.inet_pton(AF_INET, $0, &addr.sin_addr) }
+        return ok == 1 ? addr : nil
+    }
+}
+
+/// Immutable initial configuration handed once to the `mediaReceive` thread.
+struct MediaLoopConfig: Sendable {
+    let streamId: UInt32
+    let aead: MediaAead
+    let upKey: SymmetricKey
+    let downKey: SymmetricKey
+    let destination: sockaddr_in
+    let codec: ScreenVideoCodec?
+    let captureStrategy: String?
+    let videoFps: Int
+    let maxFrameBytes: Int
+    let videoEnabled: Bool
+    let audioEnabled: Bool
+    let reportEveryFrames: Int
+    let customVideoSink: VideoFrameSink?
+}
+
+let screenMediaTeardownQueue = DispatchQueue(label: "com.tinkernorth.dish.screen.teardown", qos: .userInitiated)

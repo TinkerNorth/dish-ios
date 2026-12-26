@@ -73,6 +73,7 @@ final class MediaReceiveRunner {
 
     var replay = ReplayWindow()
     var frameStore: FrameStore
+    var readyFramesScratch: [AssembledFrame] = []
     var decoderLoad = DecoderLoad()
     var pathWindow = WindowedMinimum()
     var streamClock = StreamClock()
@@ -94,6 +95,7 @@ final class MediaReceiveRunner {
 
     var lastPipelineUs: UInt16 = 0
     var lastCaptureToDisplayUs: UInt64?
+    var lastDecodeUs: UInt64?
     var currentWidth = 0
     var currentHeight = 0
     var hasPicture = false
@@ -102,6 +104,14 @@ final class MediaReceiveRunner {
     var fpsWindowStartUs: UInt64 = 0
     var fpsFrameCount = 0
     var measuredFps = 0
+    var bitrateWindowStartUs: UInt64 = 0
+    var bitrateWindowBytes: UInt64 = 0
+    var measuredBitsPerSecond: UInt64 = 0
+    var lossWindowStartUs: UInt64 = 0
+    var lossWindowBasePacket: UInt64 = 0
+    var lossWindowBaseReceived: UInt64 = 0
+    var hasLossBaseline = false
+    var measuredLossPercent = 0.0
 
     var frameIntervalUs: UInt64 {
         videoFps > 0 ? UInt64(1_000_000 / max(videoFps, 1)) : Self.defaultFrameIntervalUs
@@ -130,26 +140,30 @@ final class MediaReceiveRunner {
         let now = monotonicMicrosNow()
         lastActivityUs = now
         fpsWindowStartUs = now
+        bitrateWindowStartUs = now
+        lossWindowStartUs = now
         lastStatsPublishUs = now
         sendPing(nowUs: now)
 
         withUnsafeTemporaryAllocation(byteCount: ScreenMediaClient.maxDatagramBytes, alignment: 16) { buffer in
             while client.running.get(), !streamEnded {
-                pollOnce(timeoutMs: 20)
-                drainWakePipe()
-                let tickNow = monotonicMicrosNow()
-                var needImmediateReport = applyPendingMediaUpdate(nowUs: tickNow)
-                if drainDecodedEvents(nowUs: tickNow) {
-                    needImmediateReport = true
+                autoreleasepool {
+                    pollOnce(timeoutMs: 20)
+                    drainWakePipe()
+                    let tickNow = monotonicMicrosNow()
+                    var needImmediateReport = applyPendingMediaUpdate(nowUs: tickNow)
+                    if drainDecodedEvents(nowUs: tickNow) {
+                        needImmediateReport = true
+                    }
+                    if drainSocket(into: buffer) {
+                        needImmediateReport = true
+                    }
+                    let postNow = monotonicMicrosNow()
+                    if checkTimers(nowUs: postNow, forceReport: needImmediateReport) {
+                        sendReport(nowUs: postNow)
+                    }
+                    maybePublishStats(nowUs: postNow, force: false)
                 }
-                if drainSocket(into: buffer) {
-                    needImmediateReport = true
-                }
-                let postNow = monotonicMicrosNow()
-                if checkTimers(nowUs: postNow, forceReport: needImmediateReport) {
-                    sendReport(nowUs: postNow)
-                }
-                maybePublishStats(nowUs: postNow, force: false)
             }
         }
         // Drain all async VideoToolbox callbacks BEFORE `drained.leave()` runs.
@@ -291,23 +305,72 @@ extension MediaReceiveRunner {
 
         replay.accept(header.packetNumber)
         frameStore.recordAcceptedPacket(packetNumber: header.packetNumber, arrivalUs: arrivalUs)
+        noteReceivedTraffic(wireBytes: raw.count, packetNumber: header.packetNumber, arrivalUs: arrivalUs)
         firstPacketSeen = true
         lastActivityUs = arrivalUs
         if stalled {
             stalled = false
             maybePublishStats(nowUs: arrivalUs, force: true)
         }
-        guard let message = ScreenWire.parseDownlink(inner) else { return false }
-        return dispatchMessage(message, wireBytes: raw.count, arrivalUs: arrivalUs)
+        return inner.withUnsafeBytes { innerRaw in
+            dispatchInnerBuffer(innerRaw, wireBytes: raw.count, arrivalUs: arrivalUs)
+        }
+    }
+
+    private func dispatchInnerBuffer(_ buf: UnsafeRawBufferPointer, wireBytes: Int, arrivalUs: UInt64) -> Bool {
+        guard let kind = buf.first else { return false }
+        switch kind {
+        case MediaMessageKind.video:
+            guard let header = ScreenWire.parseVideoHeader(buf) else { return false }
+            let payload = UnsafeRawBufferPointer(rebasing: buf[ShardPlan.videoHeaderBytes...])
+            return handleVideoHeader(header, payload: payload, arrivalUs: arrivalUs)
+        case MediaMessageKind.audio:
+            guard let span = ScreenWire.parseAudioSpan(buf) else { return false }
+            let primary = UnsafeRawBufferPointer(rebasing: buf[span.primaryRange])
+            let previous = span.previousRange.map { UnsafeRawBufferPointer(rebasing: buf[$0]) }
+            handleAudioSpan(span, primary: primary, previous: previous, arrivalUs: arrivalUs)
+            return false
+        default:
+            guard let message = ScreenWire.parseDownlink(buf) else { return false }
+            return dispatchMessage(message, wireBytes: wireBytes, arrivalUs: arrivalUs)
+        }
+    }
+
+    private func noteReceivedTraffic(wireBytes: Int, packetNumber: UInt64, arrivalUs: UInt64) {
+        bitrateWindowBytes &+= UInt64(max(wireBytes, 0))
+        if arrivalUs >= bitrateWindowStartUs + 1_000_000 {
+            let elapsedUs = max(arrivalUs - bitrateWindowStartUs, 1)
+            measuredBitsPerSecond = (bitrateWindowBytes &* 8_000_000) / elapsedUs
+            bitrateWindowBytes = 0
+            bitrateWindowStartUs = arrivalUs
+        }
+        if !hasLossBaseline {
+            hasLossBaseline = true
+            lossWindowBasePacket = packetNumber
+            lossWindowBaseReceived = frameStore.receivedPackets
+            lossWindowStartUs = arrivalUs
+            return
+        }
+        if arrivalUs >= lossWindowStartUs + 2_000_000 {
+            let highest = max(packetNumber, lossWindowBasePacket)
+            let expected = highest >= lossWindowBasePacket ? (highest - lossWindowBasePacket) : 0
+            let received = frameStore.receivedPackets >= lossWindowBaseReceived
+                ? (frameStore.receivedPackets - lossWindowBaseReceived)
+                : 0
+            if expected > 0 {
+                let lost = expected > received ? (expected - received) : 0
+                measuredLossPercent = min(max((Double(lost) / Double(expected)) * 100.0, 0.0), 100.0)
+            } else {
+                measuredLossPercent = 0.0
+            }
+            lossWindowBasePacket = highest
+            lossWindowBaseReceived = frameStore.receivedPackets
+            lossWindowStartUs = arrivalUs
+        }
     }
 
     private func dispatchMessage(_ message: MediaDownlinkMessage, wireBytes: Int, arrivalUs: UInt64) -> Bool {
         switch message {
-        case let .video(packet):
-            return handleVideo(packet, arrivalUs: arrivalUs)
-        case let .audio(packet):
-            handleAudio(packet, arrivalUs: arrivalUs)
-            return false
         case let .probe(probe):
             sendProbeAck(probeId: probe.probeId, datagramBytes: UInt16(clamping: wireBytes), token: probe.token)
             return false
@@ -320,24 +383,31 @@ extension MediaReceiveRunner {
             streamEnded = true
             client.callbacks.onStreamEnded(end.reason)
             return false
-        case .unknown:
+        case .video, .audio, .unknown:
             return false
         }
     }
 
     // MARK: - Message Handlers
 
-    private func handleVideo(_ packet: MediaVideoPacket, arrivalUs: UInt64) -> Bool {
+    private func handleVideoHeader(
+        _ header: ScreenWire.VideoHeader,
+        payload: UnsafeRawBufferPointer,
+        arrivalUs: UInt64
+    ) -> Bool {
         guard videoEnabled else { return false }
         if videoBlocked {
             videoBlocked = false
             maybePublishStats(nowUs: arrivalUs, force: true)
         }
-        let pathObs = pathWindow.observe(arrivalUs: arrivalUs, sendTimeUs: packet.sendTimeUs, frameIntervalUs: frameIntervalUs)
+        let pathObs = pathWindow.observe(arrivalUs: arrivalUs, sendTimeUs: header.sendTimeUs, frameIntervalUs: frameIntervalUs)
         var urgentReport = pathObs.shouldReportNow
 
-        let emitted = frameStore.ingestVideo(packet, arrivalUs: arrivalUs)
-        for complete in emitted {
+        readyFramesScratch.removeAll(keepingCapacity: true)
+        frameStore.ingestVideo(header, payload: payload, arrivalUs: arrivalUs) { complete in
+            readyFramesScratch.append(complete)
+        }
+        for complete in readyFramesScratch {
             framesSinceReport += 1
             if pathWindow.reportOnEachCompletedFrame {
                 urgentReport = true
@@ -346,6 +416,7 @@ extension MediaReceiveRunner {
                 urgentReport = true
             }
         }
+        readyFramesScratch.removeAll(keepingCapacity: true)
         if framesSinceReport >= config.reportEveryFrames {
             urgentReport = true
         }
@@ -381,10 +452,15 @@ extension MediaReceiveRunner {
         return decoderLoad.frameSubmitted(at: submitUs)
     }
 
-    private func handleAudio(_ packet: MediaAudioPacket, arrivalUs: UInt64) {
-        frameStore.recordEcho(sendTimeUs: packet.sendTimeUs, arrivalUs: arrivalUs)
+    private func handleAudioSpan(
+        _ span: ScreenWire.AudioSpan,
+        primary: UnsafeRawBufferPointer,
+        previous: UnsafeRawBufferPointer?,
+        arrivalUs: UInt64
+    ) {
+        frameStore.recordEcho(sendTimeUs: span.sendTimeUs, arrivalUs: arrivalUs)
         guard audioEnabled, let opusDecoder else { return }
-        opusDecoder.ingest(packet, into: client.audioPlayer)
+        opusDecoder.ingest(seq: span.seq, primary: primary, previous: previous, into: client.audioPlayer)
     }
 
     private func handleIdle(_ idle: MediaIdlePacket, arrivalUs: UInt64) -> Bool {

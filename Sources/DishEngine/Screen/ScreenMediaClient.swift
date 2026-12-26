@@ -278,6 +278,22 @@ package final class ScreenMediaClient: Sendable {
     /// playback, clears any buffered video frame, and closes the wake pipe only
     /// after every producer of `signalWake` has exited. Safe to call repeatedly.
     package func stop() {
+        beginStop()
+        finishStop()
+    }
+
+    /// Non-blocking teardown for `@MainActor`: halts packet processing and
+    /// clears `frameMailbox` synchronously, then drains the media thread,
+    /// VideoToolbox callbacks, and RemoteIO audio off-main on `screenMediaTeardownQueue`.
+    package func stopAsync() {
+        beginStop()
+        audioPlayer.stopAsync()
+        screenMediaTeardownQueue.async {
+            self.finishStop()
+        }
+    }
+
+    private func beginStop() {
         lifecycle.withLock { state in
             state.closed = true
             state.activeStreamId = nil
@@ -287,6 +303,11 @@ package final class ScreenMediaClient: Sendable {
                 signalWakeUnchecked()
             }
         }
+        frameMailbox.clear()
+        _ = mediaUpdateMailbox.take()
+    }
+
+    private func finishStop() {
         threadDrained.wait()
         audioPlayer.stop()
         frameMailbox.clear()
@@ -406,6 +427,7 @@ extension ScreenMediaClient {
             downKey: downKey,
             destination: validated.destination,
             codec: validated.codec,
+            captureStrategy: stream.captureStrategy,
             videoFps: stream.video?.fps ?? 0,
             maxFrameBytes: Self.clampedMaxFrameBytes(stream.maxFrameBytes),
             videoEnabled: videoEnabled,
@@ -467,29 +489,4 @@ extension ScreenMediaClient {
         }
         return (fd, port)
     }
-
-    static func makeSockaddr(ip: String, port: UInt16) -> sockaddr_in? {
-        var addr = sockaddr_in()
-        addr.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
-        addr.sin_family = sa_family_t(AF_INET)
-        addr.sin_port = port.bigEndian
-        let ok = ip.withCString { Darwin.inet_pton(AF_INET, $0, &addr.sin_addr) }
-        return ok == 1 ? addr : nil
-    }
-}
-
-/// Immutable initial configuration handed once to the `mediaReceive` thread.
-struct MediaLoopConfig: Sendable {
-    let streamId: UInt32
-    let aead: MediaAead
-    let upKey: SymmetricKey
-    let downKey: SymmetricKey
-    let destination: sockaddr_in
-    let codec: ScreenVideoCodec?
-    let videoFps: Int
-    let maxFrameBytes: Int
-    let videoEnabled: Bool
-    let audioEnabled: Bool
-    let reportEveryFrames: Int
-    let customVideoSink: VideoFrameSink?
 }

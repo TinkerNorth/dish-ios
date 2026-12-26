@@ -24,4 +24,8 @@ package extension AppModel {
     func setCrashReportingEnabled(_ enabled: Bool) {
         streaming.setCrashReportingEnabled(enabled)
     }
+
+    func setPlayTelemetryHudEnabled(_ enabled: Bool) {
+        streaming.setPlayTelemetryHudEnabled(enabled)
+    }
 }

@@ -44,6 +44,7 @@ package final class DeviceMotionSensor: MotionSensor {
         queue.name = "com.tinkernorth.dish.motion"
         queue.maxConcurrentOperationCount = 1
         queue.qualityOfService = .userInteractive
+        queue.underlyingQueue = ThreadRole.input.queue(label: "com.tinkernorth.dish.motion", qos: .userInteractive)
         return queue
     }()
 

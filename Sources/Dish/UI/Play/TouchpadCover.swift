@@ -19,14 +19,16 @@ struct TouchpadCover<LivePill: View>: View {
 
     var body: some View {
         VStack(spacing: DishSpace.s8) {
-            PlayTopBar(
-                state: state,
-                actions: actions,
-                buttonSize: state.pad.metrics.roundButton,
-                pill: { livePill(state.pad.metrics.roundButton) },
-                leading: { PlayEyebrow(symbol: words.symbol, title: words.eyebrow) },
-                trailing: { EmptyView() }
-            )
+            if state.picture == nil {
+                PlayTopBar(
+                    state: state,
+                    actions: actions,
+                    buttonSize: state.pad.metrics.roundButton,
+                    pill: { livePill(state.pad.metrics.roundButton) },
+                    leading: { PlayEyebrow(symbol: words.symbol, title: words.eyebrow) },
+                    trailing: { EmptyView() }
+                )
+            }
             TwoFingerSurface(hint: words.hint) { actions.touch(fingerMove($0, $1)) }
             HStack(spacing: DishSpace.s8) {
                 HoldPanel(title: words.click) { actions.touch(.clickZone(.left, held: $0)) }

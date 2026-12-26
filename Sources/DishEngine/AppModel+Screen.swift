@@ -5,9 +5,9 @@ import CoreVideo
 import DishCore
 import Foundation
 
-/// Wires Protocol 6 screen & sound sessions, facts, intents, auto-binding of
-/// connected unbound physical controllers on Play, display metrics, and latest
-/// decoded frames onto `AppModel`.
+/// Wires Protocol 6 screen & sound sessions, facts, intents, D-96 video-player
+/// command overlay & live telemetry HUD, auto-binding of connected unbound
+/// physical controllers on Play, display metrics, and latest decoded frames.
 package extension AppModel {
 
     internal func wireScreen() {
@@ -46,7 +46,14 @@ package extension AppModel {
         screen.pendingUiEvent
     }
 
+    /// Isolated 2 Hz telemetry readout observed exclusively by leaf HUD /
+    /// Picture figures views so `PlayCover` and 120 Hz touch layers stay calm.
+    func livePictureTelemetry(for pcId: String) -> ScreenStreamStats {
+        screen.telemetry.stats(for: pcId)
+    }
+
     /// Narrow slice for Home Play cards, PC detail `Screen and sound`, and PlayCover.
+    /// Does NOT observe 2 Hz `screen.telemetry` ticks!
     var screenPlayFacts: ScreenPlayFacts {
         let now = clockNow
         let pcs = network.hub.connectionsWithoutLatency
@@ -62,12 +69,16 @@ package extension AppModel {
             activePicturePcId: activePcId,
             activePicturePcName: activeFact?.pcName,
             pictureStats: activeFact?.stats ?? ScreenStreamStats(),
-            picturePillHidden: screen.picturePillHidden,
+            pictureOverlayVisible: screen.pictureOverlayVisible,
+            pictureTelemetryHudEnabled: streaming.state.playTelemetryHudEnabled,
             pictureAppId: activeAppId,
             pictureAppName: activeApp?.name,
             pictureAppIsDesktop: activeApp?.kind == "desktop" || activeAppId == ScreenDecisions.desktopAppId,
+            pictureStillRunningAppId: activeFact?.stillRunningAppId,
+            pictureStillRunningAppName: activeFact?.stillRunningAppName,
             pictureSoundHere: activeFact?.hasSoundHere ?? false,
             pictureSoundSupported: activeFact?.soundSupported ?? false,
+            pictureAudioState: activeFact?.telemetryAudioState ?? .soundOff,
             pictureStatus: screen.currentPictureStatus(),
             displayMaxFps: screen.displayMetrics.maxFps,
             onScreenBoundToPicturePc: onScreenBound
@@ -78,6 +89,11 @@ package extension AppModel {
         let conn = network.wifi.get(row.id)
         let snap = screen.snapshot(for: row.id)
         let grants = network.wifi.screenGrants
+        let coarseStats = ScreenStreamStats(
+            stalled: snap.stalled,
+            videoBlocked: snap.videoBlocked,
+            hasPicture: snap.hasPicture
+        )
         return PcScreenFact(
             id: row.id,
             pcName: row.name,
@@ -92,11 +108,13 @@ package extension AppModel {
             screenDenyReason: conn?.screenDenyReason,
             rememberedApps: grants.rememberedApps(for: row.id),
             state: snap.state,
-            stats: snap.stats,
+            stats: coarseStats,
             targets: snap.targets,
             pendingAppId: snap.pendingAppId,
             closingAppIds: snap.closingAppIds,
-            stillRunningNotice: snap.stillRunningNoticeUntil.map { $0 > now } ?? false,
+            stillRunningNotice: snap.stillRunningAppId != nil || (snap.stillRunningNoticeUntil.map { $0 > now } ?? false),
+            stillRunningAppId: snap.stillRunningAppId,
+            stillRunningAppName: snap.stillRunningAppName,
             soundErrorNotice: snap.soundErrorNoticeUntil.map { $0 > now } ?? false,
             soundOffNotice: snap.soundOffNoticeUntil.map { $0 > now } ?? false,
             pictureFailedNotice: snap.pictureFailedNotice
@@ -163,6 +181,7 @@ package extension AppModel {
 
     func togglePicturePlaySound() {
         guard let pcId = screen.activePicturePcId else { return }
+        screen.notePictureOverlayInteraction()
         let audioHere = screen.snapshot(for: pcId).state?.audio.location == .selfDevice
         if audioHere {
             setScreenSoundOff(on: pcId)
@@ -171,13 +190,30 @@ package extension AppModel {
         }
     }
 
+    func togglePictureTelemetryHud() {
+        setPlayTelemetryHudEnabled(!streaming.state.playTelemetryHudEnabled)
+        screen.notePictureOverlayInteraction()
+    }
+
     func closeActivePictureApp(_ appId: String) {
         guard let pcId = screen.activePicturePcId else { return }
+        screen.dismissPictureOverlay()
         closeScreenApp(appId, on: pcId)
     }
 
-    /// Unified Back action for `PlayCover`: stops an active picture (and its
-    /// attached sound) when showing a PC's screen, otherwise stops the on-screen pad.
+    func forceCloseActivePictureApp(_ appId: String) {
+        guard let pcId = screen.activePicturePcId else { return }
+        screen.dismissPictureOverlay()
+        forceCloseScreenApp(appId, on: pcId)
+    }
+
+    func dismissActiveStillRunningNotice() {
+        guard let pcId = screen.activePicturePcId else { return }
+        screen.dismissStillRunningNotice(on: pcId)
+    }
+
+    /// Unified leave action for `PlayCover`: stops an active picture (leaving
+    /// the app running on the PC) or stops the on-screen controller.
     func leavePlayCover() {
         if screen.activePicturePcId != nil {
             closePicturePlay()
@@ -204,6 +240,12 @@ package extension AppModel {
         }
     }
 
+    func forceCloseScreenApp(_ appId: String, on pcId: String) {
+        Task { [weak self] in
+            await self?.screen.forceCloseApp(appId, on: pcId)
+        }
+    }
+
     func closePicturePlay() {
         guard let pcId = screen.activePicturePcId else { return }
         Task { [weak self] in
@@ -223,8 +265,28 @@ package extension AppModel {
         screen.clearAllPendingTiles()
     }
 
+    func togglePictureOverlay() {
+        screen.togglePictureOverlay()
+    }
+
+    func summonPictureOverlay() {
+        screen.summonPictureOverlay()
+    }
+
+    func dismissPictureOverlay() {
+        screen.dismissPictureOverlay()
+    }
+
+    func notePictureOverlayInteraction() {
+        screen.notePictureOverlayInteraction()
+    }
+
     func notePictureSurfaceTouched() {
         screen.notePictureSurfaceTouched()
+    }
+
+    func setPictureOverlayPaused(_ paused: Bool) {
+        screen.setPictureOverlayPaused(paused)
     }
 
     func setPicturePillMenuOpen(_ open: Bool) {

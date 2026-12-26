@@ -52,6 +52,12 @@ enum DishTheme {
     static let pictureGround = DishColor.pictureGround
     /// Modal scrim behind ApplyOverlay and play link-loss guard.
     static let scrim = DishColor.scrim
+    /// D-96 top & bottom command overlay gradient scrim over live PC video.
+    static let overlayScrim = Color.black.opacity(0.68)
+    /// D-96 opt-in Live Telemetry HUD badge background (`rgba(6, 8, 24, 0.74)`).
+    static let telemetryHudFill = Color(red: 6.0 / 255.0, green: 8.0 / 255.0, blue: 24.0 / 255.0, opacity: 0.74)
+    /// D-96 top-center summon handle over active touch layers (`28%` white).
+    static let summonHandle = Color.white.opacity(0.28)
 
     /// The on-screen gamepad's face buttons (play screens are always dark).
     static let padGreen = DishColor.padFaceGreen
@@ -143,8 +149,16 @@ enum DishSymbol {
     static let soundOff = "speaker.slash.fill"
     /// Picture display glyph (Show here, No controls).
     static let picture = "tv"
-    /// Play pill menu button over a live PC picture.
-    static let pillMenu = "ellipsis"
+    /// D-96 Command Overlay Resume button.
+    static let resume = "play.fill"
+    /// D-96 Command Overlay Leave stream button.
+    static let leaveStream = "rectangle.portrait.and.arrow.right"
+    /// D-96 Command Overlay Telemetry HUD toggle.
+    static let telemetry = "gauge.with.dots.needle.33percent"
+    /// D-96 Command Overlay Controls layer picker.
+    static let controls = "gamecontroller"
+    /// D-96 Command Overlay Close app / Force close action.
+    static let closeApp = "xmark.app.fill"
 }
 
 /// The images the views draw from the package's asset catalog.
@@ -362,6 +376,14 @@ enum DishSize {
     static let appRowBarHeight: CGFloat = 16
     /// Active `Sound here` toggle border width (`2 pt`, D-91).
     static let soundActiveStroke: CGFloat = 2
+    /// D-96 top & bottom command overlay gradient scrim height (`96 pt`).
+    static let overlayScrimHeight: CGFloat = 96
+    /// D-96 touch-layer top-center summon capsule width (`36 pt`).
+    static let summonHandleWidth: CGFloat = 36
+    /// D-96 touch-layer top-center summon capsule height (`4 pt`).
+    static let summonHandleHeight: CGFloat = 4
+    /// D-96 vertical clearance shifting top-left Telemetry HUD below the command overlay top bar.
+    static let telemetryHudOverlayOffset: CGFloat = 52
 }
 
 /// The spacing scale, backed directly by `DishTokens.DishSpace`.

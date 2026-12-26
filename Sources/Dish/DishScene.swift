@@ -295,7 +295,9 @@ private struct SceneRoot {
 
     init(orientation: OrientationLock, idiom: DeviceIdiom) {
         TipKitTips.configure(hidden: UserDefaults.standard.bool(forKey: TipKitTips.hiddenKey))
-        let hardware = hardwareModel(machine: unameMachine(), simulated: ProcessInfo.processInfo.environment[simulatedModelKey])
+        let env = ProcessInfo.processInfo.environment
+        let harness = UITestHarness.from(environment: env, defaults: .standard)
+        let hardware = hardwareModel(machine: unameMachine(), simulated: env[simulatedModelKey])
         let identity = DeviceIdentity(
             appVersion: shortVersion(of: .main),
             appBuild: buildVersion(of: .main),
@@ -303,7 +305,10 @@ private struct SceneRoot {
             systemVersion: UIDevice.current.systemVersion
         )
         let model = AppModel(
-            defaults: .standard,
+            defaults: harness?.defaults ?? .standard,
+            keyStore: harness?.keyStore ?? KeychainKeyStore(),
+            pins: harness?.pins ?? CertPins(file: CertPins.defaultFile()),
+            networkOptions: harness?.networkOptions ?? .live,
             pasteboard: SystemPasteboard(),
             deviceBattery: SystemDeviceBattery(),
             deviceKind: deviceKind(idiom),
@@ -316,39 +321,15 @@ private struct SceneRoot {
             deviceConditions: SystemDeviceConditions(process: ProcessInfo.processInfo),
             nowPlaying: SystemNowPlayingController()
         )
+        harness?.apply(to: model)
         model.updateNowPlayingTitle(L10n.app.pcSoundNowPlaying)
         model.updateAcceptLanguage(Locale.preferredLanguages.first)
-        let navigation = NavigationStore(
-            onboarding: model.onboarding,
-            startSetup: { model.startSetup(setupStart($0)) },
-            endSetup: model.endSetup,
-            startPlay: model.openPlay,
-            endPlay: model.closePlay,
-            beginPairing: { model.beginPairing(serverId: $0) },
-            cancelPairing: model.cancelPairing,
-            cancelCustomConnection: model.cancelCustomConnection,
-            connect: model.connect,
-            learned: TipKitTips.learned
-        )
+        let navigation = makeNavigationStore(model: model)
         orientation.follow(screenOrientation(for: navigation.state.cover, idiom: idiom))
         self.model = model
         self.navigation = navigation
         router = makeIntentRouter(model: model, navigation: navigation)
     }
-}
-
-@MainActor
-private func makeIntentRouter(model: AppModel, navigation: NavigationStore) -> IntentRouter {
-    IntentRouter(
-        send: { navigation.send($0) },
-        paired: { model.pairedConnectionsWithoutLatency },
-        sessions: { model.sessionFacts.sessions },
-        stopStreaming: {
-            let count = model.disconnectAllSessions()
-            navigation.send(.closePlay)
-            return count
-        }
-    )
 }
 
 /// Calm structural key for paired PC exports (CoreSpotlight, Quick Actions, App Shortcuts).

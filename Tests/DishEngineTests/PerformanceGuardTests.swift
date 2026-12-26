@@ -143,4 +143,82 @@ final class PerformanceGuardTests: XCTestCase {
         store.update(skin: .xbox, orientation: .landscape, cluster: .leftStick) { $0.offsetX = 24 }
         XCTAssertNotNil(defaults.data(forKey: "pad_arrange_layouts_v1"))
     }
+
+    func testScreenMediaClientStopAsyncReturnsImmediatelyOnMainActor() throws {
+        let client = try XCTUnwrap(ScreenMediaClient(pairingKey: Data(repeating: 0x33, count: 32)))
+        let stream = ScreenStreamDto(
+            id: 77,
+            port: 9880,
+            salt: String(repeating: "aa", count: 16),
+            viewerTag: client.expectedViewerTag,
+            aead: MediaAead.chacha20Poly1305.rawValue,
+            video: ScreenStreamVideoDto(codec: "hevc", width: 1920, height: 1080, fps: 60),
+            reportEveryFrames: 1
+        )
+        XCTAssertTrue(client.openStream(
+            hostIP: "127.0.0.1",
+            stream: stream,
+            videoEnabled: true,
+            audioEnabled: false,
+            enableAudioHardware: false,
+            customVideoSink: { _ in nil }
+        ))
+        let started = ContinuousClock.now
+        client.stopAsync()
+        let elapsed = ContinuousClock.now - started
+        XCTAssertLessThan(elapsed, .milliseconds(50), "stopAsync() must never block @MainActor waiting on media/audio join")
+    }
+
+    func testTwoHzTelemetryTicksDoNotInvalidateScreenPlayFacts() async throws {
+        let fixture = try SatelliteModelFixture(self)
+        defer { fixture.tearDown() }
+        fixture.satellite.screenSupported = true
+        fixture.satellite.soundSupported = true
+        fixture.satellite.allowScreen = true
+        fixture.model.screen.enableAudioHardware = false
+        let connected = await fixture.connectPaired()
+        XCTAssertTrue(connected)
+
+        // Establish initial picture-present coarse state first.
+        fixture.model.screen.applyIncomingStats(
+            ScreenStreamStats(width: 1920, height: 1080, fps: 60, latencyMs: 12, hasPicture: true),
+            for: fixture.serverId
+        )
+
+        let playFactsInvalidated = AtomicBool(false)
+        let leafInvalidated = AtomicBool(false)
+        withObservationTracking {
+            _ = fixture.model.screenPlayFacts
+        } onChange: {
+            playFactsInvalidated.set(true)
+        }
+        withObservationTracking {
+            _ = fixture.model.livePictureTelemetry(for: fixture.serverId)
+        } onChange: {
+            leafInvalidated.set(true)
+        }
+
+        // Steady-state 2 Hz numeric telemetry tick (same coarse hasPicture/stalled/videoBlocked).
+        fixture.model.screen.lastTelemetryPublishAt[fixture.serverId] = Date.distantPast
+        fixture.model.screen.applyIncomingStats(
+            ScreenStreamStats(
+                width: 1920,
+                height: 1080,
+                fps: 59,
+                latencyMs: 15,
+                rttMs: 2,
+                decodeMs: 3,
+                bitsPerSecond: 24_500_000,
+                lossPercent: 0.1,
+                codec: "HEVC",
+                captureStrategy: "Virtual",
+                hasPicture: true
+            ),
+            for: fixture.serverId
+        )
+
+        XCTAssertFalse(playFactsInvalidated.get(), "2 Hz numeric telemetry ticks must never invalidate screenPlayFacts or PlayCover")
+        XCTAssertTrue(leafInvalidated.get(), "leaf Telemetry HUD observer must receive 2 Hz updates")
+        XCTAssertEqual(fixture.model.livePictureTelemetry(for: fixture.serverId).fps, 59)
+    }
 }

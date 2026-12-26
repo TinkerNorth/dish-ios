@@ -8,11 +8,18 @@
 
 /* Begin PBXBuildFile section */
 		0DCB5DEA6411F3AC3ACBA358 /* Assets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = ADAF4525ED27761494F19178 /* Assets.xcassets */; };
+		151ED9200EE96DFDE48271FA /* PlayOverlayAndCloseAppUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 235E2C1D476A9C4CC741EA5C /* PlayOverlayAndCloseAppUITests.swift */; };
 		1B4DAB36CCAE75CFD88E16FF /* Dish in Frameworks */ = {isa = PBXBuildFile; productRef = A8F8E0CB192277B0567C6467 /* Dish */; };
+		3F3002EEE7FA9AE56821A03E /* LoopbackSatellite+Rest.swift in Sources */ = {isa = PBXBuildFile; fileRef = 57854A3EA2919E8B849CA4A2 /* LoopbackSatellite+Rest.swift */; };
 		44935549DD0382C53C156043 /* InfoPlist.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = ECD966BE18741CDA34BE0E52 /* InfoPlist.xcstrings */; };
 		7A7D6A4F8000EB3ECBE17BEF /* Localizable.xcstrings in Resources */ = {isa = PBXBuildFile; fileRef = 647EFCB1A6D036C44E3449F9 /* Localizable.xcstrings */; };
+		7B99BB9FBBD56D1B73F86376 /* PairingFlowUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE9C9294624BFD10D8FF8480 /* PairingFlowUITests.swift */; };
 		8031E12A935A8787B3071B97 /* ShellUI.swift in Sources */ = {isa = PBXBuildFile; fileRef = A2BBB5E16C969D53A9B7BBA5 /* ShellUI.swift */; };
 		875370A16B646CCE31A39B5A /* SettingsUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9E4EE053BF47940EE62195E7 /* SettingsUITests.swift */; };
+		89334C4AF6BE8250D21D21AD /* LoopbackSatellite.swift in Sources */ = {isa = PBXBuildFile; fileRef = EEAE5DDD7188B58143A4C72F /* LoopbackSatellite.swift */; };
+		95DBCF9855DEE0857BC5F5F6 /* LoopbackSatellite+Udp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 37CCFE2451D9727B17D5D58C /* LoopbackSatellite+Udp.swift */; };
+		B438D1AA5B95CDF489627F79 /* CoreNavigationAndBindingUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = C14FA6479D9F1EC23A81B683 /* CoreNavigationAndBindingUITests.swift */; };
+		B534816378687124EC39CFAF /* LoopbackSatellite+Media.swift in Sources */ = {isa = PBXBuildFile; fileRef = BE68F177428C2F942643C257 /* LoopbackSatellite+Media.swift */; };
 		BC266BCB654471AE0B9BAA0F /* DishApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6C8916C2FE2E8337B08D0229 /* DishApp.swift */; };
 		C582B843305BB0AC6C486FA3 /* SetupFlowUITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 3D89D88147D0B5DAEE26521B /* SetupFlowUITests.swift */; };
 		C81D9C1C5EA5421D26EEFEFE /* DishShortcuts.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9DEE456CC6EFCD104DFB6505 /* DishShortcuts.swift */; };
@@ -33,10 +40,13 @@
 
 /* Begin PBXFileReference section */
 		1C7D8EAF12CE98C14C694464 /* ConnectionsUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ConnectionsUITests.swift; sourceTree = "<group>"; };
+		235E2C1D476A9C4CC741EA5C /* PlayOverlayAndCloseAppUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PlayOverlayAndCloseAppUITests.swift; sourceTree = "<group>"; };
 		2785A047BC47F0C88A67176A /* dish-ios */ = {isa = PBXFileReference; lastKnownFileType = folder; name = "dish-ios"; path = .; sourceTree = SOURCE_ROOT; };
 		2852772D9CB3C8CF766600CC /* DishApp.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = DishApp.app; sourceTree = BUILT_PRODUCTS_DIR; };
 		2F46376963D77A9C96D41437 /* IPadUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IPadUITests.swift; sourceTree = "<group>"; };
+		37CCFE2451D9727B17D5D58C /* LoopbackSatellite+Udp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "LoopbackSatellite+Udp.swift"; sourceTree = "<group>"; };
 		3D89D88147D0B5DAEE26521B /* SetupFlowUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SetupFlowUITests.swift; sourceTree = "<group>"; };
+		57854A3EA2919E8B849CA4A2 /* LoopbackSatellite+Rest.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "LoopbackSatellite+Rest.swift"; sourceTree = "<group>"; };
 		647EFCB1A6D036C44E3449F9 /* Localizable.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = Localizable.xcstrings; sourceTree = "<group>"; };
 		6C8916C2FE2E8337B08D0229 /* DishApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DishApp.swift; sourceTree = "<group>"; };
 		9DEE456CC6EFCD104DFB6505 /* DishShortcuts.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DishShortcuts.swift; sourceTree = "<group>"; };
@@ -44,8 +54,12 @@
 		A2BBB5E16C969D53A9B7BBA5 /* ShellUI.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShellUI.swift; sourceTree = "<group>"; };
 		AB984DAE071C22BF828A6112 /* Dish.storekit */ = {isa = PBXFileReference; path = Dish.storekit; sourceTree = "<group>"; };
 		ADAF4525ED27761494F19178 /* Assets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+		BE68F177428C2F942643C257 /* LoopbackSatellite+Media.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "LoopbackSatellite+Media.swift"; sourceTree = "<group>"; };
+		C14FA6479D9F1EC23A81B683 /* CoreNavigationAndBindingUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CoreNavigationAndBindingUITests.swift; sourceTree = "<group>"; };
+		CE9C9294624BFD10D8FF8480 /* PairingFlowUITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PairingFlowUITests.swift; sourceTree = "<group>"; };
 		ECD966BE18741CDA34BE0E52 /* InfoPlist.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = InfoPlist.xcstrings; sourceTree = "<group>"; };
 		ED58ABFDF5C0E2AE25948649 /* DishUITests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = DishUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		EEAE5DDD7188B58143A4C72F /* LoopbackSatellite.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LoopbackSatellite.swift; sourceTree = "<group>"; };
 		F89EF8DC884C7879E2C4407F /* AppShortcuts.xcstrings */ = {isa = PBXFileReference; lastKnownFileType = text.json.xcstrings; path = AppShortcuts.xcstrings; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -105,7 +119,14 @@
 			isa = PBXGroup;
 			children = (
 				1C7D8EAF12CE98C14C694464 /* ConnectionsUITests.swift */,
+				C14FA6479D9F1EC23A81B683 /* CoreNavigationAndBindingUITests.swift */,
 				2F46376963D77A9C96D41437 /* IPadUITests.swift */,
+				EEAE5DDD7188B58143A4C72F /* LoopbackSatellite.swift */,
+				BE68F177428C2F942643C257 /* LoopbackSatellite+Media.swift */,
+				57854A3EA2919E8B849CA4A2 /* LoopbackSatellite+Rest.swift */,
+				37CCFE2451D9727B17D5D58C /* LoopbackSatellite+Udp.swift */,
+				CE9C9294624BFD10D8FF8480 /* PairingFlowUITests.swift */,
+				235E2C1D476A9C4CC741EA5C /* PlayOverlayAndCloseAppUITests.swift */,
 				9E4EE053BF47940EE62195E7 /* SettingsUITests.swift */,
 				3D89D88147D0B5DAEE26521B /* SetupFlowUITests.swift */,
 				A2BBB5E16C969D53A9B7BBA5 /* ShellUI.swift */,
@@ -245,7 +266,14 @@
 			buildActionMask = 2147483647;
 			files = (
 				EE07D14D29A9A3C09C1FC610 /* ConnectionsUITests.swift in Sources */,
+				B438D1AA5B95CDF489627F79 /* CoreNavigationAndBindingUITests.swift in Sources */,
 				D9D95FEB1F8E59C09389AE42 /* IPadUITests.swift in Sources */,
+				B534816378687124EC39CFAF /* LoopbackSatellite+Media.swift in Sources */,
+				3F3002EEE7FA9AE56821A03E /* LoopbackSatellite+Rest.swift in Sources */,
+				95DBCF9855DEE0857BC5F5F6 /* LoopbackSatellite+Udp.swift in Sources */,
+				89334C4AF6BE8250D21D21AD /* LoopbackSatellite.swift in Sources */,
+				7B99BB9FBBD56D1B73F86376 /* PairingFlowUITests.swift in Sources */,
+				151ED9200EE96DFDE48271FA /* PlayOverlayAndCloseAppUITests.swift in Sources */,
 				875370A16B646CCE31A39B5A /* SettingsUITests.swift in Sources */,
 				C582B843305BB0AC6C486FA3 /* SetupFlowUITests.swift in Sources */,
 				8031E12A935A8787B3071B97 /* ShellUI.swift in Sources */,

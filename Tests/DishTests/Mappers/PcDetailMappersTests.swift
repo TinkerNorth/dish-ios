@@ -396,4 +396,35 @@ final class PcDetailScreenMappersTests: XCTestCase {
         XCTAssertEqual(detail.disconnectNote, "The screen stays on Living room TV.")
         XCTAssertTrue(detail.forget.message.contains("Also stops the screen on Living room TV."))
     }
+
+    func testActivePairingBannerAppearsOnPcDetailAndFoundCardShowsPairingCode() throws {
+        let server = DiscoveredServer(name: "Living Room PC", ip: "192.168.1.24", machineId: "lr")
+        let pc = ConnectionFact(
+            id: server.id,
+            name: server.name,
+            address: server.ip,
+            kind: .satellite,
+            state: .connecting,
+            activePairingPin: "4821"
+        )
+        let card = pcCardState(pc, now: Date(), paired: false)
+        XCTAssertEqual(card.statusText, "Pairing… · 4821")
+        XCTAssertEqual(card.actionsBar.first?.title, "Show code")
+
+        let open = OpenPairing(server: server, attempt: PairingAttempt(clientPin: "4821", phase: .awaiting, elapsedMs: 2000))
+        let page = pcDetailPageState(
+            paired: [pc],
+            now: Date(),
+            controllers: [],
+            activePairing: open,
+            id: pc.id
+        )
+        guard case let .pc(detail) = page.content else {
+            return XCTFail("expected pc detail")
+        }
+        let banner = try XCTUnwrap(detail.activePairing)
+        XCTAssertEqual(banner.code, "4821")
+        XCTAssertEqual(banner.status, "Waiting · 1:58")
+        XCTAssertEqual(banner.showCodeTitle, "Show code")
+    }
 }

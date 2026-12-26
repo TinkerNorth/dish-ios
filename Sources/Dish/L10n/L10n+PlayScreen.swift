@@ -249,4 +249,90 @@ extension L10n {
         }
         return [dims, rate].joined(separator: pictureStatsSeparator)
     }
+
+    // MARK: - D-96 Video-Player Command Overlay, Live Telemetry HUD & Force Close
+
+    var resumeAction: String {
+        catalog.text("Resume")
+    }
+
+    var leaveStreamAction: String {
+        catalog.text("Leave stream")
+    }
+
+    var leaveStreamHint: String {
+        catalog.text("Stops viewing here. The app keeps running on the PC so you can resume later.")
+    }
+
+    func closesAppOnPcHint(_ appName: String) -> String {
+        catalog.format("Closes %@ on the PC and stops the stream.", appName)
+    }
+
+    var forceCloseAction: String {
+        catalog.text("Force close")
+    }
+
+    func forceCloseConfirmTitle(_ appName: String) -> String {
+        catalog.format("Force close %@?", appName)
+    }
+
+    func appIsStillRunning(_ appName: String) -> String {
+        catalog.format("%@ is still running.", appName)
+    }
+
+    func unsavedProgressWillBeLost(_ appName: String) -> String {
+        catalog.format("Unsaved progress in %@ will be lost.", appName)
+    }
+
+    var muteAction: String {
+        micMuteLabel
+    }
+
+    var unmuteAction: String {
+        catalog.text("Unmute")
+    }
+
+    var soundOn: String {
+        catalog.text("Sound on")
+    }
+
+    var soundElsewhere: String {
+        catalog.text("Sound elsewhere")
+    }
+
+    var noSound: String {
+        catalog.text("No sound")
+    }
+
+    var captureVirtual: String {
+        catalog.text("Virtual")
+    }
+
+    var captureMirror: String {
+        catalog.text("Mirror")
+    }
+
+    func telemetryRtt(_ ms: Int) -> String {
+        catalog.format("RTT %lld ms", ms)
+    }
+
+    func telemetryDecode(_ ms: Int) -> String {
+        catalog.format("dec %lld ms", ms)
+    }
+
+    func telemetryMbps(_ value: String) -> String {
+        catalog.format("%@ Mbps", value)
+    }
+
+    func telemetryLossPercent(_ value: String) -> String {
+        catalog.format("%@%% loss", value)
+    }
+
+    var showOverlayControls: String {
+        catalog.text("Show controls")
+    }
+
+    var dismissAction: String {
+        catalog.text("Dismiss")
+    }
 }

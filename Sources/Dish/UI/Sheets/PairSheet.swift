@@ -43,6 +43,7 @@ struct PairSheet: View {
         )
         PairSheetBody(
             state: state,
+            endedCancelTitle: L10n.app.cancel,
             sideBySide: pairUsesSideBySide(window),
             autoFocusPin: pairAutoFocusesPin(window),
             typed: $typed,
@@ -72,6 +73,7 @@ struct PairSheet: View {
 /// The sheet over its state, so a preview can draw every state.
 struct PairSheetBody: View {
     let state: PairSheetState
+    var endedCancelTitle: String = L10n.app.cancel
     var sideBySide = false
     var autoFocusPin = true
     @Binding var typed: String
@@ -109,7 +111,16 @@ struct PairSheetBody: View {
                         }
                     }
             case .ended:
-                DishTheme.background.ignoresSafeArea()
+                DishTheme.background
+                    .ignoresSafeArea()
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar {
+                        ToolbarItem(placement: .topBarLeading) {
+                            Button(endedCancelTitle, systemImage: DishSymbol.close, action: actions.cancel)
+                                .keyboardShortcut(.cancelAction)
+                        }
+                    }
+                    .onAppear(perform: actions.cancel)
             }
         }
     }
@@ -260,6 +271,7 @@ private struct PairCard: View {
                 .disabled(!state.fieldEnabled)
                 .labelsHidden()
                 .accessibilityLabel(state.prompt)
+                .accessibilityIdentifier("pair.pinField")
         }
         .frame(maxWidth: .infinity)
     }
@@ -352,7 +364,7 @@ private struct PairRequestCard: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(DishSpace.s8)
         .background(RoundedRectangle(cornerRadius: DishSize.cardCorner, style: .continuous).fill(DishTheme.surfaceDim))
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .contain)
     }
 
     private var requestInfo: some View {
@@ -380,6 +392,7 @@ private struct PairRequestCard: View {
             .tracking(DishSize.clientPinTracking)
             .foregroundStyle(DishTheme.primary)
             .fixedSize()
+            .accessibilityIdentifier("pair.clientPin")
     }
 }
 

@@ -232,6 +232,37 @@ package extension ScreenWire {
     }
 
     static func parseVideo(_ buf: UnsafeRawBufferPointer) -> MediaVideoPacket? {
+        guard let header = parseVideoHeader(buf) else { return nil }
+        return MediaVideoPacket(
+            flags: header.flags,
+            frame: header.frame,
+            refFrame: header.refFrame,
+            frameBytes: header.frameBytes,
+            dataShards: header.dataShards,
+            parityShards: header.parityShards,
+            shard: header.shard,
+            sendTimeUs: header.sendTimeUs,
+            captureAgeUs: header.captureAgeUs,
+            payload: Data(UnsafeRawBufferPointer(rebasing: buf[ShardPlan.videoHeaderBytes...]))
+        )
+    }
+
+    /// Zero-allocation VIDEO header parser for hot-path `MediaReceiveRunner`
+    /// ingestion; payload remains a slice of `buf[ShardPlan.videoHeaderBytes...]`.
+    struct VideoHeader: Equatable, Sendable {
+        package let flags: UInt8
+        package let frame: UInt32
+        package let refFrame: UInt32
+        package let frameBytes: UInt32
+        package let dataShards: UInt16
+        package let parityShards: UInt16
+        package let shard: UInt16
+        package let sendTimeUs: UInt32
+        package let captureAgeUs: UInt32
+    }
+
+    @inlinable
+    static func parseVideoHeader(_ buf: UnsafeRawBufferPointer) -> VideoHeader? {
         guard buf.count > ShardPlan.videoHeaderBytes, buf[0] == MediaMessageKind.video else { return nil }
         let frameBytes = loadU32BE(buf, at: 12)
         let dataShards = loadU16BE(buf, at: 16)
@@ -239,7 +270,7 @@ package extension ScreenWire {
         guard let plan = ShardPlan(frameBytes: Int(frameBytes), dataShards: Int(dataShards)),
               let expectedLen = plan.expectedShardLength(for: Int(shard)),
               buf.count - ShardPlan.videoHeaderBytes == expectedLen else { return nil }
-        return MediaVideoPacket(
+        return VideoHeader(
             flags: buf[1],
             frame: loadU32BE(buf, at: 4),
             refFrame: loadU32BE(buf, at: 8),
@@ -248,8 +279,36 @@ package extension ScreenWire {
             parityShards: loadU16BE(buf, at: 18),
             shard: shard,
             sendTimeUs: loadU32BE(buf, at: 24),
-            captureAgeUs: loadU32BE(buf, at: 28),
-            payload: Data(UnsafeRawBufferPointer(rebasing: buf[ShardPlan.videoHeaderBytes...]))
+            captureAgeUs: loadU32BE(buf, at: 28)
+        )
+    }
+
+    /// Zero-allocation AUDIO header + slice ranges for hot-path `Opus5msDecoder`.
+    struct AudioSpan: Equatable, Sendable {
+        package let flags: UInt8
+        package let seq: UInt32
+        package let sendTimeUs: UInt32
+        package let captureAgeUs: UInt32
+        package let primaryRange: Range<Int>
+        package let previousRange: Range<Int>?
+    }
+
+    @inlinable
+    static func parseAudioSpan(_ buf: UnsafeRawBufferPointer) -> AudioSpan? {
+        guard buf.count >= 16, buf[0] == MediaMessageKind.audio else { return nil }
+        let flags = buf[1]
+        let primaryLen = Int(loadU16BE(buf, at: 2))
+        guard primaryLen > 0, 16 + primaryLen <= buf.count else { return nil }
+        let primaryEnd = 16 + primaryLen
+        let redundant = (flags & MediaFlags.audioRedundant) != 0
+        let previousRange: Range<Int>? = (redundant && buf.count > primaryEnd) ? (primaryEnd ..< buf.count) : nil
+        return AudioSpan(
+            flags: flags,
+            seq: loadU32BE(buf, at: 4),
+            sendTimeUs: loadU32BE(buf, at: 8),
+            captureAgeUs: loadU32BE(buf, at: 12),
+            primaryRange: 16 ..< primaryEnd,
+            previousRange: previousRange
         )
     }
 

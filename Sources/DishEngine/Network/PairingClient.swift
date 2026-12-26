@@ -75,14 +75,26 @@ final class PairingClient: Sendable {
 
     /// Path-B client PIN: four digits, matching the satellite's own PIN
     /// format so the two screens read identically when the operator compares
-    /// them. The generator is injectable so tests can pin the shape.
-    static func generateClientPin(using generator: inout some RandomNumberGenerator) -> String {
-        (0 ..< pairingPinDigits).map { _ in String(Int.random(in: 0 ... 9, using: &generator)) }.joined()
+    /// them. Passing `excluding` guarantees `Try again` always mints a
+    /// strictly different PIN. The generator is injectable so tests can pin
+    /// the shape.
+    static func generateClientPin(
+        excluding previous: String? = nil,
+        using generator: inout some RandomNumberGenerator
+    ) -> String {
+        for _ in 0 ..< 16 {
+            let pin = (0 ..< pairingPinDigits).map { _ in String(Int.random(in: 0 ... 9, using: &generator)) }.joined()
+            if pin != previous {
+                return pin
+            }
+        }
+        let leading = previous?.first == "0" ? "1" : "0"
+        return leading + String(repeating: "0", count: max(0, pairingPinDigits - 1))
     }
 
-    static func generateClientPin() -> String {
+    static func generateClientPin(excluding previous: String? = nil) -> String {
         var generator = SystemRandomNumberGenerator()
-        return generateClientPin(using: &generator)
+        return generateClientPin(excluding: previous, using: &generator)
     }
 
     // MARK: - Transport

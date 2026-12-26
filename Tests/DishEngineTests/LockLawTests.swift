@@ -54,6 +54,7 @@ final class LockLawTests: XCTestCase {
         let snapshot = run.snapshot
         XCTAssertTrue(snapshot.acquired(by: .main).contains("satellite.latency"), "the main actor read the window under its lock")
         expectExactly("Input may acquire", observed: snapshot.acquired(by: .input), listed: [])
+        expectExactly("Send may acquire", observed: snapshot.acquired(by: .send), listed: [])
         expectExactly("Receive may acquire", observed: snapshot.acquired(by: .receive), listed: [])
         expectExactly("Feedback may acquire", observed: snapshot.acquired(by: .feedback), listed: [])
         expectExactly("Heartbeat may acquire", observed: snapshot.acquired(by: .heartbeat), listed: ["satellite.latency"])
@@ -129,6 +130,7 @@ final class LockLawTests: XCTestCase {
             "the run exercised a tracked lock on main, so an empty list on hot roles means something"
         )
         expectExactly("MediaReceive may acquire", observed: snapshot.acquired(by: .mediaReceive), listed: [])
+        expectExactly("VideoDecode may acquire", observed: snapshot.acquired(by: .videoDecode), listed: [])
         expectExactly("AudioRender may acquire", observed: snapshot.acquired(by: .audioRender), listed: [])
         expectExactly("held across a blocking call on the screen media lane", observed: Set(snapshot.blocking.keys.map(label)), listed: [])
         expectExactly("taken inside another on the screen media lane", observed: Set(snapshot.edges.keys.map(label)), listed: [])

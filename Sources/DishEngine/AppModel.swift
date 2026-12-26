@@ -236,6 +236,7 @@ package final class AppModel {
         localNetwork: (any LocalNetworkAccess)? = nil,
         keyStore: any KeyStore = KeychainKeyStore(),
         pins: CertPins = CertPins(file: CertPins.defaultFile()),
+        networkOptions: NetworkStack.Options = .live,
         tips: any TipStore = StoreKitTipStore(),
         controllerSource: (any ControllerSource)? = nil,
         motionSensor: any MotionSensor = DeviceMotionSensor(),
@@ -263,7 +264,9 @@ package final class AppModel {
         nowPlaying: any NowPlayingControlling = InertNowPlayingController()
     ) {
         let device = DevicePreferenceStore(defaults: defaults)
-        let network = NetworkStack(defaults: defaults, keyStore: keyStore, pins: pins) { wireDeviceName(device.state, on: deviceKind) }
+        let network = NetworkStack(defaults: defaults, keyStore: keyStore, pins: pins, options: networkOptions) {
+            wireDeviceName(device.state, on: deviceKind)
+        }
         let source = controllerSource ?? GameControllerInput(deviceBattery: deviceBattery)
         let steam = Self.makeSteamPads(source: source, radio: steamRadio, clock: steamClock, deviceBattery: deviceBattery)
         let controllerDb = Self.makeControllerDb(

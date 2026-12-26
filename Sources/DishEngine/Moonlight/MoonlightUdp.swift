@@ -9,6 +9,7 @@
 // on them is read and thrown away; an unread socket fills its buffer and
 // starts dropping, which some stacks show the far end as a dead peer.
 
+import Darwin
 import DishCore
 import Foundation
 import Network
@@ -24,116 +25,120 @@ final class DatagramHandlerBox: Sendable {
     }
 }
 
-/// A connected UDP socket to the host's control port, delivering what the
-/// host sends on one queue. The send side counts its datagrams in flight
-/// in atomic words, so a report leaves it without a lock; the handler
-/// reaches the receive queue through a mailbox, the way a pad's route does.
+/// Non-blocking connected BSD UDP socket to the host's control port,
+/// delivering incoming datagrams on `ThreadRole.moonlightUdp` via a dispatch
+/// read source and transmitting outbound datagrams directly via `MSG_DONTWAIT`
+/// with ZERO per-packet `NWConnection` closure allocations and ZERO locks.
 final class UdpControlTransport: MoonlightControlTransport, Sendable {
-    static let readyTimeout: TimeInterval = 5
-    /// How long a close waits for the datagrams already handed over before
-    /// it cuts the socket anyway.
-    static let drainTimeout: TimeInterval = 1
-    /// How long a close keeps the socket after the last datagram was
-    /// processed: processed means handed to the network stack, not yet on
-    /// the wire, and a cancel on its heels can still lose it.
-    static let drainGrace: TimeInterval = 0.1
+    private static let maxDatagramBytes = 2048
 
-    private let connection: NWConnection
+    private let address: String
+    private let port: UInt16
     private let queue: DispatchQueue
     private let handlerMail = Mailbox<DatagramHandlerBox>()
     /// The receive queue's own: the handler it took from the mail.
     private let handler = ReaderHeld<DatagramHandlerBox>()
-    private let ready = Mutex<CheckedContinuation<Bool, Never>?>(nil)
-    /// Datagrams handed to the socket and not yet processed, whether a close
-    /// is waiting on them, and whether its grace has run.
-    private let inFlight = AtomicWord()
+    private let fdWord = AtomicWord(-1)
     private let closing = AtomicBool(false)
-    private let graceElapsed = AtomicBool(false)
+    private let readSource = TrackedLock<(any DispatchSourceRead)?>(nil, "moonlight.udpLifecycle")
 
     init(
         address: String,
         port: UInt16,
         queue: DispatchQueue = ThreadRole.moonlightUdp.queue(label: "dish.moonlight.control-udp", qos: .userInteractive)
     ) {
+        self.address = address
+        self.port = port
         self.queue = queue
-        connection = NWConnection(host: NWEndpoint.Host(address), port: NWEndpoint.Port(rawValue: port) ?? .any, using: .udp)
+    }
+
+    deinit {
+        close()
     }
 
     func setOnDatagram(_ handle: @escaping @Sendable (Data) -> Void) {
         handlerMail.post(DatagramHandlerBox(handle))
     }
 
-    /// Opens the socket; false when the path never becomes ready.
+    /// Resolves the host address off-main and opens a connected non-blocking
+    /// UDP socket; returns `false` if resolution or socket setup fails.
     func start() async -> Bool {
-        await withCheckedContinuation { continuation in
-            ready.withLock { $0 = continuation }
-            connection.stateUpdateHandler = { [weak self] state in self?.stateChanged(state) }
-            connection.start(queue: queue)
-            queue.asyncAfter(deadline: .now() + Self.readyTimeout) { [weak self] in self?.settleReady(false) }
+        guard !closing.get(), let target = await SendTarget.resolveAsync(host: address, udpPort: port), !closing.get() else { return false }
+        let fd = Darwin.socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP)
+        guard fd >= 0 else { return false }
+        var one: Int32 = 1
+        _ = setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, socklen_t(MemoryLayout<Int32>.size))
+        let flags = fcntl(fd, F_GETFL, 0)
+        if flags >= 0 {
+            _ = fcntl(fd, F_SETFL, flags | O_NONBLOCK)
+        }
+        var addr = target.sockaddr
+        let connected: Int32 = withUnsafePointer(to: &addr) { ptr in
+            ptr.withMemoryRebound(to: sockaddr.self, capacity: 1) { sa in
+                Darwin.connect(fd, sa, socklen_t(MemoryLayout<sockaddr_in>.size))
+            }
+        }
+        guard connected == 0 else {
+            Darwin.close(fd)
+            return false
+        }
+        fdWord.store(Int64(fd))
+        let source = DispatchSource.makeReadSource(fileDescriptor: fd, queue: queue)
+        source.setEventHandler { [weak self] in
+            self?.drainIncoming(fd: fd)
+        }
+        source.setCancelHandler {
+            Darwin.close(fd)
+        }
+        readSource.withLock { slot in
+            slot = source
+        }
+        source.resume()
+        return true
+    }
+
+    /// Zero-lock, zero-closure non-blocking send directly to the connected UDP socket.
+    func send(_ datagram: Data) {
+        let fd = Int32(truncatingIfNeeded: fdWord.load())
+        guard fd >= 0, !closing.get() else { return }
+        datagram.withUnsafeBytes { raw in
+            guard let base = raw.baseAddress else { return }
+            _ = Darwin.send(fd, base, raw.count, MSG_DONTWAIT)
         }
     }
 
-    func send(_ datagram: Data) {
-        inFlight.fetchAdd(1)
-        connection.send(content: datagram, completion: .contentProcessed { [weak self] _ in self?.processed() })
-    }
-
-    /// Cuts the socket once every datagram already handed over has been
-    /// processed and `drainGrace` has passed, or after `drainTimeout`
-    /// whatever is still pending: a TERMINATION or a DISCONNECT cancelled
-    /// behind is one the host never hears.
+    /// Stops delivering incoming datagrams immediately and defers closing the
+    /// UDP socket briefly so the host's ACK to our final `TERMINATION` datagram
+    /// does not bounce with ICMP Port Unreachable before the host reads our
+    /// trailing ENet `DISCONNECT` datagram.
     func close() {
         closing.set(true)
-        queue.asyncAfter(deadline: .now() + Self.drainGrace) { [weak self] in
-            guard let self else { return }
-            graceElapsed.set(true)
-            cancelIfDrained()
+        fdWord.store(-1)
+        let source = readSource.withLock { slot -> (any DispatchSourceRead)? in
+            let existing = slot
+            slot = nil
+            return existing
         }
-        queue.asyncAfter(deadline: .now() + Self.drainTimeout) { [weak self] in self?.connection.cancel() }
-    }
-
-    private func processed() {
-        inFlight.fetchAdd(-1)
-        cancelIfDrained()
-    }
-
-    private func cancelIfDrained() {
-        let drained = closing.get() && graceElapsed.get() && inFlight.load() == 0
-        if drained {
-            connection.cancel()
+        guard let source else { return }
+        queue.asyncAfter(deadline: .now() + .milliseconds(25)) {
+            source.cancel()
         }
     }
 
-    private func stateChanged(_ state: NWConnection.State) {
-        switch state {
-        case .ready:
-            settleReady(true)
-            receive()
-        case .failed, .cancelled, .waiting:
-            settleReady(false)
-        case .setup, .preparing:
-            break
-        @unknown default:
-            break
-        }
-    }
-
-    private func settleReady(_ isReady: Bool) {
-        let continuation = ready.withLock { waiting -> CheckedContinuation<Bool, Never>? in
-            let taken = waiting
-            waiting = nil
-            return taken
-        }
-        continuation?.resume(returning: isReady)
-    }
-
-    private func receive() {
-        connection.receiveMessage { [weak self] data, _, _, error in
-            guard let self, error == nil else { return }
-            if let data, !data.isEmpty {
-                deliver(data)
+    private func drainIncoming(fd: Int32) {
+        autoreleasepool {
+            withUnsafeTemporaryAllocation(byteCount: Self.maxDatagramBytes, alignment: 16) { buffer in
+                guard let base = buffer.baseAddress else { return }
+                while true {
+                    let count = Darwin.recv(fd, base, buffer.count, MSG_DONTWAIT)
+                    if count <= 0 {
+                        break
+                    }
+                    if !closing.get() {
+                        deliver(Data(bytes: base, count: count))
+                    }
+                }
             }
-            receive()
         }
     }
 

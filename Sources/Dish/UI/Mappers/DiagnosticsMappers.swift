@@ -394,7 +394,7 @@ func threadRoleText(_ role: ThreadRole, words: L10n = .app) -> String {
     case .feedback: words.roleFeedback
     case .moonlightUdp: words.roleMoonlightControl
     case .main: words.roleMain
-    case .other, .audioRender: words.roleOther
+    case .other, .audioRender, .send, .videoDecode: words.roleOther
     }
 }
 

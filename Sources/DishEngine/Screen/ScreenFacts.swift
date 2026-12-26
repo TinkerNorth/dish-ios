@@ -15,7 +15,7 @@ package struct ScreenEventEnvelope: Equatable, Identifiable {
     }
 }
 
-/// Priority-ordered status word shown inside `PlayPill` over a live PC picture.
+/// Priority-ordered transient non-blocking banner status over a live PC picture (D-96).
 package enum PicturePillStatus: Equatable {
     case starting
     case stoppedResponding
@@ -24,6 +24,14 @@ package enum PicturePillStatus: Equatable {
     case stillRunning
     case couldntPlaySound
     case soundOff
+}
+
+/// Live audio state reported in line 4 of the D-96 Telemetry HUD.
+package enum TelemetryAudioState: Equatable, Sendable {
+    case soundOn
+    case soundOff
+    case soundElsewhere
+    case noSound
 }
 
 /// Complete per-PC screen & sound facts observed by Home Play cards and PC detail.
@@ -46,6 +54,8 @@ package struct PcScreenFact: Equatable, Identifiable {
     package var pendingAppId: String?
     package var closingAppIds: Set<String>
     package var stillRunningNotice: Bool
+    package var stillRunningAppId: String?
+    package var stillRunningAppName: String?
     package var soundErrorNotice: Bool
     package var soundOffNotice: Bool
     package var pictureFailedNotice: Bool
@@ -67,6 +77,16 @@ package struct PcScreenFact: Equatable, Identifiable {
         state?.audio.location == .selfDevice
     }
 
+    package var telemetryAudioState: TelemetryAudioState {
+        guard soundSupported else { return .noSound }
+        guard let location = state?.audio.location else { return .soundOff }
+        switch location {
+        case .selfDevice: return .soundOn
+        case .otherDevice, .cast: return .soundElsewhere
+        case .none: return .soundOff
+        }
+    }
+
     package init(
         id: String,
         pcName: String,
@@ -86,6 +106,8 @@ package struct PcScreenFact: Equatable, Identifiable {
         pendingAppId: String? = nil,
         closingAppIds: Set<String> = [],
         stillRunningNotice: Bool = false,
+        stillRunningAppId: String? = nil,
+        stillRunningAppName: String? = nil,
         soundErrorNotice: Bool = false,
         soundOffNotice: Bool = false,
         pictureFailedNotice: Bool = false
@@ -108,6 +130,8 @@ package struct PcScreenFact: Equatable, Identifiable {
         self.pendingAppId = pendingAppId
         self.closingAppIds = closingAppIds
         self.stillRunningNotice = stillRunningNotice
+        self.stillRunningAppId = stillRunningAppId
+        self.stillRunningAppName = stillRunningAppName
         self.soundErrorNotice = soundErrorNotice
         self.soundOffNotice = soundOffNotice
         self.pictureFailedNotice = pictureFailedNotice
@@ -115,33 +139,49 @@ package struct PcScreenFact: Equatable, Identifiable {
 }
 
 /// Narrow observable slice for Home's `Play` section, PC detail's `Screen and sound`
-/// section, and the full-screen Picture Play surface.
+/// section, and the full-screen D-96 Video-Player Play surface.
+/// Does NOT carry 2 Hz live telemetry numbers so `PlayCover` and 120 Hz touch
+/// layers never re-evaluate on telemetry ticks.
 package struct ScreenPlayFacts: Equatable {
     package var pcs: [PcScreenFact]
     package var activePicturePcId: String?
     package var activePicturePcName: String?
     package var pictureStats: ScreenStreamStats
-    package var picturePillHidden: Bool
+    package var pictureOverlayVisible: Bool
+    package var pictureTelemetryHudEnabled: Bool
     package var pictureAppId: String?
     package var pictureAppName: String?
     package var pictureAppIsDesktop: Bool
+    package var pictureStillRunningAppId: String?
+    package var pictureStillRunningAppName: String?
     package var pictureSoundHere: Bool
     package var pictureSoundSupported: Bool
+    package var pictureAudioState: TelemetryAudioState
     package var pictureStatus: PicturePillStatus?
     package var displayMaxFps: Int
     package var onScreenBoundToPicturePc: Bool
+
+    /// Convenience alias for tests/callers inspecting visibility.
+    package var picturePillHidden: Bool {
+        !pictureOverlayVisible
+    }
 
     package init(
         pcs: [PcScreenFact] = [],
         activePicturePcId: String? = nil,
         activePicturePcName: String? = nil,
         pictureStats: ScreenStreamStats = ScreenStreamStats(),
-        picturePillHidden: Bool = false,
+        pictureOverlayVisible: Bool = false,
+        picturePillHidden: Bool? = nil,
+        pictureTelemetryHudEnabled: Bool = false,
         pictureAppId: String? = nil,
         pictureAppName: String? = nil,
         pictureAppIsDesktop: Bool = false,
+        pictureStillRunningAppId: String? = nil,
+        pictureStillRunningAppName: String? = nil,
         pictureSoundHere: Bool = false,
         pictureSoundSupported: Bool = false,
+        pictureAudioState: TelemetryAudioState = .soundOff,
         pictureStatus: PicturePillStatus? = nil,
         displayMaxFps: Int = 60,
         onScreenBoundToPicturePc: Bool = false
@@ -150,12 +190,16 @@ package struct ScreenPlayFacts: Equatable {
         self.activePicturePcId = activePicturePcId
         self.activePicturePcName = activePicturePcName
         self.pictureStats = pictureStats
-        self.picturePillHidden = picturePillHidden
+        self.pictureOverlayVisible = picturePillHidden.map { !$0 } ?? pictureOverlayVisible
+        self.pictureTelemetryHudEnabled = pictureTelemetryHudEnabled
         self.pictureAppId = pictureAppId
         self.pictureAppName = pictureAppName
         self.pictureAppIsDesktop = pictureAppIsDesktop
+        self.pictureStillRunningAppId = pictureStillRunningAppId
+        self.pictureStillRunningAppName = pictureStillRunningAppName
         self.pictureSoundHere = pictureSoundHere
         self.pictureSoundSupported = pictureSoundSupported
+        self.pictureAudioState = pictureAudioState
         self.pictureStatus = pictureStatus
         self.displayMaxFps = displayMaxFps
         self.onScreenBoundToPicturePc = onScreenBoundToPicturePc

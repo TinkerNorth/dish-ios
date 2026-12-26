@@ -32,6 +32,8 @@ struct PcDetailPage: View {
                 now: model.clockNow,
                 controllers: model.controllersFacts.controllers,
                 screen: model.screenPlayFacts,
+                activePairing: model.activePairing(for: id),
+                deviceName: model.preferencesFacts.deviceName,
                 id: id
             ),
             actions: PcActions(act: act, actScreen: actScreen, open: openPage, forget: forget),
@@ -67,6 +69,8 @@ struct PcDetailPage: View {
             model.pressPlayAppTile(appId: appId, on: id, cardStaysInView: cardStaysInView)
         case let .closeApp(appId):
             model.closeScreenApp(appId, on: id)
+        case let .forceCloseApp(appId):
+            model.forceCloseScreenApp(appId, on: id)
         case let .setVideoTarget(target):
             model.setScreenVideoTarget(target, on: id)
         case .setSoundWithScreen:
@@ -83,6 +87,7 @@ struct PcDetailPage: View {
         case .editAddress: openEditAddress()
         case .copyAddress: copyAddress()
         case .repair: navigation.send(.openSheet(.pair(serverId: id)))
+        case .cancelPairing: model.cancelPairing(id)
         case .connect: model.connect(id)
         case .reconnect: model.reconnect(id)
         case .cancel: model.disconnect(id)
@@ -169,8 +174,20 @@ private struct PcSections<LiveStatus: View, LiveTelemetry: View>: View {
             }
         }
         .listRowBackground(DishTheme.surface)
+        if let activePairing = state.activePairing {
+            Section {
+                PcActivePairingBanner(
+                    state: activePairing,
+                    showCode: { actions.act(.repair) },
+                    cancel: { actions.act(.cancelPairing) }
+                )
+            }
+            .listRowBackground(DishTheme.surface)
+        }
         if let screenAndSound = state.screenAndSound {
-            PcScreenSectionView(state: screenAndSound, act: actions.actScreen)
+            PcScreenSectionView(state: screenAndSound, act: actions.actScreen) { picture in
+                PcLivePictureStatsObserver(pcId: state.id, fallback: picture.value)
+            }
         }
         if let mouse = state.mouseAction {
             Section {
@@ -302,6 +319,64 @@ private struct PcMouseActionRow: View {
             }
         }
         .padding(.vertical, DishSpace.s2)
+    }
+}
+
+/// Isolated 2 Hz leaf observer for `PcDetailPage`'s `Picture` figures row so
+/// numeric stream telemetry ticks never invalidate `PcDetailPage`.
+private struct PcLivePictureStatsObserver: View {
+    let pcId: String
+    let fallback: String
+
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        Text(pcLivePictureStatsText(stats: model.livePictureTelemetry(for: pcId), fallback: fallback))
+            .font(DishFont.numeric)
+            .foregroundStyle(DishTheme.muted)
+    }
+}
+
+private struct PcActivePairingBanner: View {
+    let state: PcActivePairingState
+    let showCode: @MainActor () -> Void
+    let cancel: @MainActor () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DishSpace.s4) {
+            HStack(alignment: .center, spacing: DishSpace.s6) {
+                VStack(alignment: .leading, spacing: DishSpace.s2) {
+                    Text(state.title)
+                        .font(DishFont.headline)
+                        .foregroundStyle(DishTheme.onSurface)
+                    HStack(spacing: DishSpace.s3) {
+                        if state.waiting {
+                            ProgressView().controlSize(.small)
+                        }
+                        Text(state.status)
+                            .font(DishFont.detail)
+                            .foregroundStyle(state.statusColor)
+                    }
+                }
+                Spacer(minLength: DishSpace.s4)
+                Text(state.code)
+                    .font(DishFont.clientPin)
+                    .monospacedDigit()
+                    .tracking(DishSize.clientPinTracking)
+                    .foregroundStyle(DishTheme.primary)
+                    .fixedSize()
+                    .accessibilityIdentifier("pcDetail.activePairingPin")
+            }
+            HStack(spacing: DishSpace.s4) {
+                Button(state.showCodeTitle, action: showCode)
+                    .buttonStyle(DishCardActionStyle(emphasis: .tonal))
+                Button(state.cancelTitle, action: cancel)
+                    .buttonStyle(DishCardActionStyle(emphasis: .tonal))
+            }
+        }
+        .padding(.vertical, DishSpace.s2)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("pcDetail.activePairingBanner")
     }
 }
 

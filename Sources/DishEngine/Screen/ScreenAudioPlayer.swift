@@ -9,8 +9,8 @@ import Foundation
 import Synchronization
 
 /// Real-time RemoteIO render callback pulling 48 kHz stereo Float32 frames
-/// directly from `AudioRingBuffer` with zero locks, zero allocations, and zero
-/// Swift/Objective-C runtime calls.
+/// directly from raw POD `AudioRingStorage` with ZERO locks, ZERO heap
+/// allocations, ZERO Swift ARC retain/release, and ZERO Objective-C calls.
 private func screenAudioRenderCallback(
     inRefCon: UnsafeMutableRawPointer,
     ioActionFlags _: UnsafeMutablePointer<AudioUnitRenderActionFlags>,
@@ -27,9 +27,9 @@ private func screenAudioRenderCallback(
     let bytesPerFrame = UInt64(AudioRingBuffer.channels * MemoryLayout<Float>.size)
     let requiredBytes = UInt64(inNumberFrames) * bytesPerFrame
     guard let rawPtr = buffer.mData, UInt64(buffer.mDataByteSize) >= requiredBytes else { return noErr }
-    let ring = Unmanaged<AudioRingBuffer>.fromOpaque(inRefCon).takeUnretainedValue()
+    let storage = inRefCon.assumingMemoryBound(to: AudioRingStorage.self)
     let floatPtr = rawPtr.assumingMemoryBound(to: Float.self)
-    ring.readInterleavedFloat32(into: floatPtr, frameCount: Int(inNumberFrames))
+    audioRingReadInterleavedFloat32(storage, into: floatPtr, frameCount: Int(inNumberFrames))
     return noErr
 }
 
@@ -38,37 +38,49 @@ private func screenAudioRenderCallback(
 ///
 /// - Producer path (`writeInterleavedFloat32`): called on `ThreadRole.mediaReceive`
 ///   by `Opus5msDecoder`, gated by a lock-free atomic state (`producerState`) so
-///   `stop()` / `start()` can drain any active write before resetting
-///   `AudioRingBuffer` without taking a lock on the hot thread.
+///   `stop()` / `start()` can drain an active write without locks or spin-yields.
 /// - Render path (`screenAudioRenderCallback`): runs on CoreAudio's real-time
-///   render thread, pulling from `AudioRingBuffer` with zero locks.
-/// - Session path (`AVAudioSession`): configures `.playback` with 5 ms I/O
-///   buffer, pauses/resumes on transient interruptions, and notifies
-///   `onSystemAudioStop` on headphone unplug (`.oldDeviceUnavailable`) or
-///   permanent audio takeover so the caller sends `POST /api/screen {"audio":"none"}`.
-///   On `stop()`, `AVAudioSession` is deactivated cleanly rather than playing
-///   silent audio while paused (iOS background execution compliance); if iOS
-///   suspends Dish while paused in background, `ScreenSessionManager` reconnects
-///   the PC session automatically when the user taps Play.
+///   render thread, pulling from raw POD `AudioRingStorage` with zero ARC/locks/allocs.
+/// - Lifecycle path: guarded by `TrackedLock("screen.audioOutput")` and offloaded
+///   via `stopAsync()` onto `audioControlQueue` so `@MainActor` never blocks on
+///   `AudioOutputUnitStop` or `AVAudioSession.setActive(false)`.
 package final class ScreenAudioPlayer: Sendable {
 
     private enum ProducerState {
         static let open = 0
         static let writing = 1
-        static let closed = 2
+        static let closing = 2
+        static let closed = 3
     }
 
     package let ring = AudioRingBuffer()
-    private let outputState = Mutex(OutputState())
+    private let outputState = TrackedLock(OutputState(), "screen.audioOutput")
     private let producerState = Atomic<Int>(ProducerState.closed)
+    private let producerDrained = DispatchSemaphore(value: 0)
     private let running = AtomicBool(false)
     private let onSystemAudioStop: @Sendable () -> Void
 
-    private struct OutputState {
-        var audioUnit: AudioComponentInstance?
-        var observers: [NSObjectProtocol] = []
+    private struct OutputState: Sendable {
+        /// Stored as opaque integer bitPattern so `OutputState` stays strictly
+        /// `Sendable` without unchecked concurrency.
+        var audioUnitAddress = 0
+        var observers: [ObserverBox] = []
         var audioSessionActive = false
         var unitStarted = false
+    }
+
+    private final class ObserverBox: Sendable {
+        let tokenAddress: Int
+
+        init(_ token: NSObjectProtocol) {
+            tokenAddress = Int(bitPattern: Unmanaged.passRetained(token as AnyObject).toOpaque())
+        }
+
+        func removeAndRelease() {
+            guard let ptr = UnsafeRawPointer(bitPattern: tokenAddress) else { return }
+            let object = Unmanaged<AnyObject>.fromOpaque(ptr).takeRetainedValue()
+            NotificationCenter.default.removeObserver(object)
+        }
     }
 
     package init(onSystemAudioStop: @escaping @Sendable () -> Void = {}) {
@@ -85,7 +97,7 @@ package final class ScreenAudioPlayer: Sendable {
 
     /// Lock-free producer write into `ring`, rejected cleanly when the player
     /// is stopped or resetting so `AudioRingBuffer.reset()` never races an
-    /// active `mediaReceive` write.
+    /// active `mediaReceive` write. Zero locks, zero allocations, zero spin.
     @discardableResult
     package func writeInterleavedFloat32(_ source: UnsafePointer<Float>, frameCount: Int) -> Int {
         let (exchanged, _) = producerState.compareExchange(
@@ -95,7 +107,15 @@ package final class ScreenAudioPlayer: Sendable {
         )
         guard exchanged else { return 0 }
         let written = ring.writeInterleavedFloat32(source, frameCount: frameCount)
-        producerState.store(ProducerState.open, ordering: .releasing)
+        let (restored, _) = producerState.compareExchange(
+            expected: ProducerState.writing,
+            desired: ProducerState.open,
+            ordering: .releasing
+        )
+        if !restored {
+            producerState.store(ProducerState.closed, ordering: .releasing)
+            producerDrained.signal()
+        }
         return written
     }
 
@@ -121,25 +141,35 @@ package final class ScreenAudioPlayer: Sendable {
     /// Stops producer writes, halts RemoteIO playback, deactivates `AVAudioSession`,
     /// removes session observers, and clears `ring` with zero concurrent access.
     package func stop() {
+        running.set(false)
         outputState.withLock { state in
-            running.set(false)
             closeProducer()
             stopOutputLocked(&state)
             ring.reset()
         }
     }
 
+    /// Non-blocking stop for `@MainActor` callers: halts producer writes right
+    /// away and tears down RemoteIO + `AVAudioSession` on `screenAudioControlQueue`.
+    package func stopAsync() {
+        running.set(false)
+        screenAudioControlQueue.async {
+            self.stop()
+        }
+    }
+
     /// Test seam exercising the exact `screenAudioRenderCallback` function
-    /// (including buffer bounds checks and `ThreadRole.audioRender` lock checks).
+    /// (including raw POD pointer access, bounds checks, and `ThreadRole.audioRender`).
     package static func invokeRenderCallbackForTesting(
         ring: AudioRingBuffer,
         frameCount: UInt32,
         bufferList: UnsafeMutablePointer<AudioBufferList>?
     ) -> OSStatus {
+        guard let storagePtr = ring.rawStoragePointer else { return kAudioUnitErr_Uninitialized }
         var flags = AudioUnitRenderActionFlags()
         var timestamp = AudioTimeStamp()
         return screenAudioRenderCallback(
-            inRefCon: Unmanaged.passUnretained(ring).toOpaque(),
+            inRefCon: storagePtr,
             ioActionFlags: &flags,
             inTimeStamp: &timestamp,
             inBusNumber: 0,
@@ -148,38 +178,58 @@ package final class ScreenAudioPlayer: Sendable {
         )
     }
 
-    // MARK: - Producer Gate & RemoteIO / AVAudioSession
+    // MARK: - Producer Gate (Zero-Spin) & RemoteIO / AVAudioSession
 
     private func closeProducer() {
         while true {
-            let (exchanged, current) = producerState.compareExchange(
-                expected: ProducerState.open,
-                desired: ProducerState.closed,
-                ordering: .acquiringAndReleasing
-            )
-            if exchanged || current == ProducerState.closed {
+            let current = producerState.load(ordering: .acquiring)
+            switch current {
+            case ProducerState.closed:
+                return
+            case ProducerState.open:
+                let (closed, _) = producerState.compareExchange(
+                    expected: ProducerState.open,
+                    desired: ProducerState.closed,
+                    ordering: .acquiringAndReleasing
+                )
+                if closed {
+                    return
+                }
+            case ProducerState.writing:
+                let (markedClosing, _) = producerState.compareExchange(
+                    expected: ProducerState.writing,
+                    desired: ProducerState.closing,
+                    ordering: .acquiringAndReleasing
+                )
+                if markedClosing {
+                    producerDrained.wait()
+                    return
+                }
+            default:
+                // Already closing on another control call; wait for completion.
+                producerDrained.wait()
                 return
             }
-            sched_yield()
         }
     }
 
     private func stopOutputLocked(_ state: inout OutputState) {
-        if let unit = state.audioUnit {
+        if let raw = UnsafeMutableRawPointer(bitPattern: state.audioUnitAddress) {
+            let unit = AudioComponentInstance(raw)
             if state.unitStarted {
                 AudioOutputUnitStop(unit)
             }
             AudioUnitUninitialize(unit)
             AudioComponentInstanceDispose(unit)
-            state.audioUnit = nil
+            state.audioUnitAddress = 0
         }
         state.unitStarted = false
         if state.audioSessionActive {
             try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
             state.audioSessionActive = false
         }
-        for token in state.observers {
-            NotificationCenter.default.removeObserver(token)
+        for box in state.observers {
+            box.removeAndRelease()
         }
         state.observers = []
     }
@@ -204,7 +254,7 @@ package final class ScreenAudioPlayer: Sendable {
             try? session.setActive(false, options: .notifyOthersOnDeactivation)
             return false
         }
-        state.audioUnit = unit
+        state.audioUnitAddress = Int(bitPattern: unit)
         state.unitStarted = true
         state.audioSessionActive = true
         state.observers = installSessionObservers()
@@ -212,6 +262,7 @@ package final class ScreenAudioPlayer: Sendable {
     }
 
     private func buildRemoteIOUnit() -> AudioComponentInstance? {
+        guard let storagePtr = ring.rawStoragePointer else { return nil }
         var desc = AudioComponentDescription(
             componentType: kAudioUnitType_Output,
             componentSubType: kAudioUnitSubType_RemoteIO,
@@ -234,7 +285,7 @@ package final class ScreenAudioPlayer: Sendable {
         )
         var callback = AURenderCallbackStruct(
             inputProc: screenAudioRenderCallback,
-            inputProcRefCon: Unmanaged.passUnretained(ring).toOpaque()
+            inputProcRefCon: storagePtr
         )
         let callbackStatus = AudioUnitSetProperty(
             unit,
@@ -266,29 +317,37 @@ package final class ScreenAudioPlayer: Sendable {
         )
     }
 
-    private func installSessionObservers() -> [NSObjectProtocol] {
+    private func installSessionObservers() -> [ObserverBox] {
         let center = NotificationCenter.default
         let interruption = center.addObserver(
             forName: AVAudioSession.interruptionNotification,
             object: nil,
             queue: nil
         ) { [weak self] note in
+            guard let player = self else { return }
             let typeRaw = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
             let optionsRaw = note.userInfo?[AVAudioSessionInterruptionOptionKey] as? UInt
-            self?.handleInterruption(typeRaw: typeRaw, optionsRaw: optionsRaw)
+            screenAudioControlQueue.async {
+                player.handleInterruption(typeRaw: typeRaw, optionsRaw: optionsRaw)
+            }
         }
         let routeChange = center.addObserver(
             forName: AVAudioSession.routeChangeNotification,
             object: nil,
             queue: nil
         ) { [weak self] note in
+            guard let player = self else { return }
             let reasonRaw = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt
-            self?.handleRouteChange(reasonRaw: reasonRaw)
+            screenAudioControlQueue.async {
+                player.handleRouteChange(reasonRaw: reasonRaw)
+            }
         }
-        return [interruption, routeChange]
+        return [ObserverBox(interruption), ObserverBox(routeChange)]
     }
+}
 
-    private func handleInterruption(typeRaw: UInt?, optionsRaw: UInt?) {
+private extension ScreenAudioPlayer {
+    func handleInterruption(typeRaw: UInt?, optionsRaw: UInt?) {
         guard let typeRaw, let type = AVAudioSession.InterruptionType(rawValue: typeRaw) else { return }
         switch type {
         case .began:
@@ -306,31 +365,31 @@ package final class ScreenAudioPlayer: Sendable {
         }
     }
 
-    private func handleRouteChange(reasonRaw: UInt?) {
+    func handleRouteChange(reasonRaw: UInt?) {
         guard let reasonRaw, let reason = AVAudioSession.RouteChangeReason(rawValue: reasonRaw) else { return }
-        // Headphones unplugged or Bluetooth output dropped: stop PC sound on
-        // this device (`{"audio":"none"}`, never switching sound back to the TV).
         if reason == .oldDeviceUnavailable, running.get() {
             stop()
             onSystemAudioStop()
         }
     }
 
-    private func pauseUnit() {
+    func pauseUnit() {
         outputState.withLock { state in
-            guard let unit = state.audioUnit, state.unitStarted else { return }
-            AudioOutputUnitStop(unit)
+            guard let raw = UnsafeMutableRawPointer(bitPattern: state.audioUnitAddress), state.unitStarted else { return }
+            AudioOutputUnitStop(AudioComponentInstance(raw))
             state.unitStarted = false
         }
     }
 
-    private func resumeUnit() {
+    func resumeUnit() {
         outputState.withLock { state in
-            guard let unit = state.audioUnit, !state.unitStarted else { return }
+            guard let raw = UnsafeMutableRawPointer(bitPattern: state.audioUnitAddress), !state.unitStarted else { return }
             try? AVAudioSession.sharedInstance().setActive(true)
-            if AudioOutputUnitStart(unit) == noErr {
+            if AudioOutputUnitStart(AudioComponentInstance(raw)) == noErr {
                 state.unitStarted = true
             }
         }
     }
 }
+
+private let screenAudioControlQueue = DispatchQueue(label: "com.tinkernorth.dish.screen.audioControl", qos: .userInitiated)

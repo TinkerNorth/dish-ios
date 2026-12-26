@@ -69,10 +69,12 @@ final class Dish1EngineTests: XCTestCase {
         )
 
         client.sendPointer(sample: sample, eventTimeMs: 100)
+        client.flushSends()
         XCTAssertEqual(captured.withLock(\.count), 0, "gated on mouseControlGranted")
 
         client.mouseControlGranted.set(true)
         client.sendPointer(sample: sample, eventTimeMs: 100)
+        client.flushSends()
         XCTAssertEqual(captured.withLock(\.count), 1)
 
         let packet = try XCTUnwrap(captured.withLock(\.first))

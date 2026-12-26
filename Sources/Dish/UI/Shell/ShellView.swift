@@ -70,8 +70,8 @@ private struct ShellObserversLayer: View {
     var body: some View {
         EmptyView()
             .sheet(item: navigation.tabsSheet) { ShellSheet(sheet: $0) }
-            .fullScreenCover(item: navigation.cover) { ShellCover(cover: $0) }
-            .onChange(of: model.activePairingSheetId) { _, serverId in pairingChanged(serverId) }
+            .fullScreenCover(item: navigation.cover) { _ in ShellCover() }
+            .onChange(of: model.activePairingSheetId, initial: true) { _, serverId in pairingChanged(serverId) }
             .onChange(of: model.lowPowerDue) { _, due in lowPowerMoved(due) }
             .onChange(of: model.pendingScreenEvent) { _, envelope in handleScreenEvent(envelope) }
             .onChange(of: dimAllowed(navigation.state), initial: true) { _, allowed in model.setDimAllowed(allowed) }
@@ -354,14 +354,17 @@ func shouldCancelLeaveGuardOnDismiss(shown: Bool, activeEvent: NavigationEvent?)
     return activeEvent != nil
 }
 
-/// What covers the tabs.
+/// What covers the tabs. Reads `navigation.state.cover` reactively so switching
+/// between `.play(.picture)` and `.play(.gamepad)` updates `PlayCover` in place
+/// without tearing down the shared `.play` `fullScreenCover` or Metal surface.
 private struct ShellCover: View {
-    let cover: Cover
+    @Environment(NavigationStore.self) private var navigation
 
     var body: some View {
-        switch cover {
+        switch navigation.state.cover {
         case .setup: SetupCover()
         case let .play(screen): PlayCover(screen: screen)
+        case nil: EmptyView()
         }
     }
 }

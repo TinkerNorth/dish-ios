@@ -194,7 +194,7 @@ func playCoverState(
     let features = PadSkinFeatures(hasTrackpad: hasTrackpad, hasLightbar: gamepad.hasLightbar, hasMicMute: gamepad.hasMicMute)
     let size = effectivePlaySize(playSize, fallback: window)
     let pad = padLayout(window, playSize: size, features: features)
-    let picture = pictureCoverState(screenPlay: screenPlay, activeScreen: screen, words: words)
+    let picture = pictureCoverState(screenPlay: screenPlay, activeScreen: screen, window: window, words: words)
     let showingPicture = hasPicture || picture != nil
     let pill = effectivePlayPill(screenPlay: screenPlay, session: session, destination: play?.destination, lowPower: lowPower, words: words)
     return PlayCoverState(

@@ -88,6 +88,7 @@ final class PictureMetalUIView: UIView {
         metalLayer.framebufferOnly = true
         metalLayer.isOpaque = true
         metalLayer.presentsWithTransaction = false
+        metalLayer.allowsNextDrawableTimeout = false
         metalLayer.backgroundColor = nil
     }
 
@@ -173,7 +174,9 @@ final class PictureMetalUIView: UIView {
 
     private func render(buffer: CVPixelBuffer) {
         guard let metalLayer, let renderer else { return }
-        syncDrawableSize()
+        if lastDrawableSize == .zero {
+            syncDrawableSize()
+        }
         renderer.draw(pixelBuffer: buffer, into: metalLayer)
     }
 }
@@ -181,10 +184,14 @@ final class PictureMetalUIView: UIView {
 /// Zero-copy NV12 (`IOSurface` -> `CVMetalTextureCache`) to BGRA8 Metal renderer
 /// using ITU-R BT.709 limited-range conversion and aspect-fit framing on `#000000`.
 private final class NV12MetalRenderer {
+    private static let cacheFlushStride = 30
+
     let device: MTLDevice
     private let commandQueue: MTLCommandQueue
     private let pipelineState: MTLRenderPipelineState
     private let textureCache: CVMetalTextureCache
+    private let renderPassDescriptor: MTLRenderPassDescriptor
+    private var framesRendered = 0
 
     init?() {
         guard let device = MTLCreateSystemDefaultDevice(),
@@ -193,10 +200,15 @@ private final class NV12MetalRenderer {
         var cache: CVMetalTextureCache?
         guard CVMetalTextureCacheCreate(kCFAllocatorDefault, nil, device, nil, &cache) == kCVReturnSuccess,
               let cache else { return nil }
+        let pass = MTLRenderPassDescriptor()
+        pass.colorAttachments[0].loadAction = .clear
+        pass.colorAttachments[0].storeAction = .store
+        pass.colorAttachments[0].clearColor = MTLClearColorMake(0, 0, 0, 1)
         self.device = device
         commandQueue = queue
         pipelineState = pipeline
         textureCache = cache
+        renderPassDescriptor = pass
     }
 
     deinit {
@@ -208,49 +220,52 @@ private final class NV12MetalRenderer {
     }
 
     func draw(pixelBuffer: CVPixelBuffer, into layer: CAMetalLayer) {
-        let width = CVPixelBufferGetWidth(pixelBuffer)
-        let height = CVPixelBufferGetHeight(pixelBuffer)
-        guard width > 0, height > 0,
-              let drawable = layer.nextDrawable(),
-              let yTex = makeTexture(pixelBuffer, plane: 0, format: .r8Unorm, width: width, height: height),
-              let uvTex = makeTexture(pixelBuffer, plane: 1, format: .rg8Unorm, width: width / 2, height: height / 2),
-              let cmdBuffer = commandQueue.makeCommandBuffer() else { return }
+        autoreleasepool {
+            let width = CVPixelBufferGetWidth(pixelBuffer)
+            let height = CVPixelBufferGetHeight(pixelBuffer)
+            guard width > 0, height > 0,
+                  let drawable = layer.nextDrawable(),
+                  let yTex = makeTexture(pixelBuffer, plane: 0, format: .r8Unorm, width: width, height: height),
+                  let uvTex = makeTexture(pixelBuffer, plane: 1, format: .rg8Unorm, width: width / 2, height: height / 2),
+                  let cmdBuffer = commandQueue.makeCommandBuffer() else { return }
 
-        let pass = MTLRenderPassDescriptor()
-        pass.colorAttachments[0].texture = drawable.texture
-        pass.colorAttachments[0].loadAction = .clear
-        pass.colorAttachments[0].storeAction = .store
-        pass.colorAttachments[0].clearColor = MTLClearColorMake(0, 0, 0, 1)
-
-        guard let encoder = cmdBuffer.makeRenderCommandEncoder(descriptor: pass) else { return }
-        let viewport = aspectFitViewport(
-            sourceWidth: Double(width),
-            sourceHeight: Double(height),
-            targetWidth: Double(drawable.texture.width),
-            targetHeight: Double(drawable.texture.height)
-        )
-        encoder.setViewport(viewport)
-        encoder.setRenderPipelineState(pipelineState)
-        encoder.setFragmentTexture(CVMetalTextureGetTexture(yTex), index: 0)
-        encoder.setFragmentTexture(CVMetalTextureGetTexture(uvTex), index: 1)
-        encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
-        encoder.endEncoding()
-
-        // Retain `CVMetalTexture` wrappers until the GPU finishes reading their
-        // backing IOSurface planes, then release via Sendable opaque pointers.
-        let yBits = Int(bitPattern: Unmanaged.passRetained(yTex).toOpaque())
-        let uvBits = Int(bitPattern: Unmanaged.passRetained(uvTex).toOpaque())
-        cmdBuffer.addCompletedHandler { _ in
-            if let ptr = UnsafeRawPointer(bitPattern: yBits) {
-                Unmanaged<CVMetalTexture>.fromOpaque(ptr).release()
+            renderPassDescriptor.colorAttachments[0].texture = drawable.texture
+            guard let encoder = cmdBuffer.makeRenderCommandEncoder(descriptor: renderPassDescriptor) else {
+                renderPassDescriptor.colorAttachments[0].texture = nil
+                return
             }
-            if let ptr = UnsafeRawPointer(bitPattern: uvBits) {
-                Unmanaged<CVMetalTexture>.fromOpaque(ptr).release()
+            let viewport = aspectFitViewport(
+                sourceWidth: Double(width),
+                sourceHeight: Double(height),
+                targetWidth: Double(drawable.texture.width),
+                targetHeight: Double(drawable.texture.height)
+            )
+            encoder.setViewport(viewport)
+            encoder.setRenderPipelineState(pipelineState)
+            encoder.setFragmentTexture(CVMetalTextureGetTexture(yTex), index: 0)
+            encoder.setFragmentTexture(CVMetalTextureGetTexture(uvTex), index: 1)
+            encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
+            encoder.endEncoding()
+            renderPassDescriptor.colorAttachments[0].texture = nil
+
+            let yBits = Int(bitPattern: Unmanaged.passRetained(yTex).toOpaque())
+            let uvBits = Int(bitPattern: Unmanaged.passRetained(uvTex).toOpaque())
+            cmdBuffer.addCompletedHandler { _ in
+                if let ptr = UnsafeRawPointer(bitPattern: yBits) {
+                    Unmanaged<CVMetalTexture>.fromOpaque(ptr).release()
+                }
+                if let ptr = UnsafeRawPointer(bitPattern: uvBits) {
+                    Unmanaged<CVMetalTexture>.fromOpaque(ptr).release()
+                }
+            }
+            cmdBuffer.present(drawable)
+            cmdBuffer.commit()
+            framesRendered += 1
+            if framesRendered >= Self.cacheFlushStride {
+                framesRendered = 0
+                CVMetalTextureCacheFlush(textureCache, 0)
             }
         }
-        cmdBuffer.present(drawable)
-        cmdBuffer.commit()
-        CVMetalTextureCacheFlush(textureCache, 0)
     }
 
     private func makeTexture(

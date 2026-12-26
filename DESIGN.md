@@ -68,6 +68,9 @@ Fills derived from the palette, named so no view multiplies an alpha itself
 | `DishTheme.onPrimaryFill` | `0x4FE3FF` | `0x0A5E73` | Ink on `primaryFill` holding 4.5:1 across dark and light |
 | `DishTheme.warningFill` | warning @ 16 % | warning @ 16 % | Warning banners, callouts, Lightning note tile and ADAPTER chips |
 | `DishTheme.scrim` | `0x060818` @ 80 % | `0x060818` @ 56 % | Modal scrim behind `ApplyOverlay` and play link-loss guard |
+| `DishTheme.overlayScrim` | `0x000000` @ 68 % | `0x000000` @ 68 % | Top & bottom command overlay edge gradient scrim over live PC video (`D-96`) |
+| `DishTheme.telemetryHudFill` | `0x060818` @ 74 % | `0x060818` @ 74 % | Opt-in Live Telemetry HUD badge background (`D-96`) |
+| `DishTheme.summonHandle` | `0xFFFFFF` @ 28 % | `0xFFFFFF` @ 28 % | Subtle top-center summon capsule over active touch layers (`D-96`) |
 
 The brand glyphs use the brand book's colour, not the accent:
 
@@ -217,6 +220,10 @@ Points. Every size a kit component sets is one of these names.
 | `DishSize.appRowBarWidth` | 3 | D-91 selected app row leading bar width on PC detail and stacked tiles |
 | `DishSize.appRowBarHeight` | 16 | D-91 selected app row leading bar height on PC detail and stacked tiles |
 | `DishSize.soundActiveStroke` | 2 | Active `Sound here` toggle border width (`DishTheme.primary`, D-91) |
+| `DishSize.overlayScrimHeight` | 96 | Top & bottom command overlay edge gradient scrim height (`D-96`) |
+| `DishSize.summonHandleWidth` | 36 | Touch-layer top-center summon capsule width (`D-96`) |
+| `DishSize.summonHandleHeight` | 4 | Touch-layer top-center summon capsule height (`D-96`) |
+| `DishSize.telemetryHudOverlayOffset` | 52 | Vertical clearance shifting top-left Telemetry HUD below command overlay top bar (`D-96`) |
 
 The gamepad's measures scale dynamically from `PadLayoutMath` (in `DishCore`)
 against the measured inner play bounds (`PlayCover`'s `onGeometryChange`),
@@ -331,7 +338,11 @@ mapper, and the tab bar's from `tabSymbol` in `ShellMappers.swift`.
 | `DishSymbol.soundActive` | `speaker.wave.2.fill` | `Sound here` toggle when sound plays on this device |
 | `DishSymbol.soundOff` | `speaker.slash.fill` | `Sound here` toggle while sound is off everywhere or unsupported |
 | `DishSymbol.picture` | `tv` | `Show here` and `No controls` play layer glyph |
-| `DishSymbol.pillMenu` | `ellipsis` | Play pill overflow menu button over a live PC picture |
+| `DishSymbol.resume` | `play.fill` | Command overlay `Resume` action (`D-96`) |
+| `DishSymbol.leaveStream` | `rectangle.portrait.and.arrow.right` | Command overlay `Leave stream` action (`D-96`) |
+| `DishSymbol.telemetry` | `gauge.with.dots.needle.33percent` | Command overlay `Telemetry` HUD toggle (`D-96`) |
+| `DishSymbol.controls` | `gamecontroller` | Command overlay `Controls` layer picker (`D-96`) |
+| `DishSymbol.closeApp` | `xmark.app.fill` | Command overlay `Close app` and `Force close` actions (`D-96`) |
 
 SF Symbols has no satellite. The antenna, `antenna.radiowaves.left.and.right`
 (`satelliteSymbol` in `ShellMappers.swift`), stands in for it on the

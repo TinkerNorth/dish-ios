@@ -25,14 +25,14 @@ package struct TriggerEffectsCommand: Equatable {
     /// Parse `ctrlIdx(1) + left(11) + right(11)`; nil on truncation. Extra
     /// trailing bytes are ignored, as a newer server may append fields.
     package static func parse(_ payload: Data) -> TriggerEffectsCommand? {
-        let bytes = [UInt8](payload)
-        guard bytes.count >= ProtocolConstants.triggerEffectsPayloadBytes else { return nil }
+        guard payload.count >= ProtocolConstants.triggerEffectsPayloadBytes else { return nil }
         let block = ProtocolConstants.triggerEffectBlockBytes
-        return TriggerEffectsCommand(
-            controllerIndex: bytes[0],
-            left: Array(bytes[1 ..< 1 + block]),
-            right: Array(bytes[1 + block ..< 1 + 2 * block])
-        )
+        return payload.withUnsafeBytes { raw in
+            let index = raw[0]
+            let left = Array(raw[1 ..< 1 + block])
+            let right = Array(raw[1 + block ..< 1 + 2 * block])
+            return TriggerEffectsCommand(controllerIndex: index, left: left, right: right)
+        }
     }
 }
 
@@ -47,11 +47,10 @@ package struct PlayerLedsCommand: Equatable {
         self.ledMask = ledMask
     }
 
-    /// Parse `ctrlIdx(1) + ledMask(1)`; nil on truncation.
+    /// Parse `ctrlIdx(1) + ledMask(1)`; nil on truncation, zero heap allocation.
     package static func parse(_ payload: Data) -> PlayerLedsCommand? {
-        let bytes = [UInt8](payload)
-        guard bytes.count >= ProtocolConstants.playerLedsPayloadBytes else { return nil }
-        return PlayerLedsCommand(controllerIndex: bytes[0], ledMask: bytes[1])
+        guard payload.count >= ProtocolConstants.playerLedsPayloadBytes else { return nil }
+        return PlayerLedsCommand(controllerIndex: payload.byte(0), ledMask: payload.byte(1))
     }
 
     /// The player number the mask spells, for a pad whose LEDs a framework

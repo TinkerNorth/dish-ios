@@ -326,7 +326,10 @@ final class NavigationStore {
     }
 
     private func sheetChanged(_ sheet: Sheet?) {
-        if sheet == nil, state.sheet != nil {
+        guard sheet == nil, let current = state.sheet else { return }
+        if case .pair = current {
+            send(.collapsePairSheet)
+        } else {
             send(.closeSheet)
         }
     }

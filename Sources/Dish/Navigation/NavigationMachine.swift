@@ -108,8 +108,12 @@ enum NavigationEvent: Equatable {
     case coverDismissed
     /// Pair on a row, Re-pair on a PC's page, or Add a PC by address.
     case openSheet(Sheet)
-    /// The sheet's Cancel, or a swipe down.
+    /// The sheet's explicit Cancel button.
     case closeSheet
+    /// Interactive dismissal (swipe-down / iPad backdrop tap) of a `.pair` sheet:
+    /// collapses the sheet while keeping the active pairing code & poll alive
+    /// so `PcDetailPage` and the PC card continue surfacing the live 4-digit code.
+    case collapsePairSheet
     /// Custom connection completed without needing a PIN sheet: closes `.addByAddress`.
     case addByAddressCompleted
     /// The model's pairing card opened on a satellite, or closed: the pair
@@ -185,6 +189,7 @@ func reduceNavigation(_ state: NavigationState, _ event: NavigationEvent) -> Nav
     case .coverDismissed: coverLowered(state)
     case let .openSheet(sheet): sheetOpened(state, sheet)
     case .closeSheet: sheetDropped(state)
+    case .collapsePairSheet: pairSheetCollapsed(state)
     case .addByAddressCompleted: addByAddressDismissed(state)
     case let .pairingChanged(serverId): pairingChanged(state, serverId)
     case let .connectTo(id): connectedTo(state, id)
@@ -215,7 +220,7 @@ func shouldBlockNavigation(from state: NavigationState, guardedControllerId: Str
     case .connectTo:
         return state.cover == nil && containsGuarded(state.path(of: .connections))
     case .push, .openSetup, .setupEnded, .openPlay, .closePlay, .dim, .wake,
-         .coverDismissed, .openSheet, .closeSheet, .addByAddressCompleted, .pairingChanged:
+         .coverDismissed, .openSheet, .closeSheet, .collapsePairSheet, .addByAddressCompleted, .pairingChanged:
         return false
     }
 }
@@ -402,6 +407,15 @@ private func sheetDropped(_ state: NavigationState) -> NavigationStep {
     return NavigationStep(state: next, effects: cancelled(state.sheet))
 }
 
+/// Interactive dismissal of `.pair` lowers the modal without cancelling the
+/// in-flight pairing attempt so the inline code banner stays live.
+private func pairSheetCollapsed(_ state: NavigationState) -> NavigationStep {
+    guard case .pair = state.sheet else { return sheetDropped(state) }
+    var next = state
+    next.sheet = nil
+    return NavigationStep(state: next, effects: [])
+}
+
 /// Custom connection succeeded for an already-paired host; drops `.addByAddress` without disturbing any other sheet.
 private func addByAddressDismissed(_ state: NavigationState) -> NavigationStep {
     switch state.sheet {
@@ -456,8 +470,18 @@ private func connectedTo(_ state: NavigationState, _ id: String) -> NavigationSt
     }
 }
 
-/// The PC's page alone on Connections, the dim lifted and a sheet dropped.
+/// The PC's page alone on Connections, the dim lifted and any unrelated sheet
+/// dropped. An active `.pair` sheet for this exact PC stays raised so navigating
+/// to `PcDetailPage` never tears down the user's visible 4-digit pairing code.
 private func pcPageShown(_ state: NavigationState, _ id: String, then reach: NavigationEffect) -> NavigationStep {
+    if case let .pair(serverId) = state.sheet, serverId == id {
+        var next = state
+        next.cover = nil
+        next.dimmed = false
+        next.tab = .connections
+        next.paths[.connections] = [.pcDetail(id: id)]
+        return NavigationStep(state: next, effects: [reach])
+    }
     let lowered = sheetDropped(state)
     var next = lowered.state
     next.cover = nil

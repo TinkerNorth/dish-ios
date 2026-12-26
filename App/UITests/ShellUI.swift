@@ -45,11 +45,19 @@ enum ShellUI {
     /// reads first; both are pinned on every launch, since a test that scans
     /// marks the primer in the simulator's defaults for the launches after
     /// it. TipKit's hints stay hidden, so no popover covers what a test taps.
-    static func launch(welcomeCompleted: Bool, localNetworkPrimed: Bool = false, extraArguments: [String] = []) -> XCUIApplication {
+    static func launch(
+        welcomeCompleted: Bool,
+        localNetworkPrimed: Bool = false,
+        extraArguments: [String] = [],
+        environment: [String: String] = [:]
+    ) -> XCUIApplication {
         let app = XCUIApplication()
         let onboarding = ["-onboarding_welcome_completed", welcomeCompleted ? "YES" : "NO"]
         let primer = ["-local_network_primed", localNetworkPrimed ? "YES" : "NO"]
         app.launchArguments = onboarding + primer + freshSwitches + ["-tips_hidden", "YES"] + extraArguments
+        for (key, value) in environment {
+            app.launchEnvironment[key] = value
+        }
         app.launch()
         return app
     }

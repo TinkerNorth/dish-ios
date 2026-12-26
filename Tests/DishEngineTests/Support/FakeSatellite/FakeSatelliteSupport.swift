@@ -213,9 +213,11 @@ final class FakeSatelliteStore: @unchecked Sendable {
         var screenStateJSON: String?
         var screenPostHandler: (@Sendable ([String: Any]) -> (status: Int, body: String))?
         var screenDeleteAppHandler: (@Sendable (String) -> (status: Int, body: String))?
+        var screenDeleteAppForceHandler: (@Sendable (String, Bool) -> (status: Int, body: String))?
         var screenTargetsJSON = #"{"searching":true,"targets":[]}"#
         var screenPosts: [[String: Any]] = []
         var screenDeletes: [String] = []
+        var screenForceDeletes: [String] = []
         var screenTargetGets = 0
         var activeScreenStreamId: UInt32?
         var screenRequestLog: [String] = []

@@ -46,12 +46,21 @@ extension FakeSatellite {
         set { store.with { $0.screenDeleteAppHandler = newValue } }
     }
 
+    var screenDeleteAppForceHandler: (@Sendable (String, Bool) -> (status: Int, body: String))? {
+        get { store.with { $0.screenDeleteAppForceHandler } }
+        set { store.with { $0.screenDeleteAppForceHandler = newValue } }
+    }
+
     var screenPosts: [[String: Any]] {
         store.with { $0.screenPosts }
     }
 
     var screenDeletes: [String] {
         store.with { $0.screenDeletes }
+    }
+
+    var screenForceDeletes: [String] {
+        store.with { $0.screenForceDeletes }
     }
 
     var screenTargetGets: Int {

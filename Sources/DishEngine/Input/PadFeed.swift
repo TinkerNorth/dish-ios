@@ -19,15 +19,17 @@ package final class PadFeed: Sendable {
     private let deadzones = AtomicWord()
     private let routeMail = Mailbox<RouteBox>()
     private let motionRouteMail = Mailbox<RouteBox>()
+    private let touchRouteMail = Mailbox<RouteBox>()
     private let lastInputMs: AtomicInt
     private let sent: AtomicCounter
 
-    /// The publishing thread's own: the route it took from the mailbox, the
-    /// last report it let through, when it last let motion through, and both
-    /// fingers' contacts. Motion holds its own single-reader `ReaderHeld` so
-    /// phone motion on its `.userInteractive` queue never races with touches.
+    /// Each publishing thread holds its own single-reader `ReaderHeld<RouteBox>`
+    /// so button/stick reports (`ThreadRole.input`), phone motion (CoreMotion
+    /// queue), and lent touchpad/mouse touches (`@MainActor`) never race on the
+    /// same slot.
     private let route = ReaderHeld<RouteBox>()
     private let motionRoute = ReaderHeld<RouteBox>()
+    private let touchRoute = ReaderHeld<RouteBox>()
     private let latchLow = AtomicWord()
     private let latchHigh = AtomicWord()
     private let latched = AtomicWord()
@@ -51,6 +53,7 @@ package final class PadFeed: Sendable {
         let box = RouteBox(route)
         routeMail.post(box)
         motionRouteMail.post(box)
+        touchRouteMail.post(box)
     }
 
     // MARK: - The publishing thread's side
@@ -91,10 +94,11 @@ package final class PadFeed: Sendable {
     }
 
     /// Stamped with the publish instant: the framework surfaces no
-    /// per-event timestamp.
+    /// per-event timestamp. Uses its dedicated single-reader `touchRoute` so
+    /// lent-touchpad input on `@MainActor` never races `publish` on `.input`.
     package func publishTouchpad(_ sample: TouchpadSample, nowNs: UInt64 = uptimeNs()) {
         record.write(touch: sample)
-        guard let route = currentRoute(), route.flags.touchpad || route.flags.phoneSurface != nil else { return }
+        guard let route = currentTouchRoute(), route.flags.touchpad || route.flags.phoneSurface != nil else { return }
         route.sink.send(sample, eventTimeMs: UInt32(truncatingIfNeeded: nowNs / 1_000_000), slot: route.slot)
     }
 
@@ -119,6 +123,13 @@ package final class PadFeed: Sendable {
             motionRoute.replace(with: fresh)
         }
         return motionRoute.current?.route
+    }
+
+    private func currentTouchRoute() -> Route? {
+        if let fresh = touchRouteMail.take() {
+            touchRoute.replace(with: fresh)
+        }
+        return touchRoute.current?.route
     }
 
     /// The microseconds since the last sample let through, or nil for one

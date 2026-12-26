@@ -7,10 +7,11 @@ import DishCore
 import XCTest
 @testable import DishEngine
 
-/// Every sender holds the send gate from its counter's claim to its
-/// `sendto`: datagrams leave in counter order whoever sends them, a re-key
-/// never pairs one generation's key with the other's counter, and a send the
-/// socket refuses is dropped without holding up the next.
+/// Lock-free MPSC outbound TX ring + dedicated `ThreadRole.send` thread:
+/// concurrent producers enqueue without taking any lock, datagrams leave in
+/// strictly ascending counter order, re-keys never mix one generation's key
+/// with another's counter, and a send the socket refuses is dropped without
+/// blocking subsequent frames.
 final class SatelliteClientSendGateTests: XCTestCase {
 
     private nonisolated static let senders = 4
@@ -22,6 +23,7 @@ final class SatelliteClientSendGateTests: XCTestCase {
         let client = try XCTUnwrap(DataPlaneTestHelpers.makeClient(port: port))
         defer { client.closeSocket() }
         sendConcurrently(client)
+        client.flushSends()
 
         let counters = drain(fd).compactMap { DataPlaneTestHelpers.openUplink($0)?.counter }
         XCTAssertGreaterThan(counters.count, Self.senders * Self.sendsEach / 2, "the loopback kept most of the burst")
@@ -54,6 +56,7 @@ final class SatelliteClientSendGateTests: XCTestCase {
         }.start()
         sendConcurrently(client)
         XCTAssertEqual(rekeyed.wait(timeout: .now() + 30), .success)
+        client.flushSends()
 
         var lastCounter: [UInt32: UInt32] = [:]
         for datagram in drain(fd) {
@@ -81,28 +84,58 @@ final class SatelliteClientSendGateTests: XCTestCase {
             sessionKey: DataPlaneTestHelpers.testKey
         ))
         client.sendReport(controllerIndex: 0, report: GamepadReport())
-        XCTAssertFalse(client.gate.isTaken, "a refused send gives the gate back")
         client.sendReport(controllerIndex: 0, report: GamepadReport())
+        client.flushSends()
         XCTAssertEqual(attempts.get(), 2, "each send tried once and was not retried")
         XCTAssertEqual(client.sendCounter, 2, "a dropped datagram still spent its counter")
     }
 
-    func testTheGateAdmitsOneHolderAtATime() {
-        let gate = SendGate()
-        let tally = GateGuardedCount()
-        let group = DispatchGroup()
-        for _ in 0 ..< Self.senders {
-            group.enter()
-            Thread {
-                for _ in 0 ..< 20000 {
-                    gate.hold { tally.value += 1 }
+    func testOutboundTxRingDeliversEveryEnqueuedSlotAcrossConcurrentProducers() {
+        let ring = OutboundTxRing()
+        let producerCount = Self.senders
+        let perProducer = 2500
+        let total = producerCount * perProducer
+        let producersDone = DispatchGroup()
+        let consumed = AtomicCounter()
+        let consumerDone = DispatchSemaphore(value: 0)
+
+        Thread {
+            var seen = 0
+            while seen < total {
+                let drained = ring.dequeue { msgType, inner in
+                    if msgType == ProtocolConstants.msgInput, inner.count == ProtocolConstants.innerHeaderSize + 4 {
+                        seen += 1
+                        consumed.increment()
+                    }
                 }
-                group.leave()
+                if !drained {
+                    sched_yield()
+                }
+            }
+            consumerDone.signal()
+        }.start()
+
+        for producer in 0 ..< producerCount {
+            producersDone.enter()
+            Thread {
+                for seq in 0 ..< perProducer {
+                    while !ring.enqueue(msgType: ProtocolConstants.msgInput, payloadCount: 4, encode: { buf in
+                        buf[0] = UInt8(producer)
+                        buf[1] = UInt8(truncatingIfNeeded: seq)
+                        buf[2] = UInt8(truncatingIfNeeded: seq >> 8)
+                        buf[3] = 0xA5
+                    }) {
+                        sched_yield()
+                    }
+                }
+                producersDone.leave()
             }.start()
         }
-        XCTAssertEqual(group.wait(timeout: .now() + 20), .success)
-        XCTAssertEqual(tally.value, Self.senders * 20000)
-        XCTAssertFalse(gate.isTaken)
+
+        XCTAssertEqual(producersDone.wait(timeout: .now() + 20), .success)
+        XCTAssertEqual(consumerDone.wait(timeout: .now() + 20), .success)
+        XCTAssertEqual(consumed.current(), UInt64(total))
+        XCTAssertFalse(ring.hasPending)
     }
 
     private func sendConcurrently(_ client: SatelliteClient) {
@@ -138,10 +171,4 @@ final class SatelliteClientSendGateTests: XCTestCase {
         }
         return datagrams
     }
-}
-
-/// A count the gate alone guards. The box tells the compiler so; an atomic
-/// would hide a broken gate, this shows it as a wrong count.
-private final class GateGuardedCount: @unchecked Sendable {
-    var value = 0
 }

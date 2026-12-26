@@ -9,67 +9,19 @@ import Foundation
 /// loop. Framing and the AEAD are `PacketCodec` and `SessionCrypto`.
 extension SatelliteClient {
 
-    // MARK: - Seal and send
+    // MARK: - Lock-free enqueue onto the dedicated UDP sender thread
 
-    /// Seal one inner frame and send it, on the caller's thread:
-    /// `token(4 BE) | counter(4 BE) | ChaCha20-Poly1305(msgType | msgLen | payload)`.
-    /// `encode` writes every one of the `payloadCount` bytes into a stack
-    /// buffer that already holds the inner header, so CryptoKit's sealed box
-    /// is the send's only allocation. Non-blocking: a full socket buffer
-    /// drops the datagram rather than stalling the pad's queue, and every
-    /// stream is loss-safe.
+    /// Enqueue one inner frame into the lock-free MPSC `txRing` on the
+    /// caller's thread with ZERO locks, ZERO heap allocations, and ZERO
+    /// `sendto`/AEAD work. The dedicated `ThreadRole.send` thread claims the
+    /// monotonic counter, seals ChaCha20-Poly1305, and sends non-blocking.
     func sendEncrypted(msgType: UInt16, payloadCount: Int, encode: (UnsafeMutableRawBufferPointer) -> Void) {
         let innerCount = ProtocolConstants.innerHeaderSize + payloadCount
         let datagramCount = ProtocolConstants.headerSize + innerCount + ProtocolConstants.authTagSize
         guard isOpen, datagramCount <= ProtocolConstants.udpDatagramMaxBytes else { return }
-        withUnsafeTemporaryAllocation(byteCount: datagramCount, alignment: 16) { datagram in
-            let inner = UnsafeMutableRawBufferPointer(
-                rebasing: datagram[ProtocolConstants.headerSize ..< ProtocolConstants.headerSize + innerCount]
-            )
-            PacketCodec.writeInnerHeader(msgType: msgType, payloadCount: payloadCount, into: inner)
-            encode(UnsafeMutableRawBufferPointer(rebasing: inner[ProtocolConstants.innerHeaderSize...]))
-            let handedOver = gate.hold { sealAndSend(datagram, innerCount: innerCount) }
-            if handedOver {
-                tally.countSent(msgType)
-            }
+        if txRing.enqueue(msgType: msgType, payloadCount: payloadCount, encode: encode) {
+            wakeSenderIfSleeping()
         }
-    }
-
-    /// The caller holds the gate, from the counter's claim to the `sendto`.
-    /// A counter never wraps: past 2^32 − 1 the session goes silent, and the
-    /// proactive re-key fires 268M packets before that.
-    /// True once the datagram is sealed and handed to the socket.
-    private func sealAndSend(_ datagram: UnsafeMutableRawBufferPointer, innerCount: Int) -> Bool {
-        let (fd, target) = sendTarget()
-        guard fd >= 0, let target, let claim = claimSend(), claim.sequence <= UInt64(UInt32.max) else { return false }
-        let counter = UInt32(claim.sequence)
-        let generation = claim.generation
-        let box = UnsafeMutableRawBufferPointer(rebasing: datagram[ProtocolConstants.headerSize...])
-        guard let sealed = try? SessionCrypto.seal(
-            UnsafeRawBufferPointer(rebasing: box[..<innerCount]),
-            into: box,
-            key: generation.key,
-            direction: .up,
-            counter: counter,
-            token: generation.token
-        ) else { return false }
-        PacketCodec.writeHeader(token: generation.token, counter: counter, into: datagram)
-        var address = target.sockaddr
-        blockingRegion("satellite.sendto")
-        // A refused send is a dropped datagram: every stream is loss-safe.
-        _ = withUnsafePointer(to: &address) { pointer in
-            pointer.withMemoryRebound(to: sockaddr.self, capacity: 1) { destination in
-                sendDatagram(
-                    fd,
-                    UnsafeRawPointer(datagram.baseAddress),
-                    ProtocolConstants.headerSize + sealed,
-                    MSG_DONTWAIT,
-                    destination,
-                    socklen_t(MemoryLayout<sockaddr_in>.size)
-                )
-            }
-        }
-        return true
     }
 
     // MARK: - Heartbeat
@@ -149,7 +101,10 @@ extension SatelliteClient {
             }
             withUnsafeTemporaryAllocation(byteCount: ProtocolConstants.udpDatagramMaxBytes, alignment: 16) { buffer in
                 while let client = self, client.receiveRunning.get() {
-                    if !client.receiveOne(into: buffer, wakeReadFd: wakeReadFd) {
+                    let keepRunning = autoreleasepool {
+                        client.receiveOne(into: buffer, wakeReadFd: wakeReadFd)
+                    }
+                    if !keepRunning {
                         break
                     }
                 }
@@ -358,18 +313,6 @@ private let heartbeatLeewayMs = 100
 private let receiveTimeoutMs: Int32 = 500
 private let receiveJoinSeconds = 1.0
 
-/// Non-blocking close-on-exec wake pipe; returns `(-1, -1)` if creation fails
-/// so the receive loop falls back to its socket receive timeout.
 private func openWakePipe() -> (readFd: Int32, writeFd: Int32) {
-    var fds: (Int32, Int32) = (-1, -1)
-    let created = withUnsafeMutablePointer(to: &fds) { pair in
-        pair.withMemoryRebound(to: Int32.self, capacity: 2) { Darwin.pipe($0) }
-    }
-    guard created == 0 else { return (-1, -1) }
-    // Best-effort flags: non-blocking write prevents stop from stalling, CLOEXEC prevents fd inheritance.
-    _ = fcntl(fds.0, F_SETFL, O_NONBLOCK)
-    _ = fcntl(fds.1, F_SETFL, O_NONBLOCK)
-    _ = fcntl(fds.0, F_SETFD, FD_CLOEXEC)
-    _ = fcntl(fds.1, F_SETFD, FD_CLOEXEC)
-    return fds
+    openNonBlockingWakePipe()
 }

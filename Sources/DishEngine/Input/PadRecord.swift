@@ -19,25 +19,25 @@ package struct LatestInput: Equatable {
 /// copy only when the sequence was even and unchanged across its loads. The
 /// counts are words of their own.
 package final class PadRecord: Sendable {
-    private static let hasReport: Int64 = 1
-    private static let hasTouch: Int64 = 4
     private static let readAttempts = 64
 
-    /// Seqlock for reports and touches (written by the pad's main publishing thread).
+    /// Independent single-writer seqlocks so reports (`ThreadRole.input`),
+    /// motion (CoreMotion queue), and lent touches (`@MainActor`) never race on
+    /// the same sequence word or presence bitmask.
     private let sequence = AtomicWord()
-    /// Independent seqlock for motion so on-screen phone motion can publish on its
-    /// dedicated CoreMotion `.userInteractive` queue without racing with touch/button reports.
     private let motionSequence = AtomicWord()
+    private let touchSequence = AtomicWord()
     private let rawLow = AtomicWord()
     private let rawHigh = AtomicWord()
     private let filteredLow = AtomicWord()
     private let filteredHigh = AtomicWord()
+    private let reportPresent = AtomicWord()
     private let motionLow = AtomicWord()
     private let motionHigh = AtomicWord()
     private let motionPresent = AtomicWord()
     private let touchLow = AtomicWord()
     private let touchHigh = AtomicWord()
-    private let present = AtomicWord()
+    private let touchPresent = AtomicWord()
     private let reports = AtomicWord()
     private let motions = AtomicWord()
     private let touches = AtomicWord()
@@ -62,7 +62,7 @@ package final class PadRecord: Sendable {
         rawHigh.storeRelaxed(raw.packedHigh)
         filteredLow.storeRelaxed(filtered.packedLow)
         filteredHigh.storeRelaxed(filtered.packedHigh)
-        present.storeRelaxed(present.loadRelaxed() | Self.hasReport)
+        reportPresent.storeRelaxed(1)
         endWrite(odd, on: sequence)
         reports.storeRelaxed(reports.loadRelaxed() &+ 1)
     }
@@ -77,11 +77,11 @@ package final class PadRecord: Sendable {
     }
 
     func write(touch: TouchpadSample) {
-        let odd = beginWrite(on: sequence)
+        let odd = beginWrite(on: touchSequence)
         touchLow.storeRelaxed(touch.packedLow)
         touchHigh.storeRelaxed(touch.packedHigh)
-        present.storeRelaxed(present.loadRelaxed() | Self.hasTouch)
-        endWrite(odd, on: sequence)
+        touchPresent.storeRelaxed(1)
+        endWrite(odd, on: touchSequence)
         touches.storeRelaxed(touches.loadRelaxed() &+ 1)
     }
 
@@ -101,28 +101,32 @@ package final class PadRecord: Sendable {
     /// A consistent copy, or nil when a writer kept the record busy through
     /// every attempt.
     package func read() -> LatestInput? {
-        guard var copy = readReportAndTouch(), let motion = readMotion() else { return nil }
+        guard var copy = readReport(), let motion = readMotion(), let touch = readTouch() else { return nil }
         copy.motion = motion
+        copy.touch = touch
         return copy
     }
 
-    private func readReportAndTouch() -> LatestInput? {
-        for _ in 0 ..< Self.readAttempts {
+    private func readReport() -> LatestInput? {
+        var attempt = 0
+        while attempt < Self.readAttempts {
             let before = sequence.load()
             if before & 1 == 0 {
-                let copy = loadReportAndTouchFields()
+                let copy = loadReportFields()
                 atomicFenceAcquire()
                 if sequence.loadRelaxed() == before {
                     return copy
                 }
             }
             sched_yield()
+            attempt += 1
         }
         return nil
     }
 
     private func readMotion() -> MotionSample?? {
-        for _ in 0 ..< Self.readAttempts {
+        var attempt = 0
+        while attempt < Self.readAttempts {
             let before = motionSequence.load()
             if before & 1 == 0 {
                 let sample: MotionSample? = motionPresent.loadRelaxed() != 0
@@ -134,19 +138,35 @@ package final class PadRecord: Sendable {
                 }
             }
             sched_yield()
+            attempt += 1
         }
         return nil
     }
 
-    private func loadReportAndTouchFields() -> LatestInput {
-        let flags = present.loadRelaxed()
+    private func readTouch() -> TouchpadSample?? {
+        var attempt = 0
+        while attempt < Self.readAttempts {
+            let before = touchSequence.load()
+            if before & 1 == 0 {
+                let sample: TouchpadSample? = touchPresent.loadRelaxed() != 0
+                    ? TouchpadSample(packedLow: touchLow.loadRelaxed(), high: touchHigh.loadRelaxed())
+                    : nil
+                atomicFenceAcquire()
+                if touchSequence.loadRelaxed() == before {
+                    return .some(sample)
+                }
+            }
+            sched_yield()
+            attempt += 1
+        }
+        return nil
+    }
+
+    private func loadReportFields() -> LatestInput {
         var input = LatestInput(reports: reportCount)
-        if flags & Self.hasReport != 0 {
+        if reportPresent.loadRelaxed() != 0 {
             input.raw = GamepadReport(packedLow: rawLow.loadRelaxed(), high: rawHigh.loadRelaxed())
             input.filtered = GamepadReport(packedLow: filteredLow.loadRelaxed(), high: filteredHigh.loadRelaxed())
-        }
-        if flags & Self.hasTouch != 0 {
-            input.touch = TouchpadSample(packedLow: touchLow.loadRelaxed(), high: touchHigh.loadRelaxed())
         }
         return input
     }

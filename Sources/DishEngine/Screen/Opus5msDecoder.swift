@@ -134,14 +134,33 @@ package final class Opus5msDecoder {
     /// via `REDUNDANT` `previous` payload) and writes PCM through `player`'s
     /// lock-free producer-gated ring write.
     package func ingest(_ packet: MediaAudioPacket, into player: ScreenAudioPlayer) {
+        packet.primary.withUnsafeBytes { primaryRaw in
+            if let prev = packet.previous {
+                prev.withUnsafeBytes { prevRaw in
+                    ingest(seq: packet.seq, primary: primaryRaw, previous: prevRaw, into: player)
+                }
+            } else {
+                ingest(seq: packet.seq, primary: primaryRaw, previous: nil, into: player)
+            }
+        }
+    }
+
+    /// Zero-allocation hot-path audio packet ingestion directly from decrypted
+    /// datagram slices.
+    package func ingest(
+        seq: UInt32,
+        primary: UnsafeRawBufferPointer,
+        previous: UnsafeRawBufferPointer?,
+        into player: ScreenAudioPlayer
+    ) {
         guard player.isRunning else { return }
         if hasLastSeq {
-            let delta = packet.seq &- lastSeq
+            let delta = seq &- lastSeq
             if delta == 0 || delta >= 0x8000_0000 {
                 return
             }
-            if delta == 2, let previous = packet.previous {
-                if decode(previous, into: player) != nil {
+            if delta == 2, let previous, !previous.isEmpty {
+                if decodeRaw(previous, into: player) != nil {
                     packetsDecoded += 1
                     redundantRecoveries += 1
                 }
@@ -150,8 +169,8 @@ package final class Opus5msDecoder {
             }
         }
         hasLastSeq = true
-        lastSeq = packet.seq
-        if decode(packet.primary, into: player) != nil {
+        lastSeq = seq
+        if decodeRaw(primary, into: player) != nil {
             packetsDecoded += 1
         }
     }
@@ -160,6 +179,11 @@ package final class Opus5msDecoder {
     /// frames through `player`'s producer-gated ring write.
     @discardableResult
     package func decode(_ packet: Data, into player: ScreenAudioPlayer) -> Int? {
+        packet.withUnsafeBytes { decodeRaw($0, into: player) }
+    }
+
+    @discardableResult
+    private func decodeRaw(_ packet: UnsafeRawBufferPointer, into player: ScreenAudioPlayer) -> Int? {
         decodeInto(packet) { base, frames in
             _ = player.writeInterleavedFloat32(base, frameCount: frames)
         }
@@ -170,40 +194,40 @@ package final class Opus5msDecoder {
     /// or `nil` if decoding failed.
     @discardableResult
     package func decode(_ packet: Data, into ring: AudioRingBuffer) -> Int? {
-        decodeInto(packet) { base, frames in
-            _ = ring.writeInterleavedFloat32(base, frameCount: frames)
+        packet.withUnsafeBytes { raw in
+            decodeInto(raw) { base, frames in
+                _ = ring.writeInterleavedFloat32(base, frameCount: frames)
+            }
         }
     }
 
-    private func decodeInto(_ packet: Data, write: (UnsafePointer<Float>, Int) -> Void) -> Int? {
-        guard !packet.isEmpty else { return nil }
+    private func decodeInto(_ rawIn: UnsafeRawBufferPointer, write: (UnsafePointer<Float>, Int) -> Void) -> Int? {
+        guard !rawIn.isEmpty else { return nil }
         var outputFrames = UInt32(Self.framesPerPacket)
-        let status: OSStatus = packet.withUnsafeBytes { rawIn in
-            inputState.packetPointer = rawIn.baseAddress
-            inputState.packetByteCount = UInt32(rawIn.count)
-            inputState.supplied = false
-            defer {
-                inputState.packetPointer = nil
-                inputState.packetByteCount = 0
-            }
-            return pcmScratch.withUnsafeMutableBytes { rawOut in
-                var list = AudioBufferList(
-                    mNumberBuffers: 1,
-                    mBuffers: AudioBuffer(
-                        mNumberChannels: UInt32(Self.channels),
-                        mDataByteSize: UInt32(rawOut.count),
-                        mData: rawOut.baseAddress
-                    )
+        inputState.packetPointer = rawIn.baseAddress
+        inputState.packetByteCount = UInt32(rawIn.count)
+        inputState.supplied = false
+        defer {
+            inputState.packetPointer = nil
+            inputState.packetByteCount = 0
+        }
+        let status: OSStatus = pcmScratch.withUnsafeMutableBytes { rawOut in
+            var list = AudioBufferList(
+                mNumberBuffers: 1,
+                mBuffers: AudioBuffer(
+                    mNumberChannels: UInt32(Self.channels),
+                    mDataByteSize: UInt32(rawOut.count),
+                    mData: rawOut.baseAddress
                 )
-                return AudioConverterFillComplexBuffer(
-                    converter,
-                    opusDecoderInputProc,
-                    Unmanaged.passUnretained(inputState).toOpaque(),
-                    &outputFrames,
-                    &list,
-                    nil
-                )
-            }
+            )
+            return AudioConverterFillComplexBuffer(
+                converter,
+                opusDecoderInputProc,
+                Unmanaged.passUnretained(inputState).toOpaque(),
+                &outputFrames,
+                &list,
+                nil
+            )
         }
         guard status == noErr || (status == opusPacketConsumedStatus && outputFrames > 0) else {
             return nil
