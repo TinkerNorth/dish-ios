@@ -24,6 +24,8 @@ final class LoopbackSatellite: @unchecked Sendable {
         var stagedKeyHex: String?
         var activeToken: UInt32 = 0x1020_3040
         var sessionKey: SymmetricKey?
+        var controlEpoch: UInt16 = 1
+        var slotTypes: [Int: Int] = [:]
         var screenEpoch: UInt32 = 1
         var appRunning = false
         var appClosing = false

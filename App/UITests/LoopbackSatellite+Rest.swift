@@ -91,7 +91,7 @@ extension LoopbackSatellite {
                 return handleDeleteApp(appId: appId, force: req.query["force"] == "true")
             }
             if req.path.hasPrefix("/api/connections/") {
-                return LoopbackHttp.json(200, #"{"ok":true,"epoch":1,"controllers":[]}"#)
+                return handleConnectionSubroute(req)
             }
             return LoopbackHttp.json(404, #"{"error":"not_found"}"#)
         }
@@ -152,8 +152,15 @@ extension LoopbackSatellite {
         let controllers = json["controllers"] as? [[String: Any]] ?? []
         let salt = Data((0 ..< 8).map { UInt8($0 + 0x11) })
         let saltHex = LoopbackCrypto.hex(salt)
-        let token = withState { state -> UInt32 in
+        let (token, epoch) = withState { state -> (UInt32, UInt16) in
             state.activeToken &+= 1
+            state.controlEpoch &+= 1
+            state.slotTypes = [:]
+            for ctrl in controllers {
+                let idx = ctrl["ctrlIdx"] as? Int ?? 0
+                let type = ctrl["type"] as? Int ?? 0
+                state.slotTypes[idx] = type
+            }
             if let keyHex = state.pairingKeyHex, let pairingKey = LoopbackCrypto.unhex(keyHex) {
                 state.sessionKey = LoopbackCrypto.deriveSessionKey(
                     pairingKey: pairingKey,
@@ -161,7 +168,7 @@ extension LoopbackSatellite {
                     token: state.activeToken
                 )
             }
-            return state.activeToken
+            return (state.activeToken, state.controlEpoch)
         }
         let tokenHex = String(format: "%08x", token)
         let applied = controllers.map { ctrl -> String in
@@ -170,11 +177,50 @@ extension LoopbackSatellite {
             return #"{"ctrlIdx":\#(idx),"result":"ok","appliedType":\#(type),"backend":"fake"}"#
         }.joined(separator: ",")
         let body = """
-        {"connectionId":"conn-ui","token":"\(tokenHex)","sessionSalt":"\(saltHex)","epoch":1,
+        {"connectionId":"conn-ui","token":"\(tokenHex)","sessionSalt":"\(saltHex)","epoch":\(epoch),
          "protocolVersion":6,"supportedProtocol":6,"supportedProtocolMin":1,"maxControllers":16,
          "hostFeatures":{"mouseControl":{"granted":true},"screen":{"granted":true}},
          "controllers":[\(applied)]}
         """
+        return LoopbackHttp.json(200, body)
+    }
+
+    private func handleConnectionSubroute(_ req: LoopbackHttp.Request) -> Data {
+        let parts = req.path.split(separator: "/")
+        if parts.count == 5, parts[3] == "controllers", let idx = Int(parts[4]) {
+            if req.method == "PUT" {
+                let json = LoopbackHttp.parseJSON(req.body)
+                let type = json["type"] as? Int ?? 0
+                let epoch = withState { state -> UInt16 in
+                    state.slotTypes[idx] = type
+                    state.controlEpoch &+= 1
+                    return state.controlEpoch
+                }
+                let body = #"{"epoch":\#(epoch),"controller":{"ctrlIdx":\#(idx),"result":"ok","appliedType":\#(type),"backend":"fake"}}"#
+                return LoopbackHttp.json(200, body)
+            }
+            if req.method == "DELETE" {
+                let epoch = withState { state -> UInt16 in
+                    state.slotTypes.removeValue(forKey: idx)
+                    state.controlEpoch &+= 1
+                    return state.controlEpoch
+                }
+                return LoopbackHttp.json(200, #"{"epoch":\#(epoch)}"#)
+            }
+        }
+        if req.method == "DELETE" {
+            return LoopbackHttp.json(200, #"{"ok":true}"#)
+        }
+        let body = withState { state -> String in
+            let ctrls = state.slotTypes.keys.sorted().map { idx -> String in
+                let type = state.slotTypes[idx] ?? 0
+                return #"{"ctrlIdx":\#(idx),"active":true,"appliedType":\#(type)}"#
+            }.joined(separator: ",")
+            return """
+            {"connectionId":"conn-ui","epoch":\(state.controlEpoch),"controllers":[\(ctrls)],
+             "hostFeatures":{"mouseControl":{"granted":true},"screen":{"granted":true}}}
+            """
+        }
         return LoopbackHttp.json(200, body)
     }
 

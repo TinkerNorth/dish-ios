@@ -7,6 +7,14 @@ import Foundation
 
 /// Control-plane (UDP 9876) heartbeat responder and media-lane (UDP 9880)
 /// PONG + H.264 keyframe transmitter for `LoopbackSatellite`.
+private struct ControlAckSnapshot {
+    let token: UInt32
+    let key: SymmetricKey?
+    let screenEpoch: UInt32
+    let controlEpoch: UInt16
+    let bitmap: UInt16
+}
+
 extension LoopbackSatellite {
 
     func openLoopbackUdp() throws -> (Int32, UInt16) {
@@ -63,15 +71,33 @@ extension LoopbackSatellite {
             if bytesRead <= 0 {
                 break
             }
-            let (token, key, epoch) = withState { ($0.activeToken, $0.sessionKey, $0.screenEpoch) }
-            guard let key else { continue }
-            var payload = Data([1, 0, 0, 1, 0, 0, 0, 0, 0, 0])
-            LoopbackCrypto.writeBE32(epoch, into: &payload, at: 6)
+            let snap = withState { state -> ControlAckSnapshot in
+                var mask: UInt16 = 0
+                for idx in state.slotTypes.keys where idx >= 0 && idx < 16 {
+                    mask |= UInt16(1) << UInt16(idx)
+                }
+                return ControlAckSnapshot(
+                    token: state.activeToken,
+                    key: state.sessionKey,
+                    screenEpoch: state.screenEpoch,
+                    controlEpoch: state.controlEpoch,
+                    bitmap: mask
+                )
+            }
+            guard let key = snap.key else { continue }
+            var payload = Data(count: 10)
+            payload[0] = 1
+            payload[1] = UInt8(truncatingIfNeeded: snap.bitmap.nonzeroBitCount)
+            payload[2] = UInt8(truncatingIfNeeded: snap.controlEpoch >> 8)
+            payload[3] = UInt8(truncatingIfNeeded: snap.controlEpoch)
+            payload[4] = UInt8(truncatingIfNeeded: snap.bitmap >> 8)
+            payload[5] = UInt8(truncatingIfNeeded: snap.bitmap)
+            LoopbackCrypto.writeBE32(snap.screenEpoch, into: &payload, at: 6)
             if let datagram = LoopbackCrypto.sealControlDownlink(
                 msgType: 0x0003,
                 payload: payload,
                 key: key,
-                token: token,
+                token: snap.token,
                 counter: ackCounter
             ) {
                 ackCounter &+= 1
