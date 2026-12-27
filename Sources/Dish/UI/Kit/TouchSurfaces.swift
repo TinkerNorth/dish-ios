@@ -96,7 +96,7 @@ struct TwoFingerSurface: View {
     let hint: String
     let onFinger: (Int, CGPoint?) -> Void
 
-    @State private var slotted: [SlotFinger] = []
+    @State private var slotBuffer = TouchSlotBuffer(capacity: touchpadSlots)
 
     var body: some View {
         ZStack {
@@ -108,9 +108,8 @@ struct TwoFingerSurface: View {
     }
 
     private func follow(_ change: FingerChange) {
-        let step = slotFingers(slotted, over: change.fingers, slots: touchpadSlots)
-        slotted = step.slotted
-        report(step, in: change.size, to: onFinger)
+        slotBuffer.step(over: change.fingers, slots: touchpadSlots)
+        report(freed: slotBuffer.freed, moved: slotBuffer.moved, in: change.size, to: onFinger)
     }
 }
 
@@ -121,6 +120,7 @@ struct Trackpad: View {
     let onFinger: (Int, CGPoint?) -> Void
     let onTap: () -> Void
 
+    @State private var slotBuffer = TouchSlotBuffer(capacity: touchpadSlots)
     @State private var slotted: [SlotFinger] = []
 
     var body: some View {
@@ -140,23 +140,35 @@ struct Trackpad: View {
     }
 
     private func follow(_ change: FingerChange) {
-        let step = slotFingers(slotted, over: change.fingers, slots: touchpadSlots)
-        slotted = step.slotted
-        report(step, in: change.size, to: onFinger)
-        for lift in change.lifts where isTap(lift, slop: DishSize.trackpadTapSlop, window: DishMotion.trackpadTapWindow) {
-            onTap()
+        slotBuffer.step(over: change.fingers, slots: touchpadSlots)
+        if slotted != slotBuffer.slotted {
+            slotted = slotBuffer.slotted
+        }
+        report(freed: slotBuffer.freed, moved: slotBuffer.moved, in: change.size, to: onFinger)
+        var idx = 0
+        while idx < change.lifts.count {
+            let lift = change.lifts[idx]
+            if isTap(lift, slop: DishSize.trackpadTapSlop, window: DishMotion.trackpadTapWindow) {
+                onTap()
+            }
+            idx += 1
         }
     }
 }
 
 /// A slot step reported, the freed slots first so one that came free is
 /// taken in the same change.
-private func report(_ step: SlotStep, in size: CGSize, to onFinger: (Int, CGPoint?) -> Void) {
-    for slot in step.freed {
-        onFinger(slot, nil)
+private func report(freed: [Int], moved: [SlotFinger], in size: CGSize, to onFinger: (Int, CGPoint?) -> Void) {
+    var idx = 0
+    while idx < freed.count {
+        onFinger(freed[idx], nil)
+        idx += 1
     }
-    for finger in step.moved {
+    idx = 0
+    while idx < moved.count {
+        let finger = moved[idx]
         onFinger(finger.slot, across(finger.location, in: size))
+        idx += 1
     }
 }
 

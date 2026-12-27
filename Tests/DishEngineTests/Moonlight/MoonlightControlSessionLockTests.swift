@@ -35,6 +35,7 @@ final class MoonlightControlSessionLockTests: XCTestCase, PlaysMoonlightHost {
         let sent = DispatchSemaphore(value: 0)
         DispatchQueue.global().async {
             session.sendControllerState(MoonlightInput.PadFrame(controller: 0, activeMask: 1, rightX: 7))
+            session.flushEnetForTesting()
             sent.signal()
         }
         XCTAssertEqual(sent.wait(timeout: .now() + 2), .success, "the report did not wait for the decrypt")
@@ -44,6 +45,7 @@ final class MoonlightControlSessionLockTests: XCTestCase, PlaysMoonlightHost {
         XCTAssertEqual(events.get(), [], "the event waits for its open")
         decrypt.release()
         delivery.sync {}
+        session.flushEventsForTesting()
         XCTAssertEqual(events.get(), [.rumble(controller: 1, low: 0x1234, high: 0xFF00)])
     }
 
@@ -75,6 +77,8 @@ final class MoonlightControlSessionLockTests: XCTestCase, PlaysMoonlightHost {
             transport.onDatagram?(packet)
             clock.set(100_500)
             session.tick()
+            session.flushEnetForTesting()
+            session.flushEventsForTesting()
             ticked.signal()
         }
         XCTAssertEqual(ticked.wait(timeout: .now() + 2), .success, "neither the receive path nor the tick waited for the seal")
@@ -84,6 +88,7 @@ final class MoonlightControlSessionLockTests: XCTestCase, PlaysMoonlightHost {
         XCTAssertEqual(events.get(), [.rgbLed(controller: 0, red: 1, green: 2, blue: 3)])
         sealing.release()
         XCTAssertEqual(sent.wait(timeout: .now() + 2), .success)
+        session.flushEnetForTesting()
         let report = transport.takeSent()
         XCTAssertEqual(report.compactMap(plaintext(of:)), [MoonlightInput.controllerMulti(.init(controller: 0, activeMask: 1, rightX: 9))])
     }
@@ -109,6 +114,8 @@ final class MoonlightControlSessionLockTests: XCTestCase, PlaysMoonlightHost {
         }
         delivery.sync {}
         XCTAssertEqual(reports.wait(timeout: .now() + 5), .success)
+        session.flushEnetForTesting()
+        session.flushEventsForTesting()
         XCTAssertEqual(events.get(), lows.map { MoonlightEvent.rumble(controller: 0, low: $0, high: 0) })
     }
 
@@ -124,6 +131,7 @@ final class MoonlightControlSessionLockTests: XCTestCase, PlaysMoonlightHost {
                 session.sendControllerState(MoonlightInput.PadFrame(controller: UInt8(thread), activeMask: 0xF, rightX: Int16(frame)))
             }
         }
+        session.flushEnetForTesting()
         let sent = transport.takeSent()
         XCTAssertEqual(sent.count, threads * each)
         XCTAssertEqual(Set(sent.map(enetSequence)), Set(1 ... UInt16(threads * each)), "each ENet sequence once")

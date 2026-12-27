@@ -91,11 +91,12 @@ package final class ScreenMediaClient: Sendable {
     let threadDrained = DispatchGroup()
 
     /// Lifecycle-only state guarded by `TrackedLock` (never touched by hot roles).
-    private let lifecycle = TrackedLock(LifecycleState(), "screen.lifecycle")
+    let lifecycle = TrackedLock(LifecycleState(), "screen.lifecycle")
 
-    private struct LifecycleState: Sendable {
+    struct LifecycleState: Sendable {
         var openedStreamIds: Set<UInt32> = []
         var activeStreamId: UInt32?
+        var pendingStreamId: UInt32?
         var activeVideoEnabled = false
         var activeAudioEnabled = false
         var opening = false
@@ -126,11 +127,7 @@ package final class ScreenMediaClient: Sendable {
         ScreenHardwareCaps.viewerDescription(port: localPort, viewerSalt: viewerSalt, display: display)
     }
 
-    /// Opens the media lane for `stream` after verifying `viewerTag`, port range,
-    /// AEAD, codec, and enforcing "open each `stream.id` at most once".
-    /// If an earlier stream was active on this viewer (e.g. `END restarted`),
-    /// cleanly drains the previous receive thread before opening the replacement
-    /// stream on the same UDP socket and `viewerSalt`.
+    /// Synchronous stream open (for direct unit tests & off-main callers).
     @discardableResult
     package func openStream(
         hostIP: String,
@@ -172,10 +169,14 @@ package final class ScreenMediaClient: Sendable {
         return true
     }
 
-    private func beginOpenStream(streamId: UInt32) -> Bool? {
+    func beginOpenStream(streamId: UInt32, reserveImmediately: Bool = false) -> Bool? {
         lifecycle.withLock { state -> Bool? in
-            guard !state.closed, !state.opening, !state.openedStreamIds.contains(streamId) else { return nil }
+            guard !state.closed, !state.opening || reserveImmediately, !state.openedStreamIds.contains(streamId) else { return nil }
             state.opening = true
+            state.pendingStreamId = streamId
+            if reserveImmediately {
+                state.openedStreamIds.insert(streamId)
+            }
             let needsDrain = state.activeStreamId != nil
             if needsDrain, running.getAndSet(false) {
                 signalWakeUnchecked()
@@ -184,7 +185,7 @@ package final class ScreenMediaClient: Sendable {
         }
     }
 
-    private func startAudioForOpen(
+    func startAudioForOpen(
         videoEnabled: Bool,
         audioEnabled: Bool,
         enableAudioHardware: Bool
@@ -197,13 +198,16 @@ package final class ScreenMediaClient: Sendable {
         return videoEnabled ? false : nil
     }
 
-    private func commitOpenStream(
+    func commitOpenStream(
         streamId: UInt32,
         videoEnabled: Bool,
         audioEnabled: Bool
     ) -> (Int32, DispatchGroup)? {
         lifecycle.withLock { state -> (Int32, DispatchGroup)? in
             state.opening = false
+            if state.pendingStreamId == streamId {
+                state.pendingStreamId = nil
+            }
             guard !state.closed else { return nil }
             let (readFd, writeFd) = Self.openMediaWakePipe()
             wakeWriteFd.store(Int64(writeFd))
@@ -217,10 +221,7 @@ package final class ScreenMediaClient: Sendable {
         }
     }
 
-    /// Dynamically toggles `videoEnabled` and/or `audioEnabled` on the currently
-    /// active `stream.id` without tearing down the stream or resetting packet
-    /// numbers. Returns `false` if the stream is no longer active or the video
-    /// codec is unsupported.
+    /// Synchronous dynamic media toggle on the currently active `stream.id`.
     @discardableResult
     package func updateMedia(
         stream: ScreenStreamDto,
@@ -274,17 +275,13 @@ package final class ScreenMediaClient: Sendable {
         return posted
     }
 
-    /// Stops the media thread, drains VideoToolbox callbacks, halts audio
-    /// playback, clears any buffered video frame, and closes the wake pipe only
-    /// after every producer of `signalWake` has exited. Safe to call repeatedly.
+    /// Stops the media thread, drains VideoToolbox callbacks, and halts audio.
     package func stop() {
         beginStop()
         finishStop()
     }
 
-    /// Non-blocking teardown for `@MainActor`: halts packet processing and
-    /// clears `frameMailbox` synchronously, then drains the media thread,
-    /// VideoToolbox callbacks, and RemoteIO audio off-main on `screenMediaTeardownQueue`.
+    /// Non-blocking teardown for `@MainActor`.
     package func stopAsync() {
         beginStop()
         audioPlayer.stopAsync()
@@ -293,9 +290,30 @@ package final class ScreenMediaClient: Sendable {
         }
     }
 
+    /// Lock-free pull of the latest published stream telemetry snapshot.
+    package func takeLatestStats() -> ScreenStreamStats? {
+        statsMailbox.take()?.stats
+    }
+
+    func drainPriorStreamLoop() {
+        blockingRegion("screen.threadJoin")
+        threadDrained.wait()
+        audioPlayer.stop()
+        frameMailbox.clear()
+        _ = mediaUpdateMailbox.take()
+        lifecycle.withLock { state in
+            state.activeStreamId = nil
+            state.activeVideoEnabled = false
+            state.activeAudioEnabled = false
+            closeWakeWriteFdLocked()
+        }
+    }
+
     private func beginStop() {
         lifecycle.withLock { state in
             state.closed = true
+            state.opening = false
+            state.pendingStreamId = nil
             state.activeStreamId = nil
             state.activeVideoEnabled = false
             state.activeAudioEnabled = false
@@ -308,6 +326,7 @@ package final class ScreenMediaClient: Sendable {
     }
 
     private func finishStop() {
+        blockingRegion("screen.threadJoin")
         threadDrained.wait()
         audioPlayer.stop()
         frameMailbox.clear()
@@ -315,18 +334,6 @@ package final class ScreenMediaClient: Sendable {
         lifecycle.withLock { _ in
             closeWakeWriteFdLocked()
         }
-    }
-
-    /// Lock-free pull of the latest published stream telemetry snapshot.
-    package func takeLatestStats() -> ScreenStreamStats? {
-        statsMailbox.take()?.stats
-    }
-
-    /// Lock-free 1-byte wake called ONLY from VideoToolbox's async decode
-    /// callback (which is strictly drained via `VTDecompressionSessionWaitForAsynchronousFrames`
-    /// before `threadDrained.leave()`, so `wakeWriteFd` cannot be closed while running).
-    func signalWakeFromDecodeCallback() {
-        signalWakeUnchecked()
     }
 
     private func signalWakeUnchecked() {
@@ -341,152 +348,5 @@ package final class ScreenMediaClient: Sendable {
         if writeFd >= 0 {
             Darwin.close(writeFd)
         }
-    }
-
-    private func drainPriorStreamLoop() {
-        threadDrained.wait()
-        audioPlayer.stop()
-        frameMailbox.clear()
-        _ = mediaUpdateMailbox.take()
-        lifecycle.withLock { state in
-            state.activeStreamId = nil
-            state.activeVideoEnabled = false
-            state.activeAudioEnabled = false
-            closeWakeWriteFdLocked()
-        }
-    }
-
-    // MARK: - Validation & Config
-}
-
-extension ScreenMediaClient {
-
-    private struct ValidatedStream {
-        let aead: MediaAead
-        let streamSalt: Data
-        let destination: sockaddr_in
-        let codec: ScreenVideoCodec?
-    }
-
-    private func validateStream(hostIP: String, stream: ScreenStreamDto, videoEnabled: Bool) -> ValidatedStream? {
-        guard stream.viewerTag.lowercased() == expectedViewerTag,
-              stream.port >= 1,
-              stream.port <= Int(UInt16.max),
-              let aead = MediaAead(rawValue: stream.aead),
-              let streamSalt = hexToBytes(stream.salt),
-              streamSalt.count == MediaCrypto.saltBytes,
-              let destination = Self.makeSockaddr(ip: hostIP, port: UInt16(stream.port)),
-              let codec = Self.validatedCodec(for: stream, videoEnabled: videoEnabled) else
-        {
-            return nil
-        }
-        return ValidatedStream(aead: aead, streamSalt: streamSalt, destination: destination, codec: codec)
-    }
-
-    /// Returns `.some(codec)` when valid (`codec == nil` only for sound-only
-    /// streams with `stream.video == nil`), or `nil` when `stream.video?.codec`
-    /// is missing (for video streams) or unknown.
-    private static func validatedCodec(for stream: ScreenStreamDto, videoEnabled: Bool) -> ScreenVideoCodec?? {
-        if let video = stream.video {
-            guard let parsed = ScreenVideoCodec(rawValue: video.codec) else { return nil }
-            return .some(parsed)
-        }
-        return videoEnabled ? nil : .some(nil)
-    }
-
-    private static func clampedMaxFrameBytes(_ limit: Int) -> Int {
-        guard limit > 0 else { return ShardPlan.maxFrameBytes }
-        return min(limit, ShardPlan.maxFrameBytes)
-    }
-
-    private func makeLoopConfig(
-        stream: ScreenStreamDto,
-        validated: ValidatedStream,
-        videoEnabled: Bool,
-        audioEnabled: Bool,
-        customVideoSink: VideoFrameSink?
-    ) -> MediaLoopConfig {
-        let upKey = MediaCrypto.deriveMediaKey(
-            pairingKey: pairingKey,
-            streamSalt: validated.streamSalt,
-            viewerSalt: viewerSalt,
-            streamId: stream.id,
-            direction: .up
-        )
-        let downKey = MediaCrypto.deriveMediaKey(
-            pairingKey: pairingKey,
-            streamSalt: validated.streamSalt,
-            viewerSalt: viewerSalt,
-            streamId: stream.id,
-            direction: .down
-        )
-        return MediaLoopConfig(
-            streamId: stream.id,
-            aead: validated.aead,
-            upKey: upKey,
-            downKey: downKey,
-            destination: validated.destination,
-            codec: validated.codec,
-            captureStrategy: stream.captureStrategy,
-            videoFps: stream.video?.fps ?? 0,
-            maxFrameBytes: Self.clampedMaxFrameBytes(stream.maxFrameBytes),
-            videoEnabled: videoEnabled,
-            audioEnabled: audioEnabled,
-            reportEveryFrames: max(stream.reportEveryFrames, 1),
-            customVideoSink: customVideoSink
-        )
-    }
-
-    // MARK: - Socket Setup
-
-    private static func openMediaSocket() -> (Int32, UInt16)? {
-        let fd = Darwin.socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP)
-        guard fd >= 0 else { return nil }
-
-        var noSigPipe: Int32 = 1
-        _ = setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &noSigPipe, socklen_t(MemoryLayout<Int32>.size))
-
-        var tos = af41Tos
-        _ = setsockopt(fd, IPPROTO_IP, IP_TOS, &tos, socklen_t(MemoryLayout<Int32>.size))
-
-        var rcvBuf = preferredRecvBufBytes
-        if setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &rcvBuf, socklen_t(MemoryLayout<Int32>.size)) != 0 {
-            var fallback = fallbackRecvBufBytes
-            _ = setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &fallback, socklen_t(MemoryLayout<Int32>.size))
-        }
-
-        var bindAddr = sockaddr_in()
-        bindAddr.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
-        bindAddr.sin_family = sa_family_t(AF_INET)
-        bindAddr.sin_port = 0
-        bindAddr.sin_addr = in_addr(s_addr: INADDR_ANY)
-
-        let bound: Int32 = withUnsafePointer(to: &bindAddr) { ptr in
-            ptr.withMemoryRebound(to: sockaddr.self, capacity: 1) { sa in
-                Darwin.bind(fd, sa, socklen_t(MemoryLayout<sockaddr_in>.size))
-            }
-        }
-        guard bound == 0 else {
-            Darwin.close(fd)
-            return nil
-        }
-
-        var actual = sockaddr_in()
-        var actualLen = socklen_t(MemoryLayout<sockaddr_in>.size)
-        let named: Int32 = withUnsafeMutablePointer(to: &actual) { ptr in
-            ptr.withMemoryRebound(to: sockaddr.self, capacity: 1) { sa in
-                Darwin.getsockname(fd, sa, &actualLen)
-            }
-        }
-        guard named == 0 else {
-            Darwin.close(fd)
-            return nil
-        }
-        let port = UInt16(bigEndian: actual.sin_port)
-        guard port > 0 else {
-            Darwin.close(fd)
-            return nil
-        }
-        return (fd, port)
     }
 }

@@ -4,30 +4,49 @@
 import Darwin
 import DishCore
 import Foundation
+import Synchronization
 
-/// Control-plane snapshot delivered lock-free to `SatelliteClient`'s single
-/// dedicated sender thread via `Mailbox`.
-final class SendSessionUpdate: Sendable {
+/// Control-plane snapshot delivered lock-free in FIFO order to `SatelliteClient`'s
+/// single dedicated sender thread via `LockFreeObjectRing`.
+struct SendSessionUpdate: Sendable {
     let generation: SessionGeneration?
     let fd: Int32
     let target: SendTarget?
     let resetCounter: Bool
     let placedCounter: UInt64?
-    let done: DispatchSemaphore?
 
     init(
         generation: SessionGeneration?,
         fd: Int32,
         target: SendTarget?,
         resetCounter: Bool,
-        placedCounter: UInt64? = nil,
-        done: DispatchSemaphore? = nil
+        placedCounter: UInt64? = nil
     ) {
         self.generation = generation
         self.fd = fd
         self.target = target
         self.resetCounter = resetCounter
         self.placedCounter = placedCounter
+    }
+}
+
+/// FIFO control-plane item (either a session update or a flush barrier) queued
+/// into `sendControlRing` so no update or completion `DispatchGroup` is ever
+/// displaced or dropped.
+final class SendControlEvent: Sendable {
+    let update: SendSessionUpdate?
+    let flushTargetPos: Int?
+    let done: DispatchGroup?
+
+    init(update: SendSessionUpdate, done: DispatchGroup? = nil) {
+        self.update = update
+        flushTargetPos = nil
+        self.done = done
+    }
+
+    init(flushTargetPos: Int, done: DispatchGroup) {
+        update = nil
+        self.flushTargetPos = flushTargetPos
         self.done = done
     }
 }
@@ -38,29 +57,59 @@ final class SendSessionUpdate: Sendable {
 /// sender thread.
 extension SatelliteClient {
 
-    func ensureSenderLoopStarted() {
-        let readFd = lifecycleLock.withLock { state -> Int32? in
-            guard !sendRunning.getAndSet(true) else { return nil }
-            sendDrained.enter()
-            let (readFd, writeFd) = openNonBlockingWakePipe()
-            sendWakeWriteFd.store(Int64(writeFd))
-            state.senderStarted = true
-            return readFd
+    /// Starts the single dedicated sender thread if not already running and not
+    /// permanently closed. Waits for any prior synchronous stop to finish
+    /// draining before spawning a new thread so two sender threads can NEVER
+    /// coexist as concurrent consumers of `txRing`.
+    @discardableResult
+    func ensureSenderLoopStarted() -> Bool {
+        while true {
+            enum Action {
+                case closed
+                case alreadyRunning
+                case waitDrain
+                case spawn
+            }
+            let action = lifecycleLock.withLock { state -> Action in
+                guard !state.permanentlyClosed else { return .closed }
+                if sendRunning.get() {
+                    return .alreadyRunning
+                }
+                if senderActive.get() {
+                    return .waitDrain
+                }
+                senderActive.set(true)
+                sendRunning.set(true)
+                sendDrained.enter()
+                return .spawn
+            }
+            switch action {
+            case .closed:
+                return false
+            case .alreadyRunning:
+                return true
+            case .waitDrain:
+                waitForSenderDrain()
+            case .spawn:
+                spawnSenderThread()
+                return true
+            }
         }
-        guard let readFd else { return }
+    }
+
+    private func spawnSenderThread() {
         let drained = sendDrained
         let threadIdWord = sendThreadId
+        let activeFlag = senderActive
         let thread = Thread { [weak self] in
             ThreadRole.send.enterThread()
             threadIdWord.store(Int64(pthread_mach_thread_np(pthread_self())))
             defer {
                 threadIdWord.store(0)
-                if readFd >= 0 {
-                    Darwin.close(readFd)
-                }
+                activeFlag.set(false)
                 drained.leave()
             }
-            self?.runSenderLoop(wakeReadFd: readFd)
+            self?.runSenderLoop()
         }
         thread.name = "dish.satellite.send"
         thread.qualityOfService = Self.receiveQualityOfService
@@ -74,12 +123,10 @@ extension SatelliteClient {
 
     func waitForSenderDrain() {
         if isOnSendThread || sendDrained.wait(timeout: .now()) == .success {
-            closeSendWakeWriteFd()
             return
         }
         blockingRegion("satellite.sendJoin")
         _ = sendDrained.wait(timeout: .now() + senderJoinSeconds)
-        closeSendWakeWriteFd()
     }
 
     func stopSenderLoop() {
@@ -87,66 +134,72 @@ extension SatelliteClient {
         waitForSenderDrain()
     }
 
-    func closeSendWakeWriteFd() {
-        let fd = Int32(truncatingIfNeeded: sendWakeWriteFd.exchange(-1))
-        if fd >= 0 {
-            Darwin.close(fd)
-        }
-    }
-
     /// Cold/test helper waiting until all packets enqueued before this call
     /// have been sealed and handed to `sendDatagram`.
     package func flushSends(timeoutSeconds: Double = 2.0) {
         guard sendRunning.get(), !isOnSendThread else { return }
         let targetPos = txRing.enqueuedCount
-        let sem = DispatchSemaphore(value: 0)
-        flushTargetPos.store(Int64(targetPos))
-        flushMail.post(FlushBarrier(targetPos: targetPos, semaphore: sem))
+        let group = DispatchGroup()
+        group.enter()
+        let event = SendControlEvent(flushTargetPos: targetPos, done: group)
+        if !sendControlRing.enqueue(event) {
+            group.leave()
+            return
+        }
         wakeSender()
-        _ = sem.wait(timeout: .now() + timeoutSeconds)
+        blockingRegion("satellite.flushWait")
+        _ = group.wait(timeout: .now() + timeoutSeconds)
     }
 
+    /// Writes 1 wake byte into the lifetime-owned wake pipe (closed only in
+    /// `deinit`, so concurrent producers can never encounter fd use-after-close).
     func wakeSender() {
-        let fd = Int32(truncatingIfNeeded: sendWakeWriteFd.load())
-        guard fd >= 0 else { return }
+        guard sendWakeWriteFd >= 0 else { return }
         var wakeByte: UInt8 = 1
-        _ = Darwin.write(fd, &wakeByte, 1)
+        _ = Darwin.write(sendWakeWriteFd, &wakeByte, 1)
     }
 
+    /// Dekker-ordered wakeup paired with `sleepUntilWoken`'s `.sequentiallyConsistent`
+    /// store to `senderSleeping` and check of `txRing.hasPending`.
     func wakeSenderIfSleeping() {
-        guard senderSleeping.get() else { return }
+        guard senderSleeping.load(ordering: .sequentiallyConsistent) else { return }
         wakeSender()
     }
 
-    /// Delivers a control-plane generation/fd/counter update to the sender
-    /// thread and waits for the thread to adopt it before returning so
-    /// re-keys and socket swaps stay synchronous for callers.
-    func postSendControl(_ update: SendSessionUpdate, waitForApply: Bool) {
-        sendControlMail.post(update)
+    /// Delivers a control-plane generation/fd/counter update in FIFO order to
+    /// the sender thread and waits for adoption so re-keys and socket swaps
+    /// stay synchronous for callers without losing any completion barrier.
+    func postSendControl(_ event: SendControlEvent, waitForApply: Bool) {
+        if !sendControlRing.enqueue(event) {
+            event.done?.leave()
+            return
+        }
         wakeSender()
-        guard waitForApply, let sem = update.done, sendRunning.get(), !isOnSendThread else { return }
-        _ = sem.wait(timeout: .now() + senderJoinSeconds)
+        guard waitForApply, let done = event.done, sendRunning.get(), !isOnSendThread else { return }
+        blockingRegion("satellite.sendControlWait")
+        _ = done.wait(timeout: .now() + senderJoinSeconds)
     }
 
-    private func runSenderLoop(wakeReadFd: Int32) {
+    private func runSenderLoop() {
+        if sendWakeReadFd >= 0 {
+            drainWakePipeBytes(sendWakeReadFd)
+        }
         var activeGeneration: SessionGeneration?
         var activeFd: Int32 = -1
         var activeTarget: SendTarget?
         var activeCounter: UInt64 = 0
-        var activeFlush: FlushBarrier?
+        var pendingFlushes: [(targetPos: Int, done: DispatchGroup)] = []
 
         withUnsafeTemporaryAllocation(byteCount: ProtocolConstants.udpDatagramMaxBytes, alignment: 16) { datagram in
             while sendRunning.get() {
                 autoreleasepool {
-                    if let update = sendControlMail.take() {
-                        applyControlUpdate(
-                            update,
-                            generation: &activeGeneration,
-                            fd: &activeFd,
-                            target: &activeTarget,
-                            counter: &activeCounter
-                        )
-                    }
+                    drainControlEvents(
+                        generation: &activeGeneration,
+                        fd: &activeFd,
+                        target: &activeTarget,
+                        counter: &activeCounter,
+                        pendingFlushes: &pendingFlushes
+                    )
                     drainRing(
                         datagram: datagram,
                         generation: activeGeneration,
@@ -154,37 +207,71 @@ extension SatelliteClient {
                         target: activeTarget,
                         counter: &activeCounter
                     )
-                    if let barrier = flushMail.take() {
-                        activeFlush?.semaphore.signal()
-                        activeFlush = barrier
-                    }
-                    if let barrier = activeFlush, txRing.dequeuedCount >= barrier.targetPos {
-                        barrier.semaphore.signal()
-                        activeFlush = nil
-                    }
+                    completeSatisfiedFlushes(&pendingFlushes)
                     guard sendRunning.get() else { return }
-                    if txRing.hasPending || sendControlMail.hasMail || flushMail.hasMail {
+                    if txRing.hasPending || sendControlRing.hasPending {
                         return
                     }
-                    sleepUntilWoken(wakeReadFd: wakeReadFd)
+                    sleepUntilWoken()
                 }
             }
-            finishSenderLoop(activeFlush: activeFlush)
+            finishSenderLoop(pendingFlushes: &pendingFlushes)
         }
     }
 
-    private func finishSenderLoop(activeFlush: FlushBarrier?) {
-        if let update = sendControlMail.take() {
-            update.done?.signal()
+    private func drainControlEvents(
+        generation: inout SessionGeneration?,
+        fd: inout Int32,
+        target: inout SendTarget?,
+        counter: inout UInt64,
+        pendingFlushes: inout [(targetPos: Int, done: DispatchGroup)]
+    ) {
+        while let event = sendControlRing.dequeue() {
+            if let update = event.update {
+                applyControlUpdate(
+                    update,
+                    done: event.done,
+                    generation: &generation,
+                    fd: &fd,
+                    target: &target,
+                    counter: &counter
+                )
+            } else if let targetPos = event.flushTargetPos, let done = event.done {
+                pendingFlushes.append((targetPos: targetPos, done: done))
+            } else {
+                event.done?.leave()
+            }
         }
-        if let barrier = activeFlush ?? flushMail.take() {
-            barrier.semaphore.signal()
+    }
+
+    private func completeSatisfiedFlushes(_ pendingFlushes: inout [(targetPos: Int, done: DispatchGroup)]) {
+        guard !pendingFlushes.isEmpty else { return }
+        let dequeued = txRing.dequeuedCount
+        var idx = 0
+        while idx < pendingFlushes.count {
+            if dequeued >= pendingFlushes[idx].targetPos {
+                pendingFlushes[idx].done.leave()
+                pendingFlushes.remove(at: idx)
+            } else {
+                idx += 1
+            }
         }
+    }
+
+    private func finishSenderLoop(pendingFlushes: inout [(targetPos: Int, done: DispatchGroup)]) {
+        while let event = sendControlRing.dequeue() {
+            event.done?.leave()
+        }
+        for entry in pendingFlushes {
+            entry.done.leave()
+        }
+        pendingFlushes.removeAll(keepingCapacity: false)
         txRing.drainAndDiscard()
     }
 
     private func applyControlUpdate(
         _ update: SendSessionUpdate,
+        done: DispatchGroup?,
         generation: inout SessionGeneration?,
         fd: inout Int32,
         target: inout SendTarget?,
@@ -202,7 +289,7 @@ extension SatelliteClient {
             counter = 0
             sendCounterWord.store(0)
         }
-        update.done?.signal()
+        done?.leave()
     }
 
     private func drainRing(
@@ -213,7 +300,7 @@ extension SatelliteClient {
         counter: inout UInt64
     ) {
         while sendRunning.get() {
-            if sendControlMail.hasMail {
+            if sendControlRing.hasPending {
                 break
             }
             let drained = txRing.dequeue { msgType, inner in
@@ -259,19 +346,19 @@ extension SatelliteClient {
         }
     }
 
-    private func sleepUntilWoken(wakeReadFd: Int32) {
-        senderSleeping.set(true)
-        if txRing.hasPending || sendControlMail.hasMail || flushMail.hasMail || !sendRunning.get() {
-            senderSleeping.set(false)
+    private func sleepUntilWoken() {
+        senderSleeping.store(true, ordering: .sequentiallyConsistent)
+        if txRing.hasPending || sendControlRing.hasPending || !sendRunning.get() {
+            senderSleeping.store(false, ordering: .sequentiallyConsistent)
             return
         }
-        if wakeReadFd >= 0 {
-            var pfd = pollfd(fd: wakeReadFd, events: Int16(POLLIN), revents: 0)
+        if sendWakeReadFd >= 0 {
+            var pfd = pollfd(fd: sendWakeReadFd, events: Int16(POLLIN), revents: 0)
             blockingRegion("satellite.sendWait")
             _ = Darwin.poll(&pfd, 1, senderIdlePollMs)
-            drainWakePipeBytes(wakeReadFd)
+            drainWakePipeBytes(sendWakeReadFd)
         }
-        senderSleeping.set(false)
+        senderSleeping.store(false, ordering: .sequentiallyConsistent)
     }
 
     private func drainWakePipeBytes(_ fd: Int32) {
@@ -279,17 +366,6 @@ extension SatelliteClient {
             guard let base = scratch.baseAddress else { return }
             while Darwin.read(fd, base, 64) > 0 {}
         }
-    }
-}
-
-/// Barrier used by `flushSends()` to await drain of already-enqueued slots.
-final class FlushBarrier: Sendable {
-    let targetPos: Int
-    let semaphore: DispatchSemaphore
-
-    init(targetPos: Int, semaphore: DispatchSemaphore) {
-        self.targetPos = targetPos
-        self.semaphore = semaphore
     }
 }
 

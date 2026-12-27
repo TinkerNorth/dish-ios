@@ -7,30 +7,99 @@
 
 import Foundation
 
+/// Inline fixed 11-byte DualSense adaptive trigger effect block with ZERO heap
+/// allocations and zero SwiftLint large-tuple violations.
+package struct TriggerEffectBlock: Equatable, Sendable {
+    package static let byteCount = ProtocolConstants.triggerEffectBlockBytes
+
+    private let low: UInt64
+    private let high: UInt32
+
+    /// Read 11 bytes directly from `raw` at `offset` with zero heap allocation.
+    package init(from raw: UnsafeRawBufferPointer, offset: Int) {
+        var lo: UInt64 = 0
+        var idx = 0
+        while idx < 8 {
+            lo |= UInt64(raw[offset + idx]) << UInt64(idx * 8)
+            idx += 1
+        }
+        let hi = UInt32(raw[offset + 8])
+            | (UInt32(raw[offset + 9]) << 8)
+            | (UInt32(raw[offset + 10]) << 16)
+        low = lo
+        high = hi
+    }
+
+    /// Cold convenience initializer from a byte array (padded with 0 if short).
+    package init(_ bytes: [UInt8]) {
+        var lo: UInt64 = 0
+        var hi: UInt32 = 0
+        let limit = min(bytes.count, Self.byteCount)
+        var idx = 0
+        while idx < limit {
+            if idx < 8 {
+                lo |= UInt64(bytes[idx]) << UInt64(idx * 8)
+            } else {
+                hi |= UInt32(bytes[idx]) << UInt32((idx - 8) * 8)
+            }
+            idx += 1
+        }
+        low = lo
+        high = hi
+    }
+
+    package subscript(_ index: Int) -> UInt8 {
+        if index < 8 {
+            return UInt8(truncatingIfNeeded: low >> UInt64(index * 8))
+        }
+        return UInt8(truncatingIfNeeded: high >> UInt32((index - 8) * 8))
+    }
+
+    /// Cold conversion to `[UInt8]` for actuator bridges and test assertions.
+    package var bytes: [UInt8] {
+        [
+            self[0], self[1], self[2], self[3], self[4], self[5],
+            self[6], self[7], self[8], self[9], self[10]
+        ]
+    }
+}
+
 /// Decoded MSG_TRIGGER_EFFECTS (0x0010): the game's DualSense trigger-effect
-/// fields, one 11-byte block per trigger, forwarded verbatim. The bytes are
-/// the pad firmware's vocabulary (mode byte plus ten parameters); nothing
-/// here interprets them.
-package struct TriggerEffectsCommand: Equatable {
+/// fields, one inline 11-byte block per trigger, forwarded verbatim with ZERO
+/// heap allocations on `parse`.
+package struct TriggerEffectsCommand: Equatable, Sendable {
     package let controllerIndex: UInt8
-    package let left: [UInt8]
-    package let right: [UInt8]
+    package let leftBlock: TriggerEffectBlock
+    package let rightBlock: TriggerEffectBlock
+
+    package var left: [UInt8] {
+        leftBlock.bytes
+    }
+
+    package var right: [UInt8] {
+        rightBlock.bytes
+    }
+
+    package init(controllerIndex: UInt8, left: TriggerEffectBlock, right: TriggerEffectBlock) {
+        self.controllerIndex = controllerIndex
+        leftBlock = left
+        rightBlock = right
+    }
 
     package init(controllerIndex: UInt8, left: [UInt8], right: [UInt8]) {
         self.controllerIndex = controllerIndex
-        self.left = left
-        self.right = right
+        leftBlock = TriggerEffectBlock(left)
+        rightBlock = TriggerEffectBlock(right)
     }
 
-    /// Parse `ctrlIdx(1) + left(11) + right(11)`; nil on truncation. Extra
-    /// trailing bytes are ignored, as a newer server may append fields.
+    /// Parse `ctrlIdx(1) + left(11) + right(11)`; nil on truncation, zero heap allocation.
     package static func parse(_ payload: Data) -> TriggerEffectsCommand? {
         guard payload.count >= ProtocolConstants.triggerEffectsPayloadBytes else { return nil }
         let block = ProtocolConstants.triggerEffectBlockBytes
         return payload.withUnsafeBytes { raw in
             let index = raw[0]
-            let left = Array(raw[1 ..< 1 + block])
-            let right = Array(raw[1 + block ..< 1 + 2 * block])
+            let left = TriggerEffectBlock(from: raw, offset: 1)
+            let right = TriggerEffectBlock(from: raw, offset: 1 + block)
             return TriggerEffectsCommand(controllerIndex: index, left: left, right: right)
         }
     }

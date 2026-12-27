@@ -205,7 +205,7 @@ package final class OnScreenPad {
         if let client = sessionPointerClient {
             client.sendPointer(sample: sample, eventTimeMs: UInt32(truncatingIfNeeded: stampNs / 1_000_000))
         } else {
-            touchFeed.publishTouchpad(sample, nowNs: stampNs)
+            touchFeed.publishLentTouchpad(sample, nowNs: stampNs)
         }
     }
 }

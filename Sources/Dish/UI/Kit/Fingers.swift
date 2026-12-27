@@ -150,51 +150,124 @@ struct SlotStep: Equatable {
     let moved: [SlotFinger]
 }
 
+/// Preallocated reusable scratch buffers for `slotFingers` so 120 Hz touch
+/// moves incur ZERO per-frame array allocations.
+struct SlotScratch {
+    var next: [SlotFinger] = []
+    var freed: [Int] = []
+    var moved: [SlotFinger] = []
+
+    init(capacity: Int = 2) {
+        next.reserveCapacity(capacity)
+        freed.reserveCapacity(capacity)
+        moved.reserveCapacity(capacity)
+    }
+}
+
+/// Reusable `@MainActor` slot state holder keeping `slotted`, `freed`, and
+/// `moved` storage alive across 120 Hz `TwoFingerSurface` and `Trackpad` events.
+@MainActor
+final class TouchSlotBuffer {
+    private(set) var slotted: [SlotFinger] = []
+    private var scratch: SlotScratch
+
+    init(capacity: Int = 2) {
+        slotted.reserveCapacity(capacity)
+        scratch = SlotScratch(capacity: capacity)
+    }
+
+    var freed: [Int] {
+        scratch.freed
+    }
+
+    var moved: [SlotFinger] {
+        scratch.moved
+    }
+
+    func step(over fingers: [Finger], slots: Int) {
+        slotFingers(slotted, over: fingers, slots: slots, into: &scratch)
+        swap(&slotted, &scratch.next)
+    }
+}
+
 /// The touchpad's `slots` over the fingers on it: a finger keeps its slot
 /// while it is down, newcomers take the free slots in landing order.
-/// Uses linear scans over the tiny active finger list (<= 2 slots) to avoid
-/// per-frame `Set`, `Dictionary`, and intermediate filter-array allocations.
-func slotFingers(_ slotted: [SlotFinger], over fingers: [Finger], slots: Int) -> SlotStep {
-    var freed: [Int] = []
+/// Reuses `scratch` buffers in place with zero per-event heap allocations.
+func slotFingers(_ slotted: [SlotFinger], over fingers: [Finger], slots: Int, into scratch: inout SlotScratch) {
+    scratch.freed.removeAll(keepingCapacity: true)
+    scratch.next.removeAll(keepingCapacity: true)
+    scratch.moved.removeAll(keepingCapacity: true)
     var usedMask: UInt64 = 0
-    for entry in slotted {
-        if fingers.contains(where: { $0.id == entry.id }) {
+    var sIdx = 0
+    while sIdx < slotted.count {
+        let entry = slotted[sIdx]
+        if containsFingerId(entry.id, in: fingers) {
             if entry.slot >= 0, entry.slot < 64 {
                 usedMask |= UInt64(1) << entry.slot
             }
         } else {
-            freed.append(entry.slot)
+            scratch.freed.append(entry.slot)
         }
+        sIdx += 1
     }
-    var next: [SlotFinger] = []
-    var moved: [SlotFinger] = []
-    let capacity = min(fingers.count, max(0, slots))
-    next.reserveCapacity(capacity)
-    moved.reserveCapacity(capacity)
     var candidate = 0
-    for finger in fingers {
-        if let existing = slotted.first(where: { $0.id == finger.id }) {
+    var fIdx = 0
+    while fIdx < fingers.count {
+        let finger = fingers[fIdx]
+        if let existing = findSlotted(id: finger.id, in: slotted) {
             let updated = SlotFinger(id: finger.id, slot: existing.slot, location: finger.location)
-            next.append(updated)
+            scratch.next.append(updated)
             if updated != existing {
-                moved.append(updated)
+                scratch.moved.append(updated)
             }
         } else {
-            while candidate < slots, isSlotTaken(candidate, usedMask: usedMask, slotted: slotted, next: next, fingers: fingers) {
+            while candidate < slots,
+                  isSlotTaken(candidate, usedMask: usedMask, slotted: slotted, next: scratch.next, fingers: fingers)
+            {
                 candidate += 1
             }
-            guard candidate < slots else { continue }
-            let assigned = candidate
-            candidate += 1
-            if assigned < 64 {
-                usedMask |= UInt64(1) << assigned
+            if candidate < slots {
+                let assigned = candidate
+                candidate += 1
+                if assigned < 64 {
+                    usedMask |= UInt64(1) << assigned
+                }
+                let added = SlotFinger(id: finger.id, slot: assigned, location: finger.location)
+                scratch.next.append(added)
+                scratch.moved.append(added)
             }
-            let added = SlotFinger(id: finger.id, slot: assigned, location: finger.location)
-            next.append(added)
-            moved.append(added)
         }
+        fIdx += 1
     }
-    return SlotStep(slotted: next, freed: freed, moved: moved)
+}
+
+/// Functional convenience wrapper over the zero-alloc scratch implementation.
+func slotFingers(_ slotted: [SlotFinger], over fingers: [Finger], slots: Int) -> SlotStep {
+    var scratch = SlotScratch(capacity: max(slots, 2))
+    slotFingers(slotted, over: fingers, slots: slots, into: &scratch)
+    return SlotStep(slotted: scratch.next, freed: scratch.freed, moved: scratch.moved)
+}
+
+private func containsFingerId(_ id: Int, in fingers: [Finger]) -> Bool {
+    var idx = 0
+    while idx < fingers.count {
+        if fingers[idx].id == id {
+            return true
+        }
+        idx += 1
+    }
+    return false
+}
+
+private func findSlotted(id: Int, in slotted: [SlotFinger]) -> SlotFinger? {
+    var idx = 0
+    while idx < slotted.count {
+        if slotted[idx].id == id {
+            return slotted[idx]
+        }
+        idx += 1
+    }
+    return nil
 }
 
 private func isSlotTaken(
@@ -207,8 +280,21 @@ private func isSlotTaken(
     if slot < 64 {
         return (usedMask & (UInt64(1) << slot)) != 0
     }
-    return next.contains { $0.slot == slot }
-        || slotted.contains { entry in entry.slot == slot && fingers.contains { $0.id == entry.id } }
+    var idx = 0
+    while idx < next.count {
+        if next[idx].slot == slot {
+            return true
+        }
+        idx += 1
+    }
+    idx = 0
+    while idx < slotted.count {
+        if slotted[idx].slot == slot, containsFingerId(slotted[idx].id, in: fingers) {
+            return true
+        }
+        idx += 1
+    }
+    return false
 }
 
 extension View {

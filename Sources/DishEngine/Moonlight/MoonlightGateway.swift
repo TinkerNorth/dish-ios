@@ -11,7 +11,6 @@
 import DishCore
 import Foundation
 import Security
-import Synchronization
 
 /// Where the host pins live: the satellites' pin file, keyed by the
 /// Moonlight host id, read on the handshake's queue.
@@ -38,12 +37,12 @@ extension CertPins: MoonlightPinRegistry {
 final class MoonlightGateway: Sendable {
     /// Minted in the keychain off the main actor at launch and adopted
     /// here; a secure call before that presents no client certificate.
-    private let identity: Mutex<MoonlightIdentityStore?>
+    private let identity: TrackedLock<MoonlightIdentityStore?>
     private let pins: any MoonlightPinRegistry
     private let transport: MoonlightHttpTransport
 
     init(identity: MoonlightIdentityStore?, pins: any MoonlightPinRegistry, transport: MoonlightHttpTransport = MoonlightHttpTransport()) {
-        self.identity = Mutex(identity)
+        self.identity = TrackedLock(identity, "moonlight.gatewayIdentity")
         self.pins = pins
         self.transport = transport
     }

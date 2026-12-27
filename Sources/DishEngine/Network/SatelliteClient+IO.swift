@@ -276,7 +276,7 @@ extension SatelliteClient {
 
     private func route(triggerEffects payload: Data, through routes: FeedbackRoutes?) {
         guard let command = TriggerEffectsCommand.parse(payload) else { return }
-        routes?.triggerEffects(controllerIndex: command.controllerIndex, left: command.left, right: command.right)
+        routes?.triggerEffects(controllerIndex: command.controllerIndex, left: command.leftBlock, right: command.rightBlock)
     }
 
     private func route(playerLeds payload: Data, through routes: FeedbackRoutes?) {
@@ -311,7 +311,26 @@ extension SatelliteClient {
 
 private let heartbeatLeewayMs = 100
 private let receiveTimeoutMs: Int32 = 500
+private let receiveTimeoutUs: Int32 = 500_000
 private let receiveJoinSeconds = 1.0
+
+/// DSCP EF (Expedited Forwarding), every client's `IP_TOS`.
+let dscpExpeditedForwarding: Int32 = 0xB8
+
+/// A UDP socket with DSCP EF, no SIGPIPE and a 500 ms receive timeout; nil
+/// when the system refuses one.
+func openSocket() -> Int32? {
+    let fd = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP)
+    guard fd >= 0 else { return nil }
+    var tos: Int32 = dscpExpeditedForwarding
+    var one: Int32 = 1
+    var timeout = timeval(tv_sec: 0, tv_usec: receiveTimeoutUs)
+    let intSize = socklen_t(MemoryLayout<Int32>.size)
+    _ = setsockopt(fd, IPPROTO_IP, IP_TOS, &tos, intSize)
+    _ = setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, intSize)
+    _ = setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
+    return fd
+}
 
 private func openWakePipe() -> (readFd: Int32, writeFd: Int32) {
     openNonBlockingWakePipe()

@@ -20,16 +20,18 @@ package final class PadFeed: Sendable {
     private let routeMail = Mailbox<RouteBox>()
     private let motionRouteMail = Mailbox<RouteBox>()
     private let touchRouteMail = Mailbox<RouteBox>()
+    private let lentTouchRouteMail = Mailbox<RouteBox>()
     private let lastInputMs: AtomicInt
     private let sent: AtomicCounter
 
     /// Each publishing thread holds its own single-reader `ReaderHeld<RouteBox>`
     /// so button/stick reports (`ThreadRole.input`), phone motion (CoreMotion
-    /// queue), and lent touchpad/mouse touches (`@MainActor`) never race on the
-    /// same slot.
+    /// queue), hardware touchpad (`ThreadRole.input`), and lent phone touchpad
+    /// / mouse touches (`@MainActor`) never race on the same slot.
     private let route = ReaderHeld<RouteBox>()
     private let motionRoute = ReaderHeld<RouteBox>()
     private let touchRoute = ReaderHeld<RouteBox>()
+    private let lentTouchRoute = ReaderHeld<RouteBox>()
     private let latchLow = AtomicWord()
     private let latchHigh = AtomicWord()
     private let latched = AtomicWord()
@@ -54,6 +56,7 @@ package final class PadFeed: Sendable {
         routeMail.post(box)
         motionRouteMail.post(box)
         touchRouteMail.post(box)
+        lentTouchRouteMail.post(box)
     }
 
     // MARK: - The publishing thread's side
@@ -93,12 +96,20 @@ package final class PadFeed: Sendable {
         route.sink.send(sample, timestampDeltaUs: deltaUs, slot: route.slot)
     }
 
-    /// Stamped with the publish instant: the framework surfaces no
-    /// per-event timestamp. Uses its dedicated single-reader `touchRoute` so
-    /// lent-touchpad input on `@MainActor` never races `publish` on `.input`.
+    /// Hardware controller touchpad path (`ThreadRole.input`): strictly isolated
+    /// from `@MainActor` lent touchpad / mouse touches.
     package func publishTouchpad(_ sample: TouchpadSample, nowNs: UInt64 = uptimeNs()) {
         record.write(touch: sample)
         guard let route = currentTouchRoute(), route.flags.touchpad || route.flags.phoneSurface != nil else { return }
+        route.sink.send(sample, eventTimeMs: UInt32(truncatingIfNeeded: nowNs / 1_000_000), slot: route.slot)
+    }
+
+    /// Lent phone touchpad / mouse path (`@MainActor`): uses its own dedicated
+    /// `ReaderHeld<RouteBox>` and `PadRecord` seqlock so lending onto a DualSense
+    /// / DS4 / Steam pad never races hardware `publishTouchpad` on `.input`.
+    package func publishLentTouchpad(_ sample: TouchpadSample, nowNs: UInt64 = uptimeNs()) {
+        record.write(lentTouch: sample)
+        guard let route = currentLentTouchRoute(), route.flags.touchpad || route.flags.phoneSurface != nil else { return }
         route.sink.send(sample, eventTimeMs: UInt32(truncatingIfNeeded: nowNs / 1_000_000), slot: route.slot)
     }
 
@@ -130,6 +141,13 @@ package final class PadFeed: Sendable {
             touchRoute.replace(with: fresh)
         }
         return touchRoute.current?.route
+    }
+
+    private func currentLentTouchRoute() -> Route? {
+        if let fresh = lentTouchRouteMail.take() {
+            lentTouchRoute.replace(with: fresh)
+        }
+        return lentTouchRoute.current?.route
     }
 
     /// The microseconds since the last sample let through, or nil for one

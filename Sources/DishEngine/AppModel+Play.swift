@@ -148,7 +148,11 @@ package extension AppModel {
             playPointerConnectionId = connectionId
             return
         }
-        if let boundSlot = network.hub.summary(connectionId)?.boundSlotIds.first {
+        let boundSlots = network.hub.summary(connectionId)?.boundSlotIds ?? []
+        let preferredSlot = boundSlots.first { slotId in
+            !(pads.slots.first { $0.id == slotId }?.capabilities.hasTouchpad ?? false)
+        } ?? boundSlots.first
+        if let boundSlot = preferredSlot {
             playPointerConnectionId = nil
             playTarget = boundSlot
         } else {

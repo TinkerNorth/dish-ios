@@ -22,11 +22,13 @@ package final class PadRecord: Sendable {
     private static let readAttempts = 64
 
     /// Independent single-writer seqlocks so reports (`ThreadRole.input`),
-    /// motion (CoreMotion queue), and lent touches (`@MainActor`) never race on
-    /// the same sequence word or presence bitmask.
+    /// motion (CoreMotion queue), hardware touchpad (`ThreadRole.input`), and
+    /// lent phone touchpad (`@MainActor`) never race on the same sequence word.
     private let sequence = AtomicWord()
     private let motionSequence = AtomicWord()
     private let touchSequence = AtomicWord()
+    private let lentTouchSequence = AtomicWord()
+    private let touchClock = AtomicWord()
     private let rawLow = AtomicWord()
     private let rawHigh = AtomicWord()
     private let filteredLow = AtomicWord()
@@ -37,10 +39,14 @@ package final class PadRecord: Sendable {
     private let motionPresent = AtomicWord()
     private let touchLow = AtomicWord()
     private let touchHigh = AtomicWord()
-    private let touchPresent = AtomicWord()
+    private let touchStamp = AtomicWord()
+    private let lentTouchLow = AtomicWord()
+    private let lentTouchHigh = AtomicWord()
+    private let lentTouchStamp = AtomicWord()
     private let reports = AtomicWord()
     private let motions = AtomicWord()
     private let touches = AtomicWord()
+    private let lentTouches = AtomicWord()
 
     package init() {}
 
@@ -53,7 +59,7 @@ package final class PadRecord: Sendable {
     }
 
     package var touchCount: UInt64 {
-        UInt64(bitPattern: touches.loadRelaxed())
+        UInt64(bitPattern: touches.loadRelaxed()) &+ UInt64(bitPattern: lentTouches.loadRelaxed())
     }
 
     func write(raw: GamepadReport, filtered: GamepadReport) {
@@ -76,13 +82,28 @@ package final class PadRecord: Sendable {
         motions.storeRelaxed(motions.loadRelaxed() &+ 1)
     }
 
+    /// Hardware touchpad writer (`ThreadRole.input`), strictly isolated from
+    /// `@MainActor` lent touchpad writes.
     func write(touch: TouchpadSample) {
+        let stamp = touchClock.fetchAddRelaxed(1) &+ 1
         let odd = beginWrite(on: touchSequence)
         touchLow.storeRelaxed(touch.packedLow)
         touchHigh.storeRelaxed(touch.packedHigh)
-        touchPresent.storeRelaxed(1)
+        touchStamp.storeRelaxed(stamp)
         endWrite(odd, on: touchSequence)
         touches.storeRelaxed(touches.loadRelaxed() &+ 1)
+    }
+
+    /// Lent phone touchpad / mouse writer (`@MainActor`), strictly isolated
+    /// from hardware touchpad writes on `ThreadRole.input`.
+    func write(lentTouch: TouchpadSample) {
+        let stamp = touchClock.fetchAddRelaxed(1) &+ 1
+        let odd = beginWrite(on: lentTouchSequence)
+        lentTouchLow.storeRelaxed(lentTouch.packedLow)
+        lentTouchHigh.storeRelaxed(lentTouch.packedHigh)
+        lentTouchStamp.storeRelaxed(stamp)
+        endWrite(odd, on: lentTouchSequence)
+        lentTouches.storeRelaxed(lentTouches.loadRelaxed() &+ 1)
     }
 
     /// The writer's opening bracket: the sequence goes odd before any store.
@@ -144,16 +165,34 @@ package final class PadRecord: Sendable {
     }
 
     private func readTouch() -> TouchpadSample?? {
+        guard let hw = readTouchLane(seq: touchSequence, low: touchLow, high: touchHigh, stamp: touchStamp),
+              let lent = readTouchLane(seq: lentTouchSequence, low: lentTouchLow, high: lentTouchHigh, stamp: lentTouchStamp) else
+        {
+            return nil
+        }
+        if hw.stamp == 0, lent.stamp == 0 {
+            return .some(nil)
+        }
+        return .some(hw.stamp >= lent.stamp ? hw.sample : lent.sample)
+    }
+
+    private func readTouchLane(
+        seq: AtomicWord,
+        low: AtomicWord,
+        high: AtomicWord,
+        stamp: AtomicWord
+    ) -> (sample: TouchpadSample?, stamp: Int64)? {
         var attempt = 0
         while attempt < Self.readAttempts {
-            let before = touchSequence.load()
+            let before = seq.load()
             if before & 1 == 0 {
-                let sample: TouchpadSample? = touchPresent.loadRelaxed() != 0
-                    ? TouchpadSample(packedLow: touchLow.loadRelaxed(), high: touchHigh.loadRelaxed())
+                let seenStamp = stamp.loadRelaxed()
+                let sample: TouchpadSample? = seenStamp != 0
+                    ? TouchpadSample(packedLow: low.loadRelaxed(), high: high.loadRelaxed())
                     : nil
                 atomicFenceAcquire()
-                if touchSequence.loadRelaxed() == before {
-                    return .some(sample)
+                if seq.loadRelaxed() == before {
+                    return (sample, seenStamp)
                 }
             }
             sched_yield()

@@ -6,12 +6,14 @@ import Foundation
 /// Preallocated reusable per-frame slab slot owned in-place by `FrameStore`.
 ///
 /// Mutating a `FrameSlab` directly inside `FrameStore.slots[index]` keeps
-/// reference counts at 1 so adding thousands of shards per second performs ZERO
-/// CoW array copies and ZERO per-shard heap allocations on the steady-state
-/// zero-loss path. Parity recovery storage is populated only on packet loss.
+/// reference counts at 1 so ingesting both data and parity shards and borrowing
+/// assembled frame bytes into VideoToolbox performs ZERO CoW copies and ZERO
+/// steady-state heap allocations.
 struct FrameSlab: Sendable {
     private static let bitsetWords = ShardPlan.maxDataShards / 64
     private static let initialDataCapacity = 256 * 1024
+    private static let initialParityCapacity = 32 * 1024
+    private static let initialParitySlotCapacity = 32
 
     var active = false
     var frame: UInt32 = 0
@@ -34,13 +36,22 @@ struct FrameSlab: Sendable {
     var dataPresentBits: [UInt64]
     /// Fixed 32-element block shard counters (`maxBlocks == 32`).
     var blockCounts: [Int]
-    /// Parity shards stored only when loss/parity packets arrive; cleared keeping capacity.
-    var parityShards: [Int: [UInt8]] = [:]
+    /// Preallocated flat parity slab & metadata tables (zero per-parity-shard heap allocs).
+    var paritySlab: [UInt8]
+    var parityKeys: [Int]
+    var parityOffsets: [Int]
+    var parityLengths: [Int]
+    var parityCount = 0
+    var parityBytesUsed = 0
 
     init() {
         dataSlab = [UInt8](repeating: 0, count: Self.initialDataCapacity)
         dataPresentBits = [UInt64](repeating: 0, count: Self.bitsetWords)
         blockCounts = [Int](repeating: 0, count: ShardPlan.maxBlocks)
+        paritySlab = [UInt8](repeating: 0, count: Self.initialParityCapacity)
+        parityKeys = [Int](repeating: 0, count: Self.initialParitySlotCapacity)
+        parityOffsets = [Int](repeating: 0, count: Self.initialParitySlotCapacity)
+        parityLengths = [Int](repeating: 0, count: Self.initialParitySlotCapacity)
     }
 
     mutating func configure(
@@ -66,6 +77,8 @@ struct FrameSlab: Sendable {
         complete = false
         completedAtUs = 0
         newerSeenAtUs = nil
+        parityCount = 0
+        parityBytesUsed = 0
         if dataSlab.count < plan.frameBytes {
             let nextSize = max(plan.frameBytes, dataSlab.count * 2)
             dataSlab = [UInt8](repeating: 0, count: nextSize)
@@ -81,9 +94,6 @@ struct FrameSlab: Sendable {
             blockCounts[block] = 0
             block += 1
         }
-        if !parityShards.isEmpty {
-            parityShards.removeAll(keepingCapacity: true)
-        }
     }
 
     mutating func deactivate() {
@@ -92,14 +102,28 @@ struct FrameSlab: Sendable {
         storedBytes = 0
         complete = false
         newerSeenAtUs = nil
-        if !parityShards.isEmpty {
-            parityShards.removeAll(keepingCapacity: true)
+        parityCount = 0
+        parityBytesUsed = 0
+    }
+
+    func writeNeededPerBlock(into buffer: inout [UInt8]) {
+        buffer.removeAll(keepingCapacity: true)
+        guard let plan else { return }
+        var block = 0
+        while block < plan.blocks {
+            let missing = max(0, plan.blockDataCount(for: block) - blockCounts[block])
+            buffer.append(UInt8(clamping: missing))
+            block += 1
         }
     }
 
     var neededPerBlock: [UInt8] {
-        guard let plan else { return [] }
-        return (0 ..< plan.blocks).map { UInt8(clamping: max(0, plan.blockDataCount(for: $0) - blockCounts[$0])) }
+        var out: [UInt8] = []
+        if let plan {
+            out.reserveCapacity(plan.blocks)
+        }
+        writeNeededPerBlock(into: &out)
+        return out
     }
 
     private var allBlocksComplete: Bool {
@@ -141,8 +165,7 @@ struct FrameSlab: Sendable {
             dataShardsReceived += 1
             blockCounts[plan.dataLocation(for: shardIndex).block] += 1
         } else {
-            guard parityShards[shardIndex] == nil else { return 0 }
-            parityShards[shardIndex] = Array(payload)
+            guard storeParityShard(index: shardIndex, payload: payload) else { return 0 }
             blockCounts[plan.parityLocation(for: shardIndex).block] += 1
         }
         let added = payload.count
@@ -155,27 +178,94 @@ struct FrameSlab: Sendable {
         return added
     }
 
-    func assembleBytes() throws -> Data {
+    /// Ensures the full assembled frame bytes reside contiguously in `dataSlab`
+    /// (`0 ..< plan.frameBytes`). Zero-loss frames are already assembled in place
+    /// with ZERO copies and ZERO allocations; lost data shards are recovered
+    /// via Cauchy RS directly into `dataSlab`.
+    mutating func ensureAssembledInSlab() throws {
         guard let plan else { throw ShardRebuildError.insufficientShards }
         if dataShardsReceived == plan.dataShards {
-            return dataSlab.withUnsafeBytes { raw in
-                guard let base = raw.baseAddress else { return Data() }
-                return Data(bytes: base, count: plan.frameBytes)
+            return
+        }
+        try recoverIntoDataSlab(plan: plan)
+    }
+
+    /// Direct non-generic zero-copy borrow of assembled frame bytes from `dataSlab`.
+    func withReadySlabBytes(_ body: (UnsafeRawBufferPointer) -> Void) {
+        let count = plan?.frameBytes ?? 0
+        dataSlab.withUnsafeBytes { raw in
+            body(UnsafeRawBufferPointer(start: raw.baseAddress, count: count))
+        }
+    }
+
+    mutating func assembleBytes() throws -> Data {
+        try ensureAssembledInSlab()
+        let count = plan?.frameBytes ?? 0
+        return dataSlab.withUnsafeBytes { raw in
+            guard let base = raw.baseAddress, count > 0 else { return Data() }
+            return Data(bytes: base, count: count)
+        }
+    }
+
+    private mutating func storeParityShard(index shardIndex: Int, payload: UnsafeRawBufferPointer) -> Bool {
+        var scan = 0
+        while scan < parityCount {
+            if parityKeys[scan] == shardIndex {
+                return false
+            }
+            scan += 1
+        }
+        let count = payload.count
+        let offset = parityBytesUsed
+        let requiredBytes = offset + count
+        if paritySlab.count < requiredBytes {
+            let nextSize = max(requiredBytes, paritySlab.count * 2)
+            var grown = [UInt8](repeating: 0, count: nextSize)
+            if parityBytesUsed > 0 {
+                paritySlab.withUnsafeBytes { src in
+                    grown.withUnsafeMutableBytes { dst in
+                        if let srcBase = src.baseAddress, let dstBase = dst.baseAddress {
+                            dstBase.copyMemory(from: srcBase, byteCount: parityBytesUsed)
+                        }
+                    }
+                }
+            }
+            paritySlab = grown
+        }
+        if parityCount >= parityKeys.count {
+            let nextSlots = max(parityCount + 1, parityKeys.count * 2)
+            parityKeys.append(contentsOf: repeatElement(0, count: nextSlots - parityKeys.count))
+            parityOffsets.append(contentsOf: repeatElement(0, count: nextSlots - parityOffsets.count))
+            parityLengths.append(contentsOf: repeatElement(0, count: nextSlots - parityLengths.count))
+        }
+        if let src = payload.baseAddress, count > 0 {
+            paritySlab.withUnsafeMutableBytes { dst in
+                guard let dstBase = dst.baseAddress else { return }
+                dstBase.advanced(by: offset).copyMemory(from: src, byteCount: count)
             }
         }
-        return try assembleWithRecovery(plan: plan)
+        parityKeys[parityCount] = shardIndex
+        parityOffsets[parityCount] = offset
+        parityLengths[parityCount] = count
+        parityCount += 1
+        parityBytesUsed = requiredBytes
+        return true
     }
 
     private func hasDataShard(_ index: Int) -> Bool {
         (dataPresentBits[index >> 6] & (UInt64(1) << (index & 63))) != 0
     }
 
-    private func assembleWithRecovery(plan: ShardPlan) throws -> Data {
-        var rebuiltShards = [[UInt8]](repeating: [], count: plan.dataShards)
+    private mutating func recoverIntoDataSlab(plan: ShardPlan) throws {
         var parityByBlock = [[Int: [UInt8]]](repeating: [:], count: plan.blocks)
-        for (shardIndex, shard) in parityShards {
+        var pIdx = 0
+        while pIdx < parityCount {
+            let shardIndex = parityKeys[pIdx]
+            let start = parityOffsets[pIdx]
+            let length = parityLengths[pIdx]
             let loc = plan.parityLocation(for: shardIndex)
-            parityByBlock[loc.block][loc.row] = shard
+            parityByBlock[loc.block][loc.row] = Array(paritySlab[start ..< (start + length)])
+            pIdx += 1
         }
         for blockIndex in 0 ..< plan.blocks {
             let blockSize = plan.blockDataCount(for: blockIndex)
@@ -196,16 +286,19 @@ struct FrameSlab: Sendable {
             )
             for (position, shard) in recovered.enumerated() {
                 let globalIndex = plan.dataShardIndex(block: blockIndex, position: position)
-                rebuiltShards[globalIndex] = shard
+                guard let expectedLen = plan.expectedShardLength(for: globalIndex) else { continue }
+                let dstOffset = globalIndex * plan.shardSize
+                let copyCount = min(expectedLen, shard.count)
+                if copyCount > 0 {
+                    shard.withUnsafeBytes { src in
+                        dataSlab.withUnsafeMutableBytes { dst in
+                            if let srcBase = src.baseAddress, let dstBase = dst.baseAddress {
+                                dstBase.advanced(by: dstOffset).copyMemory(from: srcBase, byteCount: copyCount)
+                            }
+                        }
+                    }
+                }
             }
         }
-        var out = Data(capacity: plan.frameBytes)
-        var remaining = plan.frameBytes
-        for shard in rebuiltShards where remaining > 0 {
-            let count = min(remaining, shard.count)
-            out.append(contentsOf: shard.prefix(count))
-            remaining -= count
-        }
-        return out
     }
 }

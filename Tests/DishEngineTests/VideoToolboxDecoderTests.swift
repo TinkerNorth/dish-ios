@@ -169,6 +169,35 @@ final class VideoToolboxDecoderTests: XCTestCase {
         XCTAssertNotNil(mailbox.takeLatest())
     }
 
+    func testVideoDecodeCallbackContextGuardsAll64InFlightSlotsAgainstWrapOverwrite() throws {
+        let context = VideoDecodeCallbackContext(mailbox: PictureFrameMailbox(), onDecoded: { _ in })
+        var refs: [UnsafeMutableRawPointer] = []
+        refs.reserveCapacity(VideoDecodeCallbackContext.slotCount)
+
+        for frame in UInt32(1) ... UInt32(VideoDecodeCallbackContext.slotCount) {
+            let ref = try XCTUnwrap(
+                context.storeMeta(frame: frame, isKeyframe: frame == 1, sendTimeUs: 0, captureAgeUs: 0, arrivalUs: 100, submitUs: 100),
+                "slot \(frame) must be claimable"
+            )
+            refs.append(ref)
+        }
+        XCTAssertEqual(context.inFlightCount, VideoDecodeCallbackContext.slotCount)
+        XCTAssertNil(
+            context.storeMeta(frame: 999, isKeyframe: false, sendTimeUs: 0, captureAgeUs: 0, arrivalUs: 100, submitUs: 100),
+            "65th in-flight submit must fail cleanly rather than overwriting an active MetaSlot"
+        )
+
+        context.releaseMeta(refs[7])
+        XCTAssertEqual(context.inFlightCount, VideoDecodeCallbackContext.slotCount - 1)
+        let reused = try XCTUnwrap(
+            context.storeMeta(frame: 1000, isKeyframe: false, sendTimeUs: 0, captureAgeUs: 0, arrivalUs: 100, submitUs: 100),
+            "releasing an in-flight slot must allow immediate reuse"
+        )
+        XCTAssertEqual(reused, refs[7])
+        context.clearInFlightAfterDrain()
+        XCTAssertEqual(context.inFlightCount, 0)
+    }
+
     // MARK: - H.264 / HEVC Annex B Test Vector Producer
 }
 

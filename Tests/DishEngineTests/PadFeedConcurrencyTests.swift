@@ -24,6 +24,7 @@ final class PadFeedConcurrencyTests: XCTestCase {
         let consistentReads = AtomicCounter()
         spawnInputLane(feed: feed, iterations: 15000, group: group)
         spawnTouchpadLane(feed: feed, iterations: 15000, group: group)
+        spawnLentTouchpadLane(feed: feed, iterations: 15000, group: group)
         spawnRouteSwapLane(feed: feed, sinkA: sinkA, sinkB: sinkB, flags: flags, group: group)
         spawnReaderLane(record: record, consistentReads: consistentReads, tornDetected: tornDetected, group: group)
 
@@ -31,6 +32,7 @@ final class PadFeedConcurrencyTests: XCTestCase {
         XCTAssertFalse(tornDetected.get(), "PadRecord split seqlocks must never yield torn report, motion, or touch snapshots")
         XCTAssertEqual(consistentReads.current(), 10000)
         XCTAssertGreaterThan(sinkA.reports.current() + sinkB.reports.current(), 0)
+        XCTAssertGreaterThanOrEqual(record.touchCount, 30000, "both hardware and lent touchpad writes must be counted without lost updates")
         XCTAssertGreaterThan(sinkA.touches.current() + sinkB.touches.current(), 0)
     }
 
@@ -55,6 +57,18 @@ final class PadFeedConcurrencyTests: XCTestCase {
                 let coord = Int16(truncatingIfNeeded: idx % 1000)
                 let finger = TouchpadFinger(active: true, id: 1, x: coord, y: coord)
                 feed.publishTouchpad(TouchpadSample(finger0: finger, finger1: .none, buttonPressed: (idx & 1) == 0))
+            }
+            group.leave()
+        }.start()
+    }
+
+    private func spawnLentTouchpadLane(feed: PadFeed, iterations: Int, group: DispatchGroup) {
+        group.enter()
+        Thread {
+            for idx in 0 ..< iterations {
+                let coord = Int16(truncatingIfNeeded: -(idx % 1000))
+                let finger = TouchpadFinger(active: true, id: 2, x: coord, y: coord)
+                feed.publishLentTouchpad(TouchpadSample(finger0: finger, finger1: .none, buttonPressed: (idx & 1) != 0))
             }
             group.leave()
         }.start()

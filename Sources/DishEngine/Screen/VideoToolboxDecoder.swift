@@ -4,168 +4,7 @@
 import CoreMedia
 import CoreVideo
 import Foundation
-import Synchronization
 import VideoToolbox
-
-/// Completion reported asynchronously by `VideoToolboxDecoder` when a submitted
-/// access unit finishes decoding (or fails).
-package struct DecodedVideoEvent: Sendable {
-    package let frame: UInt32
-    package let isKeyframe: Bool
-    package let sendTimeUs: UInt32
-    package let captureAgeUs: UInt32
-    package let arrivalUs: UInt64
-    package let decodeUs: UInt64
-    package let width: Int
-    package let height: Int
-    package let failed: Bool
-
-    package init(
-        frame: UInt32,
-        isKeyframe: Bool,
-        sendTimeUs: UInt32 = 0,
-        captureAgeUs: UInt32 = 0,
-        arrivalUs: UInt64,
-        decodeUs: UInt64,
-        width: Int,
-        height: Int,
-        failed: Bool
-    ) {
-        self.frame = frame
-        self.isKeyframe = isKeyframe
-        self.sendTimeUs = sendTimeUs
-        self.captureAgeUs = captureAgeUs
-        self.arrivalUs = arrivalUs
-        self.decodeUs = decodeUs
-        self.width = width
-        self.height = height
-        self.failed = failed
-    }
-}
-
-/// Fixed-capacity per-frame metadata ring shared lock-free between the single
-/// submit thread (`ThreadRole.mediaReceive`) and VideoToolbox's static C output
-/// callback (`ThreadRole.videoDecode`). Eliminates per-frame ObjC block /
-/// Swift closure heap allocations in `VTDecompressionSessionDecodeFrame`.
-private final class VideoDecodeCallbackContext: Sendable {
-    private static let slotCount = 64
-    private static let slotMask = slotCount - 1
-
-    struct MetaSlot {
-        var expectedGeneration: UInt64 = 0
-        var frame: UInt32 = 0
-        var isKeyframe = false
-        var sendTimeUs: UInt32 = 0
-        var captureAgeUs: UInt32 = 0
-        var arrivalUs: UInt64 = 0
-        var submitUs: UInt64 = 0
-    }
-
-    let mailbox: PictureFrameMailbox
-    let onDecoded: @Sendable (DecodedVideoEvent) -> Void
-    private let generation = Atomic<UInt64>(0)
-    private let nextSlot = Atomic<Int>(0)
-    private let slotsAddress: Int
-
-    init(mailbox: PictureFrameMailbox, onDecoded: @escaping @Sendable (DecodedVideoEvent) -> Void) {
-        self.mailbox = mailbox
-        self.onDecoded = onDecoded
-        let ptr = UnsafeMutablePointer<MetaSlot>.allocate(capacity: Self.slotCount)
-        ptr.initialize(repeating: MetaSlot(), count: Self.slotCount)
-        slotsAddress = Int(bitPattern: ptr)
-    }
-
-    deinit {
-        if let ptr = UnsafeMutablePointer<MetaSlot>(bitPattern: slotsAddress) {
-            ptr.deinitialize(count: Self.slotCount)
-            ptr.deallocate()
-        }
-    }
-
-    func advanceGeneration() {
-        generation.wrappingAdd(1, ordering: .acquiringAndReleasing)
-    }
-
-    func storeMeta(
-        frame: UInt32,
-        isKeyframe: Bool,
-        sendTimeUs: UInt32,
-        captureAgeUs: UInt32,
-        arrivalUs: UInt64,
-        submitUs: UInt64
-    ) -> UnsafeMutableRawPointer? {
-        guard let base = UnsafeMutablePointer<MetaSlot>(bitPattern: slotsAddress) else { return nil }
-        let idx = nextSlot.wrappingAdd(1, ordering: .relaxed).oldValue & Self.slotMask
-        let gen = generation.load(ordering: .acquiring)
-        base[idx] = MetaSlot(
-            expectedGeneration: gen,
-            frame: frame,
-            isKeyframe: isKeyframe,
-            sendTimeUs: sendTimeUs,
-            captureAgeUs: captureAgeUs,
-            arrivalUs: arrivalUs,
-            submitUs: submitUs
-        )
-        return UnsafeMutableRawPointer(bitPattern: idx + 1)
-    }
-
-    func handleOutput(
-        sourceFrameRefCon: UnsafeMutableRawPointer?,
-        status: OSStatus,
-        imageBuffer: CVImageBuffer?
-    ) {
-        #if LOCK_STATS
-        ThreadRole.videoDecode.enterThread()
-        #endif
-        guard let sourceFrameRefCon,
-              let base = UnsafeMutablePointer<MetaSlot>(bitPattern: slotsAddress) else { return }
-        let encoded = Int(bitPattern: sourceFrameRefCon)
-        guard encoded >= 1, encoded <= Self.slotCount else { return }
-        let meta = base[encoded - 1]
-        guard generation.load(ordering: .acquiring) == meta.expectedGeneration else { return }
-
-        let doneUs = monotonicMicrosNow()
-        let decodeUs = doneUs > meta.submitUs ? (doneUs - meta.submitUs) : 0
-        guard status == noErr, let pixelBuffer = imageBuffer else {
-            onDecoded(DecodedVideoEvent(
-                frame: meta.frame,
-                isKeyframe: meta.isKeyframe,
-                sendTimeUs: meta.sendTimeUs,
-                captureAgeUs: meta.captureAgeUs,
-                arrivalUs: meta.arrivalUs,
-                decodeUs: decodeUs,
-                width: 0,
-                height: 0,
-                failed: true
-            ))
-            return
-        }
-        let width = CVPixelBufferGetWidth(pixelBuffer)
-        let height = CVPixelBufferGetHeight(pixelBuffer)
-        mailbox.post(pixelBuffer)
-        onDecoded(DecodedVideoEvent(
-            frame: meta.frame,
-            isKeyframe: meta.isKeyframe,
-            sendTimeUs: meta.sendTimeUs,
-            captureAgeUs: meta.captureAgeUs,
-            arrivalUs: meta.arrivalUs,
-            decodeUs: decodeUs,
-            width: width,
-            height: height,
-            failed: false
-        ))
-    }
-}
-
-/// Static C-convention VideoToolbox output callback invoked on VT's decode
-/// thread with zero per-frame closure/block allocations.
-private let videoToolboxStaticOutputCallback: VTDecompressionOutputCallback = { refCon, sourceRefCon, status, _, imageBuffer, _, _ in
-    guard let refCon else { return }
-    let ctx = Unmanaged<VideoDecodeCallbackContext>.fromOpaque(refCon).takeUnretainedValue()
-    autoreleasepool {
-        ctx.handleOutput(sourceFrameRefCon: sourceRefCon, status: status, imageBuffer: imageBuffer)
-    }
-}
 
 /// Hardware-accelerated (with automatic software fallback on Simulator)
 /// VideoToolbox H.264 / HEVC decoder producing zero-copy Metal-compatible NV12
@@ -185,6 +24,7 @@ package final class VideoToolboxDecoder {
     private var lastVPS: [Data] = []
     private var lastSPS: [Data] = []
     private var lastPPS: [Data] = []
+    private var scannedScratch = ScannedAnnexBFrame()
     private var awaitingKeyframe = true
     private var fatalNotified = false
 
@@ -197,6 +37,7 @@ package final class VideoToolboxDecoder {
         self.codec = codec
         callbackContext = VideoDecodeCallbackContext(mailbox: mailbox, onDecoded: onDecoded)
         self.onFatalError = onFatalError
+        scannedScratch.sliceRanges.reserveCapacity(16)
     }
 
     deinit {
@@ -220,7 +61,7 @@ package final class VideoToolboxDecoder {
         formatDescription = nil
     }
 
-    /// Submits one complete Annex B frame for asynchronous decode.
+    /// Submits one complete Annex B frame from a `Data` buffer for async decode.
     @discardableResult
     package func submit(
         frame: UInt32,
@@ -231,12 +72,38 @@ package final class VideoToolboxDecoder {
         arrivalUs: UInt64,
         submitUs: UInt64
     ) -> Bool {
-        let scanned = AnnexBParser.inspect(annexB, codec: codec)
-        let keyframe = isKeyframe || scanned.isKeyframe
-        if !updateFormatIfNeeded(scanned: scanned) {
+        annexB.withUnsafeBytes { raw in
+            submit(
+                frame: frame,
+                annexB: raw,
+                isKeyframe: isKeyframe,
+                sendTimeUs: sendTimeUs,
+                captureAgeUs: captureAgeUs,
+                arrivalUs: arrivalUs,
+                submitUs: submitUs
+            )
+        }
+    }
+
+    /// Zero-copy submit directly from a `FrameSlab` byte view, reusing
+    /// `scannedScratch` so steady-state P-frames incur zero intermediate `Data`
+    /// copies and zero `sliceRanges` heap allocations.
+    @discardableResult
+    package func submit(
+        frame: UInt32,
+        annexB: UnsafeRawBufferPointer,
+        isKeyframe: Bool,
+        sendTimeUs: UInt32 = 0,
+        captureAgeUs: UInt32 = 0,
+        arrivalUs: UInt64,
+        submitUs: UInt64
+    ) -> Bool {
+        AnnexBParser.inspect(annexB, codec: codec, into: &scannedScratch)
+        let keyframe = isKeyframe || scannedScratch.isKeyframe
+        if !updateFormatIfNeeded(scanned: scannedScratch) {
             return false
         }
-        guard scanned.sampleByteCount > 0, let formatDescription else { return false }
+        guard scannedScratch.sampleByteCount > 0, let formatDescription else { return false }
         if awaitingKeyframe, !keyframe {
             return false
         }
@@ -245,7 +112,7 @@ package final class VideoToolboxDecoder {
             return false
         }
         guard let session,
-              let sampleBuffer = makeSampleBuffer(from: annexB, scanned: scanned, format: formatDescription, frame: frame),
+              let sampleBuffer = makeSampleBuffer(from: annexB, scanned: scannedScratch, format: formatDescription, frame: frame),
               let frameRef = callbackContext.storeMeta(
                   frame: frame,
                   isKeyframe: keyframe,
@@ -265,6 +132,9 @@ package final class VideoToolboxDecoder {
             frameRefcon: frameRef,
             infoFlagsOut: &infoFlags
         )
+        if status != noErr {
+            callbackContext.releaseMeta(frameRef)
+        }
         if status == kVTInvalidSessionErr {
             reset()
         }
@@ -279,10 +149,12 @@ package final class VideoToolboxDecoder {
 
     private func teardownSession() {
         callbackContext.advanceGeneration()
-        guard let existing = session else { return }
-        session = nil
-        VTDecompressionSessionWaitForAsynchronousFrames(existing)
-        VTDecompressionSessionInvalidate(existing)
+        if let existing = session {
+            session = nil
+            VTDecompressionSessionWaitForAsynchronousFrames(existing)
+            VTDecompressionSessionInvalidate(existing)
+        }
+        callbackContext.clearInFlightAfterDrain()
     }
 
     private func updateFormatIfNeeded(scanned: ScannedAnnexBFrame) -> Bool {
@@ -366,7 +238,7 @@ package final class VideoToolboxDecoder {
     }
 
     private func makeSampleBuffer(
-        from annexB: Data,
+        from annexB: UnsafeRawBufferPointer,
         scanned: ScannedAnnexBFrame,
         format: CMVideoFormatDescription,
         frame: UInt32
@@ -393,7 +265,7 @@ package final class VideoToolboxDecoder {
         return status == noErr ? sampleBuffer : nil
     }
 
-    private func makeBlockBuffer(from annexB: Data, scanned: ScannedAnnexBFrame) -> CMBlockBuffer? {
+    private func makeBlockBuffer(from annexB: UnsafeRawBufferPointer, scanned: ScannedAnnexBFrame) -> CMBlockBuffer? {
         var blockBuffer: CMBlockBuffer?
         let length = scanned.sampleByteCount
         var status = CMBlockBufferCreateWithMemoryBlock(

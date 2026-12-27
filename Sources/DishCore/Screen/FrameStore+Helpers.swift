@@ -179,7 +179,7 @@ extension FrameStore {
         }
     }
 
-    mutating func drainDecodable(onReady: (AssembledFrame) -> Void) {
+    mutating func drainDecodableBytes(onReadyBytes: (AssembledFrameHeader, UnsafeRawBufferPointer) -> Void) {
         orderScratch.removeAll(keepingCapacity: true)
         var scanIdx = 0
         while scanIdx < slots.count {
@@ -194,32 +194,45 @@ extension FrameStore {
         while orderPos < orderScratch.count {
             let idx = orderScratch[orderPos]
             orderPos += 1
-            guard slots[idx].active, slots[idx].complete else { continue }
-            let frameNum = slots[idx].frame
-            let refNum = slots[idx].refFrame
-            let isKf = slots[idx].isKeyframe
-            guard isKf || (refNum != 0 && isSubmitted(refNum)) else { continue }
-            let sendUs = slots[idx].sendTimeUs
-            let capAgeUs = slots[idx].captureAgeUs
-            let compUs = slots[idx].completedAtUs
-            let assembledBytes = try? slots[idx].assembleBytes()
-            dropOlderThan(frameNum)
-            bufferedBytes = max(0, bufferedBytes - slots[idx].storedBytes)
-            slots[idx].deactivate()
-            activeSlotCount = max(0, activeSlotCount - 1)
-            if let bytes = assembledBytes {
-                recordSubmitted(frameNum)
-                onReady(AssembledFrame(
-                    frame: frameNum,
-                    refFrame: refNum,
-                    isKeyframe: isKf,
-                    sendTimeUs: sendUs,
-                    captureAgeUs: capAgeUs,
-                    completedAtUs: compUs,
-                    bytes: bytes
-                ))
+            emitCompletedSlotIfDecodable(at: idx, onReadyBytes: onReadyBytes)
+        }
+    }
+
+    private mutating func emitCompletedSlotIfDecodable(
+        at idx: Int,
+        onReadyBytes: (AssembledFrameHeader, UnsafeRawBufferPointer) -> Void
+    ) {
+        guard slots[idx].active, slots[idx].complete else { return }
+        let frameNum = slots[idx].frame
+        let refNum = slots[idx].refFrame
+        let isKf = slots[idx].isKeyframe
+        guard isKf || (refNum != 0 && isSubmitted(refNum)) else { return }
+        let header = AssembledFrameHeader(
+            frame: frameNum,
+            refFrame: refNum,
+            isKeyframe: isKf,
+            sendTimeUs: slots[idx].sendTimeUs,
+            captureAgeUs: slots[idx].captureAgeUs,
+            completedAtUs: slots[idx].completedAtUs
+        )
+        let assembledOk: Bool
+        do {
+            try slots[idx].ensureAssembledInSlab()
+            assembledOk = true
+        } catch {
+            assembledOk = false
+        }
+        dropOlderThan(frameNum)
+        if assembledOk {
+            recordSubmitted(frameNum)
+            let frameBytes = slots[idx].plan?.frameBytes ?? 0
+            slots[idx].dataSlab.withUnsafeBytes { raw in
+                onReadyBytes(header, UnsafeRawBufferPointer(start: raw.baseAddress, count: frameBytes))
             }
         }
+        bufferedBytes = max(0, bufferedBytes - slots[idx].storedBytes)
+        slots[idx].deactivate()
+        activeSlotCount = max(0, activeSlotCount - 1)
     }
 
     mutating func sortOrderScratch() {
@@ -301,10 +314,15 @@ extension FrameStore {
             spanUs: saturateU16(span),
             packets: saturateU16(slab.packetsReceived)
         )
-        recentTimings.insert(timing, at: 0)
-        if recentTimings.count > MediaFlags.maxReportTimings {
-            recentTimings.removeLast()
+        if recentTimings.count < MediaFlags.maxReportTimings {
+            recentTimings.append(timing)
         }
+        var shift = recentTimings.count - 1
+        while shift > 0 {
+            recentTimings[shift] = recentTimings[shift - 1]
+            shift -= 1
+        }
+        recentTimings[0] = timing
     }
 
     mutating func appendLossSample(_ sample: LossSample) {

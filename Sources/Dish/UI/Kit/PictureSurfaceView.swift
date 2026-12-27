@@ -185,12 +185,18 @@ final class PictureMetalUIView: UIView {
 /// using ITU-R BT.709 limited-range conversion and aspect-fit framing on `#000000`.
 private final class NV12MetalRenderer {
     private static let cacheFlushStride = 30
+    /// 4-slot retention ring exceeds `CAMetalLayer`'s 3 in-flight drawables so
+    /// each `CVMetalTexture` pair outlives GPU sampling without allocating a
+    /// per-frame `addCompletedHandler` closure/ObjC block at 60–120 Hz.
+    private static let textureRingCapacity = 4
 
     let device: MTLDevice
     private let commandQueue: MTLCommandQueue
     private let pipelineState: MTLRenderPipelineState
     private let textureCache: CVMetalTextureCache
     private let renderPassDescriptor: MTLRenderPassDescriptor
+    private var retainedTextures: [(CVMetalTexture, CVMetalTexture)?] = Array(repeating: nil, count: textureRingCapacity)
+    private var textureRingIndex = 0
     private var framesRendered = 0
 
     init?() {
@@ -216,6 +222,12 @@ private final class NV12MetalRenderer {
     }
 
     func flushCache() {
+        var idx = 0
+        while idx < retainedTextures.count {
+            retainedTextures[idx] = nil
+            idx += 1
+        }
+        textureRingIndex = 0
         CVMetalTextureCacheFlush(textureCache, 0)
     }
 
@@ -248,16 +260,8 @@ private final class NV12MetalRenderer {
             encoder.endEncoding()
             renderPassDescriptor.colorAttachments[0].texture = nil
 
-            let yBits = Int(bitPattern: Unmanaged.passRetained(yTex).toOpaque())
-            let uvBits = Int(bitPattern: Unmanaged.passRetained(uvTex).toOpaque())
-            cmdBuffer.addCompletedHandler { _ in
-                if let ptr = UnsafeRawPointer(bitPattern: yBits) {
-                    Unmanaged<CVMetalTexture>.fromOpaque(ptr).release()
-                }
-                if let ptr = UnsafeRawPointer(bitPattern: uvBits) {
-                    Unmanaged<CVMetalTexture>.fromOpaque(ptr).release()
-                }
-            }
+            retainedTextures[textureRingIndex] = (yTex, uvTex)
+            textureRingIndex = (textureRingIndex + 1) & (Self.textureRingCapacity - 1)
             cmdBuffer.present(drawable)
             cmdBuffer.commit()
             framesRendered += 1

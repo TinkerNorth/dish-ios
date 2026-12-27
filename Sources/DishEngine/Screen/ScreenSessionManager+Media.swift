@@ -199,7 +199,7 @@ package extension ScreenSessionManager {
         }
 
         if activeStreamIds[pcId] == stream.id, let client = mediaClients[pcId] {
-            if !client.updateMedia(
+            if !client.updateMediaAsync(
                 stream: stream,
                 videoEnabled: videoHere,
                 audioEnabled: audioHere,
@@ -217,7 +217,7 @@ package extension ScreenSessionManager {
         let client = mediaClients[pcId] ?? prepareMediaClient(for: pcId)
         guard let client else { return }
         mediaClients[pcId] = client
-        let opened = client.openStream(
+        let opened = client.openStreamAsync(
             hostIP: hostIP,
             stream: stream,
             videoEnabled: videoHere,

@@ -135,4 +135,23 @@ final class FingersTests: XCTestCase {
     func testEveryFingerLiftingFreesEverySlot() {
         XCTAssertEqual(slotFingers(bothHeld, over: [], slots: 2), SlotStep(slotted: [], freed: [0, 1], moved: []))
     }
+
+    @MainActor
+    func testTouchSlotBufferReusesScratchAcrossContinuousMoves() {
+        let buffer = TouchSlotBuffer(capacity: 2)
+        buffer.step(over: [finger(0, at: here)], slots: 2)
+        XCTAssertEqual(buffer.slotted, [SlotFinger(id: 0, slot: 0, location: here)])
+        XCTAssertEqual(buffer.moved, [SlotFinger(id: 0, slot: 0, location: here)])
+        XCTAssertEqual(buffer.freed, [])
+
+        buffer.step(over: [finger(0, at: there), finger(1, at: origin)], slots: 2)
+        XCTAssertEqual(buffer.slotted, [SlotFinger(id: 0, slot: 0, location: there), SlotFinger(id: 1, slot: 1, location: origin)])
+        XCTAssertEqual(buffer.moved, [SlotFinger(id: 0, slot: 0, location: there), SlotFinger(id: 1, slot: 1, location: origin)])
+        XCTAssertEqual(buffer.freed, [])
+
+        buffer.step(over: [finger(1, at: origin)], slots: 2)
+        XCTAssertEqual(buffer.freed, [0])
+        XCTAssertEqual(buffer.moved, [])
+        XCTAssertEqual(buffer.slotted, [SlotFinger(id: 1, slot: 1, location: origin)])
+    }
 }

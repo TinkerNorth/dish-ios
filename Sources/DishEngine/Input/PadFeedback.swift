@@ -149,10 +149,16 @@ package final class FeedbackPad: Sendable {
         queue.async { self.drainPlayer() }
     }
 
-    /// One 11-byte DualSense block per trigger, as the game wrote it.
-    package func post(triggerEffectsLeft left: [UInt8], right: [UInt8]) {
+    /// One inline 11-byte DualSense block per trigger, zero `[UInt8]` array
+    /// allocations on `ThreadRole.receive`.
+    package func post(triggerEffectsLeft left: TriggerEffectBlock, right: TriggerEffectBlock) {
         guard triggerMail.post(TriggerEffectsBox(left: left, right: right)) else { return }
         queue.async { self.drainTriggerEffects() }
+    }
+
+    /// Convenience `[UInt8]` overload for cold callers and tests.
+    package func post(triggerEffectsLeft left: [UInt8], right: [UInt8]) {
+        post(triggerEffectsLeft: TriggerEffectBlock(left), right: TriggerEffectBlock(right))
     }
 
     /// The lanes' accounts, read by the main actor for the support file.
@@ -195,7 +201,7 @@ package final class FeedbackPad: Sendable {
         triggerTally.note(0)
         gameTriggers.replace(with: box)
         guard !benchHolds(held.loadRelaxed(), .triggerEffects) else { return }
-        actuators.triggerEffects(slotId, left: box.left, right: box.right)
+        actuators.triggerEffects(slotId, left: box.left.bytes, right: box.right.bytes)
     }
 
     private func paint(_ colour: BenchColour) {
@@ -284,8 +290,8 @@ package final class FeedbackPad: Sendable {
         let released = FeedbackBench.releasedTriggerBlock
         actuators.triggerEffects(
             slotId,
-            left: benchRestore(gameLast: game?.left, idle: released),
-            right: benchRestore(gameLast: game?.right, idle: released)
+            left: benchRestore(gameLast: game?.left.bytes, idle: released),
+            right: benchRestore(gameLast: game?.right.bytes, idle: released)
         )
     }
 }
@@ -318,14 +324,19 @@ private func packedPlayer(_ word: Int64) -> Int {
     Int(Int32(truncatingIfNeeded: word))
 }
 
-/// One trigger-effects command as the mailbox carries it.
+/// One trigger-effects command as the mailbox carries it (inline 11-byte blocks).
 package final class TriggerEffectsBox: Sendable {
-    package let left: [UInt8]
-    package let right: [UInt8]
+    package let left: TriggerEffectBlock
+    package let right: TriggerEffectBlock
 
-    package init(left: [UInt8], right: [UInt8]) {
+    package init(left: TriggerEffectBlock, right: TriggerEffectBlock) {
         self.left = left
         self.right = right
+    }
+
+    package init(left: [UInt8], right: [UInt8]) {
+        self.left = TriggerEffectBlock(left)
+        self.right = TriggerEffectBlock(right)
     }
 }
 

@@ -161,6 +161,7 @@ final class HotPathAllocationTests: XCTestCase {
         feed.publishIfChanged(reportA)
         feed.publishMotion(motion)
         feed.publishTouchpad(touch)
+        feed.publishLentTouchpad(touch)
         _ = feed.record.read()
 
         let allocs = try measureThreadAllocations {
@@ -169,64 +170,167 @@ final class HotPathAllocationTests: XCTestCase {
                 feed.publishIfChanged((idx & 1) == 0 ? reportA : reportB)
                 feed.publishMotion(motion)
                 feed.publishTouchpad(touch)
+                feed.publishLentTouchpad(touch)
                 _ = feed.record.read()
                 idx += 1
             }
         }
-        XCTAssertEqual(allocs, 0, "PadFeed hot publish + PadRecord.read must perform 0 heap allocations")
+        XCTAssertEqual(allocs, 0, "PadFeed hot publish (including lent touchpad) + PadRecord.read must perform 0 heap allocations")
     }
 
-    func testPlayerLedsParsePerformsZeroHeapAllocations() throws {
+    func testPlayerLedsAndTriggerEffectsParsePerformZeroHeapAllocations() throws {
         let ledData = Data([0, 0b00101])
+        let triggerData = Data([0, 0x21, 0xFF, 0x03, 0x12, 0x34, 0x56, 0x78, 0, 0, 0, 0, 0x25, 0x01, 0x02, 0x07, 0, 0, 0, 0, 0, 0, 0])
         _ = PlayerLedsCommand.parse(ledData)
+        _ = TriggerEffectsCommand.parse(triggerData)
 
         let allocs = try measureThreadAllocations {
             var idx = 0
             while idx < 1000 {
                 let leds = PlayerLedsCommand.parse(ledData)
-                precondition(leds != nil)
+                let triggers = TriggerEffectsCommand.parse(triggerData)
+                precondition(leds != nil && triggers != nil)
                 idx += 1
             }
         }
-        XCTAssertEqual(allocs, 0, "PlayerLedsCommand.parse must perform 0 heap allocations")
+        XCTAssertEqual(allocs, 0, "PlayerLedsCommand.parse & TriggerEffectsCommand.parse must perform 0 heap allocations")
     }
 
-    func testFrameStoreSteadyStateShardIngestPerformsZeroHeapAllocations() throws {
+    func testAnnexBParserSteadyStateInspectAndWritePerformZeroHeapAllocations() throws {
+        // Two steady-state non-IDR H.264 slices (no VPS/SPS/PPS reallocs).
+        let annexB = Data([0, 0, 0, 1, 0x41, 0x9A, 0x22, 0x33, 0x44, 0, 0, 1, 0x41, 0x9B, 0x55, 0x66])
+        var scanned = ScannedAnnexBFrame()
+        scanned.sliceRanges.reserveCapacity(16)
+        var outBuf = [UInt8](repeating: 0, count: 64)
+
+        annexB.withUnsafeBytes { raw in
+            AnnexBParser.inspect(raw, codec: .h264, into: &scanned)
+            outBuf.withUnsafeMutableBytes { dst in
+                if let base = dst.baseAddress {
+                    AnnexBParser.writeLengthPrefixedSlices(from: raw, ranges: scanned.sliceRanges, into: base)
+                }
+            }
+        }
+
+        var writtenBytes = 0
+        let allocs = try measureThreadAllocations {
+            annexB.withUnsafeBytes { raw in
+                outBuf.withUnsafeMutableBytes { dst in
+                    guard let dstBase = dst.baseAddress else { return }
+                    var idx = 0
+                    while idx < 1000 {
+                        AnnexBParser.inspect(raw, codec: .h264, into: &scanned)
+                        AnnexBParser.writeLengthPrefixedSlices(from: raw, ranges: scanned.sliceRanges, into: dstBase)
+                        writtenBytes = scanned.sampleByteCount
+                        idx += 1
+                    }
+                }
+            }
+        }
+        XCTAssertEqual(writtenBytes, 17)
+        XCTAssertEqual(allocs, 0, "steady-state AnnexBParser.inspect + writeLengthPrefixedSlices must perform 0 heap allocations")
+    }
+
+    func testFrameStoreFullCompletionParityAndLateGapPerformZeroHeapAllocations() throws {
         var store = FrameStore(maxFrameBytes: 65536)
         let frameSize = 4000
         let plan = try XCTUnwrap(ShardPlan(frameBytes: frameSize, dataShards: 4))
         let shardPayload = [UInt8](repeating: 0x5A, count: plan.shardSize)
+        var gapScratch: [UInt8] = []
+        gapScratch.reserveCapacity(ShardPlan.maxBlocks)
+        Self.warmUpFrameStore(&store, payload: shardPayload, frameSize: frameSize, gapScratch: &gapScratch)
 
-        shardPayload.withUnsafeBytes { raw in
+        var completedFrames = 0
+        var totalCompletedBytes = 0
+        let completeAllocs = try measureThreadAllocations {
+            shardPayload.withUnsafeBytes { raw in
+                Self.runCompleteFramesWorkload(
+                    store: &store,
+                    payload: raw,
+                    frameSize: frameSize,
+                    gapScratch: &gapScratch,
+                    completedFrames: &completedFrames,
+                    totalBytes: &totalCompletedBytes
+                )
+            }
+        }
+        let parityAllocs = try measureThreadAllocations {
+            shardPayload.withUnsafeBytes { raw in
+                Self.runParityAndGapSetup(store: &store, payload: raw, frameSize: frameSize)
+            }
+        }
+        var observedGapFrame: UInt32?
+        var observedGapNeededCount = 0
+        let gapAllocs = try measureThreadAllocations {
+            observedGapFrame = store.writeLateGap(nowUs: 205_000, neededBuffer: &gapScratch)
+            observedGapNeededCount = gapScratch.count
+        }
+        XCTAssertEqual(completedFrames, 10, "all 10 frames must complete through drainDecodableBytes zero-copy")
+        XCTAssertEqual(totalCompletedBytes, 10 * frameSize)
+        XCTAssertEqual(observedGapFrame, 11, "lateGap must report the real incomplete frame 11")
+        XCTAssertGreaterThan(observedGapNeededCount, 0, "lateGap must populate needed-per-block counts")
+        XCTAssertEqual(completeAllocs, 0, "FrameStore full 4/4 completion through drainDecodableBytes must perform 0 heap allocations")
+        XCTAssertEqual(parityAllocs, 0, "FrameStore parity shard ingest must perform 0 heap allocations")
+        XCTAssertEqual(gapAllocs, 0, "FrameStore writeLateGap with an actual gap must perform 0 heap allocations")
+    }
+}
+
+private extension HotPathAllocationTests {
+    static func warmUpFrameStore(_ store: inout FrameStore, payload: [UInt8], frameSize: Int, gapScratch: inout [UInt8]) {
+        payload.withUnsafeBytes { raw in
             var frame: UInt32 = 1
-            while frame <= 10 {
-                let header = Self.makeVideoHeader(frame: frame, shard: 0, frameSize: frameSize)
-                store.ingestVideo(header, payload: raw, arrivalUs: UInt64(frame) * 16000) { _ in }
+            while frame <= 4 {
+                var shard: UInt16 = 0
+                while shard < 4 {
+                    let header = makeVideoHeader(frame: frame, shard: shard, frameSize: frameSize)
+                    store.ingestVideo(header, payload: raw, arrivalUs: UInt64(frame) * 16000) { _, _ in }
+                    shard += 1
+                }
+                _ = store.writeLateGap(nowUs: UInt64(frame) * 16000 + 500, neededBuffer: &gapScratch)
                 frame += 1
             }
+            store.ingestVideo(makeVideoHeader(frame: 5, shard: 0, frameSize: frameSize), payload: raw, arrivalUs: 100_000) { _, _ in }
+            store.ingestVideo(makeVideoHeader(frame: 6, shard: 0, frameSize: frameSize), payload: raw, arrivalUs: 100_100) { _, _ in }
+            _ = store.writeLateGap(nowUs: 105_000, neededBuffer: &gapScratch)
+            gapScratch.removeAll(keepingCapacity: true)
         }
         store.resetVideoState(maxFrameBytes: 65536)
-
-        let allocs = try measureThreadAllocations {
-            shardPayload.withUnsafeBytes { raw in
-                var frame: UInt32 = 1
-                while frame <= 10 {
-                    var shard: UInt16 = 0
-                    while shard < 3 {
-                        let header = Self.makeVideoHeader(frame: frame, shard: shard, frameSize: frameSize)
-                        store.ingestVideo(header, payload: raw, arrivalUs: 1000) { _ in }
-                        shard += 1
-                    }
-                    // On the steady-state no-late-gap path, lateGap returns nil with 0 allocations.
-                    _ = store.lateGap(nowUs: 1500)
-                    frame += 1
-                }
-            }
-        }
-        XCTAssertEqual(allocs, 0, "steady-state FrameStore shard ingest & lateGap must perform 0 heap allocations")
     }
 
-    private static func makeVideoHeader(frame: UInt32, shard: UInt16, frameSize: Int) -> ScreenWire.VideoHeader {
+    static func runCompleteFramesWorkload(
+        store: inout FrameStore,
+        payload raw: UnsafeRawBufferPointer,
+        frameSize: Int,
+        gapScratch: inout [UInt8],
+        completedFrames: inout Int,
+        totalBytes: inout Int
+    ) {
+        var frame: UInt32 = 1
+        while frame <= 10 {
+            var shard: UInt16 = 0
+            while shard < 4 {
+                let header = makeVideoHeader(frame: frame, shard: shard, frameSize: frameSize)
+                store.ingestVideo(header, payload: raw, arrivalUs: UInt64(frame) * 16000) { _, bytes in
+                    completedFrames += 1
+                    totalBytes += bytes.count
+                }
+                shard += 1
+            }
+            _ = store.writeLateGap(nowUs: UInt64(frame) * 16000 + 500, neededBuffer: &gapScratch)
+            frame += 1
+        }
+    }
+
+    static func runParityAndGapSetup(store: inout FrameStore, payload raw: UnsafeRawBufferPointer, frameSize: Int) {
+        let first = makeVideoHeader(frame: 11, shard: 0, frameSize: frameSize)
+        store.ingestVideo(first, payload: raw, arrivalUs: 200_000) { _, _ in }
+        let parity = makeVideoHeader(frame: 11, shard: 4, frameSize: frameSize)
+        store.ingestVideo(parity, payload: raw, arrivalUs: 200_100) { _, _ in }
+        let next = makeVideoHeader(frame: 12, shard: 0, frameSize: frameSize)
+        store.ingestVideo(next, payload: raw, arrivalUs: 200_200) { _, _ in }
+    }
+
+    static func makeVideoHeader(frame: UInt32, shard: UInt16, frameSize: Int) -> ScreenWire.VideoHeader {
         ScreenWire.VideoHeader(
             flags: MediaFlags.videoKeyframe,
             frame: frame,

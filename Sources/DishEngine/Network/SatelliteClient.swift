@@ -33,20 +33,22 @@ package final class SatelliteClient: Sendable {
     // MARK: - Lock-free outbound TX ring & dedicated sender thread
 
     struct LifecycleState: Sendable {
-        var senderStarted = false
+        var permanentlyClosed = false
         var materialGeneration: SessionGeneration?
         var materialCounter: UInt64 = 0
     }
 
     let txRing = OutboundTxRing()
-    let sendControlMail = Mailbox<SendSessionUpdate>()
-    let flushMail = Mailbox<FlushBarrier>()
+    let sendControlRing = LockFreeObjectRing<SendControlEvent>()
     let sendRunning = AtomicBool(false)
-    let senderSleeping = AtomicBool(false)
+    let senderActive = AtomicBool(false)
+    let senderSleeping = Atomic<Bool>(false)
     let sendDrained = DispatchGroup()
     let sendThreadId = AtomicWord(0)
-    let sendWakeWriteFd = AtomicWord(-1)
-    let flushTargetPos = AtomicWord(0)
+    /// Lifetime-owned sender wake pipe allocated in `init` and closed ONLY in
+    /// `deinit` after the sender loop has drained and no producer holds `self`.
+    let sendWakeReadFd: Int32
+    let sendWakeWriteFd: Int32
     /// Cold lifecycle lock guarding socket open/close and test-only material draws;
     /// NEVER touched by `sendEncrypted`, `ThreadRole.send`, or `ThreadRole.receive`.
     let lifecycleLock = TrackedLock(LifecycleState(), "satellite.lifecycle")
@@ -88,7 +90,7 @@ package final class SatelliteClient: Sendable {
     /// `waitForReceiveDrain()` / `deinit` never deadlocks if triggered on it.
     let receiveThreadId = AtomicWord(0)
     /// Write end of the wake pipe while the receive loop is running; −1 when stopped.
-    let receiveWakeWrite = Mutex<Int32>(-1)
+    let receiveWakeWrite = TrackedLock<Int32>(-1, "satellite.receiveWake")
     private let handlerSet = TrackedLock(ReceiveHandlers(), "satellite.handlers")
     private let handlerMail = Mailbox<ReceiveHandlersBox>()
     /// Owned by the receive loop: the set it calls, refreshed from the mail.
@@ -98,7 +100,7 @@ package final class SatelliteClient: Sendable {
 
     let heartbeatRunning = AtomicBool(false)
     let heartbeatQueue = ThreadRole.heartbeat.queue(label: "dish.satellite.heartbeat", qos: .userInteractive)
-    let heartbeatTimer = Mutex<(any DispatchSourceTimer)?>(nil)
+    let heartbeatTimer = TrackedLock<(any DispatchSourceTimer)?>(nil, "satellite.heartbeatTimer")
     /// Consecutive unacknowledged heartbeats: bumped by the heartbeat,
     /// zeroed by the receive loop.
     let missedAcks = AtomicInt(0)
@@ -125,6 +127,9 @@ package final class SatelliteClient: Sendable {
 
     package init(sendDatagram: @escaping SocketSend = systemSend) {
         self.sendDatagram = sendDatagram
+        let (readFd, writeFd) = openNonBlockingWakePipe()
+        sendWakeReadFd = readFd
+        sendWakeWriteFd = writeFd
     }
 
     deinit {
@@ -140,6 +145,12 @@ package final class SatelliteClient: Sendable {
         } else {
             stopReceiveLoop()
             retireSocket()
+        }
+        if sendWakeWriteFd >= 0 {
+            Darwin.close(sendWakeWriteFd)
+        }
+        if sendWakeReadFd >= 0 {
+            Darwin.close(sendWakeReadFd)
         }
     }
 
@@ -241,15 +252,19 @@ package final class SatelliteClient: Sendable {
     ) -> Bool {
         guard ensureSocket(target) else { return false }
         let fresh = SessionGeneration(key: sessionKey, token: token)
-        ensureSenderLoopStarted()
+        guard ensureSenderLoopStarted() else { return false }
         let fd = Int32(truncatingIfNeeded: fdWord.load())
         lifecycleLock.withLock { state in
             state.materialGeneration = fresh
             state.materialCounter = 0
         }
-        let applied = DispatchSemaphore(value: 0)
+        let applied = DispatchGroup()
+        applied.enter()
         postSendControl(
-            SendSessionUpdate(generation: fresh, fd: fd, target: target, resetCounter: true, done: applied),
+            SendControlEvent(
+                update: SendSessionUpdate(generation: fresh, fd: fd, target: target, resetCounter: true),
+                done: applied
+            ),
             waitForApply: true
         )
         protocolVersionWord.store(Int64(protocolVersion))
@@ -281,14 +296,15 @@ package final class SatelliteClient: Sendable {
         retireSocket()
     }
 
-    /// Non-blocking teardown for `@MainActor` disconnect and backgrounding:
-    /// halts sends, heartbeat, and wakes both sender and receive loops
-    /// synchronously, then joins both threads and closes only the captured
-    /// retiring fd on a background queue so same-instance reuse can never
-    /// close a new fd.
+    /// Non-blocking terminal teardown for `@MainActor` disconnect and
+    /// backgrounding: marks the client permanently closed so a second sender
+    /// thread can never be spawned, halts sends and heartbeat, wakes both loops
+    /// synchronously, then joins both threads and closes the retiring fd on a
+    /// background queue.
     func closeSocketAsync() {
         stopHeartbeat()
-        let (retiringFd, retiringGen) = lifecycleLock.withLock { _ -> (Int32, Int64) in
+        let (retiringFd, retiringGen) = lifecycleLock.withLock { state -> (Int32, Int64) in
+            state.permanentlyClosed = true
             targetWord.store(0)
             return (Int32(truncatingIfNeeded: fdWord.load()), socketGeneration.load())
         }
@@ -327,11 +343,13 @@ package final class SatelliteClient: Sendable {
     /// Open, or keep, the socket aimed at `target`: DSCP EF, no SIGPIPE and a
     /// 500 ms receive timeout, as the sibling clients set them.
     private func ensureSocket(_ target: SendTarget) -> Bool {
-        let (alreadyAimed, replacing) = lifecycleLock.withLock { _ -> (Bool, Bool) in
+        let (closed, alreadyAimed, replacing) = lifecycleLock.withLock { state -> (Bool, Bool, Bool) in
+            guard !state.permanentlyClosed else { return (true, false, false) }
             let open = fdWord.load() >= 0
             let same = open && SendTarget(packed: targetWord.load()) == target
-            return (same, open && !same)
+            return (false, same, open && !same)
         }
+        guard !closed else { return false }
         if alreadyAimed {
             return true
         }
@@ -339,7 +357,8 @@ package final class SatelliteClient: Sendable {
         if replacing {
             closeSocket()
         }
-        let stale = lifecycleLock.withLock { _ -> Int32 in
+        let stale = lifecycleLock.withLock { state -> Int32 in
+            guard !state.permanentlyClosed else { return fd }
             targetWord.store(target.packed)
             socketGeneration.fetchAdd(1)
             return Int32(truncatingIfNeeded: fdWord.exchange(Int64(fd)))
@@ -347,7 +366,7 @@ package final class SatelliteClient: Sendable {
         if stale >= 0 {
             close(stale)
         }
-        return true
+        return !lifecycleLock.withLock { $0.permanentlyClosed }
     }
 
     /// Whether the socket is open and aimed.
@@ -394,9 +413,13 @@ package final class SatelliteClient: Sendable {
         let fd = Int32(truncatingIfNeeded: fdWord.load())
         let target = SendTarget(packed: targetWord.load())
         if sendRunning.get(), !isOnSendThread {
-            let applied = DispatchSemaphore(value: 0)
+            let applied = DispatchGroup()
+            applied.enter()
             postSendControl(
-                SendSessionUpdate(generation: nil, fd: fd, target: target, resetCounter: false, placedCounter: value, done: applied),
+                SendControlEvent(
+                    update: SendSessionUpdate(generation: nil, fd: fd, target: target, resetCounter: false, placedCounter: value),
+                    done: applied
+                ),
                 waitForApply: true
             )
         } else {
@@ -407,7 +430,9 @@ package final class SatelliteClient: Sendable {
     var settledProtocolVersion: Int {
         Int(protocolVersionWord.loadRelaxed())
     }
+}
 
+extension SatelliteClient {
     /// The median heartbeat round trip halved and the samples behind it; nil
     /// until the first paired ack.
     func latencySnapshot() -> (p50OneWayMs: Double?, samples: Int) {
@@ -427,8 +452,7 @@ package final class SatelliteClient: Sendable {
         }
     }
 
-    /// Stamp the single-in-flight ping clock; the loss reclaim and the
-    /// never-overwrite rule live in `LatencyWindow`.
+    /// Stamp the single-in-flight ping clock.
     func armLatencyPing(nowMs: Int64) {
         let pending = pendingAckMs
         latency.withLock { window in
@@ -437,16 +461,12 @@ package final class SatelliteClient: Sendable {
         }
     }
 
-    /// An arriving ack, on the receive loop: its time waits for the next
-    /// holder of the window. An ack already waiting keeps its time, and this
-    /// one finds its ping consumed, as the window decides.
+    /// An arriving ack, on the receive loop.
     func recordLatencyAck(nowMs: Int64) {
-        // A refused exchange is an ack already waiting, which keeps its time.
         _ = pendingAckMs.compareExchange(expected: 0, desired: max(nowMs, 1))
     }
 
-    /// Monotonic milliseconds for the latency clock, never 0 in practice, so
-    /// the window's 0 sentinel stays free.
+    /// Monotonic milliseconds for the latency clock.
     static func monotonicNowMs() -> Int64 {
         Int64(clock_gettime_nsec_np(CLOCK_UPTIME_RAW) / 1_000_000)
     }
@@ -460,26 +480,4 @@ private func pairPendingAck(_ pending: AtomicWord, into window: inout LatencyWin
     }
 }
 
-/// A UDP socket with DSCP EF, no SIGPIPE and a 500 ms receive timeout; nil
-/// when the system refuses one.
-private func openSocket() -> Int32? {
-    let fd = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP)
-    guard fd >= 0 else { return nil }
-    var tos: Int32 = dscpExpeditedForwarding
-    var one: Int32 = 1
-    var timeout = timeval(tv_sec: 0, tv_usec: receiveTimeoutUs)
-    let intSize = socklen_t(MemoryLayout<Int32>.size)
-    // Best-effort, as on the sibling clients: a Wi-Fi driver may strip the
-    // TOS byte without failing the call, and the receive timeout only paces
-    // the loop's checks.
-    _ = setsockopt(fd, IPPROTO_IP, IP_TOS, &tos, intSize)
-    _ = setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, intSize)
-    _ = setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
-    return fd
-}
-
-/// DSCP EF (Expedited Forwarding), every client's `IP_TOS`.
-let dscpExpeditedForwarding: Int32 = 0xB8
-
-private let receiveTimeoutUs: Int32 = 500_000
 private let satelliteTeardownQueue = DispatchQueue(label: "com.tinkernorth.dish.satellite.teardown", qos: .userInitiated)

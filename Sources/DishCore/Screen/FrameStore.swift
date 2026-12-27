@@ -3,6 +3,33 @@
 
 import Foundation
 
+/// Metadata for a zero-copy reassembled video frame borrowed directly from
+/// `FrameStore`'s preallocated slab without allocating `Data`.
+package struct AssembledFrameHeader: Equatable, Sendable {
+    package let frame: UInt32
+    package let refFrame: UInt32
+    package let isKeyframe: Bool
+    package let sendTimeUs: UInt32
+    package let captureAgeUs: UInt32
+    package let completedAtUs: UInt64
+
+    package init(
+        frame: UInt32,
+        refFrame: UInt32,
+        isKeyframe: Bool,
+        sendTimeUs: UInt32,
+        captureAgeUs: UInt32,
+        completedAtUs: UInt64
+    ) {
+        self.frame = frame
+        self.refFrame = refFrame
+        self.isKeyframe = isKeyframe
+        self.sendTimeUs = sendTimeUs
+        self.captureAgeUs = captureAgeUs
+        self.completedAtUs = completedAtUs
+    }
+}
+
 /// A reassembled video frame ready for the decoder.
 package struct AssembledFrame: Equatable, Sendable {
     package let frame: UInt32
@@ -218,14 +245,13 @@ package struct FrameStore: Sendable {
         return ready
     }
 
-    /// Zero-copy VIDEO shard ingestion directly from a stack receive buffer.
-    /// Emits completed decodable frames via `onReady` without allocating an
-    /// intermediate `[AssembledFrame]` array when zero frames complete.
+    /// Zero-copy VIDEO shard ingestion borrowing assembled frame bytes directly
+    /// from `FrameSlab.dataSlab` with ZERO intermediate `Data` allocation.
     package mutating func ingestVideo(
         _ header: ScreenWire.VideoHeader,
         payload: UnsafeRawBufferPointer,
         arrivalUs: UInt64,
-        onReady: (AssembledFrame) -> Void
+        onReadyBytes: (AssembledFrameHeader, UnsafeRawBufferPointer) -> Void
     ) {
         recordEcho(sendTimeUs: header.sendTimeUs, arrivalUs: arrivalUs)
         guard let plan = validatedPlan(for: header, payloadCount: payload.count) else { return }
@@ -258,7 +284,28 @@ package struct FrameStore: Sendable {
             recordTiming(for: slots[targetIdx])
         }
         enforceByteBudget(keeping: header.frame)
-        drainDecodable(onReady: onReady)
+        drainDecodableBytes(onReadyBytes: onReadyBytes)
+    }
+
+    /// Convenience wrapper emitting owned `AssembledFrame` values for callers/tests
+    /// that retain frame `Data` beyond the callback scope.
+    package mutating func ingestVideo(
+        _ header: ScreenWire.VideoHeader,
+        payload: UnsafeRawBufferPointer,
+        arrivalUs: UInt64,
+        onReady: (AssembledFrame) -> Void
+    ) {
+        ingestVideo(header, payload: payload, arrivalUs: arrivalUs) { meta, raw in
+            onReady(AssembledFrame(
+                frame: meta.frame,
+                refFrame: meta.refFrame,
+                isKeyframe: meta.isKeyframe,
+                sendTimeUs: meta.sendTimeUs,
+                captureAgeUs: meta.captureAgeUs,
+                completedAtUs: meta.completedAtUs,
+                bytes: Data(raw)
+            ))
+        }
     }
 
     /// Ingests an IDLE packet (`newestFrame` proves all datagrams up to it have left the host).
@@ -302,9 +349,12 @@ package struct FrameStore: Sendable {
         needKeyframe = true
     }
 
-    /// Oldest incomplete (or completely unseen) frame that has been late for >= 1,000 µs.
-    /// Zero allocations on the common no-gap path.
-    package func lateGap(nowUs: UInt64) -> FrameGap? {
+    /// Zero-allocation late-gap query writing `needed` counts into caller's
+    /// preallocated buffer and returning the late frame id, or `nil` if none.
+    package func writeLateGap(nowUs: UInt64, neededBuffer: inout [UInt8]) -> UInt32? {
+        if !neededBuffer.isEmpty {
+            neededBuffer.removeAll(keepingCapacity: true)
+        }
         guard let lowerBound = nextExpectedFrame, highestFrame >= lowerBound else { return nil }
         var bestFrame: UInt32 = 0
         var bestSlotIdx = -1
@@ -342,10 +392,17 @@ package struct FrameStore: Sendable {
             unseenIdx += 1
         }
         guard bestFrame != 0 else { return nil }
-        if bestIsUnseen {
-            return FrameGap(frame: bestFrame, needed: [])
+        if !bestIsUnseen {
+            slots[bestSlotIdx].writeNeededPerBlock(into: &neededBuffer)
         }
-        return FrameGap(frame: bestFrame, needed: slots[bestSlotIdx].neededPerBlock)
+        return bestFrame
+    }
+
+    /// Oldest incomplete (or completely unseen) frame that has been late for >= 1,000 µs.
+    package func lateGap(nowUs: UInt64) -> FrameGap? {
+        var needed: [UInt8] = []
+        guard let frame = writeLateGap(nowUs: nowUs, neededBuffer: &needed) else { return nil }
+        return FrameGap(frame: frame, needed: needed)
     }
 
     var nextExpectedFrame: UInt32? {
