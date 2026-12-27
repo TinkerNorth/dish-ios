@@ -401,6 +401,8 @@ extension WifiConnectionManager {
         conn.hostScreenPresent = probe.host.screenPresent
         conn.hostScreenSupported = probe.host.screen.supported
         conn.hostSoundSupported = probe.host.sound.supported
+        conn.hostScreenCapabilities = probe.host.screen
+        conn.hostSoundCapabilities = probe.host.sound
         if !probe.host.screenPresent || !probe.host.screen.supported, screenGrants.showsPlayCard(for: id) {
             screenGrants.recordGrant(false, for: id)
         }

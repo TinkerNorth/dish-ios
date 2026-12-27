@@ -28,7 +28,6 @@ extension FrameStore {
     mutating func resolveTargetSlot(
         existingIdx: Int?,
         header: ScreenWire.VideoHeader,
-        isKeyframe: Bool,
         plan: ShardPlan,
         arrivalUs: UInt64
     ) -> Int? {
@@ -36,17 +35,57 @@ extension FrameStore {
             return idx
         }
         guard let freeIdx = acquireSlot(for: header.frame) else { return nil }
-        slots[freeIdx].configure(
-            frame: header.frame,
-            refFrame: header.refFrame,
-            isKeyframe: isKeyframe,
-            plan: plan,
-            sendTimeUs: header.sendTimeUs,
-            captureAgeUs: header.captureAgeUs,
-            arrivalUs: arrivalUs
-        )
+        slots[freeIdx].configure(header: header, plan: plan, arrivalUs: arrivalUs)
         activeSlotCount += 1
         return freeIdx
+    }
+
+    func findLateActiveSlot(
+        lowerBound: UInt32,
+        nowUs: UInt64,
+        bestFrame: inout UInt32,
+        bestSlotIdx: inout Int
+    ) {
+        var idx = 0
+        while idx < slots.count {
+            if slots[idx].active {
+                let frameNum = slots[idx].frame
+                if frameNum >= lowerBound, !isSubmitted(frameNum), !slots[idx].complete,
+                   let since = slots[idx].newerSeenAtUs,
+                   Self.elapsed(nowUs, since: since) >= Self.lateThresholdUs,
+                   bestFrame == 0 || frameNum < bestFrame
+                {
+                    bestFrame = frameNum
+                    bestSlotIdx = idx
+                }
+            }
+            idx += 1
+        }
+    }
+
+    func findLateUnseenFrame(
+        lowerBound: UInt32,
+        nowUs: UInt64,
+        bestFrame: inout UInt32,
+        bestSlotIdx: inout Int,
+        bestIsUnseen: inout Bool
+    ) {
+        var unseenIdx = 0
+        while unseenIdx < unseenDeadlines.count {
+            let entry = unseenDeadlines[unseenIdx]
+            let frameNum = entry.frame
+            if frameNum >= lowerBound,
+               !isSubmitted(frameNum),
+               slotIndex(for: frameNum) == nil,
+               Self.elapsed(nowUs, since: entry.seenAtUs) >= Self.lateThresholdUs,
+               bestFrame == 0 || frameNum < bestFrame
+            {
+                bestFrame = frameNum
+                bestSlotIdx = -1
+                bestIsUnseen = true
+            }
+            unseenIdx += 1
+        }
     }
 
     func slotIndex(for frame: UInt32) -> Int? {
@@ -211,6 +250,9 @@ extension FrameStore {
             frame: frameNum,
             refFrame: refNum,
             isKeyframe: isKf,
+            isHdr10: slots[idx].isHdr10,
+            capture10us: slots[idx].capture10us,
+            encode10us: slots[idx].encode10us,
             sendTimeUs: slots[idx].sendTimeUs,
             captureAgeUs: slots[idx].captureAgeUs,
             completedAtUs: slots[idx].completedAtUs

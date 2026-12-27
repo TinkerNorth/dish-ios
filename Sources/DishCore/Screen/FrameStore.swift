@@ -9,14 +9,28 @@ package struct AssembledFrameHeader: Equatable, Sendable {
     package let frame: UInt32
     package let refFrame: UInt32
     package let isKeyframe: Bool
+    package let isHdr10: Bool
+    package let capture10us: UInt16
+    package let encode10us: UInt16
     package let sendTimeUs: UInt32
     package let captureAgeUs: UInt32
     package let completedAtUs: UInt64
+
+    package var captureUs: UInt32 {
+        UInt32(capture10us) * 10
+    }
+
+    package var encodeUs: UInt32 {
+        UInt32(encode10us) * 10
+    }
 
     package init(
         frame: UInt32,
         refFrame: UInt32,
         isKeyframe: Bool,
+        isHdr10: Bool = false,
+        capture10us: UInt16 = 0,
+        encode10us: UInt16 = 0,
         sendTimeUs: UInt32,
         captureAgeUs: UInt32,
         completedAtUs: UInt64
@@ -24,6 +38,9 @@ package struct AssembledFrameHeader: Equatable, Sendable {
         self.frame = frame
         self.refFrame = refFrame
         self.isKeyframe = isKeyframe
+        self.isHdr10 = isHdr10
+        self.capture10us = capture10us
+        self.encode10us = encode10us
         self.sendTimeUs = sendTimeUs
         self.captureAgeUs = captureAgeUs
         self.completedAtUs = completedAtUs
@@ -35,15 +52,29 @@ package struct AssembledFrame: Equatable, Sendable {
     package let frame: UInt32
     package let refFrame: UInt32
     package let isKeyframe: Bool
+    package let isHdr10: Bool
+    package let capture10us: UInt16
+    package let encode10us: UInt16
     package let sendTimeUs: UInt32
     package let captureAgeUs: UInt32
     package let completedAtUs: UInt64
     package let bytes: Data
 
+    package var captureUs: UInt32 {
+        UInt32(capture10us) * 10
+    }
+
+    package var encodeUs: UInt32 {
+        UInt32(encode10us) * 10
+    }
+
     package init(
         frame: UInt32,
         refFrame: UInt32,
         isKeyframe: Bool,
+        isHdr10: Bool = false,
+        capture10us: UInt16 = 0,
+        encode10us: UInt16 = 0,
         sendTimeUs: UInt32,
         captureAgeUs: UInt32,
         completedAtUs: UInt64,
@@ -52,6 +83,9 @@ package struct AssembledFrame: Equatable, Sendable {
         self.frame = frame
         self.refFrame = refFrame
         self.isKeyframe = isKeyframe
+        self.isHdr10 = isHdr10
+        self.capture10us = capture10us
+        self.encode10us = encode10us
         self.sendTimeUs = sendTimeUs
         self.captureAgeUs = captureAgeUs
         self.completedAtUs = completedAtUs
@@ -228,12 +262,14 @@ package struct FrameStore: Sendable {
         var ready: [AssembledFrame] = []
         let header = ScreenWire.VideoHeader(
             flags: packet.flags,
+            capture10us: packet.capture10us,
             frame: packet.frame,
             refFrame: packet.refFrame,
             frameBytes: packet.frameBytes,
             dataShards: packet.dataShards,
             parityShards: packet.parityShards,
             shard: packet.shard,
+            encode10us: packet.encode10us,
             sendTimeUs: packet.sendTimeUs,
             captureAgeUs: packet.captureAgeUs
         )
@@ -255,30 +291,27 @@ package struct FrameStore: Sendable {
     ) {
         recordEcho(sendTimeUs: header.sendTimeUs, arrivalUs: arrivalUs)
         guard let plan = validatedPlan(for: header, payloadCount: payload.count) else { return }
-        let isKeyframe = (header.flags & MediaFlags.videoKeyframe) != 0
         let existingIdx = slotIndex(for: header.frame)
         if let idx = existingIdx {
-            guard slots[idx].matches(
-                frameBytes: header.frameBytes,
-                dataShards: header.dataShards,
-                isKeyframe: isKeyframe,
-                refFrame: header.refFrame,
-                shard: header.shard,
-                payloadCount: payload.count
-            ) else { return }
+            guard slots[idx].matches(header: header, payloadCount: payload.count) else { return }
         }
         advanceFrameHorizon(to: header.frame, arrivalUs: arrivalUs)
         guard header.frame > droppedBelow, !isSubmitted(header.frame), let targetIdx = resolveTargetSlot(
             existingIdx: existingIdx,
             header: header,
-            isKeyframe: isKeyframe,
             plan: plan,
             arrivalUs: arrivalUs
         ) else {
             return
         }
         let wasComplete = slots[targetIdx].complete
-        bufferedBytes += slots[targetIdx].addShard(index: Int(header.shard), payload: payload, arrivalUs: arrivalUs)
+        bufferedBytes += slots[targetIdx].addShard(
+            index: Int(header.shard),
+            payload: payload,
+            arrivalUs: arrivalUs,
+            capture10us: header.capture10us,
+            encode10us: header.encode10us
+        )
         if !wasComplete, slots[targetIdx].complete {
             completedFramesCount += 1
             recordTiming(for: slots[targetIdx])
@@ -300,6 +333,9 @@ package struct FrameStore: Sendable {
                 frame: meta.frame,
                 refFrame: meta.refFrame,
                 isKeyframe: meta.isKeyframe,
+                isHdr10: meta.isHdr10,
+                capture10us: meta.capture10us,
+                encode10us: meta.encode10us,
                 sendTimeUs: meta.sendTimeUs,
                 captureAgeUs: meta.captureAgeUs,
                 completedAtUs: meta.completedAtUs,
@@ -359,38 +395,14 @@ package struct FrameStore: Sendable {
         var bestFrame: UInt32 = 0
         var bestSlotIdx = -1
         var bestIsUnseen = false
-        var idx = 0
-        while idx < slots.count {
-            if slots[idx].active {
-                let frameNum = slots[idx].frame
-                if frameNum >= lowerBound, !isSubmitted(frameNum), !slots[idx].complete,
-                   let since = slots[idx].newerSeenAtUs,
-                   Self.elapsed(nowUs, since: since) >= Self.lateThresholdUs,
-                   bestFrame == 0 || frameNum < bestFrame
-                {
-                    bestFrame = frameNum
-                    bestSlotIdx = idx
-                    bestIsUnseen = false
-                }
-            }
-            idx += 1
-        }
-        var unseenIdx = 0
-        while unseenIdx < unseenDeadlines.count {
-            let entry = unseenDeadlines[unseenIdx]
-            let frameNum = entry.frame
-            if frameNum >= lowerBound,
-               !isSubmitted(frameNum),
-               slotIndex(for: frameNum) == nil,
-               Self.elapsed(nowUs, since: entry.seenAtUs) >= Self.lateThresholdUs,
-               bestFrame == 0 || frameNum < bestFrame
-            {
-                bestFrame = frameNum
-                bestSlotIdx = -1
-                bestIsUnseen = true
-            }
-            unseenIdx += 1
-        }
+        findLateActiveSlot(lowerBound: lowerBound, nowUs: nowUs, bestFrame: &bestFrame, bestSlotIdx: &bestSlotIdx)
+        findLateUnseenFrame(
+            lowerBound: lowerBound,
+            nowUs: nowUs,
+            bestFrame: &bestFrame,
+            bestSlotIdx: &bestSlotIdx,
+            bestIsUnseen: &bestIsUnseen
+        )
         guard bestFrame != 0 else { return nil }
         if !bestIsUnseen {
             slots[bestSlotIdx].writeNeededPerBlock(into: &neededBuffer)

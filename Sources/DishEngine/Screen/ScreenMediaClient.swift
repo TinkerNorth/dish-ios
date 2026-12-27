@@ -34,30 +34,6 @@ package struct ScreenMediaCallbacks: Sendable {
 /// a real VideoToolbox session.
 package typealias VideoFrameSink = @Sendable (AssembledFrame) -> DecodedVideoEvent?
 
-/// Lock-free dynamic toggle payload delivered via `Mailbox` to `mediaReceive`
-/// when `videoHere` or `audioHere` changes on the same `stream.id`.
-final class MediaToggleUpdate: Sendable {
-    let videoEnabled: Bool
-    let audioEnabled: Bool
-    let codec: ScreenVideoCodec?
-    let videoFps: Int
-    let maxFrameBytes: Int
-
-    init(
-        videoEnabled: Bool,
-        audioEnabled: Bool,
-        codec: ScreenVideoCodec?,
-        videoFps: Int,
-        maxFrameBytes: Int
-    ) {
-        self.videoEnabled = videoEnabled
-        self.audioEnabled = audioEnabled
-        self.codec = codec
-        self.videoFps = videoFps
-        self.maxFrameBytes = maxFrameBytes
-    }
-}
-
 /// Protocol 6 UDP 9880 media-lane client owning:
 /// - one raw POSIX UDP socket (`IP_TOS = 0x88`, `SO_RCVBUF` 4/2 MiB, `SO_NOSIGPIPE`)
 ///   bound to an ephemeral local port (`localPort`)
@@ -78,6 +54,7 @@ package final class ScreenMediaClient: Sendable {
     package let expectedViewerTag: String
     package let localPort: UInt16
     package let frameMailbox = PictureFrameMailbox()
+    package let telemetrySeqlock = ScreenTelemetrySeqlock()
     package let audioPlayer: ScreenAudioPlayer
 
     let pairingKey: Data
@@ -89,6 +66,13 @@ package final class ScreenMediaClient: Sendable {
     let running = AtomicBool(false)
     let wakeWriteFd = AtomicWord(-1)
     let threadDrained = DispatchGroup()
+    let descriptorCodecWord = AtomicWord(0)
+    let descriptorDisplayModeWord = AtomicWord(0)
+    let descriptorStrategyWord = AtomicWord(0)
+    let descriptorSoundStrategyWord = AtomicWord(0)
+    let descriptorRefreshHzWord = AtomicWord(0)
+    let descriptorSoftwareEncoderWord = AtomicWord(0)
+    let descriptorStreamHdrWord = AtomicWord(0)
 
     /// Lifecycle-only state guarded by `TrackedLock` (never touched by hot roles).
     let lifecycle = TrackedLock(LifecycleState(), "screen.lifecycle")
@@ -147,7 +131,12 @@ package final class ScreenMediaClient: Sendable {
             audioEnabled: audioEnabled,
             enableAudioHardware: enableAudioHardware
         ) else {
-            lifecycle.withLock { $0.opening = false }
+            lifecycle.withLock { state in
+                state.opening = false
+                if state.pendingStreamId == stream.id {
+                    state.pendingStreamId = nil
+                }
+            }
             return false
         }
         let config = makeLoopConfig(
@@ -157,6 +146,7 @@ package final class ScreenMediaClient: Sendable {
             audioEnabled: effectiveAudio,
             customVideoSink: customVideoSink
         )
+        publishDescriptorMetadata(from: stream)
         guard let (readFd, drained) = commitOpenStream(
             streamId: stream.id,
             videoEnabled: videoEnabled,
@@ -255,6 +245,7 @@ package final class ScreenMediaClient: Sendable {
             audioPlayer.stop()
         }
 
+        publishDescriptorMetadata(from: stream)
         let posted = lifecycle.withLock { state -> Bool in
             guard !state.closed, state.activeStreamId == stream.id else { return false }
             state.activeVideoEnabled = videoEnabled
@@ -264,6 +255,7 @@ package final class ScreenMediaClient: Sendable {
                 audioEnabled: effectiveAudio,
                 codec: codec,
                 videoFps: stream.video?.fps ?? 0,
+                streamHdr10: stream.video?.isHdr10 ?? false,
                 maxFrameBytes: Self.clampedMaxFrameBytes(stream.maxFrameBytes)
             ))
             signalWakeUnchecked()
@@ -275,7 +267,9 @@ package final class ScreenMediaClient: Sendable {
         return posted
     }
 
-    /// Stops the media thread, drains VideoToolbox callbacks, and halts audio.
+    /// Stops the media thread, drains VideoToolbox callbacks, halts audio
+    /// playback, clears any buffered video frame, and resets telemetry under
+    /// `lifecycle` strictly after the receive thread has exited.
     package func stop() {
         beginStop()
         finishStop()
@@ -302,6 +296,7 @@ package final class ScreenMediaClient: Sendable {
         frameMailbox.clear()
         _ = mediaUpdateMailbox.take()
         lifecycle.withLock { state in
+            telemetrySeqlock.reset()
             state.activeStreamId = nil
             state.activeVideoEnabled = false
             state.activeAudioEnabled = false
@@ -332,6 +327,7 @@ package final class ScreenMediaClient: Sendable {
         frameMailbox.clear()
         _ = mediaUpdateMailbox.take()
         lifecycle.withLock { _ in
+            telemetrySeqlock.reset()
             closeWakeWriteFdLocked()
         }
     }

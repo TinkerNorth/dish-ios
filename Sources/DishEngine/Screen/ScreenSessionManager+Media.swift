@@ -199,6 +199,12 @@ package extension ScreenSessionManager {
         }
 
         if activeStreamIds[pcId] == stream.id, let client = mediaClients[pcId] {
+            let conn = wifi.get(pcId)
+            client.publishDescriptorMetadata(
+                from: stream,
+                hostScreen: conn?.hostScreenCapabilities,
+                hostSound: conn?.hostSoundCapabilities
+            )
             if !client.updateMediaAsync(
                 stream: stream,
                 videoEnabled: videoHere,
@@ -213,7 +219,8 @@ package extension ScreenSessionManager {
     }
 
     private func openMediaLane(stream: ScreenStreamDto, videoHere: Bool, audioEnabled: Bool, for pcId: String) {
-        guard let hostIP = wifi.get(pcId)?.server.ip else { return }
+        guard let conn = wifi.get(pcId) else { return }
+        let hostIP = conn.server.ip
         let client = mediaClients[pcId] ?? prepareMediaClient(for: pcId)
         guard let client else { return }
         mediaClients[pcId] = client
@@ -225,7 +232,13 @@ package extension ScreenSessionManager {
             enableAudioHardware: enableAudioHardware
         )
         if opened {
+            client.publishDescriptorMetadata(
+                from: stream,
+                hostScreen: conn.hostScreenCapabilities,
+                hostSound: conn.hostSoundCapabilities
+            )
             activeStreamIds[pcId] = stream.id
+            startTelemetryTimerIfNeeded()
         } else {
             teardownMediaClient(for: pcId)
         }
@@ -327,6 +340,7 @@ package extension ScreenSessionManager {
             snap.stalled = false
             snap.videoBlocked = false
         }
+        stopTelemetryTimerIfIdle()
     }
 
     internal func closeActivePicture(pcId: String) {

@@ -45,6 +45,8 @@ package struct PcScreenFact: Equatable, Identifiable {
     package var screenCapabilityPresent: Bool
     package var screenSupported: Bool
     package var soundSupported: Bool
+    package var hostScreenCapabilities: ServerHostScreenCapabilities
+    package var hostSoundCapabilities: ServerHostSoundCapabilities
     package var screenGranted: Bool
     package var screenDenyReason: String?
     package var rememberedApps: [RememberedScreenApp]
@@ -97,6 +99,8 @@ package struct PcScreenFact: Equatable, Identifiable {
         screenCapabilityPresent: Bool = false,
         screenSupported: Bool = false,
         soundSupported: Bool = false,
+        hostScreenCapabilities: ServerHostScreenCapabilities = ServerHostScreenCapabilities(),
+        hostSoundCapabilities: ServerHostSoundCapabilities = ServerHostSoundCapabilities(),
         screenGranted: Bool = false,
         screenDenyReason: String? = nil,
         rememberedApps: [RememberedScreenApp] = [],
@@ -121,6 +125,8 @@ package struct PcScreenFact: Equatable, Identifiable {
         self.screenCapabilityPresent = screenCapabilityPresent
         self.screenSupported = screenSupported
         self.soundSupported = soundSupported
+        self.hostScreenCapabilities = hostScreenCapabilities
+        self.hostSoundCapabilities = hostSoundCapabilities
         self.screenGranted = screenGranted
         self.screenDenyReason = screenDenyReason
         self.rememberedApps = rememberedApps

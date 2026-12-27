@@ -198,6 +198,54 @@ final class VideoToolboxDecoderTests: XCTestCase {
         XCTAssertEqual(context.inFlightCount, 0)
     }
 
+    func testPreferredPixelFormatSelectsP010ForHdr10AndPropagatesTimingsThroughCCallback() throws {
+        XCTAssertEqual(
+            VideoToolboxDecoder.preferredPixelFormat(isHdr10: true),
+            kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange
+        )
+        XCTAssertEqual(
+            VideoToolboxDecoder.preferredPixelFormat(isHdr10: false),
+            kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+        )
+
+        let encodedFrames = try Self.encodeTwoH264AnnexBFrames(width: 320, height: 240)
+        let mailbox = PictureFrameMailbox()
+        let decodedEvents = Locked<[DecodedVideoEvent]>([])
+        let done = expectation(description: "frame decoded with timings")
+
+        let decoder = VideoToolboxDecoder(
+            codec: .h264,
+            mailbox: mailbox,
+            onDecoded: { event in
+                decodedEvents.mutate { $0.append(event) }
+                done.fulfill()
+            },
+            onFatalError: { XCTFail("unexpected fatal error") }
+        )
+        defer { decoder.invalidate() }
+
+        let now = monotonicMicrosNow()
+        XCTAssertTrue(decoder.submit(
+            frame: 7,
+            annexB: encodedFrames[0],
+            isKeyframe: true,
+            isHdr10: false,
+            captureUs: 640,
+            encodeUs: 1120,
+            sendTimeUs: 50000,
+            captureAgeUs: 2000,
+            arrivalUs: now,
+            submitUs: now
+        ))
+        wait(for: [done], timeout: 5)
+        let event = try XCTUnwrap(decodedEvents.get().first)
+        XCTAssertFalse(event.failed)
+        XCTAssertEqual(event.frame, 7)
+        XCTAssertEqual(event.captureUs, 640)
+        XCTAssertEqual(event.encodeUs, 1120)
+        XCTAssertFalse(event.isHdr10)
+    }
+
     // MARK: - H.264 / HEVC Annex B Test Vector Producer
 }
 

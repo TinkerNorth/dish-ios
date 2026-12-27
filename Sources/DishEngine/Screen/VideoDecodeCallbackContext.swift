@@ -11,6 +11,9 @@ import VideoToolbox
 package struct DecodedVideoEvent: Sendable {
     package let frame: UInt32
     package let isKeyframe: Bool
+    package let isHdr10: Bool
+    package let captureUs: UInt32
+    package let encodeUs: UInt32
     package let sendTimeUs: UInt32
     package let captureAgeUs: UInt32
     package let arrivalUs: UInt64
@@ -22,6 +25,9 @@ package struct DecodedVideoEvent: Sendable {
     package init(
         frame: UInt32,
         isKeyframe: Bool,
+        isHdr10: Bool = false,
+        captureUs: UInt32 = 0,
+        encodeUs: UInt32 = 0,
         sendTimeUs: UInt32 = 0,
         captureAgeUs: UInt32 = 0,
         arrivalUs: UInt64,
@@ -32,6 +38,9 @@ package struct DecodedVideoEvent: Sendable {
     ) {
         self.frame = frame
         self.isKeyframe = isKeyframe
+        self.isHdr10 = isHdr10
+        self.captureUs = captureUs
+        self.encodeUs = encodeUs
         self.sendTimeUs = sendTimeUs
         self.captureAgeUs = captureAgeUs
         self.arrivalUs = arrivalUs
@@ -55,6 +64,9 @@ package final class VideoDecodeCallbackContext: Sendable {
         var expectedGeneration: UInt64 = 0
         var frame: UInt32 = 0
         var isKeyframe = false
+        var isHdr10 = false
+        var captureUs: UInt32 = 0
+        var encodeUs: UInt32 = 0
         var sendTimeUs: UInt32 = 0
         var captureAgeUs: UInt32 = 0
         var arrivalUs: UInt64 = 0
@@ -98,6 +110,9 @@ package final class VideoDecodeCallbackContext: Sendable {
     package func storeMeta(
         frame: UInt32,
         isKeyframe: Bool,
+        isHdr10: Bool = false,
+        captureUs: UInt32 = 0,
+        encodeUs: UInt32 = 0,
         sendTimeUs: UInt32,
         captureAgeUs: UInt32,
         arrivalUs: UInt64,
@@ -123,6 +138,9 @@ package final class VideoDecodeCallbackContext: Sendable {
                         expectedGeneration: gen,
                         frame: frame,
                         isKeyframe: isKeyframe,
+                        isHdr10: isHdr10,
+                        captureUs: captureUs,
+                        encodeUs: encodeUs,
                         sendTimeUs: sendTimeUs,
                         captureAgeUs: captureAgeUs,
                         arrivalUs: arrivalUs,
@@ -159,13 +177,19 @@ package final class VideoDecodeCallbackContext: Sendable {
         let meta = base[encoded - 1]
         releaseMeta(sourceFrameRefCon)
         guard generation.load(ordering: .acquiring) == meta.expectedGeneration else { return }
+        deliverDecodedFrame(meta: meta, status: status, imageBuffer: imageBuffer)
+    }
 
+    private func deliverDecodedFrame(meta: MetaSlot, status: OSStatus, imageBuffer: CVImageBuffer?) {
         let doneUs = monotonicMicrosNow()
         let decodeUs = doneUs > meta.submitUs ? (doneUs - meta.submitUs) : 0
         guard status == noErr, let pixelBuffer = imageBuffer else {
             onDecoded(DecodedVideoEvent(
                 frame: meta.frame,
                 isKeyframe: meta.isKeyframe,
+                isHdr10: meta.isHdr10,
+                captureUs: meta.captureUs,
+                encodeUs: meta.encodeUs,
                 sendTimeUs: meta.sendTimeUs,
                 captureAgeUs: meta.captureAgeUs,
                 arrivalUs: meta.arrivalUs,
@@ -176,12 +200,20 @@ package final class VideoDecodeCallbackContext: Sendable {
             ))
             return
         }
+        let tenBit = CVPixelBufferGetPixelFormatType(pixelBuffer) == kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange
+        let isHdr10 = meta.isHdr10 || tenBit
+        if isHdr10 {
+            tagHdr10AttachmentsIfAbsent(on: pixelBuffer)
+        }
         let width = CVPixelBufferGetWidth(pixelBuffer)
         let height = CVPixelBufferGetHeight(pixelBuffer)
-        mailbox.post(pixelBuffer)
+        mailbox.post(pixelBuffer, isHdr10: isHdr10)
         onDecoded(DecodedVideoEvent(
             frame: meta.frame,
             isKeyframe: meta.isKeyframe,
+            isHdr10: isHdr10,
+            captureUs: meta.captureUs,
+            encodeUs: meta.encodeUs,
             sendTimeUs: meta.sendTimeUs,
             captureAgeUs: meta.captureAgeUs,
             arrivalUs: meta.arrivalUs,
@@ -193,8 +225,38 @@ package final class VideoDecodeCallbackContext: Sendable {
     }
 }
 
+/// Checks presence with `CVBufferHasAttachment` (zero CF retain/release on
+/// frames already tagged by VideoToolbox) before writing BT.2020 PQ metadata.
+private func tagHdr10AttachmentsIfAbsent(on pixelBuffer: CVPixelBuffer) {
+    if !CVBufferHasAttachment(pixelBuffer, kCVImageBufferColorPrimariesKey) {
+        CVBufferSetAttachment(
+            pixelBuffer,
+            kCVImageBufferColorPrimariesKey,
+            kCVImageBufferColorPrimaries_ITU_R_2020,
+            .shouldPropagate
+        )
+    }
+    if !CVBufferHasAttachment(pixelBuffer, kCVImageBufferTransferFunctionKey) {
+        CVBufferSetAttachment(
+            pixelBuffer,
+            kCVImageBufferTransferFunctionKey,
+            kCVImageBufferTransferFunction_SMPTE_ST_2084_PQ,
+            .shouldPropagate
+        )
+    }
+    if !CVBufferHasAttachment(pixelBuffer, kCVImageBufferYCbCrMatrixKey) {
+        CVBufferSetAttachment(
+            pixelBuffer,
+            kCVImageBufferYCbCrMatrixKey,
+            kCVImageBufferYCbCrMatrix_ITU_R_2020,
+            .shouldPropagate
+        )
+    }
+}
+
 /// Static C-convention VideoToolbox output callback invoked on VT's decode
-/// thread with zero per-frame closure/block allocations.
+/// thread with zero per-frame closure/block allocations and strict
+/// `autoreleasepool` scoping.
 let videoToolboxStaticOutputCallback: VTDecompressionOutputCallback = { refCon, sourceRefCon, status, _, imageBuffer, _, _ in
     guard let refCon else { return }
     let ctx = Unmanaged<VideoDecodeCallbackContext>.fromOpaque(refCon).takeUnretainedValue()

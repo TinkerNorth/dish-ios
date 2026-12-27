@@ -8,51 +8,121 @@ import QuartzCore
 import SwiftUI
 import UIKit
 
-/// Zero-copy Metal surface presenting BT.709 limited-range NV12 `CVPixelBuffer`
-/// video frames aspect-fit over `#000000` (`DishTheme.pictureGround`).
+/// Resolved Metal layer and shader configuration for one decoded video frame.
+/// Selects 8-bit BT.709 SDR, 10-bit P010 BT.2020 PQ EDR (`CAMetalLayer`
+/// `wantsExtendedDynamicRangeContent = true` + `CGColorSpace.itur_2100_PQ`),
+/// or BT.2020 PQ -> BT.709 SDR tone-mapping fallback on SDR-only displays.
+struct PictureMetalSurfaceMode: Equatable {
+    let layerPixelFormat: MTLPixelFormat
+    let wantsExtendedDynamicRange: Bool
+    let usesPqColorSpace: Bool
+    let usesTenBitInput: Bool
+    let toneMapsHdrToSdr: Bool
+
+    static var defaultPreferBgr10a2: Bool {
+        #if targetEnvironment(simulator)
+        false
+        #else
+        true
+        #endif
+    }
+
+    static let sdr = PictureMetalSurfaceMode(
+        layerPixelFormat: .bgra8Unorm,
+        wantsExtendedDynamicRange: false,
+        usesPqColorSpace: false,
+        usesTenBitInput: false,
+        toneMapsHdrToSdr: false
+    )
+
+    static func resolve(
+        pixelFormat: OSType,
+        isHdr10Flag: Bool,
+        edrHeadroom: CGFloat,
+        preferBgr10a2: Bool = defaultPreferBgr10a2
+    ) -> PictureMetalSurfaceMode {
+        let tenBit = pixelFormat == kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange
+        guard tenBit || isHdr10Flag else { return .sdr }
+        if edrHeadroom > 1.0 {
+            return PictureMetalSurfaceMode(
+                layerPixelFormat: preferBgr10a2 ? .bgr10a2Unorm : .rgba16Float,
+                wantsExtendedDynamicRange: true,
+                usesPqColorSpace: true,
+                usesTenBitInput: tenBit,
+                toneMapsHdrToSdr: false
+            )
+        }
+        return PictureMetalSurfaceMode(
+            layerPixelFormat: .bgra8Unorm,
+            wantsExtendedDynamicRange: false,
+            usesPqColorSpace: false,
+            usesTenBitInput: tenBit,
+            toneMapsHdrToSdr: true
+        )
+    }
+}
+
+/// Zero-copy Metal surface presenting SDR NV12 (BT.709) and HDR10 P010
+/// (BT.2020 PQ / EDR) `CVPixelBuffer` frames aspect-fit over `#000000`.
 ///
 /// Pure kit component: imports only UIKit, Metal, QuartzCore, CoreVideo,
 /// SwiftUI, and Foundation — never reads any engine or model type directly.
 struct PictureSurfaceView: UIViewRepresentable {
-    let takeLatestFrame: @MainActor () -> CVPixelBuffer?
+    let takeLatestFrame: @MainActor () -> (buffer: CVPixelBuffer, isHdr10: Bool)?
     let maxFps: Int
     let isActive: Bool
 
     func makeUIView(context: Context) -> PictureMetalUIView {
-        PictureMetalUIView(takeLatestFrame: takeLatestFrame, maxFps: maxFps, active: isActive)
+        PictureMetalUIView(takeLatestPictureFrame: takeLatestFrame, maxFps: maxFps, active: isActive)
     }
 
     func updateUIView(_ view: PictureMetalUIView, context: Context) {
-        view.takeLatestFrame = takeLatestFrame
+        view.takeLatestPictureFrame = takeLatestFrame
         view.updateDisplayRate(maxFps: maxFps, active: isActive)
     }
 }
 
 /// Host `UIView` backed directly by `CAMetalLayer` with a `CVMetalTextureCache`
-/// and inline BT.709 limited-range NV12 fragment shader.
+/// and pre-compiled BT.709 NV12 + BT.2020 PQ P010 EDR / tone-map shaders.
 final class PictureMetalUIView: UIView {
 
     override static var layerClass: AnyClass {
         CAMetalLayer.self
     }
 
-    var takeLatestFrame: @MainActor () -> CVPixelBuffer?
-    private let renderer: NV12MetalRenderer?
+    var takeLatestPictureFrame: @MainActor () -> (buffer: CVPixelBuffer, isHdr10: Bool)?
+    private let renderer: PictureMetalRenderer?
     private var displayLink: CADisplayLink?
-    private var lastBuffer: CVPixelBuffer?
+    private var lastFrame: (buffer: CVPixelBuffer, isHdr10: Bool)?
     private var lastDrawableSize: CGSize = .zero
     private var currentMaxFps: Int
     private var isActive: Bool
+    private(set) var currentSurfaceMode: PictureMetalSurfaceMode = .sdr
 
-    init(takeLatestFrame: @escaping @MainActor () -> CVPixelBuffer?, maxFps: Int, active: Bool = true) {
-        self.takeLatestFrame = takeLatestFrame
+    var attachedToWindowOverrideForTesting: Bool?
+    var edrHeadroomOverrideForTesting: CGFloat?
+
+    init(
+        takeLatestPictureFrame: @escaping @MainActor () -> (buffer: CVPixelBuffer, isHdr10: Bool)?,
+        maxFps: Int,
+        active: Bool = true
+    ) {
+        self.takeLatestPictureFrame = takeLatestPictureFrame
         currentMaxFps = max(maxFps, 60)
         isActive = active
-        renderer = NV12MetalRenderer()
+        renderer = PictureMetalRenderer()
         super.init(frame: .zero)
         backgroundColor = .clear
         isOpaque = true
         configureLayer()
+    }
+
+    convenience init(takeLatestFrame: @escaping @MainActor () -> CVPixelBuffer?, maxFps: Int, active: Bool = true) {
+        self.init(
+            takeLatestPictureFrame: { takeLatestFrame().map { ($0, false) } },
+            maxFps: maxFps,
+            active: active
+        )
     }
 
     @available(*, unavailable)
@@ -60,21 +130,24 @@ final class PictureMetalUIView: UIView {
         fatalError("init(coder:) is not supported")
     }
 
-    /// Optional window-attachment override for headless unit tests without a UIWindowScene.
-    var attachedToWindowOverrideForTesting: Bool?
-
     private var isAttachedToWindow: Bool {
         attachedToWindowOverrideForTesting ?? (window != nil)
     }
 
-    /// Exposed for unit tests verifying attach/deactivate lifecycle behavior.
+    private var currentEdrHeadroom: CGFloat {
+        edrHeadroomOverrideForTesting ?? window?.screen.potentialEDRHeadroom ?? 1.0
+    }
+
     var isDisplayLinkRunning: Bool {
         displayLink != nil
     }
 
-    /// Exposed for unit tests verifying stale frame eviction on deactivate/detach.
     var hasRetainedFrame: Bool {
-        lastBuffer != nil
+        lastFrame != nil
+    }
+
+    var metalLayerForTesting: CAMetalLayer? {
+        metalLayer
     }
 
     private var metalLayer: CAMetalLayer? {
@@ -82,9 +155,13 @@ final class PictureMetalUIView: UIView {
     }
 
     private func configureLayer() {
-        guard let metalLayer, let renderer else { return }
-        metalLayer.device = renderer.device
-        metalLayer.pixelFormat = .bgra8Unorm
+        guard let metalLayer else { return }
+        if let renderer {
+            metalLayer.device = renderer.device
+            renderer.applySurfaceMode(.sdr, to: metalLayer)
+        } else {
+            metalLayer.pixelFormat = .bgra8Unorm
+        }
         metalLayer.framebufferOnly = true
         metalLayer.isOpaque = true
         metalLayer.presentsWithTransaction = false
@@ -95,8 +172,8 @@ final class PictureMetalUIView: UIView {
     override func layoutSubviews() {
         super.layoutSubviews()
         syncDrawableSize()
-        if isActive, let lastBuffer {
-            render(buffer: lastBuffer)
+        if isActive, let lastFrame {
+            render(buffer: lastFrame.buffer, isHdr10: lastFrame.isHdr10)
         }
     }
 
@@ -104,7 +181,8 @@ final class PictureMetalUIView: UIView {
         super.didMoveToWindow()
         if !isAttachedToWindow {
             stopDisplayLink()
-            lastBuffer = nil
+            lastFrame = nil
+            resetSurfaceModeToSdr()
             renderer?.flushCache()
         } else {
             syncDrawableSize()
@@ -125,14 +203,22 @@ final class PictureMetalUIView: UIView {
             startDisplayLinkIfNeeded()
         } else if !active {
             stopDisplayLink()
-            lastBuffer = nil
+            lastFrame = nil
+            resetSurfaceModeToSdr()
             renderer?.flushCache()
         }
     }
 
-    /// Test seam exercising a single frame poll + retain cycle.
     func pollFrameForTesting() {
         handleDisplayLink()
+    }
+
+    private func resetSurfaceModeToSdr() {
+        guard currentSurfaceMode != .sdr else { return }
+        currentSurfaceMode = .sdr
+        if let metalLayer {
+            renderer?.applySurfaceMode(.sdr, to: metalLayer)
+        }
     }
 
     private func syncDrawableSize() {
@@ -140,7 +226,9 @@ final class PictureMetalUIView: UIView {
         let scale = window?.screen.scale ?? traitCollection.displayScale
         let effectiveScale = scale > 0 ? scale : 2
         metalLayer.contentsScale = effectiveScale
-        let size = CGSize(width: max(bounds.width * effectiveScale, 1), height: max(bounds.height * effectiveScale, 1))
+        let targetW = max(bounds.width * effectiveScale, 1)
+        let targetH = max(bounds.height * effectiveScale, 1)
+        let size = CGSize(width: targetW, height: targetH)
         if size != lastDrawableSize {
             lastDrawableSize = size
             metalLayer.drawableSize = size
@@ -167,54 +255,90 @@ final class PictureMetalUIView: UIView {
     }
 
     @objc private func handleDisplayLink() {
-        guard isActive, let buffer = takeLatestFrame() else { return }
-        lastBuffer = buffer
-        render(buffer: buffer)
+        guard isActive, let frame = takeLatestPictureFrame() else { return }
+        lastFrame = frame
+        render(buffer: frame.buffer, isHdr10: frame.isHdr10)
     }
 
-    private func render(buffer: CVPixelBuffer) {
-        guard let metalLayer, let renderer else { return }
+    private func render(buffer: CVPixelBuffer, isHdr10: Bool) {
+        let mode = PictureMetalSurfaceMode.resolve(
+            pixelFormat: CVPixelBufferGetPixelFormatType(buffer),
+            isHdr10Flag: isHdr10,
+            edrHeadroom: currentEdrHeadroom,
+            preferBgr10a2: renderer?.prefersBgr10a2 ?? PictureMetalSurfaceMode.defaultPreferBgr10a2
+        )
+        let modeChanged = mode != currentSurfaceMode
+        currentSurfaceMode = mode
+        guard let metalLayer else { return }
+        if modeChanged {
+            renderer?.applySurfaceMode(mode, to: metalLayer)
+        }
+        guard let renderer else { return }
         if lastDrawableSize == .zero {
             syncDrawableSize()
         }
-        renderer.draw(pixelBuffer: buffer, into: metalLayer)
+        renderer.draw(pixelBuffer: buffer, into: metalLayer, mode: mode)
     }
 }
 
-/// Zero-copy NV12 (`IOSurface` -> `CVMetalTextureCache`) to BGRA8 Metal renderer
-/// using ITU-R BT.709 limited-range conversion and aspect-fit framing on `#000000`.
-private final class NV12MetalRenderer {
+/// Zero-copy NV12 (BT.709) and P010 (BT.2020 PQ EDR / SDR tone-map) Metal
+/// renderer with pre-allocated pass descriptor, cached color spaces, and
+/// strict per-frame `autoreleasepool` scoping.
+private final class PictureMetalRenderer {
     private static let cacheFlushStride = 30
-    /// 4-slot retention ring exceeds `CAMetalLayer`'s 3 in-flight drawables so
-    /// each `CVMetalTexture` pair outlives GPU sampling without allocating a
-    /// per-frame `addCompletedHandler` closure/ObjC block at 60–120 Hz.
+    /// 4-slot `CVMetalTexture` retention ring (exceeds the 3-drawable swapchain)
+    /// keeping textures alive until GPU completion without allocating a per-frame
+    /// `addCompletedHandler` closure/ObjC block at 60–120 Hz.
     private static let textureRingCapacity = 4
 
     let device: MTLDevice
+    let prefersBgr10a2: Bool
     private let commandQueue: MTLCommandQueue
-    private let pipelineState: MTLRenderPipelineState
+    private let sdrPipeline: MTLRenderPipelineState
+    private let hdrP010EdrPipeline: MTLRenderPipelineState
+    private let hdrP010ToneMapPipeline: MTLRenderPipelineState
+    private let hdrNv12EdrPipeline: MTLRenderPipelineState
     private let textureCache: CVMetalTextureCache
     private let renderPassDescriptor: MTLRenderPassDescriptor
+    private let srgbColorSpace: CGColorSpace?
+    private let pqColorSpace: CGColorSpace?
+    private let hdr10EdrMetadata: CAEDRMetadata
     private var retainedTextures: [(CVMetalTexture, CVMetalTexture)?] = Array(repeating: nil, count: textureRingCapacity)
     private var textureRingIndex = 0
-    private var framesRendered = 0
+    private var framesSinceFlush = 0
 
     init?() {
+        let preferBgr10 = PictureMetalSurfaceMode.defaultPreferBgr10a2
+        let hdrFormat: MTLPixelFormat = preferBgr10 ? .bgr10a2Unorm : .rgba16Float
         guard let device = MTLCreateSystemDefaultDevice(),
               let queue = device.makeCommandQueue(),
-              let pipeline = Self.buildPipeline(device: device) else { return nil }
+              let library = try? device.makeLibrary(source: Self.shaderSource, options: nil),
+              let sdr = Self.makePipeline(device: device, library: library, fragment: "nv12SdrFragment", format: .bgra8Unorm),
+              let p010Edr = Self.makePipeline(device: device, library: library, fragment: "p010PqFragment", format: hdrFormat),
+              let p010Sdr = Self.makePipeline(device: device, library: library, fragment: "p010ToneMapFragment", format: .bgra8Unorm),
+              let nv12Edr = Self.makePipeline(device: device, library: library, fragment: "nv12PqFragment", format: hdrFormat) else
+        {
+            return nil
+        }
         var cache: CVMetalTextureCache?
         guard CVMetalTextureCacheCreate(kCFAllocatorDefault, nil, device, nil, &cache) == kCVReturnSuccess,
               let cache else { return nil }
+        self.device = device
+        prefersBgr10a2 = preferBgr10
+        commandQueue = queue
+        sdrPipeline = sdr
+        hdrP010EdrPipeline = p010Edr
+        hdrP010ToneMapPipeline = p010Sdr
+        hdrNv12EdrPipeline = nv12Edr
+        textureCache = cache
         let pass = MTLRenderPassDescriptor()
         pass.colorAttachments[0].loadAction = .clear
         pass.colorAttachments[0].storeAction = .store
         pass.colorAttachments[0].clearColor = MTLClearColorMake(0, 0, 0, 1)
-        self.device = device
-        commandQueue = queue
-        pipelineState = pipeline
-        textureCache = cache
         renderPassDescriptor = pass
+        srgbColorSpace = CGColorSpace(name: CGColorSpace.sRGB)
+        pqColorSpace = CGColorSpace(name: CGColorSpace.itur_2100_PQ)
+        hdr10EdrMetadata = CAEDRMetadata.hdr10(minLuminance: 0.005, maxLuminance: 1000.0, opticalOutputScale: 10000.0)
     }
 
     deinit {
@@ -228,154 +352,139 @@ private final class NV12MetalRenderer {
             idx += 1
         }
         textureRingIndex = 0
+        framesSinceFlush = 0
         CVMetalTextureCacheFlush(textureCache, 0)
     }
 
-    func draw(pixelBuffer: CVPixelBuffer, into layer: CAMetalLayer) {
+    func applySurfaceMode(_ mode: PictureMetalSurfaceMode, to layer: CAMetalLayer) {
+        layer.pixelFormat = mode.layerPixelFormat
+        layer.wantsExtendedDynamicRangeContent = mode.wantsExtendedDynamicRange
+        layer.colorspace = mode.usesPqColorSpace ? pqColorSpace : srgbColorSpace
+        layer.edrMetadata = mode.wantsExtendedDynamicRange ? hdr10EdrMetadata : nil
+    }
+
+    func draw(pixelBuffer: CVPixelBuffer, into layer: CAMetalLayer, mode: PictureMetalSurfaceMode) {
         autoreleasepool {
-            let width = CVPixelBufferGetWidth(pixelBuffer)
-            let height = CVPixelBufferGetHeight(pixelBuffer)
-            guard width > 0, height > 0,
+            let srcW = CVPixelBufferGetWidth(pixelBuffer)
+            let srcH = CVPixelBufferGetHeight(pixelBuffer)
+            let yFmt: MTLPixelFormat = mode.usesTenBitInput ? .r16Unorm : .r8Unorm
+            let uvFmt: MTLPixelFormat = mode.usesTenBitInput ? .rg16Unorm : .rg8Unorm
+            guard srcW > 0, srcH > 0,
                   let drawable = layer.nextDrawable(),
-                  let yTex = makeTexture(pixelBuffer, plane: 0, format: .r8Unorm, width: width, height: height),
-                  let uvTex = makeTexture(pixelBuffer, plane: 1, format: .rg8Unorm, width: width / 2, height: height / 2),
+                  let yTex = makeTexture(pixelBuffer, plane: 0, format: yFmt, planeW: srcW, planeH: srcH),
+                  let uvTex = makeTexture(pixelBuffer, plane: 1, format: uvFmt, planeW: srcW / 2, planeH: srcH / 2),
                   let cmdBuffer = commandQueue.makeCommandBuffer() else { return }
 
             renderPassDescriptor.colorAttachments[0].texture = drawable.texture
-            guard let encoder = cmdBuffer.makeRenderCommandEncoder(descriptor: renderPassDescriptor) else {
-                renderPassDescriptor.colorAttachments[0].texture = nil
-                return
-            }
-            let viewport = aspectFitViewport(
-                sourceWidth: Double(width),
-                sourceHeight: Double(height),
-                targetWidth: Double(drawable.texture.width),
-                targetHeight: Double(drawable.texture.height)
-            )
-            encoder.setViewport(viewport)
-            encoder.setRenderPipelineState(pipelineState)
+            defer { renderPassDescriptor.colorAttachments[0].texture = nil }
+            guard let encoder = cmdBuffer.makeRenderCommandEncoder(descriptor: renderPassDescriptor) else { return }
+            encoder.setViewport(aspectFitViewport(
+                sourceW: Double(srcW),
+                sourceH: Double(srcH),
+                targetW: Double(drawable.texture.width),
+                targetH: Double(drawable.texture.height)
+            ))
+            encoder.setRenderPipelineState(pipeline(for: mode))
             encoder.setFragmentTexture(CVMetalTextureGetTexture(yTex), index: 0)
             encoder.setFragmentTexture(CVMetalTextureGetTexture(uvTex), index: 1)
             encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
             encoder.endEncoding()
-            renderPassDescriptor.colorAttachments[0].texture = nil
 
             retainedTextures[textureRingIndex] = (yTex, uvTex)
             textureRingIndex = (textureRingIndex + 1) & (Self.textureRingCapacity - 1)
             cmdBuffer.present(drawable)
             cmdBuffer.commit()
-            framesRendered += 1
-            if framesRendered >= Self.cacheFlushStride {
-                framesRendered = 0
+            framesSinceFlush += 1
+            if framesSinceFlush >= Self.cacheFlushStride {
+                framesSinceFlush = 0
                 CVMetalTextureCacheFlush(textureCache, 0)
             }
         }
     }
 
-    private func makeTexture(
-        _ pixelBuffer: CVPixelBuffer,
-        plane: Int,
-        format: MTLPixelFormat,
-        width: Int,
-        height: Int
-    ) -> CVMetalTexture? {
+    private func pipeline(for mode: PictureMetalSurfaceMode) -> MTLRenderPipelineState {
+        if mode.usesTenBitInput {
+            return mode.toneMapsHdrToSdr ? hdrP010ToneMapPipeline : hdrP010EdrPipeline
+        }
+        return mode.wantsExtendedDynamicRange ? hdrNv12EdrPipeline : sdrPipeline
+    }
+
+    private func makeTexture(_ pb: CVPixelBuffer, plane: Int, format: MTLPixelFormat, planeW: Int, planeH: Int) -> CVMetalTexture? {
         var textureOut: CVMetalTexture?
         let status = CVMetalTextureCacheCreateTextureFromImage(
-            kCFAllocatorDefault,
-            textureCache,
-            pixelBuffer,
-            nil,
-            format,
-            width,
-            height,
-            plane,
-            &textureOut
+            kCFAllocatorDefault, textureCache, pb, nil, format, planeW, planeH, plane, &textureOut
         )
         return status == kCVReturnSuccess ? textureOut : nil
     }
 
-    private func aspectFitViewport(
-        sourceWidth: Double,
-        sourceHeight: Double,
-        targetWidth: Double,
-        targetHeight: Double
-    ) -> MTLViewport {
-        guard sourceWidth > 0, sourceHeight > 0, targetWidth > 0, targetHeight > 0 else {
-            return MTLViewport(originX: 0, originY: 0, width: targetWidth, height: targetHeight, znear: 0, zfar: 1)
+    private func aspectFitViewport(sourceW: Double, sourceH: Double, targetW: Double, targetH: Double) -> MTLViewport {
+        guard sourceW > 0, sourceH > 0, targetW > 0, targetH > 0 else {
+            return MTLViewport(originX: 0, originY: 0, width: targetW, height: targetH, znear: 0, zfar: 1)
         }
-        let sourceAspect = sourceWidth / sourceHeight
-        let targetAspect = targetWidth / targetHeight
-        let drawWidth: Double
-        let drawHeight: Double
-        if sourceAspect > targetAspect {
-            drawWidth = targetWidth
-            drawHeight = targetWidth / sourceAspect
-        } else {
-            drawHeight = targetHeight
-            drawWidth = targetHeight * sourceAspect
-        }
+        let sourceAspect = sourceW / sourceH
+        let targetAspect = targetW / targetH
+        let drawW = sourceAspect > targetAspect ? targetW : targetH * sourceAspect
+        let drawH = sourceAspect > targetAspect ? targetW / sourceAspect : targetH
         return MTLViewport(
-            originX: (targetWidth - drawWidth) * 0.5,
-            originY: (targetHeight - drawHeight) * 0.5,
-            width: drawWidth,
-            height: drawHeight,
-            znear: 0,
-            zfar: 1
+            originX: (targetW - drawW) * 0.5, originY: (targetH - drawH) * 0.5, width: drawW, height: drawH, znear: 0, zfar: 1
         )
     }
 
-    private static func buildPipeline(device: MTLDevice) -> MTLRenderPipelineState? {
-        guard let library = try? device.makeLibrary(source: shaderSource, options: nil),
-              let vertex = library.makeFunction(name: "nv12Vertex"),
-              let fragment = library.makeFunction(name: "nv12Fragment") else { return nil }
+    private static func makePipeline(
+        device: MTLDevice, library: MTLLibrary, fragment: String, format: MTLPixelFormat
+    ) -> MTLRenderPipelineState? {
+        guard let vertex = library.makeFunction(name: "pictureVertex"),
+              let frag = library.makeFunction(name: fragment) else { return nil }
         let desc = MTLRenderPipelineDescriptor()
         desc.vertexFunction = vertex
-        desc.fragmentFunction = fragment
-        desc.colorAttachments[0].pixelFormat = .bgra8Unorm
+        desc.fragmentFunction = frag
+        desc.colorAttachments[0].pixelFormat = format
         return try? device.makeRenderPipelineState(descriptor: desc)
     }
 
-    /// BT.709 limited-range NV12 -> RGB shader compiled on device init.
     private static let shaderSource = """
     #include <metal_stdlib>
     using namespace metal;
-
-    struct VertexOut {
-        float4 position [[position]];
-        float2 uv;
-    };
-
-    vertex VertexOut nv12Vertex(uint vid [[vertex_id]]) {
-        constexpr float2 pos[4] = {
-            float2(-1.0, -1.0),
-            float2( 1.0, -1.0),
-            float2(-1.0,  1.0),
-            float2( 1.0,  1.0)
-        };
-        constexpr float2 uv[4] = {
-            float2(0.0, 1.0),
-            float2(1.0, 1.0),
-            float2(0.0, 0.0),
-            float2(1.0, 0.0)
-        };
-        VertexOut out;
-        out.position = float4(pos[vid], 0.0, 1.0);
-        out.uv = uv[vid];
-        return out;
+    struct VertexOut { float4 position [[position]]; float2 uv; };
+    vertex VertexOut pictureVertex(uint vid [[vertex_id]]) {
+        constexpr float2 pos[4] = { {-1,-1}, {1,-1}, {-1,1}, {1,1} };
+        constexpr float2 uv[4] = { {0,1}, {1,1}, {0,0}, {1,0} };
+        return VertexOut { float4(pos[vid], 0.0, 1.0), uv[vid] };
     }
-
-    fragment float4 nv12Fragment(
-        VertexOut in [[stage_in]],
-        texture2d<float> yPlane [[texture(0)]],
-        texture2d<float> uvPlane [[texture(1)]]
-    ) {
-        constexpr sampler linearSampler(coord::normalized, filter::linear, address::clamp_to_edge);
-        float y = (yPlane.sample(linearSampler, in.uv).r - (16.0 / 255.0)) * (255.0 / 219.0);
-        float2 cbcr = uvPlane.sample(linearSampler, in.uv).rg - float2(128.0 / 255.0);
-        float r = clamp(y + 1.792741 * cbcr.y, 0.0, 1.0);
-        float g = clamp(y - 0.213249 * cbcr.x - 0.532909 * cbcr.y, 0.0, 1.0);
-        float b = clamp(y + 2.112402 * cbcr.x, 0.0, 1.0);
-        return float4(r, g, b, 1.0);
+    static float3 ycbcr2020(float y, float2 c) {
+        return clamp(float3(y + 1.4746 * c.y, y - 0.16455313 * c.x - 0.57135313 * c.y, y + 1.8814 * c.x), 0.0, 1.0);
+    }
+    static float3 pqToLinearNits(float3 pq) {
+        float3 p = pow(max(pq, 0.0), 1.0 / 78.84375);
+        return pow(max(p - 0.8359375, 0.0) / max(18.8515625 - 18.6875 * p, 1e-6), 1.0 / 0.1593017578125) * 10000.0;
+    }
+    fragment float4 nv12SdrFragment(VertexOut i [[stage_in]], texture2d<float> yp [[texture(0)]], texture2d<float> uvp [[texture(1)]]) {
+        constexpr sampler s(coord::normalized, filter::linear, address::clamp_to_edge);
+        float y = (yp.sample(s, i.uv).r - (16.0 / 255.0)) * (255.0 / 219.0);
+        float2 c = uvp.sample(s, i.uv).rg - float2(128.0 / 255.0);
+        return float4(clamp(float3(y + 1.792741 * c.y, y - 0.213249 * c.x - 0.532909 * c.y, y + 2.112402 * c.x), 0.0, 1.0), 1.0);
+    }
+    fragment float4 nv12PqFragment(VertexOut i [[stage_in]], texture2d<float> yp [[texture(0)]], texture2d<float> uvp [[texture(1)]]) {
+        constexpr sampler s(coord::normalized, filter::linear, address::clamp_to_edge);
+        float y = (yp.sample(s, i.uv).r - (16.0 / 255.0)) * (255.0 / 219.0);
+        float2 c = (uvp.sample(s, i.uv).rg - float2(128.0 / 255.0)) * (255.0 / 224.0);
+        return float4(ycbcr2020(y, c), 1.0);
+    }
+    fragment float4 p010PqFragment(VertexOut i [[stage_in]], texture2d<float> yp [[texture(0)]], texture2d<float> uvp [[texture(1)]]) {
+        constexpr sampler s(coord::normalized, filter::linear, address::clamp_to_edge);
+        float y = (yp.sample(s, i.uv).r * (65535.0 / 64.0) - 64.0) / 876.0;
+        float2 c = (uvp.sample(s, i.uv).rg * (65535.0 / 64.0) - 512.0) / 896.0;
+        return float4(ycbcr2020(y, c), 1.0);
+    }
+    fragment float4 p010ToneMapFragment(VertexOut i [[stage_in]], texture2d<float> yp [[texture(0)]], texture2d<float> uvp [[texture(1)]]) {
+        constexpr sampler s(coord::normalized, filter::linear, address::clamp_to_edge);
+        float y = (yp.sample(s, i.uv).r * (65535.0 / 64.0) - 64.0) / 876.0;
+        float2 c = (uvp.sample(s, i.uv).rg * (65535.0 / 64.0) - 512.0) / 896.0;
+        float3 l2 = pqToLinearNits(ycbcr2020(y, c)) / 203.0;
+        float3 l7 = max(float3(1.6604910 * l2.r - 0.5876411 * l2.g - 0.0728499 * l2.b,
+            -0.1245505 * l2.r + 1.1328999 * l2.g - 0.0083494 * l2.b,
+            -0.0181508 * l2.r - 0.1005789 * l2.g + 1.1187297 * l2.b), 0.0);
+        return float4(pow(clamp(l7 / (1.0 + l7), 0.0, 1.0), 1.0 / 2.2), 1.0);
     }
     """
 }

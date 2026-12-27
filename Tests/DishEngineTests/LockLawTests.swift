@@ -106,8 +106,9 @@ final class LockLawTests: XCTestCase {
 
     /// The protocol 6 screen & sound media lane: `ThreadRole.mediaReceive`
     /// decrypts, FEC-reassembles, dispatches frames, decodes 5 ms Opus, and
-    /// sends `REPORT`s while `ThreadRole.audioRender` pulls PCM from the SPSC
-    /// ring — both with ZERO tracked locks and ZERO blocking-under-lock edges.
+    /// sends `REPORT`s, `ThreadRole.videoDecode` delivers decoded VideoToolbox
+    /// frames into the mailbox, and `ThreadRole.audioRender` pulls PCM from the
+    /// SPSC ring — all three with ZERO tracked locks and ZERO blocking-under-lock edges.
     func testTheScreenMediaLaneTakesNoLock() throws {
         let run = try LockLawScreenRun.run()
         XCTAssertGreaterThan(run.videoFramesDecoded, 0, "video frames decoded through VideoToolbox into the mailbox")

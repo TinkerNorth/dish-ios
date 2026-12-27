@@ -58,6 +58,14 @@ struct PcScreenSoundOption: Equatable, Identifiable {
     let action: PcScreenAction?
 }
 
+/// Read-only D-95 `Host pipeline` row summarizing Satellite's active display,
+/// HDR and sound strategy, plus a calm muted helper note on software encoding.
+struct PcScreenHostPipelineRowState: Equatable {
+    let label: String
+    let value: String
+    let note: String?
+}
+
 /// Live `Picture` figures row (`1920 × 1080 · 60 fps · 14 ms`).
 struct PcScreenPictureRowState: Equatable {
     let label: String
@@ -87,7 +95,7 @@ func forceCloseAppConfirmState(
     )
 }
 
-/// Complete pure UI state for `PcDetailPage`'s D-91 `Screen and sound` section.
+/// Complete pure UI state for `PcDetailPage`'s D-91/D-95/D-96 `Screen and sound` section.
 struct PcScreenSectionState: Equatable {
     let title: String
     let screenLabel: String
@@ -105,6 +113,7 @@ struct PcScreenSectionState: Equatable {
     let soundUnsupportedTitle: String?
     let soundUnsupportedHint: String?
     let soundOptions: [PcScreenSoundOption]
+    let hostPipelineRow: PcScreenHostPipelineRowState?
     let pictureRow: PcScreenPictureRowState?
 }
 
@@ -162,6 +171,7 @@ func pcScreenSectionState(
         soundUnsupportedTitle: sound.unsupportedTitle,
         soundUnsupportedHint: sound.unsupportedHint,
         soundOptions: sound.options,
+        hostPipelineRow: showControls ? resolveHostPipelineRow(fact, words: words) : nil,
         pictureRow: resolvePictureRow(fact, words: words)
     )
 }
@@ -380,6 +390,65 @@ private func resolveSoundSection(_ fact: PcScreenFact, words: L10n) -> SoundSect
         options.append(PcScreenSoundOption(id: "other", title: words.onAnotherDevice, selected: true, selectable: false, action: nil))
     }
     return SoundSectionData(options: options)
+}
+
+private func resolveHostPipelineRow(_ fact: PcScreenFact, words: L10n) -> PcScreenHostPipelineRowState? {
+    let stream = fact.state?.stream
+    let telemetry = stream?.telemetry
+    let screenCaps = fact.hostScreenCapabilities
+    let soundCaps = fact.hostSoundCapabilities
+
+    let displayRaw = telemetry?.strategyActive ?? stream?.video?.displayMode
+        ?? screenCaps.strategyActive ?? screenCaps.strategyConfigured
+    let displayWord = hostDisplayPipelineWord(displayRaw, words: words)
+    let hdrWord = hostHdrPipelineWord(stream: stream, caps: screenCaps, words: words)
+    let soundRaw = telemetry?.soundStrategyActive ?? stream?.audio?.soundStrategy
+        ?? soundCaps.strategyActive ?? soundCaps.strategyConfigured
+    let soundWord = hostSoundPipelineWord(soundRaw, words: words)
+    let isSoftwareEncoder = telemetry?.softwareEncoder ?? screenCaps.softwareEncoder
+
+    let parts = [displayWord, hdrWord, soundWord].compactMap(\.self)
+    guard !parts.isEmpty || isSoftwareEncoder else { return nil }
+    let summary = parts.isEmpty ? words.softwareEncoding : parts.joined(separator: words.pictureStatsSeparator)
+    return PcScreenHostPipelineRowState(
+        label: words.hostPipeline,
+        value: summary,
+        note: isSoftwareEncoder ? words.usingSoftwareEncodingOnThePC : nil
+    )
+}
+
+private func hostDisplayPipelineWord(_ raw: String?, words: L10n) -> String? {
+    switch raw {
+    case "virtual_driver_encode", "virtual_capture": words.virtualDisplay
+    case "physical_mirror": words.physicalMonitor
+    default: nil
+    }
+}
+
+private func hostHdrPipelineWord(
+    stream: ScreenStreamDto?,
+    caps: ServerHostScreenCapabilities,
+    words: L10n
+) -> String? {
+    if stream?.telemetry?.hdr == "hdr10" || stream?.video?.isHdr10 == true {
+        return words.hdr10
+    }
+    if stream?.telemetry?.hdr == "sdr" || stream?.video?.hdr == "sdr" {
+        return words.sdr
+    }
+    guard let hdrMode = caps.hdrMode else { return nil }
+    if hdrMode == "hdr10" || (hdrMode == "auto" && caps.hdr10Supported) {
+        return words.hdr10
+    }
+    return words.sdr
+}
+
+private func hostSoundPipelineWord(_ raw: String?, words: L10n) -> String? {
+    switch raw {
+    case "virtual_sink": words.virtualSound
+    case "loopback_shared": words.sharedSpeakers
+    default: nil
+    }
 }
 
 private func resolvePictureRow(_ fact: PcScreenFact, words: L10n) -> PcScreenPictureRowState? {

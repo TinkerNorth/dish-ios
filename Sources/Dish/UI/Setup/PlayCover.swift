@@ -32,7 +32,7 @@ struct PlayCover: View {
         PlayCoverBody(
             state: state,
             actions: actions(skin: state.arrange.skin, orientation: state.arrange.orientation),
-            takePictureFrame: { model.takeLatestPictureFrame() },
+            takePictureFrame: { model.takeLatestPictureFrameWithHdr() },
             onMeasure: { playSize = $0 },
             livePill: { PlayLivePillObserver(buttonSize: $0) },
             liveTelemetryHud: { picture in PlayTelemetryHudObserver(picture: picture) }
@@ -133,7 +133,7 @@ private struct PlayTelemetryHudObserver: View {
 struct PlayCoverBody<LivePill: View, LiveTelemetryHud: View>: View {
     let state: PlayCoverState
     let actions: PlayActions
-    var takePictureFrame: @MainActor () -> CVPixelBuffer? = { nil }
+    var takePictureFrame: @MainActor () -> (buffer: CVPixelBuffer, isHdr10: Bool)? = { nil }
     var onMeasure: @MainActor (CGSize) -> Void = { _ in }
     @ViewBuilder let livePill: (CGFloat) -> LivePill
     @ViewBuilder let liveTelemetryHud: (PictureCoverState) -> LiveTelemetryHud

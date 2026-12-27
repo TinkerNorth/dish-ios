@@ -17,44 +17,59 @@ extension MediaReceiveRunner {
         var urgentReport = false
         var statsChanged = false
         client.decodedRing.drain { event in
-            if event.failed {
-                videoDecoder?.reset()
-                frameStore.resetDecoder()
-                decoderLoad.reset()
-                urgentReport = true
-                return
-            }
-            frameStore.markPictureDecoded(frame: event.frame, isKeyframe: event.isKeyframe)
-            if decoderLoad.pictureLeft(at: nowUs) || decoderLoad.isBehind {
+            if applyDecodedEvent(event, nowUs: nowUs, statsChanged: &statsChanged) {
                 urgentReport = true
             }
-            if nowUs >= event.arrivalUs {
-                lastPipelineUs = saturateU16(nowUs - event.arrivalUs)
-            }
-            if event.decodeUs > 0 {
-                lastDecodeUs = event.decodeUs
-            }
-            if let e2e = streamClock.captureToDisplayUs(
-                sendTimeUs: event.sendTimeUs,
-                captureAgeUs: event.captureAgeUs,
-                displayClientUs: nowUs
-            ) {
-                lastCaptureToDisplayUs = e2e
-            }
-            if event.width > 0, event.height > 0,
-               event.width != currentWidth || event.height != currentHeight || !hasPicture
-            {
-                currentWidth = event.width
-                currentHeight = event.height
-                hasPicture = true
-                statsChanged = true
-            }
-            noteRenderedFrame(nowUs: nowUs)
         }
         if statsChanged {
             maybePublishStats(nowUs: nowUs, force: true)
         }
         return urgentReport
+    }
+
+    private func applyDecodedEvent(_ event: DecodedVideoEvent, nowUs: UInt64, statsChanged: inout Bool) -> Bool {
+        if event.failed {
+            framesDropped &+= 1
+            videoDecoder?.reset()
+            frameStore.resetDecoder()
+            decoderLoad.reset()
+            publishTelemetryHotValues()
+            return true
+        }
+        frameStore.markPictureDecoded(frame: event.frame, isKeyframe: event.isKeyframe)
+        let urgent = decoderLoad.pictureLeft(at: nowUs) || decoderLoad.isBehind
+        if event.decodeUs > 0 {
+            lastClientDecodeUs = Int(min(event.decodeUs, UInt64(Int.max)))
+        }
+        if event.captureUs > 0 || event.encodeUs > 0 || event.isHdr10 != lastFrameHdr10 {
+            noteHostFrameTimings(
+                captureUs: event.captureUs,
+                encodeUs: event.encodeUs,
+                captureAgeUs: event.captureAgeUs,
+                isHdr10: event.isHdr10
+            )
+        }
+        if nowUs >= event.arrivalUs {
+            lastPipelineUs = saturateU16(nowUs - event.arrivalUs)
+        }
+        if let e2e = streamClock.captureToDisplayUs(
+            sendTimeUs: event.sendTimeUs,
+            captureAgeUs: event.captureAgeUs,
+            displayClientUs: nowUs
+        ) {
+            lastCaptureToDisplayUs = e2e
+        }
+        if event.width > 0, event.height > 0,
+           event.width != currentWidth || event.height != currentHeight || !hasPicture || event.isHdr10 != lastFrameHdr10
+        {
+            currentWidth = event.width
+            currentHeight = event.height
+            hasPicture = true
+            statsChanged = true
+        }
+        noteRenderedFrame(nowUs: nowUs)
+        publishTelemetryHotValues()
+        return urgent
     }
 
     func noteRenderedFrame(nowUs: UInt64) {
@@ -195,9 +210,83 @@ extension MediaReceiveRunner {
         }
     }
 
+    func noteReceivedDatagram(bytes: Int, packetNumber: UInt64, nowUs: UInt64) {
+        if !rateWindowHasBaseline {
+            rateWindowHasBaseline = true
+            rateWindowStartUs = nowUs
+            rateWindowBytes = UInt64(max(0, bytes))
+            rateWindowReceivedStart = frameStore.receivedPackets
+            rateWindowHighestStart = packetNumber
+            return
+        }
+        rateWindowBytes &+= UInt64(max(0, bytes))
+        let elapsed = nowUs > rateWindowStartUs ? (nowUs - rateWindowStartUs) : 0
+        guard elapsed >= 1_000_000 else { return }
+        let bits = rateWindowBytes &* 8
+        measuredBitrateBps = Int(min((bits * 1_000_000) / elapsed, UInt64(Int.max)))
+        let expected = packetNumber > rateWindowHighestStart ? (packetNumber - rateWindowHighestStart) : 0
+        let received = frameStore.receivedPackets >= rateWindowReceivedStart
+            ? (frameStore.receivedPackets - rateWindowReceivedStart)
+            : 0
+        if expected > 0 {
+            let lost = expected > received ? (expected - received) : 0
+            measuredLossPerMillion = Int(min((lost * 1_000_000) / expected, 1_000_000))
+        }
+        rateWindowStartUs = nowUs
+        rateWindowBytes = 0
+        rateWindowReceivedStart = frameStore.receivedPackets
+        rateWindowHighestStart = packetNumber
+        publishTelemetryHotValues()
+    }
+
+    func notePongRtt(_ rttUs: UInt64) {
+        if let prev = prevRttUs {
+            let delta = rttUs >= prev ? (rttUs - prev) : (prev - rttUs)
+            let deltaInt = Int(min(delta, UInt64(Int.max)))
+            lastJitterUs += (deltaInt - lastJitterUs) / 16
+        }
+        prevRttUs = rttUs
+        publishTelemetryHotValues()
+    }
+
+    func noteHostFrameTimings(captureUs: UInt32, encodeUs: UInt32, captureAgeUs: UInt32, isHdr10: Bool) {
+        if captureUs > 0 {
+            lastCaptureUs = Int(captureUs)
+        }
+        if encodeUs > 0 {
+            lastEncodeUs = Int(encodeUs)
+        }
+        let hostWork = lastCaptureUs + lastEncodeUs
+        if captureAgeUs > 0 {
+            lastHostQueueUs = max(0, Int(captureAgeUs) - hostWork)
+        }
+        lastFrameHdr10 = isHdr10 || streamHdr10
+        publishTelemetryHotValues()
+    }
+
+    func publishTelemetryHotValues() {
+        let rttUs = Int(min(streamClock.bestRttUs ?? 0, UInt64(Int.max)))
+        client.telemetrySeqlock.write(ScreenTelemetryHotValues(
+            captureUs: lastCaptureUs,
+            encodeUs: lastEncodeUs,
+            hostQueueUs: lastHostQueueUs,
+            networkRttUs: rttUs,
+            networkOneWayUs: rttUs / 2,
+            jitterUs: lastJitterUs,
+            clientDecodeUs: lastClientDecodeUs,
+            clientPipelineUs: Int(lastPipelineUs),
+            fps: measuredFps,
+            bitrateBps: measuredBitrateBps,
+            lossPerMillion: measuredLossPerMillion,
+            framesDropped: framesDropped,
+            hdr10Active: lastFrameHdr10
+        ))
+    }
+
     func maybePublishStats(nowUs: UInt64, force: Bool) {
         guard force || nowUs >= lastStatsPublishUs + Self.statsPublishIntervalUs else { return }
         lastStatsPublishUs = nowUs
+        publishTelemetryHotValues()
         let latencyMs: Int? = if let e2e = lastCaptureToDisplayUs {
             Int((e2e + 500) / 1000)
         } else if let rtt = streamClock.bestRttUs {
@@ -206,17 +295,18 @@ extension MediaReceiveRunner {
             nil
         }
         let rttMs = streamClock.bestRttUs.map { Int(($0 + 500) / 1000) }
-        let decodeMs = lastDecodeUs.map { Int(($0 + 500) / 1000) }
+        let decodeMs: Int? = lastClientDecodeUs > 0 ? (lastClientDecodeUs + 500) / 1000 : nil
         let codecName: String? = switch codec {
         case .hevc: "HEVC"
         case .h264: "H.264"
         case nil: nil
         }
         let strategyName: String? = switch config.captureStrategy?.lowercased() {
-        case "virtual": "Virtual"
-        case "mirror": "Mirror"
+        case "virtual", "virtual_driver_encode", "virtual_capture": "Virtual"
+        case "mirror", "physical_mirror": "Mirror"
         default: nil
         }
+        let lossPercent = measuredLossPerMillion.map { min(max(Double($0) / 10000.0, 0.0), 100.0) } ?? 0.0
         let stats = ScreenStreamStats(
             width: currentWidth,
             height: currentHeight,
@@ -224,63 +314,16 @@ extension MediaReceiveRunner {
             latencyMs: latencyMs,
             rttMs: rttMs,
             decodeMs: decodeMs,
-            bitsPerSecond: measuredBitsPerSecond,
-            lossPercent: measuredLossPercent,
+            bitsPerSecond: UInt64(max(0, measuredBitrateBps)),
+            lossPercent: lossPercent,
             codec: codecName,
             captureStrategy: strategyName,
             stalled: stalled,
             videoBlocked: videoBlocked,
-            hasPicture: hasPicture
+            hasPicture: hasPicture,
+            hdr10: lastFrameHdr10
         )
         client.statsMailbox.post(ScreenStreamStatsBox(stats))
         client.callbacks.onStatsUpdated()
     }
 }
-
-extension ScreenMediaClient {
-    static func makeSockaddr(ip: String, port: UInt16) -> sockaddr_in? {
-        var addr = sockaddr_in()
-        addr.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
-        addr.sin_family = sa_family_t(AF_INET)
-        addr.sin_port = port.bigEndian
-        let ok = ip.withCString { Darwin.inet_pton(AF_INET, $0, &addr.sin_addr) }
-        return ok == 1 ? addr : nil
-    }
-}
-
-/// Immutable initial configuration handed once to the `mediaReceive` thread.
-struct MediaLoopConfig: Sendable {
-    let streamId: UInt32
-    let aead: MediaAead
-    let upKey: SymmetricKey
-    let downKey: SymmetricKey
-    let destination: sockaddr_in
-    let codec: ScreenVideoCodec?
-    let captureStrategy: String?
-    let videoFps: Int
-    let maxFrameBytes: Int
-    let videoEnabled: Bool
-    let audioEnabled: Bool
-    let reportEveryFrames: Int
-    let customVideoSink: VideoFrameSink?
-
-    func withAudioEnabled(_ enabled: Bool) -> MediaLoopConfig {
-        MediaLoopConfig(
-            streamId: streamId,
-            aead: aead,
-            upKey: upKey,
-            downKey: downKey,
-            destination: destination,
-            codec: codec,
-            captureStrategy: captureStrategy,
-            videoFps: videoFps,
-            maxFrameBytes: maxFrameBytes,
-            videoEnabled: videoEnabled,
-            audioEnabled: enabled,
-            reportEveryFrames: reportEveryFrames,
-            customVideoSink: customVideoSink
-        )
-    }
-}
-
-let screenMediaTeardownQueue = DispatchQueue(label: "com.tinkernorth.dish.screen.teardown", qos: .userInitiated)

@@ -6,7 +6,7 @@ import Darwin
 import DishCore
 import Foundation
 
-/// Dedicated lock-free `ThreadRole.mediaReceive` event loop for `ScreenMediaClient`.
+/// Thread-confined state machine owned exclusively by `ThreadRole.mediaReceive`.
 ///
 /// Every piece of hot-path state (`ReplayWindow`, `FrameStore`, `DecoderLoad`,
 /// `WindowedMinimum`, `StreamClock`, `VideoToolboxDecoder`, `Opus5msDecoder`,
@@ -30,6 +30,7 @@ final class MediaReceiveRunner {
     var audioEnabled: Bool
     var codec: ScreenVideoCodec?
     var videoFps: Int
+    var streamHdr10: Bool
     var maxFrameBytes: Int
 
     var replay = ReplayWindow()
@@ -56,7 +57,21 @@ final class MediaReceiveRunner {
 
     var lastPipelineUs: UInt16 = 0
     var lastCaptureToDisplayUs: UInt64?
-    var lastDecodeUs: UInt64?
+    var lastCaptureUs = 0
+    var lastEncodeUs = 0
+    var lastHostQueueUs = 0
+    var lastClientDecodeUs = 0
+    var lastJitterUs = 0
+    var prevRttUs: UInt64?
+    var framesDropped = 0
+    var lastFrameHdr10 = false
+    var rateWindowStartUs: UInt64 = 0
+    var rateWindowBytes: UInt64 = 0
+    var rateWindowReceivedStart: UInt64 = 0
+    var rateWindowHighestStart: UInt64 = 0
+    var rateWindowHasBaseline = false
+    var measuredBitrateBps = 0
+    var measuredLossPerMillion: Int?
     var currentWidth = 0
     var currentHeight = 0
     var hasPicture = false
@@ -65,14 +80,6 @@ final class MediaReceiveRunner {
     var fpsWindowStartUs: UInt64 = 0
     var fpsFrameCount = 0
     var measuredFps = 0
-    var bitrateWindowStartUs: UInt64 = 0
-    var bitrateWindowBytes: UInt64 = 0
-    var measuredBitsPerSecond: UInt64 = 0
-    var lossWindowStartUs: UInt64 = 0
-    var lossWindowBasePacket: UInt64 = 0
-    var lossWindowBaseReceived: UInt64 = 0
-    var hasLossBaseline = false
-    var measuredLossPercent = 0.0
 
     var frameIntervalUs: UInt64 {
         videoFps > 0 ? UInt64(1_000_000 / max(videoFps, 1)) : Self.defaultFrameIntervalUs
@@ -86,12 +93,14 @@ final class MediaReceiveRunner {
         audioEnabled = config.audioEnabled
         codec = config.codec
         videoFps = config.videoFps
+        streamHdr10 = config.streamHdr10
+        lastFrameHdr10 = config.streamHdr10
         maxFrameBytes = config.maxFrameBytes
         frameStore = FrameStore(maxFrameBytes: config.maxFrameBytes)
         gapNeededScratch.reserveCapacity(ShardPlan.maxBlocks)
 
         if videoEnabled, let activeCodec = codec, config.customVideoSink == nil {
-            videoDecoder = makeVideoDecoder(codec: activeCodec)
+            videoDecoder = makeVideoDecoder(codec: activeCodec, streamHdr10: streamHdr10)
         }
         if audioEnabled {
             opusDecoder = Opus5msDecoder()
@@ -102,8 +111,7 @@ final class MediaReceiveRunner {
         let now = monotonicMicrosNow()
         lastActivityUs = now
         fpsWindowStartUs = now
-        bitrateWindowStartUs = now
-        lossWindowStartUs = now
+        rateWindowStartUs = now
         lastStatsPublishUs = now
         sendPing(nowUs: now)
 
@@ -133,8 +141,6 @@ final class MediaReceiveRunner {
         videoDecoder = nil
         opusDecoder = nil
     }
-
-    // MARK: - Dynamic Media Toggle
 }
 
 extension MediaReceiveRunner {
@@ -142,7 +148,9 @@ extension MediaReceiveRunner {
     private func applyPendingMediaUpdate(nowUs: UInt64) -> Bool {
         guard let update = client.mediaUpdateMailbox.take() else { return false }
         var urgentReport = false
-        if update.videoEnabled != videoEnabled || update.codec != codec || update.videoFps != videoFps {
+        if update.videoEnabled != videoEnabled || update.codec != codec
+            || update.videoFps != videoFps || update.streamHdr10 != streamHdr10
+        {
             urgentReport = applyVideoToggle(update, nowUs: nowUs)
         }
         if update.audioEnabled != audioEnabled {
@@ -165,6 +173,8 @@ extension MediaReceiveRunner {
         videoEnabled = update.videoEnabled
         codec = update.codec
         videoFps = update.videoFps
+        streamHdr10 = update.streamHdr10
+        lastFrameHdr10 = update.streamHdr10
         maxFrameBytes = update.maxFrameBytes
         if videoEnabled {
             if !wasEnabled {
@@ -180,7 +190,7 @@ extension MediaReceiveRunner {
             }
             if config.customVideoSink == nil, let activeCodec = codec {
                 videoDecoder?.invalidate()
-                videoDecoder = makeVideoDecoder(codec: activeCodec)
+                videoDecoder = makeVideoDecoder(codec: activeCodec, streamHdr10: streamHdr10)
             }
             return true
         }
@@ -200,12 +210,13 @@ extension MediaReceiveRunner {
         return false
     }
 
-    private func makeVideoDecoder(codec: ScreenVideoCodec) -> VideoToolboxDecoder {
+    private func makeVideoDecoder(codec: ScreenVideoCodec, streamHdr10: Bool) -> VideoToolboxDecoder {
         let decodedRing = client.decodedRing
         let wakeWriteFd = client.wakeWriteFd
         let onFatal = client.callbacks.onDecoderFatalError
         return VideoToolboxDecoder(
             codec: codec,
+            streamHdr10: streamHdr10,
             mailbox: client.frameMailbox,
             onDecoded: { event in
                 decodedRing.push(event)
@@ -271,7 +282,7 @@ extension MediaReceiveRunner {
 
         replay.accept(header.packetNumber)
         frameStore.recordAcceptedPacket(packetNumber: header.packetNumber, arrivalUs: arrivalUs)
-        noteReceivedTraffic(wireBytes: raw.count, packetNumber: header.packetNumber, arrivalUs: arrivalUs)
+        noteReceivedDatagram(bytes: raw.count, packetNumber: header.packetNumber, nowUs: arrivalUs)
         firstPacketSeen = true
         lastActivityUs = arrivalUs
         if stalled {
@@ -296,42 +307,11 @@ extension MediaReceiveRunner {
             let previous = span.previousRange.map { UnsafeRawBufferPointer(rebasing: buf[$0]) }
             handleAudioSpan(span, primary: primary, previous: previous, arrivalUs: arrivalUs)
             return false
+        case MediaMessageKind.cursor:
+            return false
         default:
             guard let message = ScreenWire.parseDownlink(buf) else { return false }
             return dispatchMessage(message, wireBytes: wireBytes, arrivalUs: arrivalUs)
-        }
-    }
-
-    private func noteReceivedTraffic(wireBytes: Int, packetNumber: UInt64, arrivalUs: UInt64) {
-        bitrateWindowBytes &+= UInt64(max(wireBytes, 0))
-        if arrivalUs >= bitrateWindowStartUs + 1_000_000 {
-            let elapsedUs = max(arrivalUs - bitrateWindowStartUs, 1)
-            measuredBitsPerSecond = (bitrateWindowBytes &* 8_000_000) / elapsedUs
-            bitrateWindowBytes = 0
-            bitrateWindowStartUs = arrivalUs
-        }
-        if !hasLossBaseline {
-            hasLossBaseline = true
-            lossWindowBasePacket = packetNumber
-            lossWindowBaseReceived = frameStore.receivedPackets
-            lossWindowStartUs = arrivalUs
-            return
-        }
-        if arrivalUs >= lossWindowStartUs + 2_000_000 {
-            let highest = max(packetNumber, lossWindowBasePacket)
-            let expected = highest >= lossWindowBasePacket ? (highest - lossWindowBasePacket) : 0
-            let received = frameStore.receivedPackets >= lossWindowBaseReceived
-                ? (frameStore.receivedPackets - lossWindowBaseReceived)
-                : 0
-            if expected > 0 {
-                let lost = expected > received ? (expected - received) : 0
-                measuredLossPercent = min(max((Double(lost) / Double(expected)) * 100.0, 0.0), 100.0)
-            } else {
-                measuredLossPercent = 0.0
-            }
-            lossWindowBasePacket = highest
-            lossWindowBaseReceived = frameStore.receivedPackets
-            lossWindowStartUs = arrivalUs
         }
     }
 
@@ -341,7 +321,9 @@ extension MediaReceiveRunner {
             sendProbeAck(probeId: probe.probeId, datagramBytes: UInt16(clamping: wireBytes), token: probe.token)
             return false
         case let .pong(pong):
-            streamClock.recordPong(pong, clientReceiveUs: arrivalUs)
+            if let rtt = streamClock.recordPong(pong, clientReceiveUs: arrivalUs) {
+                notePongRtt(rtt)
+            }
             return false
         case let .idle(idle):
             return handleIdle(idle, arrivalUs: arrivalUs)
@@ -349,7 +331,7 @@ extension MediaReceiveRunner {
             streamEnded = true
             client.callbacks.onStreamEnded(end.reason)
             return false
-        case .video, .audio, .unknown:
+        case .video, .audio, .cursor, .unknown:
             return false
         }
     }
@@ -410,12 +392,21 @@ extension MediaReceiveRunner {
         annexB: UnsafeRawBufferPointer,
         submitUs: UInt64
     ) -> (urgentReport: Bool, resetDecoder: Bool, customSinkDecoded: Bool) {
+        noteHostFrameTimings(
+            captureUs: header.captureUs,
+            encodeUs: header.encodeUs,
+            captureAgeUs: header.captureAgeUs,
+            isHdr10: header.isHdr10
+        )
         if let sink = config.customVideoSink {
             let behindChanged = decoderLoad.frameSubmitted(at: submitUs)
             let frame = AssembledFrame(
                 frame: header.frame,
                 refFrame: header.refFrame,
                 isKeyframe: header.isKeyframe,
+                isHdr10: header.isHdr10,
+                capture10us: header.capture10us,
+                encode10us: header.encode10us,
                 sendTimeUs: header.sendTimeUs,
                 captureAgeUs: header.captureAgeUs,
                 completedAtUs: header.completedAtUs,
@@ -432,12 +423,16 @@ extension MediaReceiveRunner {
             frame: header.frame,
             annexB: annexB,
             isKeyframe: header.isKeyframe,
+            isHdr10: header.isHdr10,
+            captureUs: header.captureUs,
+            encodeUs: header.encodeUs,
             sendTimeUs: header.sendTimeUs,
             captureAgeUs: header.captureAgeUs,
             arrivalUs: header.completedAtUs,
             submitUs: submitUs
         )
         guard accepted else {
+            framesDropped &+= 1
             return (true, true, false)
         }
         return (decoderLoad.frameSubmitted(at: submitUs), false, false)

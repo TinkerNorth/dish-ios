@@ -6,6 +6,9 @@ import Darwin
 import DishCore
 import Foundation
 
+/// Serial off-main queue draining media receive threads, `AVAudioSession` /
+/// RemoteIO startup, and teardown so `@MainActor` never blocks on joins or IPC.
+let screenMediaTeardownQueue = DispatchQueue(label: "com.tinkernorth.dish.screen.teardown", qos: .userInitiated)
 /// Async non-blocking open/toggle handoffs, stream validation, UDP socket
 /// setup, and thread launch for `ScreenMediaClient`.
 extension ScreenMediaClient {
@@ -18,8 +21,9 @@ extension ScreenMediaClient {
     }
 
     /// Non-blocking stream open for `@MainActor`: validates and reserves
-    /// `stream.id` immediately, then offloads any prior-stream drain and
-    /// `AVAudioSession`/RemoteIO startup onto serial `screenMediaTeardownQueue`.
+    /// `stream.id` immediately, publishes descriptor metadata lock-free, and
+    /// offloads any prior-stream drain + `AVAudioSession`/RemoteIO startup onto
+    /// serial `screenMediaTeardownQueue`.
     @discardableResult
     package func openStreamAsync(
         hostIP: String,
@@ -31,6 +35,7 @@ extension ScreenMediaClient {
     ) -> Bool {
         guard let validated = validateStream(hostIP: hostIP, stream: stream, videoEnabled: videoEnabled),
               let needsDrain = beginOpenStream(streamId: stream.id, reserveImmediately: true) else { return false }
+        publishDescriptorMetadata(from: stream)
         let config = makeLoopConfig(
             stream: stream,
             validated: validated,
@@ -64,6 +69,7 @@ extension ScreenMediaClient {
             !state.closed && (state.activeStreamId == stream.id || state.pendingStreamId == stream.id)
         }
         guard eligible else { return false }
+        publishDescriptorMetadata(from: stream)
         screenMediaTeardownQueue.async {
             _ = self.updateMedia(
                 stream: stream,
@@ -149,17 +155,7 @@ extension ScreenMediaClient {
     }
 
     static func openMediaWakePipe() -> (Int32, Int32) {
-        var fds: [Int32] = [-1, -1]
-        guard Darwin.pipe(&fds) == 0 else { return (-1, -1) }
-        for fd in fds {
-            let flags = fcntl(fd, F_GETFL, 0)
-            if flags >= 0 {
-                _ = fcntl(fd, F_SETFL, flags | O_NONBLOCK)
-            }
-            _ = fcntl(fd, F_SETFD, FD_CLOEXEC)
-        }
-        _ = fcntl(fds[1], F_SETNOSIGPIPE, 1)
-        return (fds[0], fds[1])
+        openNonBlockingWakePipe()
     }
 
     func validateStream(hostIP: String, stream: ScreenStreamDto, videoEnabled: Bool) -> ValidatedStream? {
@@ -218,8 +214,9 @@ extension ScreenMediaClient {
             downKey: downKey,
             destination: validated.destination,
             codec: validated.codec,
-            captureStrategy: stream.captureStrategy,
+            captureStrategy: stream.captureStrategy ?? stream.telemetry?.strategyActive ?? stream.video?.displayMode,
             videoFps: stream.video?.fps ?? 0,
+            streamHdr10: stream.video?.isHdr10 ?? false,
             maxFrameBytes: Self.clampedMaxFrameBytes(stream.maxFrameBytes),
             videoEnabled: videoEnabled,
             audioEnabled: audioEnabled,
@@ -271,5 +268,14 @@ extension ScreenMediaClient {
             return nil
         }
         return (fd, port)
+    }
+
+    static func makeSockaddr(ip: String, port: UInt16) -> sockaddr_in? {
+        var addr = sockaddr_in()
+        addr.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        addr.sin_family = sa_family_t(AF_INET)
+        addr.sin_port = port.bigEndian
+        let ok = ip.withCString { Darwin.inet_pton(AF_INET, $0, &addr.sin_addr) }
+        return ok == 1 ? addr : nil
     }
 }

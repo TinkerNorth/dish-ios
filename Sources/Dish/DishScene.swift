@@ -229,7 +229,8 @@ public struct DishScene: Scene {
         let metrics = ScreenDisplayMetrics(
             widthPx: Int(max(native.width, native.height).rounded()),
             heightPx: Int(min(native.width, native.height).rounded()),
-            maxFps: max(screen.maximumFramesPerSecond, 60)
+            maxFps: max(screen.maximumFramesPerSecond, 60),
+            maxEdrHeadroom: Double(screen.potentialEDRHeadroom)
         )
         model.updateDisplayMetrics(metrics)
     }

@@ -8,7 +8,7 @@ import XCTest
 @testable import Dish
 
 /// The PCs and controllers a PC page test draws.
-private enum PcFixture {
+enum PcFixture {
     static let yesterday = FactsFixture.now.addingTimeInterval(-86400)
     static let pad = ControllerFact(id: "pad", name: "DualSense", link: .usbC, batteryPercent: 84, destination: nil)
     static let onScreen = ControllerFact(id: onScreenSlotId, name: "", link: .onScreen, batteryPercent: nil, destination: nil)
@@ -342,89 +342,5 @@ final class PcDetailMappersTests: XCTestCase {
         XCTAssertNil(fullDetail.carrying.bindTitle, "full 4-of-4 Moonlight host hides Bind a controller")
         XCTAssertTrue(fullDetail.carrying.bindCandidates.isEmpty)
         XCTAssertNil(fullDetail.screenAndSound, "Moonlight hosts never show Screen and sound")
-    }
-}
-
-final class PcDetailScreenMappersTests: XCTestCase {
-    private func makeCastScreenFact(for pc: ConnectionFact) -> PcScreenFact {
-        let apps = [
-            ScreenAppDto(id: "desktop", kind: "desktop", name: "Desktop", running: true, closing: false),
-            ScreenAppDto(id: "steam", kind: "steamBigPicture", name: "Steam Big Picture", running: true, closing: false)
-        ]
-        var response = ScreenStateResponse()
-        response.apps = apps
-        response.app = ScreenCurrentAppDto(id: "steam", state: "running")
-        response.video = ScreenVideoLocationDto(on: "cast", target: "tv1", name: "Living room TV", sentBy: "self")
-        response.audio = ScreenAudioLocationDto(on: "self", route: "device")
-        var targets = ScreenTargetsResponse()
-        targets.targets = [CastTargetDto(id: "tv1", name: "Living room TV")]
-        return PcScreenFact(
-            id: pc.id,
-            pcName: pc.name,
-            linkState: .connected,
-            showsPlayCard: true,
-            screenCapabilityPresent: true,
-            screenSupported: true,
-            soundSupported: true,
-            screenGranted: true,
-            state: response,
-            targets: targets
-        )
-    }
-
-    func testScreenAndSoundSectionMapsAppsCastTargetsSoundRoutesAndCastLeaveCopy() throws {
-        let pc = PcFixture.pc()
-        let page = pcDetailPageState(
-            facts: FactsFixture.shell(paired: [pc]),
-            screen: ScreenPlayFacts(pcs: [makeCastScreenFact(for: pc)]),
-            id: pc.id
-        )
-        guard case let .pc(detail) = page.content else {
-            return XCTFail("expected pc detail")
-        }
-        let section = try XCTUnwrap(detail.screenAndSound)
-        XCTAssertEqual(section.title, "Screen and sound")
-        XCTAssertEqual(section.screenValue, "Allowed")
-        XCTAssertEqual(section.liveStatus?.text, "On Living room TV")
-        XCTAssertEqual(section.apps.count, 2)
-        XCTAssertNil(section.apps[0].closeConfirm, "Desktop never offers Close")
-        XCTAssertTrue(section.apps[1].selected)
-        XCTAssertEqual(section.apps[1].closeConfirm?.title, "Close Steam Big Picture?")
-        XCTAssertTrue(section.apps[1].closeConfirm?.message.contains("The picture stops on every device when it has closed.") == true)
-        XCTAssertTrue(section.showOnOptions.contains { $0.title == "Living room TV" && $0.selected })
-        XCTAssertTrue(section.soundOptions.contains { $0.title == "This phone" && $0.selected })
-        XCTAssertEqual(detail.disconnectNote, "The screen stays on Living room TV.")
-        XCTAssertTrue(detail.forget.message.contains("Also stops the screen on Living room TV."))
-    }
-
-    func testActivePairingBannerAppearsOnPcDetailAndFoundCardShowsPairingCode() throws {
-        let server = DiscoveredServer(name: "Living Room PC", ip: "192.168.1.24", machineId: "lr")
-        let pc = ConnectionFact(
-            id: server.id,
-            name: server.name,
-            address: server.ip,
-            kind: .satellite,
-            state: .connecting,
-            activePairingPin: "4821"
-        )
-        let card = pcCardState(pc, now: Date(), paired: false)
-        XCTAssertEqual(card.statusText, "Pairing… · 4821")
-        XCTAssertEqual(card.actionsBar.first?.title, "Show code")
-
-        let open = OpenPairing(server: server, attempt: PairingAttempt(clientPin: "4821", phase: .awaiting, elapsedMs: 2000))
-        let page = pcDetailPageState(
-            paired: [pc],
-            now: Date(),
-            controllers: [],
-            activePairing: open,
-            id: pc.id
-        )
-        guard case let .pc(detail) = page.content else {
-            return XCTFail("expected pc detail")
-        }
-        let banner = try XCTUnwrap(detail.activePairing)
-        XCTAssertEqual(banner.code, "4821")
-        XCTAssertEqual(banner.status, "Waiting · 1:58")
-        XCTAssertEqual(banner.showCodeTitle, "Show code")
     }
 }

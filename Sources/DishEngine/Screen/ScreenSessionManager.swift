@@ -6,21 +6,6 @@ import DishCore
 import Foundation
 import Observation
 
-/// Isolated 2 Hz observable telemetry store read ONLY by leaf HUD / Picture
-/// figures observers so 2 Hz bitrate/latency/fps ticks never invalidate
-/// `PlayCover`, `HomePage`, or 120 Hz touch layers.
-@MainActor
-@Observable
-package final class ScreenTelemetryStore {
-    package internal(set) var statsByPc: [String: ScreenStreamStats] = [:]
-
-    package init() {}
-
-    package func stats(for pcId: String) -> ScreenStreamStats {
-        statsByPc[pcId] ?? ScreenStreamStats()
-    }
-}
-
 /// Narrow per-PC screen/sound snapshot observed by Play cards, PC detail, and
 /// Play surface mappers without subscribing to 1 Hz RTT heartbeats or 2 Hz
 /// live telemetry ticks.
@@ -134,7 +119,7 @@ package final class ScreenSessionManager {
     @ObservationIgnored var rawTelemetry: [String: ScreenStreamStats] = [:]
     @ObservationIgnored var lastTelemetryPublishAt: [String: Date] = [:]
     @ObservationIgnored var statsPullPending: [String: AtomicBool] = [:]
-
+    @ObservationIgnored var telemetryTimerTask: Task<Void, Never>?
     @ObservationIgnored let wifi: WifiConnectionManager
     @ObservationIgnored let nowPlaying: any NowPlayingControlling
     @ObservationIgnored let now: @MainActor () -> Date
@@ -219,22 +204,55 @@ package final class ScreenSessionManager {
     /// picture surface, safe to call directly from `PictureSurfaceView`'s
     /// `CADisplayLink` on the main thread.
     package func takeLatestPictureFrame() -> CVPixelBuffer? {
-        guard let pcId = activePicturePcId, let client = mediaClients[pcId] else { return nil }
-        let frame = client.frameMailbox.takeLatest()
-        if frame != nil {
-            let posted = client.frameMailbox.framesPosted
-            if posted != lastPictureFrameCount {
-                lastPictureFrameCount = posted
-                lastPictureFrameTime = now()
-                if !pictureHoldingScreenAwake {
-                    pictureHoldingScreenAwake = true
-                }
+        takeLatestPictureFrameWithHdr()?.buffer
+    }
+
+    /// Lock-free pull of the latest decoded `CVPixelBuffer` together with its
+    /// HDR10 (`0x04` / 10-bit PQ) flag.
+    package func takeLatestPictureFrameWithHdr() -> (buffer: CVPixelBuffer, isHdr10: Bool)? {
+        guard let pcId = activePicturePcId,
+              let client = mediaClients[pcId],
+              let frame = client.frameMailbox.takeLatestFrame() else { return nil }
+        let posted = client.frameMailbox.framesPosted
+        if posted != lastPictureFrameCount {
+            lastPictureFrameCount = posted
+            lastPictureFrameTime = now()
+            if !pictureHoldingScreenAwake {
+                pictureHoldingScreenAwake = true
             }
         }
         return frame
     }
 
-    /// True if this device is currently holding sound ALONE on `pcId`.
+    /// Lock-free snapshot of the active (or specified) PC's 14-field D-95
+    /// per-stage telemetry combining `ScreenTelemetrySeqlock` with cached host
+    /// capabilities and stream metadata.
+    package func telemetrySnapshot(for pcId: String? = nil) -> ScreenTelemetrySnapshot {
+        let targetId = pcId ?? activePicturePcId ?? activeSoundPcId
+        guard let targetId else { return ScreenTelemetrySnapshot() }
+        let conn = wifi.get(targetId)
+        let stream = snapshots[targetId]?.state?.stream
+        let encoderName = stream?.telemetry?.encoderName ?? conn?.hostScreenCapabilities.encoderName
+        if let client = mediaClients[targetId] {
+            return client.telemetrySnapshot(encoderName: encoderName)
+        }
+        let meta = ScreenTelemetryMetadata(
+            codec: stream?.video?.codec ?? stream?.telemetry?.codec ?? "",
+            displayMode: stream?.video?.displayMode ?? stream?.telemetry?.displayMode
+                ?? conn?.hostScreenCapabilities.strategyActive ?? "",
+            strategyActive: stream?.telemetry?.strategyActive ?? conn?.hostScreenCapabilities.strategyActive ?? "",
+            soundStrategyActive: stream?.audio?.soundStrategy ?? stream?.telemetry?.soundStrategyActive
+                ?? conn?.hostSoundCapabilities.strategyActive ?? "",
+            virtualRefreshHz: stream?.video?.virtualRefreshHz ?? 0,
+            encoderName: encoderName,
+            softwareEncoder: stream?.telemetry?.softwareEncoder ?? conn?.hostScreenCapabilities.softwareEncoder ?? false,
+            streamHdr10: (stream?.video?.isHdr10 ?? false) || (stream?.telemetry?.hdr == "hdr10")
+        )
+        return ScreenTelemetrySnapshot(metadata: meta)
+    }
+
+    /// True if this device is currently holding sound ALONE on `pcId`
+    /// (`audio.location == .selfDevice` and `video.placement != .selfDevice`).
     package func isHoldingSoundAlone(on pcId: String) -> Bool {
         guard let state = snapshots[pcId]?.state else { return false }
         return state.audio.location == .selfDevice && state.video.placement != .selfDevice
@@ -392,13 +410,17 @@ package final class ScreenSessionManager {
             nowPlaying.clear()
         }
     }
+}
 
-    // MARK: - Still-picture 10-min wake-lock watcher
+extension ScreenSessionManager {
+
+    // MARK: - Still-picture 10-min wake-lock watcher & 2 Hz telemetry timer
 
     func startStillPictureWatch() {
         stillPictureTask?.cancel()
         lastPictureFrameTime = now()
         pictureHoldingScreenAwake = true
+        startTelemetryTimerIfNeeded()
         stillPictureTask = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 15_000_000_000)
@@ -428,5 +450,30 @@ package final class ScreenSessionManager {
         stillPictureTask = nil
         pictureHoldingScreenAwake = false
         resetOverlayState()
+        stopTelemetryTimerIfIdle()
+    }
+
+    func startTelemetryTimerIfNeeded() {
+        guard telemetryTimerTask == nil else { return }
+        telemetry.update(telemetrySnapshot())
+        telemetryTimerTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 500_000_000)
+                guard !Task.isCancelled, let self else { return }
+                guard activePicturePcId != nil || activeSoundPcId != nil else {
+                    telemetry.reset()
+                    telemetryTimerTask = nil
+                    return
+                }
+                telemetry.update(telemetrySnapshot())
+            }
+        }
+    }
+
+    func stopTelemetryTimerIfIdle() {
+        guard activePicturePcId == nil, activeSoundPcId == nil else { return }
+        telemetryTimerTask?.cancel()
+        telemetryTimerTask = nil
+        telemetry.reset()
     }
 }

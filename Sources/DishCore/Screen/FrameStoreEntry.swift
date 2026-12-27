@@ -19,6 +19,9 @@ struct FrameSlab: Sendable {
     var frame: UInt32 = 0
     var refFrame: UInt32 = 0
     var isKeyframe = false
+    var isHdr10 = false
+    var capture10us: UInt16 = 0
+    var encode10us: UInt16 = 0
     var plan = ShardPlan(frameBytes: 1, dataShards: 1)
     var sendTimeUs: UInt32 = 0
     var captureAgeUs: UInt32 = 0
@@ -54,22 +57,17 @@ struct FrameSlab: Sendable {
         parityLengths = [Int](repeating: 0, count: Self.initialParitySlotCapacity)
     }
 
-    mutating func configure(
-        frame: UInt32,
-        refFrame: UInt32,
-        isKeyframe: Bool,
-        plan: ShardPlan,
-        sendTimeUs: UInt32,
-        captureAgeUs: UInt32,
-        arrivalUs: UInt64
-    ) {
+    mutating func configure(header: ScreenWire.VideoHeader, plan: ShardPlan, arrivalUs: UInt64) {
         active = true
-        self.frame = frame
-        self.refFrame = refFrame
-        self.isKeyframe = isKeyframe
+        frame = header.frame
+        refFrame = header.refFrame
+        isKeyframe = header.isKeyframe
+        isHdr10 = header.isHdr10
+        capture10us = header.capture10us
+        encode10us = header.encode10us
         self.plan = plan
-        self.sendTimeUs = sendTimeUs
-        self.captureAgeUs = captureAgeUs
+        sendTimeUs = header.sendTimeUs
+        captureAgeUs = header.captureAgeUs
         firstArrivalUs = arrivalUs
         packetsReceived = 0
         dataShardsReceived = 0
@@ -99,6 +97,9 @@ struct FrameSlab: Sendable {
     mutating func deactivate() {
         active = false
         frame = 0
+        isHdr10 = false
+        capture10us = 0
+        encode10us = 0
         storedBytes = 0
         complete = false
         newerSeenAtUs = nil
@@ -138,17 +139,30 @@ struct FrameSlab: Sendable {
         return true
     }
 
-    func matches(frameBytes: UInt32, dataShards: UInt16, isKeyframe: Bool, refFrame: UInt32, shard: UInt16, payloadCount: Int) -> Bool {
+    func matches(header: ScreenWire.VideoHeader, payloadCount: Int) -> Bool {
         guard let plan else { return false }
-        return frameBytes == UInt32(plan.frameBytes)
-            && dataShards == UInt16(plan.dataShards)
-            && isKeyframe == self.isKeyframe
-            && refFrame == self.refFrame
-            && plan.expectedShardLength(for: Int(shard)) == payloadCount
+        return header.frameBytes == UInt32(plan.frameBytes)
+            && header.dataShards == UInt16(plan.dataShards)
+            && header.isKeyframe == isKeyframe
+            && header.isHdr10 == isHdr10
+            && header.refFrame == refFrame
+            && plan.expectedShardLength(for: Int(header.shard)) == payloadCount
     }
 
-    mutating func addShard(index shardIndex: Int, payload: UnsafeRawBufferPointer, arrivalUs: UInt64) -> Int {
+    mutating func addShard(
+        index shardIndex: Int,
+        payload: UnsafeRawBufferPointer,
+        arrivalUs: UInt64,
+        capture10us: UInt16 = 0,
+        encode10us: UInt16 = 0
+    ) -> Int {
         guard let plan else { return 0 }
+        if self.capture10us == 0, capture10us > 0 {
+            self.capture10us = capture10us
+        }
+        if self.encode10us == 0, encode10us > 0 {
+            self.encode10us = encode10us
+        }
         if shardIndex < plan.dataShards {
             let wordIdx = shardIndex >> 6
             let mask = UInt64(1) << (shardIndex & 63)
@@ -190,23 +204,6 @@ struct FrameSlab: Sendable {
         try recoverIntoDataSlab(plan: plan)
     }
 
-    /// Direct non-generic zero-copy borrow of assembled frame bytes from `dataSlab`.
-    func withReadySlabBytes(_ body: (UnsafeRawBufferPointer) -> Void) {
-        let count = plan?.frameBytes ?? 0
-        dataSlab.withUnsafeBytes { raw in
-            body(UnsafeRawBufferPointer(start: raw.baseAddress, count: count))
-        }
-    }
-
-    mutating func assembleBytes() throws -> Data {
-        try ensureAssembledInSlab()
-        let count = plan?.frameBytes ?? 0
-        return dataSlab.withUnsafeBytes { raw in
-            guard let base = raw.baseAddress, count > 0 else { return Data() }
-            return Data(bytes: base, count: count)
-        }
-    }
-
     private mutating func storeParityShard(index shardIndex: Int, payload: UnsafeRawBufferPointer) -> Bool {
         var scan = 0
         while scan < parityCount {
@@ -219,18 +216,7 @@ struct FrameSlab: Sendable {
         let offset = parityBytesUsed
         let requiredBytes = offset + count
         if paritySlab.count < requiredBytes {
-            let nextSize = max(requiredBytes, paritySlab.count * 2)
-            var grown = [UInt8](repeating: 0, count: nextSize)
-            if parityBytesUsed > 0 {
-                paritySlab.withUnsafeBytes { src in
-                    grown.withUnsafeMutableBytes { dst in
-                        if let srcBase = src.baseAddress, let dstBase = dst.baseAddress {
-                            dstBase.copyMemory(from: srcBase, byteCount: parityBytesUsed)
-                        }
-                    }
-                }
-            }
-            paritySlab = grown
+            growParitySlab(minSize: requiredBytes)
         }
         if parityCount >= parityKeys.count {
             let nextSlots = max(parityCount + 1, parityKeys.count * 2)
@@ -250,6 +236,21 @@ struct FrameSlab: Sendable {
         parityCount += 1
         parityBytesUsed = requiredBytes
         return true
+    }
+
+    private mutating func growParitySlab(minSize: Int) {
+        let nextSize = max(minSize, paritySlab.count * 2)
+        var grown = [UInt8](repeating: 0, count: nextSize)
+        if parityBytesUsed > 0 {
+            paritySlab.withUnsafeBytes { src in
+                grown.withUnsafeMutableBytes { dst in
+                    if let srcBase = src.baseAddress, let dstBase = dst.baseAddress {
+                        dstBase.copyMemory(from: srcBase, byteCount: parityBytesUsed)
+                    }
+                }
+            }
+        }
+        paritySlab = grown
     }
 
     private func hasDataShard(_ index: Int) -> Bool {
@@ -284,17 +285,21 @@ struct FrameSlab: Sendable {
                 dataHave: dataHave,
                 parityHave: parityByBlock[blockIndex]
             )
-            for (position, shard) in recovered.enumerated() {
-                let globalIndex = plan.dataShardIndex(block: blockIndex, position: position)
-                guard let expectedLen = plan.expectedShardLength(for: globalIndex) else { continue }
-                let dstOffset = globalIndex * plan.shardSize
-                let copyCount = min(expectedLen, shard.count)
-                if copyCount > 0 {
-                    shard.withUnsafeBytes { src in
-                        dataSlab.withUnsafeMutableBytes { dst in
-                            if let srcBase = src.baseAddress, let dstBase = dst.baseAddress {
-                                dstBase.advanced(by: dstOffset).copyMemory(from: srcBase, byteCount: copyCount)
-                            }
+            writeRecoveredBlock(recovered, blockIndex: blockIndex, plan: plan)
+        }
+    }
+
+    private mutating func writeRecoveredBlock(_ recovered: [[UInt8]], blockIndex: Int, plan: ShardPlan) {
+        for (position, shard) in recovered.enumerated() {
+            let globalIndex = plan.dataShardIndex(block: blockIndex, position: position)
+            guard let expectedLen = plan.expectedShardLength(for: globalIndex) else { continue }
+            let dstOffset = globalIndex * plan.shardSize
+            let copyCount = min(expectedLen, shard.count)
+            if copyCount > 0 {
+                shard.withUnsafeBytes { src in
+                    dataSlab.withUnsafeMutableBytes { dst in
+                        if let srcBase = src.baseAddress, let dstBase = dst.baseAddress {
+                            dstBase.advanced(by: dstOffset).copyMemory(from: srcBase, byteCount: copyCount)
                         }
                     }
                 }

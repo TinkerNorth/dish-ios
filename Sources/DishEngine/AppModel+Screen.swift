@@ -104,6 +104,8 @@ package extension AppModel {
             screenCapabilityPresent: conn?.hostScreenPresent ?? false,
             screenSupported: conn?.hostScreenSupported ?? false,
             soundSupported: conn?.hostSoundSupported ?? false,
+            hostScreenCapabilities: conn?.hostScreenCapabilities ?? ServerHostScreenCapabilities(),
+            hostSoundCapabilities: conn?.hostSoundCapabilities ?? ServerHostSoundCapabilities(),
             screenGranted: conn?.screenGranted ?? false,
             screenDenyReason: conn?.screenDenyReason,
             rememberedApps: grants.rememberedApps(for: row.id),
@@ -125,6 +127,15 @@ package extension AppModel {
 
     func takeLatestPictureFrame() -> CVPixelBuffer? {
         screen.takeLatestPictureFrame()
+    }
+
+    func takeLatestPictureFrameWithHdr() -> (buffer: CVPixelBuffer, isHdr10: Bool)? {
+        screen.takeLatestPictureFrameWithHdr()
+    }
+
+    /// Lock-free 14-field D-95 per-stage telemetry snapshot for the active PC.
+    func screenTelemetrySnapshot(for pcId: String? = nil) -> ScreenTelemetrySnapshot {
+        screen.telemetrySnapshot(for: pcId)
     }
 
     func updateDisplayMetrics(_ metrics: ScreenDisplayMetrics) {
