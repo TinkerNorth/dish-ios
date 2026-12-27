@@ -105,6 +105,27 @@ private let lockThreadStateKey: pthread_key_t = {
     return key
 }()
 
+/// Raw integer TLS slot storing `role.rawValue + 1` with zero locks and zero
+/// heap allocations, making `ThreadRole.enterThread()` safe on CoreAudio RT
+/// and VideoToolbox callback threads.
+private let threadRoleTlsKey: pthread_key_t = {
+    var key = pthread_key_t()
+    let created = pthread_key_create(&key, nil)
+    precondition(created == 0, "LOCK_STATS needs a thread-role TLS key")
+    return key
+}()
+
+func lockStatsEnterThread(_ role: ThreadRole) {
+    _ = pthread_setspecific(threadRoleTlsKey, UnsafeRawPointer(bitPattern: role.rawValue + 1))
+}
+
+func lockStatsCurrentThreadRole() -> ThreadRole? {
+    guard let raw = pthread_getspecific(threadRoleTlsKey) else { return nil }
+    let encoded = Int(bitPattern: raw)
+    guard encoded > 0 else { return nil }
+    return ThreadRole(rawValue: encoded - 1)
+}
+
 private func pairKey(_ first: Int, _ second: Int) -> Int {
     first << 16 | second
 }
@@ -226,7 +247,7 @@ final class LockThreadState: Sendable {
     /// The role this acquisition counts under, after counting an edge from
     /// every lock the thread already holds to `lock`.
     func noteAttempt(_ lock: Int) -> ThreadRole {
-        let marked = DispatchQueue.getSpecific(key: threadRoleKey)
+        let marked = DispatchQueue.getSpecific(key: threadRoleKey) ?? lockStatsCurrentThreadRole()
         let onMain = pthread_main_np() != 0
         return counts.withLock { state in
             for outer in state.held {

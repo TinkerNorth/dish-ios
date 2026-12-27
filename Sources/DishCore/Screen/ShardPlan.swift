@@ -5,6 +5,8 @@ import Foundation
 
 /// How a video frame is split into data shards and interleaved Reed-Solomon
 /// blocks (`satellite/docs/contract.md`, "Frames, shards and parity").
+/// Pure value type with zero heap allocations: per-block counts are computed in
+/// O(1) arithmetic rather than storing a heap-allocated `[Int]` array.
 package struct ShardPlan: Equatable, Sendable {
     package static let videoHeaderBytes = 32
     package static let videoOverheadBytes = MediaCrypto.clearHeaderBytes + videoHeaderBytes + MediaCrypto.authTagBytes
@@ -12,15 +14,16 @@ package struct ShardPlan: Equatable, Sendable {
     package static let shardLimitProbed = MediaCrypto.maxDatagramBytes - videoOverheadBytes
     package static let maxDataShards = 4096
     package static let maxBlockDataShards = 128
+    package static let maxBlocks = maxDataShards / maxBlockDataShards
     package static let maxFrameBytes = maxDataShards * shardLimitStart
 
     package let frameBytes: Int
     package let dataShards: Int
     package let shardSize: Int
     package let blocks: Int
-    package let blockData: [Int]
 
     /// Sender-side plan from `frameBytes` and `shardLimit` (1140 or up to 1412).
+    @inlinable
     package init?(frameBytes: Int, shardLimit: Int) {
         guard frameBytes >= 1, shardLimit >= 1 else { return nil }
         let count = (frameBytes + shardLimit - 1) / shardLimit
@@ -28,6 +31,7 @@ package struct ShardPlan: Equatable, Sendable {
     }
 
     /// Receiver-side plan from the VIDEO header's `frameBytes` and `dataShards`.
+    @inlinable
     package init?(frameBytes: Int, dataShards: Int) {
         guard frameBytes >= 1,
               frameBytes <= Self.maxFrameBytes,
@@ -38,17 +42,25 @@ package struct ShardPlan: Equatable, Sendable {
               size <= Self.shardLimitProbed,
               (dataShards - 1) * size < frameBytes else { return nil }
         let blockCount = (dataShards + Self.maxBlockDataShards - 1) / Self.maxBlockDataShards
-        let perBlock = (0 ..< blockCount).map { block in
-            (dataShards - block + blockCount - 1) / blockCount
-        }
         self.frameBytes = frameBytes
         self.dataShards = dataShards
         shardSize = size
         blocks = blockCount
-        blockData = perBlock
+    }
+
+    /// Number of data shards assigned to interleaved block `block` in O(1) math.
+    @inlinable
+    package func blockDataCount(for block: Int) -> Int {
+        (dataShards - block + blocks - 1) / blocks
+    }
+
+    /// Cold/test convenience returning per-block data shard counts.
+    package var blockData: [Int] {
+        (0 ..< blocks).map { blockDataCount(for: $0) }
     }
 
     /// Expected byte length for shard `index`, or nil if `index` is out of range.
+    @inlinable
     package func expectedShardLength(for shardIndex: Int) -> Int? {
         guard shardIndex >= 0 else { return nil }
         if shardIndex < dataShards {
@@ -58,27 +70,31 @@ package struct ShardPlan: Equatable, Sendable {
             return shardSize
         }
         let parity = parityLocation(for: shardIndex)
-        guard parity.row <= 255 - blockData[parity.block] else { return nil }
+        guard parity.row <= 255 - blockDataCount(for: parity.block) else { return nil }
         return shardSize
     }
 
     /// Maps data shard `i` (`0 ..< dataShards`) to `(block, position)`.
+    @inlinable
     package func dataLocation(for shardIndex: Int) -> (block: Int, position: Int) {
         (block: shardIndex % blocks, position: shardIndex / blocks)
     }
 
     /// Maps parity shard `K + p` (`shardIndex >= dataShards`) to `(block, row)`.
+    @inlinable
     package func parityLocation(for shardIndex: Int) -> (block: Int, row: Int) {
         let parityIndex = shardIndex - dataShards
         return (block: parityIndex % blocks, row: parityIndex / blocks)
     }
 
     /// Global data shard index for `(block, position)`.
+    @inlinable
     package func dataShardIndex(block: Int, position: Int) -> Int {
         position * blocks + block
     }
 
     /// Global parity shard index `K + row * B + block`.
+    @inlinable
     package func parityShardIndex(block: Int, row: Int) -> Int {
         dataShards + row * blocks + block
     }

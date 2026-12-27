@@ -82,6 +82,7 @@ final class PictureHdrSurfaceTests: XCTestCase {
         view.attachedToWindowOverrideForTesting = true
         view.edrHeadroomOverrideForTesting = 4.0
         view.didMoveToWindow()
+        XCTAssertEqual(view.metalLayerForTesting?.allowsNextDrawableTimeout, false)
         view.pollFrameForTesting()
 
         XCTAssertTrue(view.currentSurfaceMode.wantsExtendedDynamicRange)

@@ -261,7 +261,8 @@ package extension ScreenWire {
         }
     }
 
-    static func parseVideo(_ buf: UnsafeRawBufferPointer) -> MediaVideoPacket? {
+    @inlinable
+    static func parseVideoHeader(_ buf: UnsafeRawBufferPointer) -> VideoHeader? {
         guard buf.count > ShardPlan.videoHeaderBytes, buf[0] == MediaMessageKind.video else { return nil }
         let frameBytes = loadU32BE(buf, at: 12)
         let dataShards = loadU16BE(buf, at: 16)
@@ -269,7 +270,7 @@ package extension ScreenWire {
         guard let plan = ShardPlan(frameBytes: Int(frameBytes), dataShards: Int(dataShards)),
               let expectedLen = plan.expectedShardLength(for: Int(shard)),
               buf.count - ShardPlan.videoHeaderBytes == expectedLen else { return nil }
-        return MediaVideoPacket(
+        return VideoHeader(
             flags: buf[1],
             capture10us: loadU16BE(buf, at: 2),
             frame: loadU32BE(buf, at: 4),
@@ -280,7 +281,24 @@ package extension ScreenWire {
             shard: shard,
             encode10us: loadU16BE(buf, at: 22),
             sendTimeUs: loadU32BE(buf, at: 24),
-            captureAgeUs: loadU32BE(buf, at: 28),
+            captureAgeUs: loadU32BE(buf, at: 28)
+        )
+    }
+
+    static func parseVideo(_ buf: UnsafeRawBufferPointer) -> MediaVideoPacket? {
+        guard let header = parseVideoHeader(buf) else { return nil }
+        return MediaVideoPacket(
+            flags: header.flags,
+            capture10us: header.capture10us,
+            frame: header.frame,
+            refFrame: header.refFrame,
+            frameBytes: header.frameBytes,
+            dataShards: header.dataShards,
+            parityShards: header.parityShards,
+            shard: header.shard,
+            encode10us: header.encode10us,
+            sendTimeUs: header.sendTimeUs,
+            captureAgeUs: header.captureAgeUs,
             payload: Data(UnsafeRawBufferPointer(rebasing: buf[ShardPlan.videoHeaderBytes...]))
         )
     }
@@ -312,22 +330,34 @@ package extension ScreenWire {
         )
     }
 
-    static func parseAudio(_ buf: UnsafeRawBufferPointer) -> MediaAudioPacket? {
+    @inlinable
+    static func parseAudioSpan(_ buf: UnsafeRawBufferPointer) -> AudioSpan? {
         guard buf.count >= 16, buf[0] == MediaMessageKind.audio else { return nil }
         let flags = buf[1]
         let primaryLen = Int(loadU16BE(buf, at: 2))
         guard primaryLen > 0, 16 + primaryLen <= buf.count else { return nil }
-        let primary = Data(UnsafeRawBufferPointer(rebasing: buf[16 ..< (16 + primaryLen)]))
+        let primaryEnd = 16 + primaryLen
         let redundant = (flags & MediaFlags.audioRedundant) != 0
-        let remaining = buf.count - (16 + primaryLen)
-        let previous: Data? = (redundant && remaining > 0)
-            ? Data(UnsafeRawBufferPointer(rebasing: buf[(16 + primaryLen)...]))
-            : nil
-        return MediaAudioPacket(
+        let previousRange: Range<Int>? = (redundant && buf.count > primaryEnd) ? (primaryEnd ..< buf.count) : nil
+        return AudioSpan(
             flags: flags,
             seq: loadU32BE(buf, at: 4),
             sendTimeUs: loadU32BE(buf, at: 8),
             captureAgeUs: loadU32BE(buf, at: 12),
+            primaryRange: 16 ..< primaryEnd,
+            previousRange: previousRange
+        )
+    }
+
+    static func parseAudio(_ buf: UnsafeRawBufferPointer) -> MediaAudioPacket? {
+        guard let span = parseAudioSpan(buf) else { return nil }
+        let primary = Data(UnsafeRawBufferPointer(rebasing: buf[span.primaryRange]))
+        let previous: Data? = span.previousRange.map { Data(UnsafeRawBufferPointer(rebasing: buf[$0])) }
+        return MediaAudioPacket(
+            flags: span.flags,
+            seq: span.seq,
+            sendTimeUs: span.sendTimeUs,
+            captureAgeUs: span.captureAgeUs,
             primary: primary,
             previous: previous
         )

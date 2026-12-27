@@ -6,11 +6,15 @@ import Foundation
 
 /// Zero-lock, zero-copy latest-frame slot handing decoded `CVPixelBuffer`s from
 /// VideoToolbox's async output callback to `PictureSurfaceView`'s Metal render
-/// loop. Mirrors `Mailbox`'s retained-pointer exchange over `AtomicWord`.
+/// loop. Packs `isHdr10` into bit 0 of the aligned `CVPixelBuffer` pointer word
+/// so `(buffer, isHdr10)` transfers in ONE atomic `exchange` with zero torn
+/// SDR/HDR10 transitions.
 package final class PictureFrameMailbox: Sendable {
+    private static let hdr10Bit: Int64 = 1
+    private static let pointerMask: Int64 = ~1
+
     private let slot = AtomicWord(0)
     private let publishedCount = AtomicWord(0)
-    private let hdr10Flag = AtomicBool(false)
 
     package init() {}
 
@@ -18,12 +22,14 @@ package final class PictureFrameMailbox: Sendable {
         releaseBuffer(slot.exchange(0))
     }
 
-    /// Publishes the newest decoded `CVPixelBuffer`, releasing any superseded
+    /// Publishes the newest decoded `CVPixelBuffer` together with its `isHdr10`
+    /// flag atomically in a single tagged pointer word, releasing any superseded
     /// buffer that the display link had not yet consumed.
     package func post(_ buffer: CVPixelBuffer, isHdr10: Bool = false) {
-        hdr10Flag.set(isHdr10)
-        let bits = Int64(Int(bitPattern: Unmanaged.passRetained(buffer).toOpaque()))
-        let replaced = slot.exchange(bits)
+        let rawBits = Int64(Int(bitPattern: Unmanaged.passRetained(buffer).toOpaque()))
+        precondition((rawBits & Self.hdr10Bit) == 0, "CVPixelBuffer pointer must be aligned")
+        let tagged = rawBits | (isHdr10 ? Self.hdr10Bit : 0)
+        let replaced = slot.exchange(tagged)
         releaseBuffer(replaced)
         publishedCount.fetchAddRelaxed(1)
     }
@@ -31,28 +37,28 @@ package final class PictureFrameMailbox: Sendable {
     /// Takes ownership of the newest `CVPixelBuffer`, or nil if none arrived
     /// since the last take.
     package func takeLatest() -> CVPixelBuffer? {
-        let bits = slot.exchange(0)
-        guard let raw = UnsafeRawPointer(bitPattern: Int(bits)) else { return nil }
-        return Unmanaged<CVPixelBuffer>.fromOpaque(raw).takeRetainedValue()
+        takeLatestFrame()?.buffer
     }
 
-    /// Takes ownership of the newest `CVPixelBuffer` together with its HDR10 flag.
+    /// Takes ownership of the newest `CVPixelBuffer` together with its atomically
+    /// paired HDR10 flag in a single exchange.
     package func takeLatestFrame() -> (buffer: CVPixelBuffer, isHdr10: Bool)? {
-        let bits = slot.exchange(0)
-        guard let raw = UnsafeRawPointer(bitPattern: Int(bits)) else { return nil }
+        let tagged = slot.exchange(0)
+        let pointerBits = Int(tagged & Self.pointerMask)
+        guard let raw = UnsafeRawPointer(bitPattern: pointerBits) else { return nil }
         let buffer = Unmanaged<CVPixelBuffer>.fromOpaque(raw).takeRetainedValue()
+        let flagged = (tagged & Self.hdr10Bit) != 0
         let tenBit = CVPixelBufferGetPixelFormatType(buffer) == kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange
-        return (buffer, tenBit || hdr10Flag.get())
+        return (buffer, flagged || tenBit)
     }
 
-    /// True when the most recently published frame carried HDR10 (`0x04` / 10-bit PQ).
+    /// True when the currently pending frame slot carries the HDR10 tag bit.
     package var isLatestHdr10: Bool {
-        hdr10Flag.get()
+        (slot.loadRelaxed() & Self.hdr10Bit) != 0
     }
 
     /// Drops any pending frame immediately (called on stream teardown).
     package func clear() {
-        hdr10Flag.set(false)
         releaseBuffer(slot.exchange(0))
     }
 
@@ -61,8 +67,9 @@ package final class PictureFrameMailbox: Sendable {
         publishedCount.loadRelaxed()
     }
 
-    private func releaseBuffer(_ bits: Int64) {
-        guard let raw = UnsafeRawPointer(bitPattern: Int(bits)) else { return }
+    private func releaseBuffer(_ tagged: Int64) {
+        let pointerBits = Int(tagged & Self.pointerMask)
+        guard let raw = UnsafeRawPointer(bitPattern: pointerBits) else { return }
         Unmanaged<CVPixelBuffer>.fromOpaque(raw).release()
     }
 }

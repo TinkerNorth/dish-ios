@@ -165,6 +165,7 @@ final class PictureMetalUIView: UIView {
         metalLayer.framebufferOnly = true
         metalLayer.isOpaque = true
         metalLayer.presentsWithTransaction = false
+        metalLayer.allowsNextDrawableTimeout = false
         metalLayer.backgroundColor = nil
     }
 
@@ -284,7 +285,11 @@ final class PictureMetalUIView: UIView {
 /// renderer with pre-allocated pass descriptor, cached color spaces, and
 /// strict per-frame `autoreleasepool` scoping.
 private final class PictureMetalRenderer {
-    private static let flushEveryFrames = 60
+    private static let cacheFlushStride = 30
+    /// 4-slot `CVMetalTexture` retention ring (exceeds the 3-drawable swapchain)
+    /// keeping textures alive until GPU completion without allocating a per-frame
+    /// `addCompletedHandler` closure/ObjC block at 60–120 Hz.
+    private static let textureRingCapacity = 4
 
     let device: MTLDevice
     let prefersBgr10a2: Bool
@@ -298,6 +303,8 @@ private final class PictureMetalRenderer {
     private let srgbColorSpace: CGColorSpace?
     private let pqColorSpace: CGColorSpace?
     private let hdr10EdrMetadata: CAEDRMetadata
+    private var retainedTextures: [(CVMetalTexture, CVMetalTexture)?] = Array(repeating: nil, count: textureRingCapacity)
+    private var textureRingIndex = 0
     private var framesSinceFlush = 0
 
     init?() {
@@ -339,6 +346,12 @@ private final class PictureMetalRenderer {
     }
 
     func flushCache() {
+        var idx = 0
+        while idx < retainedTextures.count {
+            retainedTextures[idx] = nil
+            idx += 1
+        }
+        textureRingIndex = 0
         framesSinceFlush = 0
         CVMetalTextureCacheFlush(textureCache, 0)
     }
@@ -363,6 +376,7 @@ private final class PictureMetalRenderer {
                   let cmdBuffer = commandQueue.makeCommandBuffer() else { return }
 
             renderPassDescriptor.colorAttachments[0].texture = drawable.texture
+            defer { renderPassDescriptor.colorAttachments[0].texture = nil }
             guard let encoder = cmdBuffer.makeRenderCommandEncoder(descriptor: renderPassDescriptor) else { return }
             encoder.setViewport(aspectFitViewport(
                 sourceW: Double(srcW),
@@ -375,14 +389,15 @@ private final class PictureMetalRenderer {
             encoder.setFragmentTexture(CVMetalTextureGetTexture(uvTex), index: 1)
             encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
             encoder.endEncoding()
-            renderPassDescriptor.colorAttachments[0].texture = nil
 
-            retainTexturesUntilCompleted(yTex: yTex, uvTex: uvTex, on: cmdBuffer)
+            retainedTextures[textureRingIndex] = (yTex, uvTex)
+            textureRingIndex = (textureRingIndex + 1) & (Self.textureRingCapacity - 1)
             cmdBuffer.present(drawable)
             cmdBuffer.commit()
             framesSinceFlush += 1
-            if framesSinceFlush >= Self.flushEveryFrames {
-                flushCache()
+            if framesSinceFlush >= Self.cacheFlushStride {
+                framesSinceFlush = 0
+                CVMetalTextureCacheFlush(textureCache, 0)
             }
         }
     }
@@ -392,19 +407,6 @@ private final class PictureMetalRenderer {
             return mode.toneMapsHdrToSdr ? hdrP010ToneMapPipeline : hdrP010EdrPipeline
         }
         return mode.wantsExtendedDynamicRange ? hdrNv12EdrPipeline : sdrPipeline
-    }
-
-    private func retainTexturesUntilCompleted(yTex: CVMetalTexture, uvTex: CVMetalTexture, on cmdBuffer: MTLCommandBuffer) {
-        let yBits = Int(bitPattern: Unmanaged.passRetained(yTex).toOpaque())
-        let uvBits = Int(bitPattern: Unmanaged.passRetained(uvTex).toOpaque())
-        cmdBuffer.addCompletedHandler { _ in
-            if let ptr = UnsafeRawPointer(bitPattern: yBits) {
-                Unmanaged<CVMetalTexture>.fromOpaque(ptr).release()
-            }
-            if let ptr = UnsafeRawPointer(bitPattern: uvBits) {
-                Unmanaged<CVMetalTexture>.fromOpaque(ptr).release()
-            }
-        }
     }
 
     private func makeTexture(_ pb: CVPixelBuffer, plane: Int, format: MTLPixelFormat, planeW: Int, planeH: Int) -> CVMetalTexture? {

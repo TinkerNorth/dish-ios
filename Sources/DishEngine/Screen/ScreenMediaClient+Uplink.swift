@@ -98,7 +98,9 @@ extension MediaReceiveRunner {
             } else if decoderLoad.tick(nowUs: nowUs) {
                 wantReport = true
             }
-            if let gap = frameStore.lateGap(nowUs: nowUs), gap.frame != lastGapReportedFrame {
+            if let gapFrame = frameStore.writeLateGap(nowUs: nowUs, neededBuffer: &gapNeededScratch),
+               gapFrame != lastGapReportedFrame
+            {
                 wantReport = true
             }
         }
@@ -145,10 +147,10 @@ extension MediaReceiveRunner {
         if behind {
             flags |= MediaFlags.reportBehind
         }
-        let gap = videoEnabled ? frameStore.lateGap(nowUs: nowUs) : nil
-        if let gap {
+        let gapFrame = videoEnabled ? frameStore.writeLateGap(nowUs: nowUs, neededBuffer: &gapNeededScratch) : nil
+        if let gapFrame {
             flags |= MediaFlags.reportGap
-            lastGapReportedFrame = gap.frame
+            lastGapReportedFrame = gapFrame
         } else {
             lastGapReportedFrame = 0
         }
@@ -166,8 +168,8 @@ extension MediaReceiveRunner {
             pipelineUs: videoEnabled ? lastPipelineUs : 0,
             decode10us: videoEnabled ? decoderLoad.decode10us(nowUs: nowUs) : 0,
             timing: videoEnabled ? frameStore.recentTimings : [],
-            gapFrame: gap?.frame ?? 0,
-            needed: gap?.needed ?? []
+            gapFrame: gapFrame ?? 0,
+            needed: gapFrame != nil ? gapNeededScratch : []
         )
         sendInner { buf in
             ScreenWire.writeReport(report, into: buf)

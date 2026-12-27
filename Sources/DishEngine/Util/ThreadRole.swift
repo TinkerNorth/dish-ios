@@ -19,6 +19,8 @@ package enum ThreadRole: Int, CaseIterable {
     case moonlightUdp
     /// The protocol 6 screen & sound media-lane receive thread.
     case mediaReceive
+    /// VideoToolbox's asynchronous decode completion callback thread.
+    case videoDecode
     /// The RemoteIO real-time audio render callback thread.
     case audioRender
     /// The main thread, and so the main actor.
@@ -34,6 +36,7 @@ package enum ThreadRole: Int, CaseIterable {
         case .feedback: "Feedback"
         case .moonlightUdp: "MoonlightUdp"
         case .mediaReceive: "MediaReceive"
+        case .videoDecode: "VideoDecode"
         case .audioRender: "AudioRender"
         case .main: "Main"
         case .other: "Other"
@@ -53,11 +56,12 @@ package enum ThreadRole: Int, CaseIterable {
         #endif
     }
 
-    /// The calling thread runs as this role from now on: a thread the app
-    /// owns, never a queue's worker.
+    /// The calling thread runs as this role from now on: lock-free and
+    /// allocation-free via raw `pthread_setspecific`, safe on real-time audio
+    /// and VideoToolbox callback threads.
     package func enterThread() {
         #if LOCK_STATS
-        LockThreadState.current().enter(self)
+        lockStatsEnterThread(self)
         #endif
     }
 }

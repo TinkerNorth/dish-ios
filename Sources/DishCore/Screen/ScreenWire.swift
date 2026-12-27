@@ -387,3 +387,90 @@ package enum MediaDownlinkMessage: Equatable, Sendable {
     case cursor(MediaCursorPacket)
     case unknown(UInt8)
 }
+
+package extension ScreenWire {
+
+    /// Zero-allocation VIDEO header parsed for hot-path `MediaReceiveRunner`
+    /// ingestion; payload remains a slice of `buf[ShardPlan.videoHeaderBytes...]`.
+    struct VideoHeader: Equatable, Sendable {
+        package let flags: UInt8
+        package let capture10us: UInt16
+        package let frame: UInt32
+        package let refFrame: UInt32
+        package let frameBytes: UInt32
+        package let dataShards: UInt16
+        package let parityShards: UInt16
+        package let shard: UInt16
+        package let encode10us: UInt16
+        package let sendTimeUs: UInt32
+        package let captureAgeUs: UInt32
+
+        package var isKeyframe: Bool {
+            (flags & MediaFlags.videoKeyframe) != 0
+        }
+
+        package var isHdr10: Bool {
+            (flags & MediaFlags.videoHdr10) != 0
+        }
+
+        package var captureUs: UInt32 {
+            UInt32(capture10us) * 10
+        }
+
+        package var encodeUs: UInt32 {
+            UInt32(encode10us) * 10
+        }
+
+        package init(
+            flags: UInt8,
+            capture10us: UInt16 = 0,
+            frame: UInt32,
+            refFrame: UInt32,
+            frameBytes: UInt32,
+            dataShards: UInt16,
+            parityShards: UInt16,
+            shard: UInt16,
+            encode10us: UInt16 = 0,
+            sendTimeUs: UInt32,
+            captureAgeUs: UInt32
+        ) {
+            self.flags = flags
+            self.capture10us = capture10us
+            self.frame = frame
+            self.refFrame = refFrame
+            self.frameBytes = frameBytes
+            self.dataShards = dataShards
+            self.parityShards = parityShards
+            self.shard = shard
+            self.encode10us = encode10us
+            self.sendTimeUs = sendTimeUs
+            self.captureAgeUs = captureAgeUs
+        }
+    }
+
+    /// Zero-allocation AUDIO header + slice ranges for hot-path `Opus5msDecoder`.
+    struct AudioSpan: Equatable, Sendable {
+        package let flags: UInt8
+        package let seq: UInt32
+        package let sendTimeUs: UInt32
+        package let captureAgeUs: UInt32
+        package let primaryRange: Range<Int>
+        package let previousRange: Range<Int>?
+
+        package init(
+            flags: UInt8,
+            seq: UInt32,
+            sendTimeUs: UInt32,
+            captureAgeUs: UInt32,
+            primaryRange: Range<Int>,
+            previousRange: Range<Int>?
+        ) {
+            self.flags = flags
+            self.seq = seq
+            self.sendTimeUs = sendTimeUs
+            self.captureAgeUs = captureAgeUs
+            self.primaryRange = primaryRange
+            self.previousRange = previousRange
+        }
+    }
+}

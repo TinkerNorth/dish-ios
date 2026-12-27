@@ -89,6 +89,42 @@ final class ScreenTelemetryTests: XCTestCase {
         XCTAssertGreaterThan(readCount.current(), 0)
     }
 
+    func testConcurrentStopAndStopAsyncSerializeTelemetrySeqlockReset() throws {
+        let (hostFd, hostPort) = try XCTUnwrap(DataPlaneTestHelpers.bindLoopbackSocket())
+        defer { Darwin.close(hostFd) }
+
+        let pairingKey = Data(repeating: 0x6E, count: 32)
+        let hostSalt = Data((0 ..< 16).map { UInt8($0 + 9) })
+        let streamId: UInt32 = 0x2030_4051
+        let decodedExp = expectation(description: "HDR10 frame decoded before concurrent stop")
+        let client = try XCTUnwrap(ScreenMediaClient(pairingKey: pairingKey))
+
+        let downKey = MediaCrypto.deriveMediaKey(
+            pairingKey: pairingKey, streamSalt: hostSalt, viewerSalt: client.viewerSalt, streamId: streamId, direction: .down
+        )
+        XCTAssertTrue(openHdrTestStream(client: client, hostPort: hostPort, streamId: streamId, hostSalt: hostSalt, decodedExp: decodedExp))
+        let clientAddr = try XCTUnwrap(DataPlaneTestHelpers.receiveSender(fd: hostFd))
+        try sendCursorAndHdrVideo(fd: hostFd, clientAddr: clientAddr, streamId: streamId, downKey: downKey)
+        wait(for: [decodedExp], timeout: 5)
+
+        // Fire stopAsync() and concurrent stop() calls together to confirm
+        // telemetrySeqlock.reset() serializes inside lifecycle without races.
+        let group = DispatchGroup()
+        client.stopAsync()
+        for _ in 0 ..< 3 {
+            group.enter()
+            DispatchQueue.global(qos: .userInitiated).async {
+                client.stop()
+                group.leave()
+            }
+        }
+        XCTAssertEqual(group.wait(timeout: .now() + 10), .success)
+        let after = client.telemetrySnapshot()
+        XCTAssertEqual(after.captureUs, 0)
+        XCTAssertEqual(after.encodeUs, 0)
+        XCTAssertEqual(after.clientDecodeUs, 0)
+    }
+
     private func openHdrTestStream(
         client: ScreenMediaClient,
         hostPort: UInt16,

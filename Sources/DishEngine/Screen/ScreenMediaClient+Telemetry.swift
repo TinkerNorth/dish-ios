@@ -48,6 +48,24 @@ struct MediaLoopConfig: Sendable {
     let audioEnabled: Bool
     let reportEveryFrames: Int
     let customVideoSink: VideoFrameSink?
+
+    func withAudioEnabled(_ enabled: Bool) -> MediaLoopConfig {
+        MediaLoopConfig(
+            streamId: streamId,
+            aead: aead,
+            upKey: upKey,
+            downKey: downKey,
+            destination: destination,
+            codec: codec,
+            videoFps: videoFps,
+            streamHdr10: streamHdr10,
+            maxFrameBytes: maxFrameBytes,
+            videoEnabled: videoEnabled,
+            audioEnabled: enabled,
+            reportEveryFrames: reportEveryFrames,
+            customVideoSink: customVideoSink
+        )
+    }
 }
 
 /// Lock-free D-95 per-stage telemetry snapshot and descriptor metadata

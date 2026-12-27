@@ -12,8 +12,16 @@ package extension ScreenSessionManager {
 
     @discardableResult
     func refreshScreenState(for pcId: String) async -> ScreenStateResponse {
+        let gen = stateGeneration[pcId] ?? 0
+        let sessionRevision = wifi.get(pcId)?.sessionRevision
         let response = await wifi.fetchScreen(for: pcId, acceptLanguage: acceptLanguage)
-        guard response.httpStatus == 200 else { return response }
+        guard response.httpStatus == 200,
+              (stateGeneration[pcId] ?? 0) == gen,
+              wifi.get(pcId)?.sessionRevision == sessionRevision else { return response }
+        let currentEpoch = snapshots[pcId]?.state?.epoch ?? 0
+        if response.epoch > 0, currentEpoch > 0, response.epoch < currentEpoch {
+            return response
+        }
         applyServerState(response, for: pcId)
         await cleanStaleViewerIfNeeded(response, for: pcId)
         return response
@@ -270,6 +278,7 @@ package extension ScreenSessionManager {
     /// open up to 10 s while `closing == true`, and raises `Still running` if
     /// the app hasn't exited within 10 s.
     func closeApp(_ appId: String, on pcId: String) async {
+        bumpStateGeneration(for: pcId)
         updateSnapshot(for: pcId) { $0.closingAppIds.insert(appId) }
         let response = await wifi.closeScreenApp(appId, on: pcId, acceptLanguage: acceptLanguage)
         if response.httpStatus == 200 {
@@ -342,6 +351,7 @@ package extension ScreenSessionManager {
     @discardableResult
     internal func performWrite(intent: ScreenWriteIntent, on pcId: String) async -> ScreenStateResponse {
         guard !intent.isEmpty else { return ScreenStateResponse() }
+        bumpStateGeneration(for: pcId)
         var viewerDesc: ScreenViewerDescription?
         var keepStreamId: UInt32?
         var preparedClient: ScreenMediaClient?
@@ -366,7 +376,7 @@ package extension ScreenSessionManager {
             }
             applyServerState(response, for: pcId)
         } else {
-            preparedClient?.stop()
+            preparedClient?.stopAsync()
             handleWriteError(response, for: pcId)
         }
         return response
@@ -381,6 +391,7 @@ package extension ScreenSessionManager {
     }
 
     internal func stopPictureForBackground(on pcId: String) {
+        bumpStateGeneration(for: pcId)
         let stopDeviceAudio = snapshots[pcId]?.state?.audio.location == .selfDevice
             && snapshots[pcId]?.state?.audio.parsedRoute == .device
         closeActivePicture(pcId: pcId)

@@ -239,7 +239,9 @@ package final class ScreenTelemetrySeqlock: Sendable {
     /// Reads a torn-free snapshot without taking a lock or calling `sched_yield`.
     /// Returns `nil` only if a concurrent writer stayed mid-write through all attempts.
     package func readHotValues() -> ScreenTelemetryHotValues? {
-        for _ in 0 ..< Self.readAttempts {
+        var attempt = 0
+        while attempt < Self.readAttempts {
+            attempt += 1
             let before = sequence.load()
             guard (before & 1) == 0 else { continue }
             let rawLoss = lossPerMillion.loadRelaxed()

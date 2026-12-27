@@ -108,6 +108,9 @@ package final class ScreenSessionManager {
 
     @ObservationIgnored var mediaClients: [String: ScreenMediaClient] = [:]
     @ObservationIgnored var activeStreamIds: [String: UInt32] = [:]
+    @ObservationIgnored var statsPullPending: [String: AtomicBool] = [:]
+    @ObservationIgnored var stateGeneration: [String: UInt64] = [:]
+    @ObservationIgnored var refreshTasks: [String: Task<Void, Never>] = [:]
     @ObservationIgnored var targetPollTasks: [String: Task<Void, Never>] = [:]
     @ObservationIgnored var closeWatchTasks: [String: Task<Void, Never>] = [:]
     @ObservationIgnored var stillPictureTask: Task<Void, Never>?
@@ -155,6 +158,24 @@ package final class ScreenSessionManager {
 
     package func snapshot(for pcId: String) -> PcScreenSnapshot {
         snapshots[pcId] ?? PcScreenSnapshot()
+    }
+
+    /// Bumps the per-PC state generation and cancels any in-flight `GET /api/screen`
+    /// so a stale refresh started before a write or reconnect can never overwrite
+    /// newer state or tear down a freshly started stream.
+    @discardableResult
+    func bumpStateGeneration(for pcId: String) -> UInt64 {
+        refreshTasks.removeValue(forKey: pcId)?.cancel()
+        let next = (stateGeneration[pcId] ?? 0) &+ 1
+        stateGeneration[pcId] = next
+        return next
+    }
+
+    func scheduleRefresh(for pcId: String) {
+        refreshTasks[pcId]?.cancel()
+        refreshTasks[pcId] = Task { [weak self] in
+            await self?.refreshScreenState(for: pcId)
+        }
     }
 
     /// Lock-free pull of the latest decoded `CVPixelBuffer` for the active
@@ -252,9 +273,7 @@ package final class ScreenSessionManager {
     /// every live session that holds the screen grant.
     package func enteredForeground() {
         for (pcId, conn) in wifi.connections where conn.hasLiveSession && conn.screenGranted {
-            Task { [weak self] in
-                await self?.refreshScreenState(for: pcId)
-            }
+            scheduleRefresh(for: pcId)
         }
     }
 
@@ -262,12 +281,20 @@ package final class ScreenSessionManager {
 
     package func handleGrantChanged(pcId: String, granted: Bool, denyReason _: String?) {
         if granted {
-            Task { [weak self] in
+            refreshTasks[pcId]?.cancel()
+            refreshTasks[pcId] = Task { [weak self] in
                 await self?.refreshScreenState(for: pcId)
-                await self?.fulfillPendingTileIfReady(for: pcId)
-                await self?.fulfillPendingSoundResumeIfReady(for: pcId)
+                guard !Task.isCancelled, let self else { return }
+                // Detach from `refreshTasks` before fulfilling pending actions so
+                // their own `performWrite` -> `bumpStateGeneration` never cancels
+                // the fulfillment task itself.
+                refreshTasks.removeValue(forKey: pcId)
+                await fulfillPendingTileIfReady(for: pcId)
+                await fulfillPendingSoundResumeIfReady(for: pcId)
             }
         } else {
+            bumpStateGeneration(for: pcId)
+            updateSnapshot(for: pcId) { $0.state = nil }
             checkedStaleViewer.remove(pcId)
             clearPendingTile(for: pcId)
             if pendingSoundResumePcId == pcId {
@@ -293,12 +320,12 @@ package final class ScreenSessionManager {
     package func handleEpochNoticed(pcId: String, epoch: UInt32) {
         let current = snapshots[pcId]?.state?.epoch ?? 0
         guard epoch == 0 || epoch != current else { return }
-        Task { [weak self] in
-            await self?.refreshScreenState(for: pcId)
-        }
+        scheduleRefresh(for: pcId)
     }
 
     package func handleConnectionDropped(pcId: String, explicit: Bool = false) {
+        bumpStateGeneration(for: pcId)
+        updateSnapshot(for: pcId) { $0.state = nil }
         checkedStaleViewer.remove(pcId)
         clearPendingTile(for: pcId)
         cancelTargetPolling(for: pcId)
@@ -365,8 +392,11 @@ package final class ScreenSessionManager {
             nowPlaying.clear()
         }
     }
+}
 
-    // MARK: - Still-picture 10-min wake-lock watcher
+extension ScreenSessionManager {
+
+    // MARK: - Still-picture 10-min wake-lock watcher & 2 Hz telemetry timer
 
     func startStillPictureWatch() {
         stillPictureTask?.cancel()
