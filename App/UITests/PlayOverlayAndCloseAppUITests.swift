@@ -38,6 +38,10 @@ final class PlayOverlayAndCloseAppUITests: XCTestCase {
         XCTAssertFalse(app.buttons["play.summonHandle"].exists, "Summon handle stays hidden when no touch controls are active")
 
         summonOverlay(in: app)
+        // Capture one atomic AX snapshot so slow CI simulators cannot race 6 sequential
+        // IPC queries against the 4 s auto-dismiss timer.
+        let snapshot = try app.snapshot()
+        let overlayButtons = Self.buttonIdentifiers(in: snapshot)
         for identifier in [
             "play.overlay.resume",
             "play.overlay.leaveStream",
@@ -46,7 +50,7 @@ final class PlayOverlayAndCloseAppUITests: XCTestCase {
             "play.overlay.sound",
             "play.overlay.controls"
         ] {
-            XCTAssertTrue(app.buttons[identifier].firstMatch.exists, "Missing D-96 overlay button \(identifier)")
+            XCTAssertTrue(overlayButtons.contains(identifier), "Missing D-96 overlay button \(identifier)")
         }
         XCTAssertTrue(
             app.buttons["play.overlay.resume"].waitForNonExistence(timeout: 10),
@@ -196,5 +200,17 @@ final class PlayOverlayAndCloseAppUITests: XCTestCase {
         let target = candidates.firstMatch
         XCTAssertTrue(target.waitForExistence(timeout: ShellUI.patience), "Dialog button '\(title)' not found")
         target.tap()
+    }
+
+    private static func buttonIdentifiers(in root: any XCUIElementSnapshot) -> Set<String> {
+        var result = Set<String>()
+        var stack: [any XCUIElementSnapshot] = [root]
+        while let node = stack.popLast() {
+            if node.elementType == .button, !node.identifier.isEmpty {
+                result.insert(node.identifier)
+            }
+            stack.append(contentsOf: node.children)
+        }
+        return result
     }
 }
