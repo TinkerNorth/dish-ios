@@ -11,11 +11,13 @@ import SwiftUI
 private final class DesktopTouchTracker {
     var lastPoint: CGPoint?
     var lastTwoFingerY: CGFloat?
+    var threeFingerCandidate = false
 }
 
 /// D-99 Desktop Mode touch input layer over live PC video:
 /// - `Trackpad` style: relative pointer drag + two-finger scroll + pinch-zoom
 /// - `Direct touch` style: tap/drag maps directly to normalized `MSG_POINTER_ABS`
+/// - Three-finger tap summons the D-96 Command Overlay alongside the summon handle
 /// - Collapsible soft `Keyboard` accessory bar (`Esc`, `Tab`, `Ctrl`, `Alt`,
 ///   `Win`, arrows + UTF-8 OSK text injection).
 struct DesktopTouchOverlay: View {
@@ -26,6 +28,7 @@ struct DesktopTouchOverlay: View {
     let onPointerRel: @MainActor (Int16, Int16, UInt8, Int16, Int16) -> Void
     let onKey: @MainActor (Bool, UInt16) -> Void
     let onText: @MainActor (String) -> Void
+    let onSummonOverlay: @MainActor () -> Void
 
     @State private var tracker = DesktopTouchTracker()
     @State private var draftText = ""
@@ -84,11 +87,35 @@ struct DesktopTouchOverlay: View {
     }
 
     private func handleFingers(_ change: FingerChange) {
+        if handleThreeFingerSummon(change) {
+            return
+        }
         if state.isDirectTouch {
             handleDirectTouch(change)
         } else {
             handleTrackpad(change)
         }
+    }
+
+    private func handleThreeFingerSummon(_ change: FingerChange) -> Bool {
+        if change.fingers.count >= 3 {
+            tracker.threeFingerCandidate = true
+            tracker.lastPoint = nil
+            tracker.lastTwoFingerY = nil
+            return true
+        }
+        guard tracker.threeFingerCandidate else { return false }
+        if change.fingers.isEmpty {
+            tracker.threeFingerCandidate = false
+            tracker.lastPoint = nil
+            tracker.lastTwoFingerY = nil
+            if let lift = change.lifts.first,
+               isTap(lift, slop: DishSize.trackpadTapSlop, window: DishMotion.trackpadTapWindow)
+            {
+                onSummonOverlay()
+            }
+        }
+        return true
     }
 
     private func handleDirectTouch(_ change: FingerChange) {

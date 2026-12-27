@@ -133,7 +133,10 @@ final class PlayOverlayAndCloseAppUITests: XCTestCase {
 
         let app = launchPairedHome(sat: sat, overlayHideSeconds: Self.interactiveOverlayTimeout)
         openAppTile("Desktop", in: app)
-        summonOverlay(in: app)
+        let summonHandle = app.buttons["play.summonHandle"].firstMatch
+        XCTAssertTrue(summonHandle.waitForExistence(timeout: ShellUI.patience), "Desktop Mode must expose the summon handle")
+        summonHandle.tap()
+        XCTAssertTrue(app.buttons["play.overlay.resume"].waitForExistence(timeout: ShellUI.patience))
         let leave = app.buttons["play.overlay.leaveStream"].firstMatch
         XCTAssertTrue(leave.exists, "Desktop overlay must expose Leave stream")
         XCTAssertFalse(app.buttons["play.overlay.closeApp"].exists, "Desktop stream must never expose Close app")

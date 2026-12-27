@@ -249,7 +249,8 @@ struct PlayCoverBody<LivePill: View, LiveTelemetryHud: View>: View {
                     onPointerAbs: actions.sendDesktopPointerAbs,
                     onPointerRel: actions.sendDesktopPointerRel,
                     onKey: actions.sendDesktopKey,
-                    onText: actions.sendDesktopText
+                    onText: actions.sendDesktopText,
+                    onSummonOverlay: actions.summonOverlay
                 )
             }
             if picture.telemetryHudEnabled {
