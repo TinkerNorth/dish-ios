@@ -3,6 +3,7 @@
 
 import DishCore
 import DishEngine
+import DishSharedUI
 import SwiftUI
 
 /// Live play button shown on `EditBindingPage` while the binding is active

@@ -14,6 +14,8 @@ struct ReceiveHandlers {
     var sessionClose: (@Sendable (CloseReason) -> Void)?
     var pointerRefused: (@Sendable (Bool) -> Void)?
     var screenState: (@Sendable (UInt32) -> Void)?
+    var sessionMode: (@Sendable (Protocol7Wire.SessionModeMessage) -> Void)?
+    var clipboard: (@Sendable (Protocol7Wire.ClipboardChunk) -> Void)?
 }
 
 /// One set as the mailbox carries it to the receive loop.

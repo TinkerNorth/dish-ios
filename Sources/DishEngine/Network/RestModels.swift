@@ -352,6 +352,7 @@ extension SessionViewDto: RestStamped {}
 struct PairResponse: Codable {
     var ok = false
     var pending = false
+    var pinBurned = false
     var error: String?
     var sharedKey: String?
     var protocolVersion = ProtocolConstants.protocolVersionWhenAbsent
@@ -361,7 +362,7 @@ struct PairResponse: Codable {
     var reachable = false
 
     private enum CodingKeys: String, CodingKey {
-        case ok, pending, error, sharedKey, protocolVersion
+        case ok, pending, pinBurned, error, sharedKey, protocolVersion
         case supportedProtocol = "supported"
         case supportedProtocolMin = "supportedMin"
     }
@@ -370,6 +371,7 @@ struct PairResponse: Codable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         ok = try container.decodeIfPresent(Bool.self, forKey: .ok) ?? false
         pending = try container.decodeIfPresent(Bool.self, forKey: .pending) ?? false
+        pinBurned = try container.decodeIfPresent(Bool.self, forKey: .pinBurned) ?? false
         error = try container.decodeIfPresent(String.self, forKey: .error)
         sharedKey = try container.decodeIfPresent(String.self, forKey: .sharedKey)
         protocolVersion = try container.decodeIfPresent(Int.self, forKey: .protocolVersion)
@@ -381,6 +383,7 @@ struct PairResponse: Codable {
     init(
         ok: Bool = false,
         pending: Bool = false,
+        pinBurned: Bool = false,
         error: String? = nil,
         sharedKey: String? = nil,
         protocolVersion: Int = ProtocolConstants.protocolVersionWhenAbsent,
@@ -391,6 +394,7 @@ struct PairResponse: Codable {
     ) {
         self.ok = ok
         self.pending = pending
+        self.pinBurned = pinBurned
         self.error = error
         self.sharedKey = sharedKey
         self.protocolVersion = protocolVersion

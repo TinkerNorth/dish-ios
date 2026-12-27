@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // Copyright (C) 2026 Dish contributors.
 
+import CoreMedia
 import CoreVideo
 import DishCore
 import Foundation
@@ -23,6 +24,12 @@ package extension AppModel {
         }
         screen.isSceneActive = { [weak self] in
             self?.isSceneActive ?? false
+        }
+        screen.currentLinkKind = { [weak self] in
+            self?.reachability.linkKind ?? .wifi
+        }
+        screen.quickSettingsForPc = { [weak self] pcId in
+            self?.quickSettings.settings(for: pcId) ?? .defaults
         }
         screen.autoBindUnboundControllers = { [weak self] pcId in
             self?.autoBindPhysicalControllersIfUnbound(to: pcId) ?? []
@@ -64,6 +71,11 @@ package extension AppModel {
         let activeAppId = activeFact?.state?.app?.id
         let activeApp = activeAppId.flatMap { id in activeFact?.state?.apps.first { $0.id == id } }
         let onScreenBound = activePcId != nil && network.hub.bindings[onScreenSlotId] == activePcId
+        let activeIsDesktop = activeApp?.kind == "desktop" || activeAppId == ScreenDecisions.desktopAppId
+        let activeInputMode: SessionInputMode = activePcId.flatMap { sessionInputModes.state[$0] }
+            ?? activeFact?.state?.sessionMode
+            ?? (activeIsDesktop ? .desktop : .game)
+        let activeQuick = activePcId.map { quickSettings.settings(for: $0) } ?? .defaults
         return ScreenPlayFacts(
             pcs: pcs,
             activePicturePcId: activePcId,
@@ -71,9 +83,10 @@ package extension AppModel {
             pictureStats: activeFact?.stats ?? ScreenStreamStats(),
             pictureOverlayVisible: screen.pictureOverlayVisible,
             pictureTelemetryHudEnabled: streaming.state.playTelemetryHudEnabled,
+            pictureTelemetryHudMode: streaming.state.telemetryHudMode,
             pictureAppId: activeAppId,
             pictureAppName: activeApp?.name,
-            pictureAppIsDesktop: activeApp?.kind == "desktop" || activeAppId == ScreenDecisions.desktopAppId,
+            pictureAppIsDesktop: activeIsDesktop,
             pictureStillRunningAppId: activeFact?.stillRunningAppId,
             pictureStillRunningAppName: activeFact?.stillRunningAppName,
             pictureSoundHere: activeFact?.hasSoundHere ?? false,
@@ -81,7 +94,12 @@ package extension AppModel {
             pictureAudioState: activeFact?.telemetryAudioState ?? .soundOff,
             pictureStatus: screen.currentPictureStatus(),
             displayMaxFps: screen.displayMetrics.maxFps,
-            onScreenBoundToPicturePc: onScreenBound
+            onScreenBoundToPicturePc: onScreenBound,
+            pictureSessionInputMode: activeInputMode,
+            pictureDesktopTouchStyle: desktopTouchStyleSource.state,
+            pictureApps: activeFact?.state?.apps ?? [],
+            pictureQuickSettings: activeQuick,
+            pictureDiagnosticFix: activeFact.flatMap { activeStreamDiagnosticFix(for: $0) }
         )
     }
 
@@ -124,6 +142,18 @@ package extension AppModel {
     }
 
     // MARK: - Intents
+
+    /// Direct lock-free frame & cursor source for `PictureSurfaceView`'s RT
+    /// Metal render thread (eliminates 120 Hz `@MainActor` polling).
+    func activePictureFrameSource() -> PictureFrameSource? {
+        screen.activePictureFrameSource
+    }
+
+    /// Consumes the latest VideoToolbox `CMVideoFormatDescription` for tvOS
+    /// `AVDisplayCriteria` refresh-rate & HDR10 switching.
+    func takeActiveVideoFormatDescription() -> CMVideoFormatDescription? {
+        screen.takeActiveVideoFormatDescription()
+    }
 
     func takeLatestPictureFrame() -> CVPixelBuffer? {
         screen.takeLatestPictureFrame()
@@ -202,8 +232,7 @@ package extension AppModel {
     }
 
     func togglePictureTelemetryHud() {
-        setPlayTelemetryHudEnabled(!streaming.state.playTelemetryHudEnabled)
-        screen.notePictureOverlayInteraction()
+        cyclePictureTelemetryHudMode()
     }
 
     func closeActivePictureApp(_ appId: String) {

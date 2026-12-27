@@ -46,6 +46,8 @@ struct FrameSlab: Sendable {
     var parityLengths: [Int]
     var parityCount = 0
     var parityBytesUsed = 0
+    /// Reusable zero-steady-state-allocation Cauchy RS workspace.
+    var rsScratch = ReedSolomonScratch()
 
     init() {
         dataSlab = [UInt8](repeating: 0, count: Self.initialDataCapacity)
@@ -252,56 +254,119 @@ struct FrameSlab: Sendable {
         }
         paritySlab = grown
     }
+}
 
+extension FrameSlab {
     private func hasDataShard(_ index: Int) -> Bool {
         (dataPresentBits[index >> 6] & (UInt64(1) << (index & 63))) != 0
     }
 
-    private mutating func recoverIntoDataSlab(plan: ShardPlan) throws {
-        var parityByBlock = [[Int: [UInt8]]](repeating: [:], count: plan.blocks)
-        var pIdx = 0
-        while pIdx < parityCount {
-            let shardIndex = parityKeys[pIdx]
-            let start = parityOffsets[pIdx]
-            let length = parityLengths[pIdx]
-            let loc = plan.parityLocation(for: shardIndex)
-            parityByBlock[loc.block][loc.row] = Array(paritySlab[start ..< (start + length)])
-            pIdx += 1
-        }
+    mutating func recoverIntoDataSlab(plan: ShardPlan) throws {
+        let shardSize = plan.shardSize
         for blockIndex in 0 ..< plan.blocks {
             let blockSize = plan.blockDataCount(for: blockIndex)
-            var dataHave: [Int: [UInt8]] = [:]
-            dataHave.reserveCapacity(blockSize)
-            for position in 0 ..< blockSize {
+            rsScratch.missing.removeAll(keepingCapacity: true)
+            var position = 0
+            while position < blockSize {
                 let globalIndex = plan.dataShardIndex(block: blockIndex, position: position)
-                if hasDataShard(globalIndex), let expectedLen = plan.expectedShardLength(for: globalIndex) {
-                    let start = globalIndex * plan.shardSize
-                    dataHave[position] = Array(dataSlab[start ..< (start + expectedLen)])
+                if !hasDataShard(globalIndex) {
+                    rsScratch.missing.append(position)
                 }
+                position += 1
             }
-            let recovered = try ShardRebuild.rebuildBlock(
+            let missingCount = rsScratch.missing.count
+            guard missingCount > 0 else { continue }
+            collectParityRows(for: blockIndex, needed: missingCount, plan: plan)
+            guard rsScratch.parityRows.count == missingCount else {
+                throw ShardRebuildError.insufficientShards
+            }
+            rsScratch.prepare(order: missingCount, shardSize: shardSize)
+            populateRhsAndMatrix(
+                blockIndex: blockIndex,
                 blockSize: blockSize,
-                shardSize: plan.shardSize,
-                dataHave: dataHave,
-                parityHave: parityByBlock[blockIndex]
+                missingCount: missingCount,
+                plan: plan
             )
-            writeRecoveredBlock(recovered, blockIndex: blockIndex, plan: plan)
+            try rsScratch.solveInPlace(order: missingCount, shardSize: shardSize)
+            writeRecoveredMissingShards(blockIndex: blockIndex, missingCount: missingCount, plan: plan)
         }
     }
 
-    private mutating func writeRecoveredBlock(_ recovered: [[UInt8]], blockIndex: Int, plan: ShardPlan) {
-        for (position, shard) in recovered.enumerated() {
-            let globalIndex = plan.dataShardIndex(block: blockIndex, position: position)
-            guard let expectedLen = plan.expectedShardLength(for: globalIndex) else { continue }
-            let dstOffset = globalIndex * plan.shardSize
-            let copyCount = min(expectedLen, shard.count)
-            if copyCount > 0 {
-                shard.withUnsafeBytes { src in
-                    dataSlab.withUnsafeMutableBytes { dst in
-                        if let srcBase = src.baseAddress, let dstBase = dst.baseAddress {
-                            dstBase.advanced(by: dstOffset).copyMemory(from: srcBase, byteCount: copyCount)
-                        }
+    private mutating func collectParityRows(for blockIndex: Int, needed: Int, plan: ShardPlan) {
+        rsScratch.parityRows.removeAll(keepingCapacity: true)
+        rsScratch.paritySlotIdx.removeAll(keepingCapacity: true)
+        var pIdx = 0
+        while pIdx < parityCount, rsScratch.parityRows.count < needed {
+            let loc = plan.parityLocation(for: parityKeys[pIdx])
+            if loc.block == blockIndex {
+                rsScratch.parityRows.append(loc.row)
+                rsScratch.paritySlotIdx.append(pIdx)
+            }
+            pIdx += 1
+        }
+    }
+
+    private mutating func populateRhsAndMatrix(
+        blockIndex: Int,
+        blockSize: Int,
+        missingCount: Int,
+        plan: ShardPlan
+    ) {
+        let shardSize = plan.shardSize
+        for eqIdx in 0 ..< missingCount {
+            let row = rsScratch.parityRows[eqIdx]
+            let pSlot = rsScratch.paritySlotIdx[eqIdx]
+            let pOff = parityOffsets[pSlot]
+            let pLen = min(parityLengths[pSlot], shardSize)
+            let rhsOff = eqIdx * shardSize
+            rsScratch.rhsSlab.withUnsafeMutableBufferPointer { rhsPtr in
+                guard let rhsBase = rhsPtr.baseAddress else { return }
+                let dst = rhsBase.advanced(by: rhsOff)
+                paritySlab.withUnsafeBufferPointer { parPtr in
+                    if let parBase = parPtr.baseAddress, pLen > 0 {
+                        dst.update(from: parBase.advanced(by: pOff), count: pLen)
                     }
+                }
+                if pLen < shardSize {
+                    dst.advanced(by: pLen).update(repeating: 0, count: shardSize - pLen)
+                }
+                dataSlab.withUnsafeBufferPointer { dataPtr in
+                    guard let dataBase = dataPtr.baseAddress else { return }
+                    for pos in 0 ..< blockSize {
+                        let globalIdx = plan.dataShardIndex(block: blockIndex, position: pos)
+                        let wordIdx = globalIdx >> 6
+                        guard wordIdx < dataPresentBits.count,
+                              (dataPresentBits[wordIdx] & (UInt64(1) << (globalIdx & 63))) != 0,
+                              let expectedLen = plan.expectedShardLength(for: globalIdx) else { continue }
+                        let coeff = GF256.parityCoefficient(row: row, position: pos)
+                        let src = dataBase.advanced(by: globalIdx * shardSize)
+                        GF256.mulAdd(coefficient: coeff, source: src, destination: dst, count: min(expectedLen, shardSize))
+                    }
+                }
+            }
+            for col in 0 ..< missingCount {
+                rsScratch.matrix[eqIdx * missingCount + col] = GF256.parityCoefficient(
+                    row: row,
+                    position: rsScratch.missing[col]
+                )
+            }
+        }
+    }
+
+    private mutating func writeRecoveredMissingShards(blockIndex: Int, missingCount: Int, plan: ShardPlan) {
+        let shardSize = plan.shardSize
+        for eqIdx in 0 ..< missingCount {
+            let pos = rsScratch.missing[eqIdx]
+            let globalIndex = plan.dataShardIndex(block: blockIndex, position: pos)
+            guard let expectedLen = plan.expectedShardLength(for: globalIndex) else { continue }
+            let dstOffset = globalIndex * shardSize
+            let srcOffset = eqIdx * shardSize
+            let copyCount = min(expectedLen, shardSize)
+            guard copyCount > 0 else { continue }
+            rsScratch.rhsSlab.withUnsafeBufferPointer { srcPtr in
+                dataSlab.withUnsafeMutableBufferPointer { dstPtr in
+                    guard let srcBase = srcPtr.baseAddress, let dstBase = dstPtr.baseAddress else { return }
+                    dstBase.advanced(by: dstOffset).update(from: srcBase.advanced(by: srcOffset), count: copyCount)
                 }
             }
         }

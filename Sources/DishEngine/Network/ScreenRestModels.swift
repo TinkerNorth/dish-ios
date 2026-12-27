@@ -6,7 +6,7 @@ import Foundation
 
 // MARK: - Protocol 6 `/api/screen` DTOs (contract §Screen, sound and apps)
 
-/// One app listed by `GET /api/screen` (`apps[]`).
+/// One app listed by `GET /api/screen` (`apps[]`) or `GET /api/screen/library`.
 package struct ScreenAppDto: Decodable, Equatable, Sendable, Identifiable {
     package var id: String
     package var kind: String
@@ -15,6 +15,13 @@ package struct ScreenAppDto: Decodable, Equatable, Sendable, Identifiable {
     package var closing: Bool
     package var closeTimedOut: Bool
     package var closeState: String?
+    /// Protocol 7 additive library & artwork metadata.
+    package var source: String?
+    package var category: String?
+    package var steamAppId: String?
+    package var hasArt: Bool
+    package var artEtag: String?
+    package var closable: Bool
 
     package var isStillRunning: Bool {
         closeTimedOut || closeState == "stillRunning"
@@ -27,7 +34,13 @@ package struct ScreenAppDto: Decodable, Equatable, Sendable, Identifiable {
         running: Bool = false,
         closing: Bool = false,
         closeTimedOut: Bool = false,
-        closeState: String? = nil
+        closeState: String? = nil,
+        source: String? = nil,
+        category: String? = nil,
+        steamAppId: String? = nil,
+        hasArt: Bool = false,
+        artEtag: String? = nil,
+        closable: Bool = true
     ) {
         self.id = id
         self.kind = kind
@@ -36,9 +49,18 @@ package struct ScreenAppDto: Decodable, Equatable, Sendable, Identifiable {
         self.closing = closing
         self.closeTimedOut = closeTimedOut
         self.closeState = closeState
+        self.source = source
+        self.category = category
+        self.steamAppId = steamAppId
+        self.hasArt = hasArt
+        self.artEtag = artEtag
+        self.closable = closable
     }
 
-    private enum CodingKeys: String, CodingKey { case id, kind, name, running, closing, closeTimedOut, closeState }
+    private enum CodingKeys: String, CodingKey {
+        case id, kind, name, running, closing, closeTimedOut, closeState
+        case source, category, steamAppId, hasArt, artEtag, closable
+    }
 
     package init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -49,6 +71,12 @@ package struct ScreenAppDto: Decodable, Equatable, Sendable, Identifiable {
         closing = try container.decodeIfPresent(Bool.self, forKey: .closing) ?? false
         closeTimedOut = try container.decodeIfPresent(Bool.self, forKey: .closeTimedOut) ?? false
         closeState = try nonEmpty(container.decodeIfPresent(String.self, forKey: .closeState))
+        source = try nonEmpty(container.decodeIfPresent(String.self, forKey: .source))
+        category = try nonEmpty(container.decodeIfPresent(String.self, forKey: .category))
+        steamAppId = try nonEmpty(container.decodeIfPresent(String.self, forKey: .steamAppId))
+        hasArt = try container.decodeIfPresent(Bool.self, forKey: .hasArt) ?? false
+        artEtag = try nonEmpty(container.decodeIfPresent(String.self, forKey: .artEtag))
+        closable = try container.decodeIfPresent(Bool.self, forKey: .closable) ?? (id != ScreenDecisions.desktopAppId)
     }
 }
 
@@ -331,6 +359,10 @@ package struct ScreenStateResponse: Decodable, Equatable, Sendable, RestStamped 
     package var audio = ScreenAudioLocationDto()
     package var stream: ScreenStreamDto?
     package var ended: ScreenEndedDto?
+    /// Protocol 7 additive fields (`D-99` Game vs Desktop Mode, exit policy, cursor channel).
+    package var sessionMode: SessionInputMode?
+    package var onGameExit: String?
+    package var cursorSeparate = false
     package var error: String?
     package var code: String?
     package var httpStatus = 0
@@ -347,7 +379,7 @@ package struct ScreenStateResponse: Decodable, Equatable, Sendable, RestStamped 
     package init() {}
 
     private enum CodingKeys: String, CodingKey {
-        case epoch, apps, app, video, audio, stream, ended, error, code
+        case epoch, apps, app, video, audio, stream, ended, sessionMode, onGameExit, cursorSeparate, error, code
     }
 
     package init(from decoder: Decoder) throws {
@@ -359,6 +391,10 @@ package struct ScreenStateResponse: Decodable, Equatable, Sendable, RestStamped 
         audio = try container.decodeIfPresent(ScreenAudioLocationDto.self, forKey: .audio) ?? ScreenAudioLocationDto()
         stream = try container.decodeIfPresent(ScreenStreamDto.self, forKey: .stream)
         ended = try container.decodeIfPresent(ScreenEndedDto.self, forKey: .ended)
+        let rawMode = try nonEmpty(container.decodeIfPresent(String.self, forKey: .sessionMode))
+        sessionMode = SessionInputMode(wireName: rawMode)
+        onGameExit = try nonEmpty(container.decodeIfPresent(String.self, forKey: .onGameExit))
+        cursorSeparate = try container.decodeIfPresent(Bool.self, forKey: .cursorSeparate) ?? false
         error = try nonEmpty(container.decodeIfPresent(String.self, forKey: .error))
         code = try nonEmpty(container.decodeIfPresent(String.self, forKey: .code))
     }
@@ -374,30 +410,43 @@ package struct ScreenWriteRequest: Encodable, Equatable, Sendable {
     package var audio: String?
     package var keep: UInt32?
     package var viewer: ScreenViewerDescription?
+    package var sessionMode: String?
+    package var quickSettings: StreamQuickSettings?
 
     package init(
         app: String? = nil,
         video: String? = nil,
         audio: String? = nil,
         keep: UInt32? = nil,
-        viewer: ScreenViewerDescription? = nil
+        viewer: ScreenViewerDescription? = nil,
+        sessionMode: SessionInputMode? = nil,
+        quickSettings: StreamQuickSettings? = nil
     ) {
         self.app = app
         self.video = video
         self.audio = audio
         self.keep = keep
         self.viewer = viewer
+        self.sessionMode = sessionMode?.wireName
+        self.quickSettings = quickSettings
     }
 
-    package init(intent: ScreenWriteIntent, keep: UInt32? = nil, viewer: ScreenViewerDescription? = nil) {
+    package init(
+        intent: ScreenWriteIntent,
+        keep: UInt32? = nil,
+        viewer: ScreenViewerDescription? = nil,
+        quickSettings: StreamQuickSettings? = nil
+    ) {
         app = intent.app
         video = intent.video
         audio = intent.audio
         self.keep = keep
         self.viewer = viewer
+        sessionMode = nil
+        self.quickSettings = quickSettings
     }
 
-    private enum CodingKeys: String, CodingKey { case app, video, audio, keep, viewer }
+    private enum CodingKeys: String, CodingKey { case app, video, audio, keep, viewer, sessionMode, quickSettings }
 
     package func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
@@ -416,52 +465,11 @@ package struct ScreenWriteRequest: Encodable, Equatable, Sendable {
         if let viewer {
             try container.encode(viewer, forKey: .viewer)
         }
-    }
-}
-
-// MARK: - Cast targets (`GET /api/screen/targets`)
-
-package struct CastTargetDto: Decodable, Equatable, Sendable, Identifiable {
-    package var id: String
-    package var kind: String
-    package var name: String
-    package var model: String?
-
-    package init(id: String = "", kind: String = "cast", name: String = "", model: String? = nil) {
-        self.id = id
-        self.kind = kind
-        self.name = name
-        self.model = model
-    }
-
-    private enum CodingKeys: String, CodingKey { case id, kind, name, model }
-
-    package init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        id = try container.decodeIfPresent(String.self, forKey: .id) ?? ""
-        kind = try container.decodeIfPresent(String.self, forKey: .kind) ?? "cast"
-        name = try container.decodeIfPresent(String.self, forKey: .name) ?? ""
-        model = try nonEmpty(container.decodeIfPresent(String.self, forKey: .model))
-    }
-}
-
-package struct ScreenTargetsResponse: Decodable, Equatable, Sendable, RestStamped {
-    package var searching = false
-    package var targets: [CastTargetDto] = []
-    package var error: String?
-    package var code: String?
-    package var httpStatus = 0
-    package var reachable = false
-
-    package init() {}
-
-    private enum CodingKeys: String, CodingKey { case searching, targets, error, code }
-
-    package init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        searching = try container.decodeIfPresent(Bool.self, forKey: .searching) ?? false
-        targets = try container.decodeIfPresent([CastTargetDto].self, forKey: .targets) ?? []
-        error = try nonEmpty(container.decodeIfPresent(String.self, forKey: .error))
-        code = try nonEmpty(container.decodeIfPresent(String.self, forKey: .code))
+        if let sessionMode {
+            try container.encode(sessionMode, forKey: .sessionMode)
+        }
+        if let quickSettings, quickSettings != .defaults {
+            try container.encode(quickSettings, forKey: .quickSettings)
+        }
     }
 }

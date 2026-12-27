@@ -154,6 +154,139 @@ package enum MoonlightInput {
         return writer.data
     }
 
+    /// Horizontal mouse scroll (`0x55000003`), 120 per notch, big-endian.
+    package static func mouseHScroll(amount: Int16) -> Data {
+        var writer = beginInput(length: MoonlightProtocol.mouseHScrollLength, type: MoonlightInputType.mouseHScroll)
+        writer.i16BE(amount)
+        return writer.data
+    }
+
+    /// Absolute pointer move (`0x00000005`): `(x, y)` in `[0, refW] × [0, refH]`,
+    /// big-endian signed 16-bit coordinates and reference dimensions.
+    package static func mouseMoveAbs(x: Int16, y: Int16, refWidth: Int16, refHeight: Int16) -> Data {
+        var writer = beginInput(length: MoonlightProtocol.mouseMoveAbsLength, type: MoonlightInputType.mouseMoveAbs)
+        writer.i16BE(x)
+        writer.i16BE(y)
+        writer.u16BE(0)
+        writer.i16BE(refWidth)
+        writer.i16BE(refHeight)
+        return writer.data
+    }
+
+    /// Keyboard key down (`0x00000003`) or key up (`0x00000004`) using Windows
+    /// virtual-key code (`vkCode`, OR'd with `0x8000` per GameStream convention).
+    package static func keyboard(down: Bool, keyCode: UInt16, modifiers: UInt8, flags: UInt8 = 0) -> Data {
+        let type = down ? MoonlightInputType.keyboardDown : MoonlightInputType.keyboardUp
+        var writer = beginInput(length: MoonlightProtocol.keyboardLength, type: type)
+        writer.u8(flags)
+        writer.u16LE(keyCode | 0x8000)
+        writer.u8(modifiers)
+        writer.u16LE(0)
+        return writer.data
+    }
+
+    /// Direct UTF-8 text injection (`0x00000017`) for OSK / IME / composed characters.
+    package static func utf8Text(_ text: String) -> Data {
+        let utf8 = Data(text.utf8.prefix(128))
+        let totalLength = MoonlightProtocol.controlHeaderLength + 8 + utf8.count
+        var writer = beginInput(length: totalLength, type: MoonlightInputType.utf8Text)
+        writer.append(utf8)
+        return writer.data
+    }
+
+    /// Touch event (`0x55000001`): normalized `0...1` screen coordinates.
+    package static func touchEvent(
+        eventType: UInt8,
+        pointerId: UInt32,
+        x: Float,
+        y: Float,
+        pressure: Float = 1.0,
+        contactAreaMajor: Float = 0,
+        contactAreaMinor: Float = 0,
+        rotation: UInt16 = 0
+    ) -> Data {
+        var writer = beginInput(length: MoonlightProtocol.touchInputLength, type: MoonlightInputType.touch)
+        writer.u8(eventType)
+        writer.u8(0)
+        writer.u16LE(rotation)
+        writer.u32LE(pointerId)
+        writer.f32LE(x)
+        writer.f32LE(y)
+        writer.f32LE(pressure)
+        writer.f32LE(contactAreaMajor)
+        writer.f32LE(contactAreaMinor)
+        return writer.data
+    }
+
+    /// Stylus / Apple Pencil event (`0x55000002`).
+    package static func penEvent(
+        eventType: UInt8,
+        toolType: UInt8,
+        penButtons: UInt8,
+        x: Float,
+        y: Float,
+        pressure: Float,
+        tilt: UInt8,
+        rotation: UInt16 = 0
+    ) -> Data {
+        var writer = beginInput(length: MoonlightProtocol.penInputLength, type: MoonlightInputType.pen)
+        writer.u8(eventType)
+        writer.u8(toolType)
+        writer.u8(penButtons)
+        writer.u8(0)
+        writer.f32LE(x)
+        writer.f32LE(y)
+        writer.f32LE(pressure)
+        writer.f32LE(0)
+        writer.f32LE(0)
+        writer.u16LE(rotation)
+        writer.u8(tilt)
+        writer.u8(0)
+        return writer.data
+    }
+
+    /// Immediate IDR keyframe request (`0x0302`) sent on stream start or unrecoverable loss.
+    package static func idrFrame() -> Data {
+        var writer = ByteWriter(capacity: MoonlightProtocol.idrFrameLength)
+        writer.u16LE(MoonlightProtocol.packetIdrFrame)
+        writer.u16LE(UInt16(MoonlightProtocol.idrFrameLength - MoonlightProtocol.controlHeaderLength))
+        writer.u32LE(0)
+        writer.u32LE(0)
+        return writer.data
+    }
+
+    /// Reference Frame Invalidation (`0x0301`) for lost frame range `[startFrame, endFrame]`.
+    package static func referenceFrameInvalidation(startFrame: UInt32, endFrame: UInt32) -> Data {
+        var writer = ByteWriter(capacity: MoonlightProtocol.rfiLength)
+        writer.u16LE(MoonlightProtocol.packetRfi)
+        writer.u16LE(UInt16(MoonlightProtocol.rfiLength - MoonlightProtocol.controlHeaderLength))
+        writer.u32LE(startFrame)
+        writer.u32LE(0)
+        writer.u32LE(endFrame)
+        return writer.data
+    }
+
+    /// Frame FEC completion status (`0x5502`) reported back to Sunshine/Apollo/Vibepollo.
+    package static func frameFecStatus(
+        frameIndex: UInt32,
+        highestSeq: UInt16,
+        nextContiguousSeq: UInt16,
+        missingPackets: UInt16,
+        fecRecovered: UInt16
+    ) -> Data {
+        var writer = ByteWriter(capacity: MoonlightProtocol.frameFecStatusLength)
+        writer.u16LE(MoonlightProtocol.packetFrameFecStatus)
+        writer.u16LE(UInt16(MoonlightProtocol.frameFecStatusLength - MoonlightProtocol.controlHeaderLength))
+        writer.u32LE(frameIndex)
+        writer.u16LE(highestSeq)
+        writer.u16LE(nextContiguousSeq)
+        writer.u16LE(missingPackets)
+        writer.u16LE(fecRecovered)
+        writer.u32LE(0)
+        writer.u32LE(0)
+        return writer.data
+    }
+
     /// The keepalive, in the form Wolf captured from a real client: a
     /// four-byte length word of 4 and four zero bytes.
     package static func periodicPing() -> Data {

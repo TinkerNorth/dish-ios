@@ -13,13 +13,26 @@ package protocol NowPlayingControlling: AnyObject {
     func clear()
 }
 
-/// Inert no-op implementation used by default in tests and headless models.
+/// Inert no-op implementation used by default in tests, headless models, and tvOS
+/// (where Apple TV never runs background audio alone and Siri Remote Play/Pause
+/// follows D-96 overlay rules).
 @MainActor
 package final class InertNowPlayingController: NowPlayingControlling {
     package init() {}
     package func update(title _: String, playing _: Bool) {}
     package func setHandlers(onPlay _: @escaping @MainActor () -> Void, onPause _: @escaping @MainActor () -> Void) {}
     package func clear() {}
+}
+
+/// Platform default Now Playing controller (`InertNowPlayingController` on tvOS,
+/// `SystemNowPlayingController` on iOS/iPadOS).
+@MainActor
+package func defaultNowPlayingController() -> any NowPlayingControlling {
+    #if os(tvOS)
+    InertNowPlayingController()
+    #else
+    SystemNowPlayingController()
+    #endif
 }
 
 /// Live `MPNowPlayingInfoCenter` + `MPRemoteCommandCenter` controller for D-91

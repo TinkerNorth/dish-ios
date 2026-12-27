@@ -17,7 +17,7 @@ final class ImportBoundariesTests: XCTestCase {
     private static let layers: [Layer] = [
         // CommonCrypto is Apple's C crypto, pure computation: the AES-ECB
         // block primitive the Moonlight pairing prescribes and CryptoKit lacks.
-        Layer(directory: "Sources/DishCore", allowed: ["Foundation", "CryptoKit", "CommonCrypto"]),
+        Layer(directory: "Sources/DishCore", allowed: ["Foundation", "CryptoKit", "CommonCrypto", "CDishSimd"]),
         Layer(directory: "Sources/DishKernel", allowed: ["Foundation", "Observation"]),
         Layer(directory: "Sources/DishTokens", allowed: ["SwiftUI", "UIKit", "AppKit"]),
         Layer(
@@ -42,8 +42,17 @@ final class ImportBoundariesTests: XCTestCase {
                 "AudioToolbox",
                 "AVFoundation",
                 "MediaPlayer",
+                "CDishSimd",
                 "DishCore",
                 "DishKernel"
+            ]
+        ),
+        Layer(
+            directory: "Sources/DishSharedUI",
+            allowed: [
+                "Foundation", "SwiftUI", "UIKit", "Metal", "QuartzCore", "CoreVideo", "CoreFoundation",
+                "Darwin", "Synchronization", "CDishSimd",
+                "DishCore", "DishEngine", "DishKernel", "DishTokens"
             ]
         ),
         Layer(
@@ -51,7 +60,7 @@ final class ImportBoundariesTests: XCTestCase {
             allowed: [
                 "Foundation", "Observation", "SwiftUI", "UIKit", "Metal", "QuartzCore", "CoreVideo",
                 "AppIntents", "CoreSpotlight", "TipKit", "MessageUI",
-                "DishCore", "DishEngine", "DishKernel", "DishTokens"
+                "DishSharedUI", "DishCore", "DishEngine", "DishKernel", "DishTokens"
             ]
         ),
         Layer(directory: "App/Sources", allowed: ["SwiftUI", "AppIntents", "Dish"])
@@ -65,9 +74,9 @@ final class ImportBoundariesTests: XCTestCase {
     /// surface (UIKit hands a view its touches the moment they land, several
     /// at once; a SwiftUI gesture waits on arbitration).
     private static let uikitFiles: Set = [
-        "Sources/Dish/UI/Theme.swift", "Sources/Dish/DishScene.swift", "Sources/Dish/Scene/Orientation.swift",
+        "Sources/Dish/DishScene.swift", "Sources/Dish/Scene/Orientation.swift",
         "Sources/Dish/Scene/LowPowerScreen.swift", "Sources/Dish/Scene/DiagnosticsMailComposer.swift",
-        "Sources/Dish/UI/Kit/Fingers.swift", "Sources/Dish/UI/Kit/PictureSurfaceView.swift"
+        "Sources/Dish/UI/Kit/Fingers.swift"
     ]
     /// The one file that may import MessageUI: the scene's mail seam, which
     /// presents the compose sheet the diagnostics bundle rides.
@@ -86,8 +95,6 @@ final class ImportBoundariesTests: XCTestCase {
     /// The one kit file over UIKit: the touch surface the play controls read
     /// their fingers from.
     private static let fingerSurface = "Sources/Dish/UI/Kit/Fingers.swift"
-    /// The zero-copy Metal surface presenting decoded PC video frames.
-    private static let pictureSurface = "Sources/Dish/UI/Kit/PictureSurfaceView.swift"
 
     func testEveryLayerHasSources() {
         for layer in Self.layers {
@@ -181,12 +188,10 @@ final class ImportBoundariesTests: XCTestCase {
             let imports = RepoFiles.imports(of: source)
             let extra: [String] = if file == Self.fingerSurface {
                 ["UIKit"]
-            } else if file == Self.pictureSurface {
-                ["UIKit", "Metal", "QuartzCore", "CoreVideo"]
             } else {
                 []
             }
-            let allowed = ["Foundation", "SwiftUI", "TipKit"] + extra
+            let allowed = ["Foundation", "SwiftUI", "TipKit", "DishSharedUI"] + extra
             XCTAssertEqual(imports.filter { !allowed.contains($0) }, [], "\(file) reaches past values")
             let environment = modelEnvironment.firstMatch(in: source, range: NSRange(source.startIndex..., in: source))
             XCTAssertNil(environment, "\(file) reads a model from the environment")

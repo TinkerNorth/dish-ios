@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // Copyright (C) 2026 Dish contributors.
 
+import DishSharedUI
 import SwiftUI
 
 /// Fluid D-91 Play card on Home (`A1–A33`): PC header, now-before-then status

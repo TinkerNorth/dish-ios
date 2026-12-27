@@ -50,33 +50,23 @@ extension ScreenAudioPlayer {
     }
 
     /// Configures `AVAudioSession` and RemoteIO strictly OUTSIDE any lock, then
-    /// installs the live handles in a brief lock hold.
+    /// installs the live handles in a brief lock hold. Uses `.measurement` mode
+    /// on iOS (bypassing system DSP) and `.default` on tvOS HDMI/eARC, negotiating
+    /// stereo, 5.1 (`MPEG_5_1_A`), or 7.1 (`MPEG_7_1_C`) output channels.
     func startAudioOutputUnlocked(expectedEpoch: Int) -> Bool {
         let session = AVAudioSession.sharedInstance()
-        do {
-            try session.setCategory(.playback, mode: .default, options: [])
-            try session.setPreferredSampleRate(Opus5msDecoder.sampleRate)
-            try session.setPreferredIOBufferDuration(0.005)
-            try session.setActive(true)
-        } catch {
-            return false
-        }
-        guard let unit = buildRemoteIOUnit() else {
+        guard configureAudioSession(session) else { return false }
+        guard let unit = buildRemoteIOUnit(channels: activeChannels) else {
             try? session.setActive(false, options: .notifyOthersOnDeactivation)
             return false
         }
         guard AudioOutputUnitStart(unit) == noErr else {
-            AudioUnitUninitialize(unit)
-            AudioComponentInstanceDispose(unit)
-            try? session.setActive(false, options: .notifyOthersOnDeactivation)
+            disposeUnitAndDeactivate(unit, session: session, stopFirst: false)
             return false
         }
         let observers = installSessionObservers()
         guard controlEpoch.load(ordering: .acquiring) == expectedEpoch else {
-            AudioOutputUnitStop(unit)
-            AudioUnitUninitialize(unit)
-            AudioComponentInstanceDispose(unit)
-            try? session.setActive(false, options: .notifyOthersOnDeactivation)
+            disposeUnitAndDeactivate(unit, session: session, stopFirst: true)
             for box in observers {
                 box.removeAndRelease()
             }
@@ -91,7 +81,36 @@ extension ScreenAudioPlayer {
         return true
     }
 
-    private func buildRemoteIOUnit() -> AudioComponentInstance? {
+    private func configureAudioSession(_ session: AVAudioSession) -> Bool {
+        do {
+            #if os(tvOS)
+            try session.setCategory(.playback, mode: .default, options: [])
+            #else
+            try session.setCategory(.playback, mode: .measurement, options: [])
+            #endif
+            try session.setPreferredSampleRate(Opus5msDecoder.sampleRate)
+            try session.setPreferredIOBufferDuration(0.005)
+            try session.setActive(true)
+            let desiredChannels = min(activeChannels, max(session.maximumOutputNumberOfChannels, 2))
+            if desiredChannels > 2 {
+                try? session.setPreferredOutputNumberOfChannels(desiredChannels)
+            }
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    private func disposeUnitAndDeactivate(_ unit: AudioComponentInstance, session: AVAudioSession, stopFirst: Bool) {
+        if stopFirst {
+            AudioOutputUnitStop(unit)
+        }
+        AudioUnitUninitialize(unit)
+        AudioComponentInstanceDispose(unit)
+        try? session.setActive(false, options: .notifyOthersOnDeactivation)
+    }
+
+    private func buildRemoteIOUnit(channels: Int) -> AudioComponentInstance? {
         guard let storagePtr = ring.rawStoragePointer else { return nil }
         var desc = AudioComponentDescription(
             componentType: kAudioUnitType_Output,
@@ -104,7 +123,7 @@ extension ScreenAudioPlayer {
         var unit: AudioComponentInstance?
         guard AudioComponentInstanceNew(component, &unit) == noErr, let unit else { return nil }
 
-        var streamFormat = Self.float32StereoFormat()
+        var streamFormat = Self.float32Format(channels: channels)
         let formatStatus = AudioUnitSetProperty(
             unit,
             kAudioUnitProperty_StreamFormat,
@@ -113,10 +132,8 @@ extension ScreenAudioPlayer {
             &streamFormat,
             UInt32(MemoryLayout<AudioStreamBasicDescription>.size)
         )
-        var callback = AURenderCallbackStruct(
-            inputProc: screenAudioRenderCallback,
-            inputProcRefCon: storagePtr
-        )
+        applySurroundChannelLayout(unit: unit, channels: channels)
+        var callback = AURenderCallbackStruct(inputProc: screenAudioRenderCallback, inputProcRefCon: storagePtr)
         let callbackStatus = AudioUnitSetProperty(
             unit,
             kAudioUnitProperty_SetRenderCallback,
@@ -132,8 +149,34 @@ extension ScreenAudioPlayer {
         return unit
     }
 
-    private static func float32StereoFormat() -> AudioStreamBasicDescription {
-        let bytesPerFrame = UInt32(Opus5msDecoder.channels * MemoryLayout<Float>.size)
+    private func applySurroundChannelLayout(unit: AudioComponentInstance, channels: Int) {
+        guard let layoutTag = Self.channelLayoutTag(for: channels) else { return }
+        var layout = AudioChannelLayout(
+            mChannelLayoutTag: layoutTag,
+            mChannelBitmap: AudioChannelBitmap(rawValue: 0),
+            mNumberChannelDescriptions: 0,
+            mChannelDescriptions: AudioChannelDescription()
+        )
+        _ = AudioUnitSetProperty(
+            unit,
+            kAudioUnitProperty_AudioChannelLayout,
+            kAudioUnitScope_Input,
+            0,
+            &layout,
+            UInt32(MemoryLayout<AudioChannelLayout>.size)
+        )
+    }
+
+    package static func channelLayoutTag(for channels: Int) -> AudioChannelLayoutTag? {
+        switch channels {
+        case 6: kAudioChannelLayoutTag_MPEG_5_1_A
+        case 8: kAudioChannelLayoutTag_MPEG_7_1_C
+        default: nil
+        }
+    }
+
+    private static func float32Format(channels: Int) -> AudioStreamBasicDescription {
+        let bytesPerFrame = UInt32(channels * MemoryLayout<Float>.size)
         return AudioStreamBasicDescription(
             mSampleRate: Opus5msDecoder.sampleRate,
             mFormatID: kAudioFormatLinearPCM,
@@ -141,7 +184,7 @@ extension ScreenAudioPlayer {
             mBytesPerPacket: bytesPerFrame,
             mFramesPerPacket: 1,
             mBytesPerFrame: bytesPerFrame,
-            mChannelsPerFrame: UInt32(Opus5msDecoder.channels),
+            mChannelsPerFrame: UInt32(channels),
             mBitsPerChannel: 32,
             mReserved: 0
         )
@@ -197,6 +240,17 @@ extension ScreenAudioPlayer {
 
     func handleRouteChange(reasonRaw: UInt?) {
         guard let reasonRaw, let reason = AVAudioSession.RouteChangeReason(rawValue: reasonRaw) else { return }
+        #if os(tvOS)
+        if reason == .routeConfigurationChange, running.get() {
+            let session = AVAudioSession.sharedInstance()
+            let maxChannels = session.maximumOutputNumberOfChannels
+            let desired = min(activeChannels, max(maxChannels, 2))
+            if desired > 2 {
+                try? session.setPreferredOutputNumberOfChannels(desired)
+            }
+            return
+        }
+        #endif
         if reason == .oldDeviceUnavailable, running.get() {
             running.set(false)
             controlEpoch.wrappingAdd(1, ordering: .acquiringAndReleasing)

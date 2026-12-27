@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Dish contributors.
 
 import DishEngine
+import DishSharedUI
 import SwiftUI
 
 /// What the Connections cards and toolbar do: a paired card opens its PC's

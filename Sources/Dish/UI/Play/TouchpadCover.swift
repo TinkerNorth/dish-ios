@@ -3,6 +3,7 @@
 
 import DishCore
 import DishEngine
+import DishSharedUI
 import SwiftUI
 
 /// The touchpad, its glyph at the top: a plain surface for one or two

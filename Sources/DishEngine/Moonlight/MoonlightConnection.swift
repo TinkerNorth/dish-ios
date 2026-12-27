@@ -219,7 +219,7 @@ final class MoonlightConnection: Identifiable {
             link.onMotionRequest(controller: controller, rateHz: rateHz, type: type)
         case .termination:
             Task { @MainActor in self.linkEvent(.hostTerminated) }
-        case .rumble, .rumbleTriggers, .rgbLed:
+        case .rumble, .rumbleTriggers, .rgbLed, .adaptiveTriggers, .playerLeds, .hdrMode:
             if let fresh = feedbackHandlerMail.take() {
                 feedbackHandlerHeld.replace(with: fresh)
             }

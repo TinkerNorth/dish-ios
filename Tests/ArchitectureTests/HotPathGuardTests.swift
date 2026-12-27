@@ -13,7 +13,8 @@ final class HotPathGuardTests: XCTestCase {
         "Sources/DishEngine/Input",
         "Sources/DishEngine/Screen",
         "Sources/DishEngine/Moonlight",
-        "Sources/DishCore/Screen"
+        "Sources/DishCore/Screen",
+        "Sources/DishSharedUI/Picture"
     ]
 
     private static let hotPathIndividualFiles = [
@@ -21,22 +22,23 @@ final class HotPathGuardTests: XCTestCase {
         "Sources/DishEngine/Network/SatelliteClient.swift",
         "Sources/DishEngine/Network/SatelliteClient+IO.swift",
         "Sources/DishEngine/Network/SatelliteClient+Sender.swift",
-        "Sources/DishEngine/Network/SatelliteClient+Streams.swift",
-        "Sources/Dish/UI/Kit/PictureSurfaceView.swift"
+        "Sources/DishEngine/Network/SatelliteClient+Streams.swift"
     ]
 
     /// Hot-loop files with the enclosing loop/callback symbol whose body MUST
     /// actually invoke `autoreleasepool {` (verified structurally, not by flat
     /// substring search).
     private static let autoreleaseScopedBodies: [(file: String, anchor: String)] = [
-        ("Sources/Dish/UI/Kit/PictureSurfaceView.swift", "func draw("),
+        ("Sources/DishSharedUI/Picture/PictureMetalRenderer.swift", "func draw("),
+        ("Sources/DishSharedUI/Picture/PictureRenderDriver.swift", "func tick("),
         ("Sources/DishEngine/Screen/ScreenMediaClient+Loop.swift", "while client.running.get()"),
         ("Sources/DishEngine/Network/SatelliteClient+IO.swift", "while let client = self"),
         ("Sources/DishEngine/Network/SatelliteClient+Sender.swift", "while sendRunning.get()"),
         ("Sources/DishEngine/Screen/VideoDecodeCallbackContext.swift", "videoToolboxStaticOutputCallback"),
         ("Sources/DishEngine/Moonlight/MoonlightUdp.swift", "func drainIncoming("),
         ("Sources/DishEngine/Moonlight/MoonlightUdp.swift", "func discardIncoming("),
-        ("Sources/DishEngine/Moonlight/MoonlightControlSession+Loop.swift", "while keepRunning")
+        ("Sources/DishEngine/Moonlight/MoonlightControlSession+Loop.swift", "while keepRunning"),
+        ("Sources/DishEngine/Moonlight/MoonlightMediaReceiver.swift", "while running.get()")
     ]
 
     private static let bannedPrimitives = [

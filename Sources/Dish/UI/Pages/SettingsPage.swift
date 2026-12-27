@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Dish contributors.
 
 import DishEngine
+import DishSharedUI
 import SwiftUI
 
 /// What the Settings rows do: each one an intent or a navigation event.

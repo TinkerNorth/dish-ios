@@ -129,6 +129,8 @@ package extension ScreenMediaClient {
         switch raw {
         case "h264": 1
         case "hevc": 2
+        case "av1": 3
+        case "pyrowave": 4
         default: 0
         }
     }
@@ -137,6 +139,8 @@ package extension ScreenMediaClient {
         switch word {
         case 1: "h264"
         case 2: "hevc"
+        case 3: "av1"
+        case 4: "pyrowave"
         default: ""
         }
     }

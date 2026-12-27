@@ -80,9 +80,11 @@ package final class GameControllerInput: ControllerSource {
     // MARK: - Attach / detach
 
     /// The queue is the controller's before any handler is, so no event
-    /// lands on the main queue first. A pad without the extended profile is
-    /// listed and left alone.
+    /// lands on the main queue first. On tvOS, system remotes (Siri Remote:
+    /// microGamepad without extendedGamepad) are filtered before slot assignment
+    /// so they never appear as unreadable gamepad cards.
     package func attach(_ controller: GCController) {
+        guard !Self.isSystemRemote(controller) else { return }
         let id = slotId(for: controller)
         guard let pad = controller.extendedGamepad else {
             recordSlot(ControllerSlot(
@@ -154,6 +156,23 @@ package final class GameControllerInput: ControllerSource {
         battery=\(slot.capabilities.hasBattery) triggerEffects=\(slot.capabilities.hasTriggerEffects) \
         playerLeds=\(slot.capabilities.hasPlayerLeds) extendedButtons=\(slot.capabilities.hasExtendedButtons)
         """)
+    }
+
+    /// True for Apple TV Siri Remotes (microGamepad-only, no extendedGamepad).
+    static func isSystemRemote(_ controller: GCController) -> Bool {
+        #if os(tvOS)
+        shouldIgnoreSystemRemote(
+            hasExtendedGamepad: controller.extendedGamepad != nil,
+            hasMicroGamepad: controller.microGamepad != nil
+        )
+        #else
+        false
+        #endif
+    }
+
+    /// Pure remote-filter predicate shared by tvOS runtime and unit tests.
+    package static func shouldIgnoreSystemRemote(hasExtendedGamepad: Bool, hasMicroGamepad: Bool) -> Bool {
+        !hasExtendedGamepad && hasMicroGamepad
     }
 
     /// Only the DualSense takes trigger effects and has player LEDs the

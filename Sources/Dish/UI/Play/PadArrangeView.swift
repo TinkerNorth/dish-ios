@@ -3,6 +3,7 @@
 
 import DishCore
 import DishEngine
+import DishSharedUI
 import SwiftUI
 
 /// PadArrange overlay (D-73, D-80): reposition clusters via `Fingers.swift`

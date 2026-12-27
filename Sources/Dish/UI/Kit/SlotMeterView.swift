@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // Copyright (C) 2026 Dish contributors.
 
+import DishSharedUI
 import SwiftUI
 
 /// Adaptive slot occupancy meter (D-75): discrete pips with a 2 pt gap when

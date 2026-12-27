@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Dish contributors.
 
 import DishEngine
+import DishSharedUI
 import SwiftUI
 
 /// A hint TipKit shows beside a control until the person does what it

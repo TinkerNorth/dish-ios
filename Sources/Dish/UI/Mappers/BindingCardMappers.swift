@@ -3,6 +3,7 @@
 
 import DishCore
 import DishEngine
+import DishSharedUI
 import SwiftUI
 
 /// Actions triggered from a `BindingCardView` or its 3-group D-49 context menu.

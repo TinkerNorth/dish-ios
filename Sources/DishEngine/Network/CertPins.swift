@@ -2,13 +2,93 @@
 // Copyright (C) 2026 Dish contributors.
 
 import Foundation
+import Security
+
+/// Durable storage seam for TOFU TLS certificate pins (`FileCertPinStorage` on
+/// iOS, `KeychainCertPinStorage` on tvOS where Application Support is purgeable).
+package protocol CertPinStorage: Sendable {
+    func load() -> [String: String]
+    func save(_ pins: [String: String])
+}
+
+/// File-backed TOFU pin storage under Application Support (iOS/iPadOS).
+package struct FileCertPinStorage: CertPinStorage {
+    package let file: URL
+
+    package init(file: URL) {
+        self.file = file
+    }
+
+    package func load() -> [String: String] {
+        guard let data = try? Data(contentsOf: file),
+              let pins = try? JSONDecoder().decode([String: String].self, from: data) else { return [:] }
+        return pins
+    }
+
+    package func save(_ pins: [String: String]) {
+        guard let data = try? JSONEncoder().encode(pins) else { return }
+        try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? data.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+    }
+}
+
+/// Keychain-backed TOFU pin storage required on tvOS (where `Application Support`
+/// and `Documents` are non-durable and may be purged by the OS).
+package struct KeychainCertPinStorage: CertPinStorage {
+    package let service: String
+    package let account: String
+
+    package init(service: String = "com.tinkernorth.dish.cert-pins", account: String = "tofu-pins") {
+        self.service = service
+        self.account = account
+    }
+
+    package func load() -> [String: String] {
+        let query: [CFString: Any] = [
+            kSecClass: kSecClassGenericPassword,
+            kSecAttrService: service,
+            kSecAttrAccount: account,
+            kSecReturnData: true,
+            kSecMatchLimit: kSecMatchLimitOne
+        ]
+        var result: AnyObject?
+        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        guard status == errSecSuccess, let data = result as? Data,
+              let decoded = try? JSONDecoder().decode([String: String].self, from: data) else
+        {
+            return [:]
+        }
+        return decoded
+    }
+
+    package func save(_ pins: [String: String]) {
+        let baseQuery: [CFString: Any] = [
+            kSecClass: kSecClassGenericPassword,
+            kSecAttrService: service,
+            kSecAttrAccount: account
+        ]
+        if pins.isEmpty {
+            _ = SecItemDelete(baseQuery as CFDictionary)
+            return
+        }
+        guard let data = try? JSONEncoder().encode(pins) else { return }
+        let update: [CFString: Any] = [kSecValueData: data]
+        let status = SecItemUpdate(baseQuery as CFDictionary, update as CFDictionary)
+        if status == errSecItemNotFound {
+            var addQuery = baseQuery
+            addQuery[kSecValueData] = data
+            addQuery[kSecAttrAccessible] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+            _ = SecItemAdd(addQuery as CFDictionary, nil)
+        }
+    }
+}
 
 /// The TOFU pins: each satellite host's SHA-256 certificate fingerprint,
 /// pinned on first contact. The TLS delegate reads and writes them on
 /// URLSession's queue while the main actor may be migrating one, so in-memory
-/// state sits behind a `TrackedLock` and disk persistence runs asynchronously
-/// on a dedicated serial `.utility` queue — never holding the lock across file
-/// I/O and never blocking `@MainActor`. A nil file keeps them in memory, for tests.
+/// state sits behind a `TrackedLock` and persistence runs asynchronously
+/// on a dedicated serial `.utility` queue — never holding the lock across
+/// storage I/O and never blocking `@MainActor`. Nil storage keeps them in memory.
 package final class CertPins: Sendable {
     private struct State: Sendable {
         var loaded: Bool
@@ -17,32 +97,50 @@ package final class CertPins: Sendable {
     }
 
     private let pins: TrackedLock<State>
-    private let file: URL?
+    private let storage: (any CertPinStorage)?
     private let ioQueue = DispatchQueue(label: "com.tinkernorth.dish.certpins.io", qos: .utility)
 
-    package init(file: URL?) {
-        self.file = file
-        pins = TrackedLock(State(loaded: file == nil, values: [:], removed: []), "connection.pins")
-        if file != nil {
+    package init(storage: (any CertPinStorage)?) {
+        self.storage = storage
+        pins = TrackedLock(State(loaded: storage == nil, values: [:], removed: []), "connection.pins")
+        if storage != nil {
             ioQueue.async {
                 self.ensureLoaded()
             }
         }
     }
 
-    /// `Application Support/Dish/cert-pins.json` in the app's container.
+    package convenience init(file: URL?) {
+        self.init(storage: file.map(FileCertPinStorage.init))
+    }
+
+    /// `Application Support/Dish/cert-pins.json` in the app's container (iOS).
     package static func defaultFile() -> URL? {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
         return base?.appendingPathComponent("Dish", isDirectory: true).appendingPathComponent("cert-pins.json")
     }
 
+    /// Platform-appropriate durable storage: Keychain on tvOS, file under
+    /// Application Support on iOS/iPadOS.
+    package static func defaultStorage() -> (any CertPinStorage)? {
+        #if os(tvOS)
+        KeychainCertPinStorage()
+        #else
+        defaultFile().map(FileCertPinStorage.init)
+        #endif
+    }
+
+    package static func defaultPins() -> CertPins {
+        CertPins(storage: defaultStorage())
+    }
+
     /// Nil only when never pinned: an empty pin is cleared at write time.
-    func pin(host: String) -> String? {
+    package func pin(host: String) -> String? {
         ensureLoaded()
         return pins.withLock { $0.values[host] }
     }
 
-    func setPin(host: String, fingerprintHex: String) {
+    package func setPin(host: String, fingerprintHex: String) {
         ensureLoaded()
         pins.withLock { state in
             if fingerprintHex.isEmpty {
@@ -56,7 +154,7 @@ package final class CertPins: Sendable {
         persistAsync()
     }
 
-    func forget(host: String) {
+    package func forget(host: String) {
         ensureLoaded()
         let changed = pins.withLock { state -> Bool in
             guard state.values.removeValue(forKey: host) != nil else { return false }
@@ -68,17 +166,17 @@ package final class CertPins: Sendable {
         }
     }
 
-    /// Drains any pending async disk writes; used by persistence tests.
-    func flushForTests() {
+    /// Drains any pending async storage writes; used by persistence tests.
+    package func flushForTests() {
         ioQueue.sync {}
     }
 
     private func ensureLoaded() {
-        guard let file, !pins.withLock(\.loaded) else { return }
-        let disk = Self.load(file)
+        guard let storage, !pins.withLock(\.loaded) else { return }
+        let persisted = storage.load()
         pins.withLock { state in
             guard !state.loaded else { return }
-            for (host, pin) in disk where state.values[host] == nil && !state.removed.contains(host) {
+            for (host, pin) in persisted where state.values[host] == nil && !state.removed.contains(host) {
                 state.values[host] = pin
             }
             state.loaded = true
@@ -86,26 +184,12 @@ package final class CertPins: Sendable {
     }
 
     /// Reads the latest in-memory snapshot at save time on the serial `ioQueue`
-    /// so concurrent `setPin`/`forget` calls can never overwrite disk out of order.
+    /// so concurrent `setPin`/`forget` calls can never overwrite out of order.
     private func persistAsync() {
-        guard let file else { return }
+        guard let storage else { return }
         ioQueue.async {
             let latest = self.pins.withLock(\.values)
-            Self.save(latest, to: file)
+            storage.save(latest)
         }
-    }
-
-    private static func load(_ file: URL) -> [String: String] {
-        guard let data = try? Data(contentsOf: file),
-              let pins = try? JSONDecoder().decode([String: String].self, from: data) else { return [:] }
-        return pins
-    }
-
-    /// Best-effort: a pin that fails to persist is pinned again on the next
-    /// launch's first contact.
-    private static func save(_ pins: [String: String], to file: URL) {
-        guard let data = try? JSONEncoder().encode(pins) else { return }
-        try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? data.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
     }
 }

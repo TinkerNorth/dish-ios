@@ -3,6 +3,7 @@
 
 import DishCore
 import DishEngine
+import DishSharedUI
 import Foundation
 
 /// One test's row: what it is called, and whether it runs or can.

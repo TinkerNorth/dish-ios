@@ -3,6 +3,7 @@
 
 import DishCore
 import DishEngine
+import DishSharedUI
 import SwiftUI
 
 /// C2, the on-screen gamepad (D-73, D-80): all 5 canonical skins, dynamic

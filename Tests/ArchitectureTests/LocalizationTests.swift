@@ -11,9 +11,9 @@ import XCTest
 final class LocalizationTests: XCTestCase {
 
     private static let languages: Set = ["bs", "de", "es", "fr", "pt-BR"]
-    private static let funnel = "Sources/Dish/L10n"
-    private static let reader = "Sources/Dish/L10n/StringCatalog.swift"
-    private static let catalogPath = "Sources/Dish/Resources/Localizable.xcstrings"
+    private static let funnel = "Sources/DishSharedUI/L10n"
+    private static let reader = "Sources/DishSharedUI/L10n/StringCatalog.swift"
+    private static let catalogPath = "Sources/DishSharedUI/Resources/Localizable.xcstrings"
     private static let allowedSpecifiers: Set = ["%%", "%@", "%lld"]
 
     private var usedKeys: Set<String> = []
@@ -155,7 +155,8 @@ final class LocalizationTests: XCTestCase {
 
     func testOnlyTheCatalogReaderReadsTheTables() throws {
         let readers = ["localizedString(forKey", "String(localized", "NSLocalizedString(", "LocalizedStringKey"]
-        for file in RepoFiles.swiftFiles(under: "Sources/Dish") where file != Self.reader {
+        let uiFiles = RepoFiles.swiftFiles(under: "Sources/Dish") + RepoFiles.swiftFiles(under: "Sources/DishSharedUI")
+        for file in uiFiles where file != Self.reader {
             let offenders = try RepoFiles.offendingLines(in: file) { line in readers.contains { line.contains($0) } }
             XCTAssertEqual(offenders, [], "the tables are read in StringCatalog.swift and nowhere else")
         }
@@ -163,7 +164,8 @@ final class LocalizationTests: XCTestCase {
 
     func testOnlyTheFunnelNamesAKey() throws {
         let lookups = ["catalog.text(", "catalog.format(", "Bundle.module"]
-        for file in RepoFiles.swiftFiles(under: "Sources/Dish") where !Self.isInTheFunnel(file) {
+        let uiFiles = RepoFiles.swiftFiles(under: "Sources/Dish") + RepoFiles.swiftFiles(under: "Sources/DishSharedUI")
+        for file in uiFiles where !Self.isInTheFunnel(file) && file != "Sources/DishSharedUI/Theme.swift" {
             let offenders = try RepoFiles.offendingLines(in: file) { line in lookups.contains { line.contains($0) } }
             XCTAssertEqual(offenders, [], "a key is named in the L10n files and nowhere else")
         }

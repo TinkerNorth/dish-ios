@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Dish contributors.
 
 import DishEngine
+import DishSharedUI
 import SwiftUI
 
 /// Unified Custom connection sheet (D-83, D-68, D-80): Satellite + Moonlight host

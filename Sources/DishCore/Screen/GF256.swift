@@ -1,19 +1,24 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // Copyright (C) 2026 Dish contributors.
 
+import CDishSimd
 import Foundation
 
 /// GF(2^8) arithmetic with primitive polynomial `x^8 + x^4 + x^3 + x^2 + 1` (`0x11D`)
 /// for the Cauchy Reed-Solomon parity defined in `satellite/docs/contract.md`.
+/// Hot vector multiply-add and scale operations dispatch through `CDishSimd`
+/// (ARM64 NEON `vqtbl1q_u8` 4x unrolled / x86-64 SSSE3) with zero allocations.
 package enum GF256 {
     package static let primitivePolynomial = 0x11D
 
     private static let tables: (exp: [UInt8], log: [UInt8]) = buildTables()
-    private static let mulTable: [UInt8] = buildMulTable(exp: tables.exp, log: tables.log)
 
     @inlinable
     package static func mul(_ lhs: UInt8, _ rhs: UInt8) -> UInt8 {
-        mulTable[(Int(lhs) << 8) | Int(rhs)]
+        if lhs == 0 || rhs == 0 {
+            return 0
+        }
+        return tables.exp[Int(tables.log[Int(lhs)]) + Int(tables.log[Int(rhs)])]
     }
 
     package static func inv(_ value: UInt8) -> UInt8 {
@@ -39,32 +44,43 @@ package enum GF256 {
         return out
     }
 
+    /// Zero-allocation SIMD `dst[i] ^= mul(coefficient, src[i])` over raw byte pointers.
+    package static func mulAdd(
+        coefficient: UInt8,
+        source: UnsafePointer<UInt8>,
+        destination: UnsafeMutablePointer<UInt8>,
+        count: Int
+    ) {
+        guard coefficient != 0, count > 0 else { return }
+        dish_gf256_muladd(coefficient, source, destination, count)
+    }
+
+    /// Zero-allocation SIMD `dst[i] = mul(factor, dst[i])` over a raw byte pointer.
+    package static func scale(by factor: UInt8, destination: UnsafeMutablePointer<UInt8>, count: Int) {
+        guard factor != 1, count > 0 else { return }
+        dish_gf256_scale(factor, destination, count)
+    }
+
     /// `dst[i] ^= mul(coefficient, src[i])` for `i in 0 ..< min(source.count, destination.count)`.
     package static func mulAdd(coefficient: UInt8, source: [UInt8], into destination: inout [UInt8]) {
         guard coefficient != 0 else { return }
         let count = min(source.count, destination.count)
-        let rowOffset = Int(coefficient) << 8
-        mulTable.withUnsafeBufferPointer { table in
-            source.withUnsafeBufferPointer { src in
-                destination.withUnsafeMutableBufferPointer { dst in
-                    for i in 0 ..< count {
-                        dst[i] ^= table[rowOffset | Int(src[i])]
-                    }
-                }
+        guard count > 0 else { return }
+        source.withUnsafeBufferPointer { src in
+            destination.withUnsafeMutableBufferPointer { dst in
+                guard let srcBase = src.baseAddress, let dstBase = dst.baseAddress else { return }
+                dish_gf256_muladd(coefficient, srcBase, dstBase, count)
             }
         }
     }
 
     /// In-place scale `target[i] = mul(scale, target[i])`.
     package static func scale(by factor: UInt8, target: inout [UInt8]) {
-        guard factor != 1 else { return }
-        let rowOffset = Int(factor) << 8
-        mulTable.withUnsafeBufferPointer { table in
-            target.withUnsafeMutableBufferPointer { dst in
-                for i in 0 ..< dst.count {
-                    dst[i] = table[rowOffset | Int(dst[i])]
-                }
-            }
+        guard factor != 1, !target.isEmpty else { return }
+        let count = target.count
+        target.withUnsafeMutableBufferPointer { dst in
+            guard let dstBase = dst.baseAddress else { return }
+            dish_gf256_scale(factor, dstBase, count)
         }
     }
 
@@ -85,24 +101,47 @@ package enum GF256 {
         }
         return (exp, log)
     }
-
-    private static func buildMulTable(exp: [UInt8], log: [UInt8]) -> [UInt8] {
-        var table = [UInt8](repeating: 0, count: 256 * 256)
-        for lhs in 1 ..< 256 {
-            let logLhs = Int(log[lhs])
-            let base = lhs << 8
-            for rhs in 1 ..< 256 {
-                table[base | rhs] = exp[logLhs + Int(log[rhs])]
-            }
-        }
-        return table
-    }
 }
 
 /// Errors returned by `ShardRebuild.rebuildBlock`.
 package enum ShardRebuildError: Error, Equatable {
     case insufficientShards
     case singularMatrix
+}
+
+/// Reusable zero-steady-state-allocation Cauchy RS recovery workspace owned by
+/// `FrameSlab` (or Moonlight video/audio reassemblers) on `ThreadRole.mediaReceive`.
+package struct ReedSolomonScratch: Sendable {
+    var missing: [Int] = []
+    var parityRows: [Int] = []
+    var paritySlotIdx: [Int] = []
+    var matrix: [UInt8] = []
+    var rhsSlab: [UInt8] = []
+
+    package init() {
+        missing.reserveCapacity(64)
+        parityRows.reserveCapacity(64)
+        paritySlotIdx.reserveCapacity(64)
+        matrix.reserveCapacity(64 * 64)
+        rhsSlab.reserveCapacity(64 * 1500)
+    }
+
+    mutating func prepare(order: Int, shardSize: Int) {
+        let matrixCount = order * order
+        if matrix.count < matrixCount {
+            matrix = [UInt8](repeating: 0, count: matrixCount)
+        }
+        let rhsCount = order * shardSize
+        if rhsSlab.count < rhsCount {
+            rhsSlab = [UInt8](repeating: 0, count: rhsCount)
+        }
+    }
+
+    /// Solves the populated `order × order` Cauchy system in place without
+    /// triggering class-property exclusivity conflicts on `matrix`/`rhsSlab`.
+    package mutating func solveInPlace(order: Int, shardSize: Int) throws {
+        try ShardRebuild.solveFlatInPlace(order: order, shardSize: shardSize, matrix: &matrix, rhsSlab: &rhsSlab)
+    }
 }
 
 /// Rebuilds a Reed-Solomon block from any `k` data/parity shards over GF(2^8).
@@ -131,6 +170,95 @@ package enum ShardRebuild {
             rebuilt[position] = rhs[index]
         }
         return (0 ..< blockSize).map { rebuilt[$0] ?? [UInt8](repeating: 0, count: shardSize) }
+    }
+
+    /// Zero-steady-state-allocation in-place Cauchy RS solver over contiguous
+    /// flat buffers using SIMD `CDishSimd` multiply-add and scale.
+    package static func solveFlatInPlace(
+        order: Int,
+        shardSize: Int,
+        matrix: inout [UInt8],
+        rhsSlab: inout [UInt8]
+    ) throws {
+        guard order > 0 else { return }
+        for column in 0 ..< order {
+            var pivot = -1
+            var scan = column
+            while scan < order {
+                if matrix[scan * order + column] != 0 {
+                    pivot = scan
+                    break
+                }
+                scan += 1
+            }
+            guard pivot >= 0 else { throw ShardRebuildError.singularMatrix }
+            if pivot != column {
+                swapMatrixRows(order: order, firstRow: column, secondRow: pivot, matrix: &matrix)
+                swapRhsRows(shardSize: shardSize, firstRow: column, secondRow: pivot, rhsSlab: &rhsSlab)
+            }
+            let scale = GF256.inv(matrix[column * order + column])
+            scaleFlatRow(row: column, stride: order, factor: scale, buffer: &matrix)
+            scaleFlatRow(row: column, stride: shardSize, factor: scale, buffer: &rhsSlab)
+            eliminateFlatColumn(column, order: order, shardSize: shardSize, matrix: &matrix, rhsSlab: &rhsSlab)
+        }
+    }
+
+    private static func swapMatrixRows(order: Int, firstRow: Int, secondRow: Int, matrix: inout [UInt8]) {
+        let baseA = firstRow * order
+        let baseB = secondRow * order
+        var col = 0
+        while col < order {
+            let tmp = matrix[baseA + col]
+            matrix[baseA + col] = matrix[baseB + col]
+            matrix[baseB + col] = tmp
+            col += 1
+        }
+    }
+
+    private static func swapRhsRows(shardSize: Int, firstRow: Int, secondRow: Int, rhsSlab: inout [UInt8]) {
+        let baseA = firstRow * shardSize
+        let baseB = secondRow * shardSize
+        var idx = 0
+        while idx < shardSize {
+            let tmp = rhsSlab[baseA + idx]
+            rhsSlab[baseA + idx] = rhsSlab[baseB + idx]
+            rhsSlab[baseB + idx] = tmp
+            idx += 1
+        }
+    }
+
+    private static func scaleFlatRow(row: Int, stride: Int, factor: UInt8, buffer: inout [UInt8]) {
+        guard factor != 1, stride > 0 else { return }
+        let offset = row * stride
+        buffer.withUnsafeMutableBufferPointer { ptr in
+            guard let base = ptr.baseAddress else { return }
+            dish_gf256_scale(factor, base.advanced(by: offset), stride)
+        }
+    }
+
+    private static func eliminateFlatColumn(
+        _ column: Int,
+        order: Int,
+        shardSize: Int,
+        matrix: inout [UInt8],
+        rhsSlab: inout [UInt8]
+    ) {
+        let pivotMatOff = column * order
+        let pivotRhsOff = column * shardSize
+        for row in 0 ..< order where row != column {
+            let factor = matrix[row * order + column]
+            guard factor != 0 else { continue }
+            let rowMatOff = row * order
+            let rowRhsOff = row * shardSize
+            matrix.withUnsafeMutableBufferPointer { ptr in
+                guard let base = ptr.baseAddress else { return }
+                dish_gf256_muladd(factor, base.advanced(by: pivotMatOff), base.advanced(by: rowMatOff), order)
+            }
+            rhsSlab.withUnsafeMutableBufferPointer { ptr in
+                guard let base = ptr.baseAddress else { return }
+                dish_gf256_muladd(factor, base.advanced(by: pivotRhsOff), base.advanced(by: rowRhsOff), shardSize)
+            }
+        }
     }
 
     private static func padPresentShards(_ dataHave: [Int: [UInt8]], shardSize: Int) -> [Int: [UInt8]] {

@@ -3,6 +3,7 @@
 
 import DishCore
 import DishEngine
+import DishSharedUI
 import Foundation
 
 /// A verification as its chip shows it.

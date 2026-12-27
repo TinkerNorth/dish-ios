@@ -176,6 +176,22 @@ package struct FrameStore: Sendable {
         activeSlotCount
     }
 
+    /// True while any active slot is awaiting shards or an unseen frame gap is pending,
+    /// allowing `ScreenMediaClient` to tighten its `poll()` timeout from 20 ms to 1 ms.
+    package var hasIncompleteFrames: Bool {
+        if !unseenDeadlines.isEmpty {
+            return true
+        }
+        var idx = 0
+        while idx < slots.count {
+            if slots[idx].active, !slots[idx].complete {
+                return true
+            }
+            idx += 1
+        }
+        return false
+    }
+
     package var bufferedByteCount: Int {
         bufferedBytes
     }

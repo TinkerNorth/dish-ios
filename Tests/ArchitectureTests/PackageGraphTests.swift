@@ -113,18 +113,23 @@ final class PackageGraphTests: XCTestCase {
             .map { String($0.dropFirst(marker.count)) }
     }
 
-    func testCoreKernelAndTokensDependOnNothing() {
-        XCTAssertNil(block("DishCore")?.dependencies)
+    func testCoreKernelTokensAndSimdDependencies() {
+        XCTAssertNil(block("CDishSimd")?.dependencies)
+        XCTAssertEqual(block("DishCore")?.dependencies, ["CDishSimd"])
         XCTAssertNil(block("DishKernel")?.dependencies)
         XCTAssertNil(block("DishTokens")?.dependencies)
     }
 
-    func testTheEngineDependsOnCoreAndKernelOnly() {
-        XCTAssertEqual(block("DishEngine")?.dependencies, ["DishCore", "DishKernel"])
+    func testTheEngineDependsOnCoreKernelAndSimdOnly() {
+        XCTAssertEqual(block("DishEngine")?.dependencies, ["DishCore", "DishKernel", "CDishSimd"])
     }
 
-    func testTheUILibraryDependsOnTheEngineCoreKernelAndTokensOnly() {
-        XCTAssertEqual(block("Dish")?.dependencies, ["DishEngine", "DishCore", "DishKernel", "DishTokens"])
+    func testSharedUILibraryDependsOnEngineCoreKernelTokensAndSimdOnly() {
+        XCTAssertEqual(block("DishSharedUI")?.dependencies, ["DishEngine", "DishCore", "DishKernel", "DishTokens", "CDishSimd"])
+    }
+
+    func testTheUILibraryDependsOnSharedUIEngineCoreKernelAndTokensOnly() {
+        XCTAssertEqual(block("Dish")?.dependencies, ["DishSharedUI", "DishEngine", "DishCore", "DishKernel", "DishTokens"])
     }
 
     func testThereAreNoThirdPartyPackages() {
@@ -132,9 +137,9 @@ final class PackageGraphTests: XCTestCase {
         XCTAssertEqual(packages, [], "Dish has no third-party dependency")
     }
 
-    func testEveryTargetTreatsWarningsAsErrors() {
+    func testEverySwiftTargetTreatsWarningsAsErrors() {
         XCTAssertGreaterThan(blocks.count, 5, "the sweep must see every target")
-        for block in blocks {
+        for block in blocks where block.name != "CDishSimd" {
             XCTAssertTrue(block.treatsWarningsAsErrors, "\(block.name) must build with warnings as errors")
         }
     }
@@ -148,8 +153,8 @@ final class PackageGraphTests: XCTestCase {
         XCTAssertTrue(manifest.contains("swiftLanguageModes: [.v6]"))
     }
 
-    func testThePackageTargetsIOSTwentySix() {
-        XCTAssertTrue(manifest.contains("platforms: [.iOS(.v26)]"))
+    func testThePackageTargetsIOSAndTvOSTwentySix() {
+        XCTAssertTrue(manifest.contains("platforms: [.iOS(.v26), .tvOS(.v26)]"))
     }
 
     func testTheManifestToolsVersionIsSixPointTwo() {

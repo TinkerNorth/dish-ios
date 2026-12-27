@@ -86,6 +86,7 @@ package struct NetworkStack {
 package enum DeviceKind: Equatable {
     case phone
     case pad
+    case tv
 }
 
 /// The name the satellite shows for this device: the one the person gave
@@ -100,5 +101,6 @@ func unnamedDeviceWireName(_ kind: DeviceKind) -> String {
     switch kind {
     case .phone: "iPhone"
     case .pad: "iPad"
+    case .tv: "Apple TV"
     }
 }

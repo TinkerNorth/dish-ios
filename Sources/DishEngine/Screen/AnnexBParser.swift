@@ -3,14 +3,15 @@
 
 import Foundation
 
-/// Video codec selected by `POST /api/screen` (`stream.video.codec`).
+/// Video codec selected by `POST /api/screen` (`stream.video.codec`) or Moonlight RTSP.
 package enum ScreenVideoCodec: String, Equatable, Sendable {
     case h264
     case hevc
+    case av1
 }
 
 /// Extracted parameter sets and 4-byte length-prefixed AVCC/HVCC sample bytes
-/// parsed from one Annex B access unit.
+/// parsed from one Annex B access unit (or OBU frame for AV1).
 package struct ParsedAnnexBFrame: Equatable, Sendable {
     package var vps: [Data]
     package var sps: [Data]
@@ -27,12 +28,13 @@ package struct ParsedAnnexBFrame: Equatable, Sendable {
     }
 }
 
-/// Zero-slice-copy scan result over one Annex B access unit so callers can
-/// copy length-prefixed slices directly into a `CMBlockBuffer`.
+/// Zero-slice-copy scan result over one Annex B / AV1 OBU access unit so callers
+/// can copy slices directly into a `CMBlockBuffer`.
 package struct ScannedAnnexBFrame: Equatable, Sendable {
     package var vps: [Data] = []
     package var sps: [Data] = []
     package var pps: [Data] = []
+    package var av1SequenceHeader: Data?
     package var sliceRanges: [Range<Int>] = []
     package var sampleByteCount = 0
     package var isKeyframe = false
@@ -49,15 +51,33 @@ package struct ScannedAnnexBFrame: Equatable, Sendable {
         if !pps.isEmpty {
             pps.removeAll(keepingCapacity: true)
         }
+        av1SequenceHeader = nil
         sliceRanges.removeAll(keepingCapacity: true)
         sampleByteCount = 0
         isKeyframe = false
     }
 }
 
-/// Pure Annex B (`00 00 01` / `00 00 00 01`) NAL parser for H.264 and HEVC.
-/// Converts wire Annex B access units into AVCC/HVCC 4-byte big-endian length-
-/// prefixed sample buffers and separates VPS/SPS/PPS for `CMVideoFormatDescription`.
+/// Parsed AV1 Sequence Header parameters used to build an ISO/IEC 14496-15 `av1C`
+/// configuration atom for VideoToolbox `kCMVideoCodecType_AV1`.
+package struct Av1ConfigInfo: Equatable, Sendable {
+    package let width: Int32
+    package let height: Int32
+    package let isHdr10: Bool
+    package let av1CRecord: Data
+
+    package init(width: Int32, height: Int32, isHdr10: Bool, av1CRecord: Data) {
+        self.width = width
+        self.height = height
+        self.isHdr10 = isHdr10
+        self.av1CRecord = av1CRecord
+    }
+}
+
+/// Pure Annex B (`00 00 01` / `00 00 00 01`) NAL & AV1 OBU parser for H.264,
+/// HEVC, and AV1. Converts wire Annex B access units into AVCC/HVCC 4-byte
+/// big-endian length-prefixed sample buffers, separates VPS/SPS/PPS for
+/// `CMVideoFormatDescription`, and validates zero-reorder SPS VUI flags.
 package enum AnnexBParser {
 
     /// Splits an Annex B byte stream into individual raw NAL units (start codes stripped).
@@ -71,10 +91,14 @@ package enum AnnexBParser {
         }
     }
 
-    /// Zero-allocation in-place scan over a raw Annex B buffer reusing `scanned`'s
-    /// preallocated `sliceRanges` storage across steady-state video frames.
+    /// Zero-allocation in-place scan over a raw Annex B or AV1 OBU buffer reusing
+    /// `scanned`'s preallocated `sliceRanges` storage across steady-state video frames.
     package static func inspect(_ raw: UnsafeRawBufferPointer, codec: ScreenVideoCodec, into scanned: inout ScannedAnnexBFrame) {
         scanned.resetKeepingCapacity()
+        if codec == .av1 {
+            inspectAv1Obus(raw, into: &scanned)
+            return
+        }
         forEachNALRange(in: raw) { range in
             guard !range.isEmpty else { return }
             switch codec {
@@ -82,11 +106,13 @@ package enum AnnexBParser {
                 classifyH264(range: range, raw: raw, into: &scanned)
             case .hevc:
                 classifyHEVC(range: range, raw: raw, into: &scanned)
+            case .av1:
+                break
             }
         }
     }
 
-    /// Scans an Annex B access unit in one pass without copying slice payloads.
+    /// Scans an Annex B / AV1 access unit in one pass without copying slice payloads.
     package static func inspect(_ data: Data, codec: ScreenVideoCodec) -> ScannedAnnexBFrame {
         var scanned = ScannedAnnexBFrame()
         data.withUnsafeBytes { raw in
@@ -98,6 +124,9 @@ package enum AnnexBParser {
     /// Parses one Annex B access unit into parameter sets and AVCC/HVCC sample data.
     package static func parse(_ data: Data, codec: ScreenVideoCodec) -> ParsedAnnexBFrame {
         let scanned = inspect(data, codec: codec)
+        if codec == .av1 {
+            return ParsedAnnexBFrame(sampleData: data, isKeyframe: scanned.isKeyframe)
+        }
         var sampleData = Data(count: scanned.sampleByteCount)
         if scanned.sampleByteCount > 0 {
             sampleData.withUnsafeMutableBytes { dst in
@@ -151,6 +180,42 @@ package enum AnnexBParser {
         data.withUnsafeBytes { raw in
             writeLengthPrefixedSlices(from: raw, ranges: ranges, into: destination)
         }
+    }
+
+    /// Removes Annex-B emulation-prevention bytes (`00 00 03` -> `00 00`) from a
+    /// raw NAL unit so SPS/VPS bit-level validation reads exact RBSP bits.
+    package static func stripEmulationPrevention(_ nal: Data) -> [UInt8] {
+        var rbsp: [UInt8] = []
+        rbsp.reserveCapacity(nal.count)
+        let bytes = Array(nal)
+        var i = 0
+        while i < bytes.count {
+            if i + 2 < bytes.count, bytes[i] == 0, bytes[i + 1] == 0, bytes[i + 2] == 3 {
+                rbsp.append(0)
+                rbsp.append(0)
+                i += 3
+            } else {
+                rbsp.append(bytes[i])
+                i += 1
+            }
+        }
+        return rbsp
+    }
+
+    /// Inserts Annex-B emulation-prevention bytes (`00 00 00..03` -> `00 00 03 00..03`).
+    package static func insertEmulationPrevention(_ rbsp: [UInt8]) -> Data {
+        var out = Data()
+        out.reserveCapacity(rbsp.count + 8)
+        var zeros = 0
+        for byte in rbsp {
+            if zeros >= 2, byte <= 3 {
+                out.append(3)
+                zeros = 0
+            }
+            out.append(byte)
+            zeros = byte == 0 ? (zeros + 1) : 0
+        }
+        return out
     }
 
     private static func forEachNALRange(in raw: UnsafeRawBufferPointer, body: (Range<Int>) -> Void) {

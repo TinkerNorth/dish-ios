@@ -16,7 +16,7 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SVG="${ROOT}/Resources/Dish.svg"
 PNG="${ROOT}/App/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon.png"
-MARKS="${ROOT}/Sources/Dish/Resources/Media.xcassets/DishMark.imageset"
+MARKS="${ROOT}/Sources/DishSharedUI/Resources/Media.xcassets/DishMark.imageset"
 
 command -v rsvg-convert >/dev/null || { echo "rsvg-convert is missing: brew install librsvg" >&2; exit 1; }
 

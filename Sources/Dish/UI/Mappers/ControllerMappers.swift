@@ -3,6 +3,7 @@
 
 import DishCore
 import DishEngine
+import DishSharedUI
 import SwiftUI
 
 /// The card at the head of a controller or edit-binding page: glyph, name, link/family/battery.

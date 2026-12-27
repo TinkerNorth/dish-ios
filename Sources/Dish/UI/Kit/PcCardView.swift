@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // Copyright (C) 2026 Dish contributors.
 
+import DishSharedUI
 import SwiftUI
 
 /// Fluid Dish 1.0 PC card (D-62, D-63, D-75): 26 pt continuous corners,

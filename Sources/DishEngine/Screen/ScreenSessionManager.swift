@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // Copyright (C) 2026 Dish contributors.
 
+import CoreMedia
 import CoreVideo
 import DishCore
 import Foundation
@@ -133,6 +134,8 @@ package final class ScreenSessionManager {
     @ObservationIgnored package var overlayAutoHideDuration: TimeInterval = ScreenSessionManager.overlayAutoHideSeconds
     @ObservationIgnored package var onEvent: (@MainActor (ScreenUiEvent) -> Void)?
     @ObservationIgnored var isSceneActive: @MainActor () -> Bool = { true }
+    @ObservationIgnored var currentLinkKind: @MainActor () -> ViewerLinkKind = { .wifi }
+    @ObservationIgnored var quickSettingsForPc: @MainActor (String) -> StreamQuickSettings = { _ in .defaults }
     @ObservationIgnored var autoBindUnboundControllers: @MainActor (String) -> [String] = { _ in [] }
     @ObservationIgnored var undoAutoBoundControllers: @MainActor ([String]) -> Void = { _ in }
 
@@ -157,7 +160,7 @@ package final class ScreenSessionManager {
 
     package init(
         wifi: WifiConnectionManager,
-        nowPlaying: any NowPlayingControlling = SystemNowPlayingController(),
+        nowPlaying: any NowPlayingControlling = defaultNowPlayingController(),
         now: @escaping @MainActor () -> Date = Date.init
     ) {
         self.wifi = wifi
@@ -198,6 +201,21 @@ package final class ScreenSessionManager {
         let next = (stateGeneration[pcId] ?? 0) &+ 1
         stateGeneration[pcId] = next
         return next
+    }
+
+    /// Direct lock-free frame + cursor mailbox handle for the active PC's
+    /// dedicated RT Metal render thread (zero `@MainActor` / `@Observable`
+    /// polling at 60–120 Hz).
+    package var activePictureFrameSource: PictureFrameSource? {
+        guard let pcId = activePicturePcId, let client = mediaClients[pcId] else { return nil }
+        return client.frameSource
+    }
+
+    /// Latest `CMVideoFormatDescription` from VideoToolbox for the active PC,
+    /// consumed by tvOS `TVDisplayModeController` to configure `AVDisplayCriteria`.
+    package func takeActiveVideoFormatDescription() -> CMVideoFormatDescription? {
+        guard let pcId = activePicturePcId, let client = mediaClients[pcId] else { return nil }
+        return client.formatDescriptionMailbox.takeLatest()?.formatDescription
     }
 
     /// Lock-free pull of the latest decoded `CVPixelBuffer` for the active

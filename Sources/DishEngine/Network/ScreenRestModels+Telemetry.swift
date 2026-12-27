@@ -99,13 +99,22 @@ package struct ScreenViewerVideoCapability: Encodable, Equatable, Sendable {
     package let maxHeight: Int
     package let maxFps: Int
     package let hdr10: Bool
+    package let chroma: [String]
 
-    package init(codec: String, maxWidth: Int, maxHeight: Int, maxFps: Int, hdr10: Bool = false) {
+    package init(
+        codec: String,
+        maxWidth: Int,
+        maxHeight: Int,
+        maxFps: Int,
+        hdr10: Bool = false,
+        chroma: [String] = ["420"]
+    ) {
         self.codec = codec
         self.maxWidth = maxWidth
         self.maxHeight = maxHeight
         self.maxFps = maxFps
         self.hdr10 = hdr10
+        self.chroma = chroma
     }
 }
 

@@ -10,24 +10,29 @@ let warningsAreErrors: [SwiftSetting] = [.treatAllWarnings(as: .error)]
 let package = Package(
     name: "Dish",
     defaultLocalization: "en",
-    platforms: [.iOS(.v26)],
+    platforms: [.iOS(.v26), .tvOS(.v26)],
     products: [
-        // The app target under App/ links `Dish`, the scene, and through it
-        // everything below; the lower modules are products too, so a future
-        // extension or bench can link just the layer it needs.
+        // The iOS/iPadOS app links `Dish`; the tvOS app links `DishSharedUI`
+        // + `DishEngine` + `DishTokens`; lower modules stay independently linkable.
         .library(name: "Dish", targets: ["Dish"]),
+        .library(name: "DishSharedUI", targets: ["DishSharedUI"]),
         .library(name: "DishTokens", targets: ["DishTokens"]),
         .library(name: "DishEngine", targets: ["DishEngine"]),
         .library(name: "DishCore", targets: ["DishCore"]),
         .library(name: "DishKernel", targets: ["DishKernel"])
     ],
     targets: [
-        // The pure core: the reducers and the wire. Foundation only. Its
-        // resource is the controller database the app was built with, byte
-        // for byte as dish-website publishes `/controllers/v1/`: copied, not
-        // processed, so the digests in its manifest still hold.
+        // Lightweight C99 SIMD GF(2^8) parity kernels (ARM64 NEON / x86-64 SSSE3)
+        // and Mach real-time thread policy helper (zero third-party dependencies).
+        .target(
+            name: "CDishSimd",
+            path: "Sources/CDishSimd",
+            publicHeadersPath: "include"
+        ),
+        // The pure core: the reducers and the wire. Foundation + CDishSimd only.
         .target(
             name: "DishCore",
+            dependencies: ["CDishSimd"],
             path: "Sources/DishCore",
             resources: [.copy("Resources/controllers-v1")],
             swiftSettings: warningsAreErrors
@@ -39,12 +44,11 @@ let package = Package(
             path: "Sources/DishKernel",
             swiftSettings: warningsAreErrors
         ),
-        // The headless engine: the stores, the sockets and the controller
-        // bridge to come, and the composition root. No SwiftUI or UIKit; the
-        // app hands it lifecycle signals and binds to what it publishes.
+        // The headless engine: stores, sockets, media/Moonlight pipelines,
+        // and composition root. No SwiftUI or UIKit.
         .target(
             name: "DishEngine",
-            dependencies: ["DishCore", "DishKernel"],
+            dependencies: ["DishCore", "DishKernel", "CDishSimd"],
             path: "Sources/DishEngine",
             swiftSettings: warningsAreErrors
         ),
@@ -54,21 +58,27 @@ let package = Package(
             path: "Sources/DishTokens",
             swiftSettings: warningsAreErrors
         ),
-        // The SwiftUI projection: the scene, the shell, the pages, the theme
-        // and the localized words. Its resources are the String Catalog and
-        // the brand mark.
+        // Shared cross-platform (iOS 26 + tvOS 26) UI primitives: L10n &
+        // resources, DishTheme, DishLinks, CachedFormatters, and the off-main
+        // RT HDR10 Metal PictureSurfaceView.
+        .target(
+            name: "DishSharedUI",
+            dependencies: ["DishEngine", "DishCore", "DishKernel", "DishTokens", "CDishSimd"],
+            path: "Sources/DishSharedUI",
+            resources: [.process("Resources")],
+            swiftSettings: warningsAreErrors
+        ),
+        // The iOS/iPadOS SwiftUI projection: scene, shell, pages, and touch play surfaces.
         .target(
             name: "Dish",
-            dependencies: ["DishEngine", "DishCore", "DishKernel", "DishTokens"],
+            dependencies: ["DishSharedUI", "DishEngine", "DishCore", "DishKernel", "DishTokens"],
             path: "Sources/Dish",
-            resources: [.process("Resources")],
             swiftSettings: warningsAreErrors
         ),
         .testTarget(
             name: "DishCoreTests",
             dependencies: ["DishCore"],
             path: "Tests/DishCoreTests",
-            // Read by path, byte for byte, as DishEngineTests reads its fixtures.
             exclude: ["Fixtures"],
             swiftSettings: warningsAreErrors
         ),
@@ -82,13 +92,12 @@ let package = Package(
             name: "DishEngineTests",
             dependencies: ["DishCore", "DishEngine", "DishKernel"],
             path: "Tests/DishEngineTests",
-            // Read by path, byte for byte: a resource copy would only add a bundle.
             exclude: ["Fixtures"],
             swiftSettings: warningsAreErrors
         ),
         .testTarget(
             name: "DishTests",
-            dependencies: ["Dish", "DishCore", "DishEngine", "DishTokens"],
+            dependencies: ["Dish", "DishSharedUI", "DishCore", "DishEngine", "DishTokens"],
             path: "Tests/DishTests",
             swiftSettings: warningsAreErrors
         ),
@@ -97,7 +106,6 @@ let package = Package(
         .testTarget(
             name: "ArchitectureTests",
             path: "Tests/ArchitectureTests",
-            // Read by path, byte for byte, as DishEngineTests reads its fixtures.
             exclude: ["Fixtures"],
             swiftSettings: warningsAreErrors
         )

@@ -38,9 +38,9 @@ package struct MoonlightEndpoint: Equatable {
     }
 }
 
-/// What a /launch asks for: the lowest stream the protocol expresses, since
-/// the dish negotiates the streams and then discards them.
-package struct MoonlightLaunchRequest: Equatable {
+/// What a /launch or /resume asks for (defaults keep controller-only sessions
+/// compatible while full streaming passes viewport/FPS/HDR10/surround/Apollo options).
+package struct MoonlightLaunchRequest: Equatable, Sendable {
     package static let mode = "1280x720x30"
     /// Stereo: channel mask 0x3 in the high half, two channels in the low.
     package static let surroundAudioInfo = "196610"
@@ -51,11 +51,43 @@ package struct MoonlightLaunchRequest: Equatable {
     /// Four random bytes read little-endian as a signed 32-bit number and
     /// sent in decimal, as real clients do; a host keys nothing on its sign.
     package var rikeyId: Int32
+    package var mode: String
+    package var surroundAudioInfo: String
+    package var localAudioPlayMode: Int
+    package var hdrMode: Bool
+    /// Apollo / Vibepollo per-client virtual display extensions.
+    package var virtualDisplay: Bool
+    package var scaleFactor: Int?
+    package var doubleRefresh: Bool
 
-    package init(appId: String, rikey: Data, rikeyId: Int32) {
+    package init(
+        appId: String,
+        rikey: Data,
+        rikeyId: Int32,
+        mode: String = MoonlightLaunchRequest.mode,
+        surroundAudioInfo: String = MoonlightLaunchRequest.surroundAudioInfo,
+        localAudioPlayMode: Int = 1,
+        hdrMode: Bool = false,
+        virtualDisplay: Bool = false,
+        scaleFactor: Int? = nil,
+        doubleRefresh: Bool = false
+    ) {
         self.appId = appId
         self.rikey = rikey
         self.rikeyId = rikeyId
+        self.mode = mode
+        self.surroundAudioInfo = surroundAudioInfo
+        self.localAudioPlayMode = localAudioPlayMode
+        self.hdrMode = hdrMode
+        self.virtualDisplay = virtualDisplay
+        self.scaleFactor = scaleFactor
+        self.doubleRefresh = doubleRefresh
+    }
+
+    package static func surroundInfo(channels: Int) -> String {
+        let mask = UInt32(MoonlightStreamConfig.surroundMask(for: channels))
+        let packed = (mask << 16) | UInt32(max(channels, 2) & 0xFFFF)
+        return String(packed)
     }
 }
 
@@ -83,33 +115,89 @@ package enum MoonlightUrls {
         launch: MoonlightLaunchRequest,
         nonce: String
     ) -> MoonlightHttpRequest {
-        let params = [
+        var params = [
             ("appid", launch.appId),
-            ("mode", MoonlightLaunchRequest.mode),
+            ("mode", launch.mode),
             ("additionalStates", "1"),
             ("sops", "0"),
             ("rikey", hexEncodeLower(launch.rikey)),
             ("rikeyid", String(launch.rikeyId)),
-            ("localAudioPlayMode", "1"),
-            ("surroundAudioInfo", MoonlightLaunchRequest.surroundAudioInfo)
+            ("localAudioPlayMode", String(launch.localAudioPlayMode)),
+            ("surroundAudioInfo", launch.surroundAudioInfo)
         ]
+        if launch.hdrMode {
+            params.append(("hdrMode", "1"))
+        }
+        if launch.virtualDisplay {
+            params.append(("virtualDisplay", "1"))
+        }
+        if let scaleFactor = launch.scaleFactor, scaleFactor > 0 {
+            params.append(("scaleFactor", String(scaleFactor)))
+        }
+        if launch.doubleRefresh {
+            params.append(("double_refresh", "1"))
+        }
         return request(endpoint, tls: true, path: "/launch", params: params, uniqueId: uniqueId, nonce: nonce)
     }
 
     /// Joining the session the host already runs for this client: the key
-    /// and the stereo ask, nothing about the app.
+    /// and the surround ask, nothing about the app.
     package static func resume(
         _ endpoint: MoonlightEndpoint,
         uniqueId: String,
         launch: MoonlightLaunchRequest,
         nonce: String
     ) -> MoonlightHttpRequest {
-        let params = [
+        var params = [
             ("rikey", hexEncodeLower(launch.rikey)),
             ("rikeyid", String(launch.rikeyId)),
-            ("surroundAudioInfo", MoonlightLaunchRequest.surroundAudioInfo)
+            ("surroundAudioInfo", launch.surroundAudioInfo)
         ]
+        if launch.hdrMode {
+            params.append(("hdrMode", "1"))
+        }
+        if launch.virtualDisplay {
+            params.append(("virtualDisplay", "1"))
+        }
         return request(endpoint, tls: true, path: "/resume", params: params, uniqueId: uniqueId, nonce: nonce)
+    }
+
+    /// Fetches app box-art PNG/JPEG from Sunshine/Apollo/Vibepollo (`/appasset`).
+    package static func appAsset(
+        _ endpoint: MoonlightEndpoint,
+        appId: String,
+        uniqueId: String,
+        nonce: String
+    ) -> MoonlightHttpRequest {
+        request(
+            endpoint,
+            tls: true,
+            path: "/appasset",
+            params: [("appid", appId), ("AssetType", "2"), ("AssetIdx", "0")],
+            uniqueId: uniqueId,
+            nonce: nonce
+        )
+    }
+
+    /// Apollo / Vibepollo one-time-passphrase pairing request (`/pair?phrase=otp&...`).
+    package static func apolloOtpPair(
+        _ endpoint: MoonlightEndpoint,
+        uniqueId: String,
+        otpPassphrase: String,
+        deviceName: String,
+        nonce: String
+    ) -> MoonlightHttpRequest {
+        pair(
+            endpoint,
+            tls: true,
+            params: [
+                ("uniqueid", uniqueId),
+                ("devicename", deviceName),
+                ("phrase", "otp"),
+                ("otp", otpPassphrase)
+            ],
+            nonce: nonce
+        )
     }
 
     package static func cancel(_ endpoint: MoonlightEndpoint, uniqueId: String, nonce: String) -> MoonlightHttpRequest {

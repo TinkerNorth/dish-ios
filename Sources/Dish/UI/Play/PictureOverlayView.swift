@@ -3,6 +3,7 @@
 
 import DishCore
 import DishEngine
+import DishSharedUI
 import SwiftUI
 
 /// D-96 top-left opt-in Live Telemetry HUD: 2 Hz tabular mono, dark semi-transparent
@@ -127,12 +128,20 @@ struct PictureCommandOverlay: View {
     let state: PictureOverlayState
     let actions: PlayActions
     let openArrange: @MainActor () -> Void
+    var toggleKeyboard: @MainActor () -> Void = {}
 
     @State private var closingApp: CloseAppConfirmState?
     @State private var controlsOpen = false
+    @State private var quickSettingsOpen = false
+    @State private var switchAppOpen = false
 
     private var anyModalOpen: Bool {
-        pictureOverlayModalOpen(closingDialog: closingApp != nil, controlsOpen: controlsOpen)
+        pictureOverlayAnyModalOpen(
+            closingDialog: closingApp != nil,
+            controlsOpen: controlsOpen,
+            quickSettingsOpen: quickSettingsOpen,
+            switchAppOpen: switchAppOpen
+        )
     }
 
     var body: some View {
@@ -149,6 +158,14 @@ struct PictureCommandOverlay: View {
         .onChange(of: anyModalOpen) { _, open in actions.setOverlayPaused(open) }
         .onDisappear { actions.setOverlayPaused(false) }
         .modifier(CloseAppDialog(state: $closingApp, confirm: actions.closePictureApp))
+        .sheet(isPresented: $quickSettingsOpen) {
+            StreamQuickSettingsSheet(
+                state: state.quickSettings,
+                update: actions.updateQuickSettings,
+                reset: actions.resetQuickSettings,
+                dismiss: { quickSettingsOpen = false }
+            )
+        }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("play.commandOverlay")
     }
@@ -180,6 +197,13 @@ struct PictureCommandOverlay: View {
                 .foregroundStyle(DishTheme.onSurface)
                 .lineLimit(1)
                 .accessibilityIdentifier("play.overlay.title")
+            if let soundBadge = state.topSoundBadge {
+                Button(action: actions.togglePictureSound) {
+                    Label(soundBadge.title, systemImage: soundBadge.symbol)
+                }
+                .buttonStyle(OverlayActionButtonStyle(fill: DishTheme.warningFill, ink: DishTheme.warning))
+                .accessibilityIdentifier("play.overlay.soundBadge")
+            }
             Spacer(minLength: DishSpace.s4)
             Button(action: actions.dismissOverlay) {
                 Image(systemName: DishSymbol.close)
@@ -200,6 +224,14 @@ struct PictureCommandOverlay: View {
             HStack(spacing: DishSpace.s3) {
                 resumeButton
                 leaveStreamButton
+                inputModeButton
+                if state.isDesktopMode {
+                    keyboardButton
+                }
+                if !state.switchableApps.isEmpty {
+                    switchAppButton
+                }
+                qualityButton
                 if let closeConfirm = state.closeAppConfirm {
                     closeAppButton(closeConfirm)
                 }
@@ -272,6 +304,42 @@ struct PictureCommandOverlay: View {
         .accessibilityIdentifier("play.overlay.sound")
     }
 
+    private var inputModeButton: some View {
+        Button(action: actions.toggleInputMode) {
+            Label(state.inputModeTitle, systemImage: state.inputModeSymbol)
+        }
+        .buttonStyle(OverlayActionButtonStyle(fill: state.inputModeFill, ink: state.inputModeInk))
+        .accessibilityIdentifier("play.overlay.inputMode")
+    }
+
+    private var keyboardButton: some View {
+        Button(action: openKeyboardFromOverlay) {
+            Label(state.keyboardTitle, systemImage: DishSymbol.keyboard)
+        }
+        .buttonStyle(OverlayActionButtonStyle(fill: DishTheme.surfaceDim, ink: DishTheme.onSurface))
+        .accessibilityIdentifier("play.overlay.keyboard")
+    }
+
+    private var qualityButton: some View {
+        Button { quickSettingsOpen = true } label: {
+            Label(state.qualityTitle, systemImage: DishSymbol.quality)
+        }
+        .buttonStyle(OverlayActionButtonStyle(fill: DishTheme.surfaceDim, ink: DishTheme.onSurface))
+        .accessibilityIdentifier("play.overlay.quality")
+    }
+
+    private var switchAppButton: some View {
+        Button { switchAppOpen = true } label: {
+            Label(state.switchAppTitle, systemImage: DishSymbol.switchApp)
+        }
+        .buttonStyle(OverlayActionButtonStyle(fill: DishTheme.surfaceDim, ink: DishTheme.onSurface))
+        .popover(isPresented: $switchAppOpen) {
+            SwitchAppPopover(apps: state.switchableApps, selectApp: selectSwitchApp)
+                .presentationCompactAdaptation(.popover)
+        }
+        .accessibilityIdentifier("play.overlay.switchApp")
+    }
+
     private var controlsMenu: some View {
         Button { controlsOpen = true } label: {
             Label(state.controlsTitle, systemImage: DishSymbol.controls)
@@ -299,6 +367,17 @@ struct PictureCommandOverlay: View {
         controlsOpen = false
         actions.dismissOverlay()
         openArrange()
+    }
+
+    private func openKeyboardFromOverlay() {
+        actions.dismissOverlay()
+        toggleKeyboard()
+    }
+
+    private func selectSwitchApp(_ appId: String) {
+        switchAppOpen = false
+        actions.dismissOverlay()
+        actions.switchPictureApp(appId)
     }
 }
 
@@ -342,29 +421,5 @@ private struct PictureControlsPopover: View {
         }
         .padding(.horizontal, DishSpace.s6)
         .padding(.vertical, DishSpace.s4)
-    }
-}
-
-/// Capsule button style for peer actions in the D-96 Command Overlay.
-private struct OverlayActionButtonStyle: ButtonStyle {
-    let fill: Color
-    let ink: Color
-
-    @Environment(\.isEnabled) private var isEnabled
-
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(DishFont.fix)
-            .foregroundStyle(ink)
-            .lineLimit(1)
-            .padding(.horizontal, DishSpace.s5)
-            .frame(minHeight: DishSize.cardActionHeight)
-            .background(Capsule().fill(fill))
-            .overlay(Capsule().fill(DishTheme.pressWash).opacity(layerOpacity(shown: configuration.isPressed)))
-            .scaleEffect(pressedScale(pressed: configuration.isPressed))
-            .opacity(isEnabled ? 1 : DishOpacity.disabled)
-            .animation(pressAnimation(pressed: configuration.isPressed), value: configuration.isPressed)
-            .hoverEffect(.highlight)
-            .contentShape(Capsule())
     }
 }

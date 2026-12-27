@@ -3,6 +3,7 @@
 
 import DishCore
 import DishEngine
+import DishSharedUI
 import SwiftUI
 
 /// One hardware capability icon in a controller card's `Supports` strip (D-66, D-88).

@@ -3,6 +3,7 @@
 
 import DishCore
 import DishEngine
+import DishSharedUI
 import SwiftUI
 
 // MARK: - The 5 canonical gamepad skins (D-73)

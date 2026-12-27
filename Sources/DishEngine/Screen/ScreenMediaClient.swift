@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // Copyright (C) 2026 Dish contributors.
 
+import CoreMedia
 import CryptoKit
 import Darwin
 import DishCore
@@ -54,8 +55,19 @@ package final class ScreenMediaClient: Sendable {
     package let expectedViewerTag: String
     package let localPort: UInt16
     package let frameMailbox = PictureFrameMailbox()
+    package let cursorMailbox = CursorStateMailbox()
     package let telemetrySeqlock = ScreenTelemetrySeqlock()
     package let audioPlayer: ScreenAudioPlayer
+
+    /// Lock-free bundle handed directly to `PictureSurfaceView` so its RT render
+    /// thread reads frames & cursor updates without `@MainActor` polling.
+    package var frameSource: PictureFrameSource {
+        PictureFrameSource(frames: frameMailbox, cursor: cursorMailbox)
+    }
+
+    /// Lock-free format description mailbox notifying tvOS `TVDisplayModeController`
+    /// whenever VideoToolbox parses a new SPS/VPS/AV1 sequence header (zero locks).
+    package let formatDescriptionMailbox = FormatDescriptionMailbox()
 
     let pairingKey: Data
     let socketFd: Int32
@@ -106,9 +118,21 @@ package final class ScreenMediaClient: Sendable {
     }
 
     /// Builds the `viewer` block for `POST /api/screen` advertising this socket's
-    /// bound port, ephemeral `viewerSalt`, codecs, display ceiling, and AEADs.
-    package func makeViewerDescription(display: ScreenDisplayMetrics) -> ScreenViewerDescription {
-        ScreenHardwareCaps.viewerDescription(port: localPort, viewerSalt: viewerSalt, display: display)
+    /// bound port, ephemeral `viewerSalt`, codecs, display ceiling, link type, and AEADs.
+    package func makeViewerDescription(
+        display: ScreenDisplayMetrics,
+        link: ViewerLinkKind = .wifi,
+        cursor: Bool? = true,
+        maxAudioChannels: Int? = nil
+    ) -> ScreenViewerDescription {
+        ScreenHardwareCaps.viewerDescription(
+            port: localPort,
+            viewerSalt: viewerSalt,
+            display: display,
+            link: link,
+            cursor: cursor,
+            maxAudioChannels: maxAudioChannels
+        )
     }
 
     /// Synchronous stream open (for direct unit tests & off-main callers).
@@ -294,6 +318,8 @@ package final class ScreenMediaClient: Sendable {
         threadDrained.wait()
         audioPlayer.stop()
         frameMailbox.clear()
+        cursorMailbox.clear()
+        formatDescriptionMailbox.clear()
         _ = mediaUpdateMailbox.take()
         lifecycle.withLock { state in
             telemetrySeqlock.reset()
@@ -317,6 +343,8 @@ package final class ScreenMediaClient: Sendable {
             }
         }
         frameMailbox.clear()
+        cursorMailbox.clear()
+        formatDescriptionMailbox.clear()
         _ = mediaUpdateMailbox.take()
     }
 
@@ -325,6 +353,8 @@ package final class ScreenMediaClient: Sendable {
         threadDrained.wait()
         audioPlayer.stop()
         frameMailbox.clear()
+        cursorMailbox.clear()
+        formatDescriptionMailbox.clear()
         _ = mediaUpdateMailbox.take()
         lifecycle.withLock { _ in
             telemetrySeqlock.reset()

@@ -205,7 +205,7 @@ package final class WaitFreeBox<Value: AnyObject & Sendable>: Sendable {
 /// control items from any thread to a single consumer without dropping items.
 package final class LockFreeObjectRing<Value: AnyObject & Sendable>: Sendable {
     private static var cacheLineBytes: Int {
-        64
+        128
     }
 
     private struct Slot: ~Copyable {

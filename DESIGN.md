@@ -343,6 +343,12 @@ mapper, and the tab bar's from `tabSymbol` in `ShellMappers.swift`.
 | `DishSymbol.telemetry` | `gauge.with.dots.needle.33percent` | Command overlay `Telemetry` HUD toggle (`D-96`) |
 | `DishSymbol.controls` | `gamecontroller` | Command overlay `Controls` layer picker (`D-96`) |
 | `DishSymbol.closeApp` | `xmark.app.fill` | Command overlay `Close app` and `Force close` actions (`D-96`) |
+| `DishSymbol.desktopMode` | `cursorarrow.click.2` | Desktop mode toggle in command overlay (`D-99`) |
+| `DishSymbol.keyboard` | `keyboard` | Desktop mode on-screen keyboard bar toggle (`D-99`) |
+| `DishSymbol.quality` | `slider.horizontal.below.rectangle` | Stream Quick Settings control (`D-101`) |
+| `DishSymbol.switchApp` | `rectangle.stack` | In-stream `Switch app` strip (`D-99`) |
+| `DishSymbol.wake` | `power` | Wake-on-LAN `Wake PC` action (`D-101`) |
+| `DishSymbol.sleep` | `moon.fill` | `Put PC to sleep` action (`D-101`) |
 
 SF Symbols has no satellite. The antenna, `antenna.radiowaves.left.and.right`
 (`satelliteSymbol` in `ShellMappers.swift`), stands in for it on the

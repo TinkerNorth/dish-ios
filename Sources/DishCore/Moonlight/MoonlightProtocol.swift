@@ -24,12 +24,21 @@ package enum MoonlightProtocol {
     /// decoder reads that one as a termination too.
     package static let packetTermination: UInt16 = 0x0109
     package static let packetTerminationLegacy: UInt16 = 0x0100
+    package static let packetHdrMode: UInt16 = 0x010E
     package static let packetPeriodicPing: UInt16 = 0x0200
     package static let packetInputData: UInt16 = 0x0206
+    package static let packetRfi: UInt16 = 0x0301
+    package static let packetIdrFrame: UInt16 = 0x0302
     package static let eventRumbleData: UInt16 = 0x010B
     package static let eventRumbleTriggers: UInt16 = 0x5500
     package static let eventMotion: UInt16 = 0x5501
     package static let eventRgbLed: UInt16 = 0x5502
+    package static let packetFrameFecStatus: UInt16 = 0x5502
+    package static let eventAdaptiveTriggers: UInt16 = 0x5503
+    package static let eventPlayerLeds: UInt16 = 0x5504
+    /// Default Punktfunk mDNS service type and port (`D-98`).
+    package static let punktfunkBonjourType = "_punktfunk._udp."
+    package static let defaultPunktfunkPort: UInt16 = 47990
     /// The one big-endian field of the family: the reason a session ends.
     package static let terminateReasonGraceful: UInt32 = 0x8003_0023
 
@@ -43,12 +52,20 @@ package enum MoonlightProtocol {
     package static let controllerTouchLength = 32
     package static let controllerMotionLength = 28
     package static let controllerBatteryLength = 16
+    package static let keyboardLength = 18
+    package static let mouseMoveAbsLength = 24
     package static let mouseMoveRelLength = 16
     package static let mouseButtonLength = 13
     package static let mouseScrollLength = 18
+    package static let mouseHScrollLength = 14
+    package static let touchInputLength = 40
+    package static let penInputLength = 40
     /// The form a real client sends, captured by Wolf: an eight-byte body.
     package static let periodicPingLength = 12
     package static let terminationLength = 8
+    package static let idrFrameLength = 12
+    package static let rfiLength = 16
+    package static let frameFecStatusLength = 24
 
     /// The CONTROLLER_MULTI struct's fixed words, in order of appearance.
     package static let multiHeaderWord: UInt16 = 0x001A
@@ -59,11 +76,18 @@ package enum MoonlightProtocol {
 
 /// The input type word inside INPUT_DATA, u32 little-endian.
 package enum MoonlightInputType {
+    package static let keyboardDown: UInt32 = 0x0000_0003
+    package static let keyboardUp: UInt32 = 0x0000_0004
+    package static let mouseMoveAbs: UInt32 = 0x0000_0005
     package static let mouseMoveRel: UInt32 = 0x0000_0007
     package static let mouseButtonDown: UInt32 = 0x0000_0008
     package static let mouseButtonUp: UInt32 = 0x0000_0009
     package static let mouseScroll: UInt32 = 0x0000_000A
     package static let controllerMulti: UInt32 = 0x0000_000C
+    package static let utf8Text: UInt32 = 0x0000_0017
+    package static let touch: UInt32 = 0x5500_0001
+    package static let pen: UInt32 = 0x5500_0002
+    package static let mouseHScroll: UInt32 = 0x5500_0003
     package static let controllerArrival: UInt32 = 0x5500_0004
     package static let controllerTouch: UInt32 = 0x5500_0005
     package static let controllerMotion: UInt32 = 0x5500_0006

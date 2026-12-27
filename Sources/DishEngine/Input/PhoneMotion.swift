@@ -1,11 +1,13 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // Copyright (C) 2026 Dish contributors.
 
+#if canImport(CoreMotion)
 import CoreMotion
+#endif
 import DishCore
 import Foundation
 
-/// One reading of the iPhone's own motion sensors in the device's frame:
+/// One reading of the device's own motion sensors in the device's frame:
 /// rotation in rad/s, gravity and the user's acceleration in g, as
 /// `CMDeviceMotion` reports them.
 package struct DeviceMotionReading: Equatable, Sendable {
@@ -20,10 +22,10 @@ package struct DeviceMotionReading: Equatable, Sendable {
     }
 }
 
-/// The seam to the iPhone's motion sensors: whether it has them, and a
+/// The seam to the device's motion sensors: whether it has them, and a
 /// stream of readings delivered off `@MainActor` on a dedicated high-priority
-/// serial queue while started. `DeviceMotionSensor` is the production one; a
-/// test hands the model its own.
+/// serial queue while started. `DeviceMotionSensor` is the production iOS one;
+/// `InertMotionSensor` is used on tvOS (where CoreMotion is absent) and tests.
 @MainActor
 package protocol MotionSensor: AnyObject {
     var isAvailable: Bool { get }
@@ -31,6 +33,30 @@ package protocol MotionSensor: AnyObject {
     func stop()
 }
 
+/// Inert no-op motion sensor for tvOS (no CoreMotion SDK) and headless tests.
+@MainActor
+package final class InertMotionSensor: MotionSensor {
+    package init() {}
+    package var isAvailable: Bool {
+        false
+    }
+
+    package func start(_: @escaping @Sendable (DeviceMotionReading) -> Void) {}
+    package func stop() {}
+}
+
+/// Platform default motion sensor (`DeviceMotionSensor` on iOS/iPadOS,
+/// `InertMotionSensor` on tvOS).
+@MainActor
+package func defaultMotionSensor() -> any MotionSensor {
+    #if canImport(CoreMotion)
+    DeviceMotionSensor()
+    #else
+    InertMotionSensor()
+    #endif
+}
+
+#if canImport(CoreMotion)
 /// The iPhone's device motion through CoreMotion, delivered on a dedicated
 /// serial `.userInteractive` `OperationQueue` so 100 Hz motion conversion,
 /// ChaCha20-Poly1305 sealing, and `sendto` never run on `@MainActor`.
@@ -75,6 +101,7 @@ private func deviceMotionReading(_ motion: CMDeviceMotion) -> DeviceMotionReadin
         userAcceleration: MotionAxes(x: motion.userAcceleration.x, y: motion.userAcceleration.y, z: motion.userAcceleration.z)
     )
 }
+#endif
 
 /// Which way the iPhone lies on its side, named by where its top points.
 package enum LandscapeSide: Equatable, Sendable {

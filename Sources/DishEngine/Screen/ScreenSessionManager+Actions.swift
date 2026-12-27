@@ -395,19 +395,21 @@ package extension ScreenSessionManager {
         var keepStreamId: UInt32?
         var preparedClient: ScreenMediaClient?
         if intent.needsViewer {
+            let link = currentLinkKind()
             let state = snapshots[pcId]?.state
             let alreadySelf = (state?.video.placement == .selfDevice) || (state?.audio.location == .selfDevice)
             if let existing = mediaClients[pcId], let activeId = activeStreamIds[pcId], alreadySelf {
                 keepStreamId = activeId
-                viewerDesc = existing.makeViewerDescription(display: displayMetrics)
+                viewerDesc = existing.makeViewerDescription(display: displayMetrics, link: link)
             } else {
                 teardownMediaClient(for: pcId)
                 preparedClient = prepareMediaClient(for: pcId)
-                viewerDesc = preparedClient?.makeViewerDescription(display: displayMetrics)
+                viewerDesc = preparedClient?.makeViewerDescription(display: displayMetrics, link: link)
             }
         }
 
-        let request = ScreenWriteRequest(intent: intent, keep: keepStreamId, viewer: viewerDesc)
+        let quick = quickSettingsForPc(pcId)
+        let request = ScreenWriteRequest(intent: intent, keep: keepStreamId, viewer: viewerDesc, quickSettings: quick)
         let response = await wifi.writeScreen(for: pcId, request: request, acceptLanguage: acceptLanguage)
         if response.httpStatus == 200 {
             if let preparedClient {

@@ -10,15 +10,35 @@
 
 import Foundation
 
-package struct MoonlightStreamConfig: Equatable {
+package enum MoonlightVideoCodec: Int, Equatable, Sendable {
+    case h264 = 0
+    case hevc = 1
+    case av1 = 2
+}
+
+package struct MoonlightStreamConfig: Equatable, Sendable {
     package var width = 1280
     package var height = 720
     package var fps = 30
     package var bitrateKbps = 500
     package var packetSize = 1024
     package var audioChannels = 2
+    package var audioChannelMask = 3
+    package var videoCodec: MoonlightVideoCodec = .h264
+    package var hdr10 = false
+    package var chroma444 = false
+    package var encryptionFlags = 0
+    package var enableRfi = false
 
     package init() {}
+
+    package static func surroundMask(for channels: Int) -> Int {
+        switch channels {
+        case 8: 0x63F
+        case 6: 0x3F
+        default: 0x03
+        }
+    }
 }
 
 package struct MoonlightRtspRequest: Equatable {
@@ -104,7 +124,19 @@ package enum MoonlightRtsp {
     /// is fatal: against a live Sunshine host the handful the dish itself
     /// cares about is answered 400, this set 200. Nothing here is decoration.
     package static func announceSdp(_ config: MoonlightStreamConfig) -> String {
-        let lines: [String] = [
+        var lines = videoSdpLines(config) + audioAndGeneralSdpLines(config)
+        if config.chroma444 {
+            lines.append("a=x-ss-video[0].chromaSamplingType:1")
+        }
+        lines.append("t=0 0")
+        return lines.map { $0 + "\r\n" }.joined()
+    }
+
+    private static func videoSdpLines(_ config: MoonlightStreamConfig) -> [String] {
+        let cscMode = config.hdr10 ? 2 : 0
+        let dynamicRange = config.hdr10 ? 1 : 0
+        let rfiFlag = config.enableRfi ? 1 : 0
+        return [
             "v=0",
             "o=android 0 14 IN IPv4 0.0.0.0",
             "s=NVIDIA Streaming Client",
@@ -115,13 +147,13 @@ package enum MoonlightRtsp {
             "a=x-nv-video[0].rateControlMode:4",
             "a=x-nv-video[0].timeoutLengthMs:7000",
             "a=x-nv-video[0].framesWithInvalidRefThreshold:0",
-            "a=x-nv-video[0].refPicInvalidation:0",
-            "a=x-nv-video[0].encoderCscMode:0",
-            "a=x-nv-video[0].dynamicRangeMode:0",
+            "a=x-nv-video[0].refPicInvalidation:\(rfiFlag)",
+            "a=x-nv-video[0].encoderCscMode:\(cscMode)",
+            "a=x-nv-video[0].dynamicRangeMode:\(dynamicRange)",
             "a=x-nv-video[0].maxNumReferenceFrames:1",
             "a=x-nv-video[0].videoEncoderSlicesPerFrame:1",
             "a=x-nv-video[0].clientRefreshRateX100:\(config.fps * 100)",
-            "a=x-nv-vqos[0].bitStreamFormat:0",
+            "a=x-nv-vqos[0].bitStreamFormat:\(config.videoCodec.rawValue)",
             "a=x-nv-vqos[0].bw.minimumBitrateKbps:\(config.bitrateKbps)",
             "a=x-nv-vqos[0].bw.maximumBitrateKbps:\(config.bitrateKbps)",
             "a=x-nv-vqos[0].fec.enable:1",
@@ -129,20 +161,25 @@ package enum MoonlightRtsp {
             "a=x-nv-vqos[0].fec.repairPercent:20",
             "a=x-nv-vqos[0].drc.enable:0",
             "a=x-nv-vqos[0].videoQualityScoreUpdateTime:5000",
-            "a=x-nv-vqos[0].qosTrafficType:5",
+            "a=x-nv-vqos[0].qosTrafficType:5"
+        ]
+    }
+
+    private static func audioAndGeneralSdpLines(_ config: MoonlightStreamConfig) -> [String] {
+        let mask = config.audioChannelMask > 0 ? config.audioChannelMask : MoonlightStreamConfig.surroundMask(for: config.audioChannels)
+        let surroundEnabled = config.audioChannels > 2 ? 1 : 0
+        return [
             "a=x-nv-aqos.qosTrafficType:4",
             "a=x-nv-aqos.packetDuration:5",
             "a=x-nv-audio.surround.numChannels:\(config.audioChannels)",
-            "a=x-nv-audio.surround.channelMask:3",
-            "a=x-nv-audio.surround.enable:0",
+            "a=x-nv-audio.surround.channelMask:\(mask)",
+            "a=x-nv-audio.surround.enable:\(surroundEnabled)",
             "a=x-nv-audio.surround.AudioQuality:0",
             "a=x-nv-general.useReliableUdp:13",
             "a=x-nv-general.featureFlags:167",
             "a=x-ml-general.featureFlags:3",
-            "a=x-ss-general.encryptionEnabled:0",
-            "t=0 0"
+            "a=x-ss-general.encryptionEnabled:\(config.encryptionFlags)"
         ]
-        return lines.map { $0 + "\r\n" }.joined()
     }
 }
 

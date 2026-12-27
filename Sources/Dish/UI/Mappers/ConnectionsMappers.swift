@@ -3,6 +3,7 @@
 
 import DishCore
 import DishEngine
+import DishSharedUI
 import SwiftUI
 
 /// What a PC card's buttons and D-49 context menu do: Open navigates to the

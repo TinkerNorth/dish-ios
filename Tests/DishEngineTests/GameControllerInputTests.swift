@@ -43,13 +43,17 @@ final class GameControllerInputTests: XCTestCase {
         pad.leftTrigger.setValue(1)
         let sample = GameControllerInput.padSample(pad)
         let report = wireReport(sample)
-        XCTAssertEqual(sample.pressed, [.guide, .faceA], "the sample's word holds exactly the held buttons")
+        // tvOS reserves the Home/TV button for system Control Center so Apple's
+        // snapshot extended gamepad omits `buttonHome` there; iOS exposes it.
+        let expectedButtons: WireButtonWord = pad.buttonHome != nil ? [.guide, .faceA] : [.faceA]
+        XCTAssertEqual(sample.pressed, expectedButtons, "the sample's word holds exactly the held buttons")
         XCTAssertEqual(report.ly, 32767, "up on the pad is up on the wire")
         XCTAssertEqual(report.ry, -32767)
         XCTAssertEqual(report.lx, -32767)
         XCTAssertEqual(report.rx, 32767)
         XCTAssertEqual(report.lt, 255)
-        XCTAssertEqual(report.buttons, WireButton.guide.bit | WireButton.faceA.bit)
+        let expectedWire = pad.buttonHome != nil ? (WireButton.guide.bit | WireButton.faceA.bit) : WireButton.faceA.bit
+        XCTAssertEqual(report.buttons, expectedWire)
     }
 
     func testEveryButtonOfThePadSetsItsWireBit() throws {

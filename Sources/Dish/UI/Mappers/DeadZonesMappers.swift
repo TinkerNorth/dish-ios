@@ -3,6 +3,7 @@
 
 import DishCore
 import DishEngine
+import DishSharedUI
 import Foundation
 
 /// One slider of the Dead zones page: its label, the percent it stands at,

@@ -4,6 +4,7 @@
 import CoreVideo
 import DishCore
 import DishEngine
+import DishSharedUI
 import SwiftUI
 
 /// The play cover: D-96 zero-chrome-at-rest live PC picture ground plus optional
@@ -32,14 +33,15 @@ struct PlayCover: View {
         PlayCoverBody(
             state: state,
             actions: actions(skin: state.arrange.skin, orientation: state.arrange.orientation),
+            frameSource: model.activePictureFrameSource(),
             takePictureFrame: { model.takeLatestPictureFrameWithHdr() },
             onMeasure: { playSize = $0 },
             livePill: { PlayLivePillObserver(buttonSize: $0) },
             liveTelemetryHud: { picture in PlayTelemetryHudObserver(picture: picture) }
         )
         .dimLayer()
-        .onAppear { model.pageAppeared(.play) }
-        .onDisappear { model.pageDisappeared(.play) }
+        .onAppear(perform: handleAppear)
+        .onDisappear(perform: handleDisappear)
         .onChange(of: voiceOverEnabled, initial: true) { _, active in
             model.setPictureVoiceOverActive(active)
         }
@@ -78,8 +80,30 @@ struct PlayCover: View {
             toggleOverlay: model.togglePictureOverlay,
             summonOverlay: model.summonPictureOverlay,
             dismissOverlay: model.dismissPictureOverlay,
-            setOverlayPaused: model.setPictureOverlayPaused
+            setOverlayPaused: model.setPictureOverlayPaused,
+            toggleInputMode: { model.toggleSessionInputMode() },
+            setDesktopTouchStyle: model.setDesktopTouchStyle,
+            switchPictureApp: model.switchActivePictureApp,
+            sendDesktopKey: { down, usage in model.sendDesktopKeyboard(down: down, hidUsage: usage) },
+            sendDesktopText: { model.sendDesktopText($0) },
+            sendDesktopPointerAbs: { x, y, buttons in model.sendDesktopPointerAbs(xNorm: x, yNorm: y, buttons: buttons) },
+            sendDesktopPointerRel: { dx, dy, buttons, sv, sh in
+                model.sendDesktopPointerRel(dx: dx, dy: dy, buttons: buttons, scrollV: sv, scrollH: sh)
+            },
+            updateQuickSettings: model.updateActivePictureQuickSettings,
+            resetQuickSettings: model.resetActivePictureQuickSettings,
+            applyDiagnosticFix: model.applyActivePictureDiagnosticFix
         )
+    }
+
+    private func handleAppear() {
+        model.pageAppeared(.play)
+        model.startHardwareKeyboardMouse()
+    }
+
+    private func handleDisappear() {
+        model.pageDisappeared(.play)
+        model.stopHardwareKeyboardMouse()
     }
 
     private func selectScreen(_ next: PlayScreen) {
@@ -133,12 +157,15 @@ private struct PlayTelemetryHudObserver: View {
 struct PlayCoverBody<LivePill: View, LiveTelemetryHud: View>: View {
     let state: PlayCoverState
     let actions: PlayActions
+    var frameSource: PictureFrameSource?
     var takePictureFrame: @MainActor () -> (buffer: CVPixelBuffer, isHdr10: Bool)? = { nil }
     var onMeasure: @MainActor (CGSize) -> Void = { _ in }
     @ViewBuilder let livePill: (CGFloat) -> LivePill
     @ViewBuilder let liveTelemetryHud: (PictureCoverState) -> LiveTelemetryHud
 
     @State private var arranging = false
+    @State private var desktopKeyboardVisible = false
+    @State private var desktopZoomScale: CGFloat = 1.0
 
     var body: some View {
         ZStack {
@@ -177,10 +204,12 @@ struct PlayCoverBody<LivePill: View, LiveTelemetryHud: View>: View {
             ZStack {
                 state.ground.ignoresSafeArea()
                 PictureSurfaceView(
+                    frameSource: frameSource,
                     takeLatestFrame: takePictureFrame,
                     maxFps: picture.maxFps,
                     isActive: true
                 )
+                .scaleEffect(desktopZoomScale)
                 .ignoresSafeArea()
             }
             .contentShape(Rectangle())
@@ -212,23 +241,24 @@ struct PlayCoverBody<LivePill: View, LiveTelemetryHud: View>: View {
 
     private func pictureChromeLayer(_ picture: PictureCoverState) -> some View {
         ZStack {
+            if let desktop = picture.desktopOverlay {
+                DesktopTouchOverlay(
+                    state: desktop,
+                    keyboardVisible: $desktopKeyboardVisible,
+                    zoomScale: $desktopZoomScale,
+                    onPointerAbs: actions.sendDesktopPointerAbs,
+                    onPointerRel: actions.sendDesktopPointerRel,
+                    onKey: actions.sendDesktopKey,
+                    onText: actions.sendDesktopText
+                )
+            }
             if picture.telemetryHudEnabled {
                 liveTelemetryHud(picture)
                     .padding(.top, DishSpace.s4)
                     .padding(.leading, DishSpace.page)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
-            if let banner = picture.banner {
-                PictureBannerView(
-                    state: banner,
-                    forceClose: actions.forceClosePictureApp,
-                    dismiss: actions.dismissStillRunning,
-                    setDialogOpen: actions.setOverlayPaused
-                )
-                .padding(.top, DishSpace.s4)
-                .padding(.horizontal, DishSpace.page)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            }
+            pictureBannerOrDiagnostic(picture)
             if picture.showsSummonHandle {
                 PictureSummonHandle(label: picture.summonHandleLabel, summon: actions.summonOverlay)
                     .padding(.top, DishSpace.s2)
@@ -238,12 +268,33 @@ struct PlayCoverBody<LivePill: View, LiveTelemetryHud: View>: View {
                 PictureCommandOverlay(
                     state: picture.overlay,
                     actions: actions,
-                    openArrange: { arranging = true }
+                    openArrange: { arranging = true },
+                    toggleKeyboard: { desktopKeyboardVisible.toggle() }
                 )
                 .transition(.opacity)
             }
         }
         .animation(DishMotion.pressOut, value: picture.overlayVisible)
+    }
+
+    @ViewBuilder
+    private func pictureBannerOrDiagnostic(_ picture: PictureCoverState) -> some View {
+        if let banner = picture.banner {
+            PictureBannerView(
+                state: banner,
+                forceClose: actions.forceClosePictureApp,
+                dismiss: actions.dismissStillRunning,
+                setDialogOpen: actions.setOverlayPaused
+            )
+            .padding(.top, DishSpace.s4)
+            .padding(.horizontal, DishSpace.page)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        } else if let diagnostic = picture.diagnosticBanner {
+            PictureDiagnosticBannerView(state: diagnostic, apply: actions.applyDiagnosticFix)
+                .padding(.top, DishSpace.s4)
+                .padding(.horizontal, DishSpace.page)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        }
     }
 
     private func handlePictureTap() {
@@ -276,6 +327,7 @@ extension PlayCoverBody where LivePill == StaticPlayPill, LiveTelemetryHud == Em
         self.init(
             state: state,
             actions: actions,
+            frameSource: nil,
             takePictureFrame: { nil },
             onMeasure: onMeasure,
             livePill: { buttonSize in

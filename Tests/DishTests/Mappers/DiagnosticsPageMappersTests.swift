@@ -3,6 +3,7 @@
 
 import DishCore
 import DishEngine
+import DishSharedUI
 import XCTest
 @testable import Dish
 
@@ -44,7 +45,7 @@ final class DiagnosticsPageMappersTests: XCTestCase {
     private static let emptyTranscript = """
     Dish
     App version: 0.1.0
-    Protocol: v6
+    Protocol: v7
     Local Network: Not asked yet
     Controller database: Version 0, built in
     Built-in version: v0

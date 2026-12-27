@@ -1,20 +1,71 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // Copyright (C) 2026 Dish contributors.
 
+import CoreMedia
 import CoreVideo
+import Darwin
 import Foundation
+
+/// Immutable `Sendable` holder for a `CMVideoFormatDescription` (retained via
+/// `Unmanaged` bitPattern for strict Swift 6 `Sendable` without unchecked
+/// concurrency) so `ScreenMediaClient` can hand the active SPS/VUI format
+/// description straight to tvOS `AVDisplayCriteria(refreshRate:formatDescription:)`.
+package final class VideoFormatDescriptionBox: Sendable {
+    private let retainedAddress: Int
+
+    package init(_ formatDescription: CMVideoFormatDescription) {
+        retainedAddress = Int(bitPattern: Unmanaged.passRetained(formatDescription).toOpaque())
+    }
+
+    deinit {
+        if let raw = UnsafeRawPointer(bitPattern: retainedAddress) {
+            Unmanaged<CMVideoFormatDescription>.fromOpaque(raw).release()
+        }
+    }
+
+    package var formatDescription: CMVideoFormatDescription? {
+        guard let raw = UnsafeRawPointer(bitPattern: retainedAddress) else { return nil }
+        return Unmanaged<CMVideoFormatDescription>.fromOpaque(raw).takeUnretainedValue()
+    }
+}
+
+/// Lock-free single-slot exchange holding the newest `CMVideoFormatDescription`
+/// emitted by VideoToolbox so `ThreadRole.mediaReceive` publishes SPS/VUI updates
+/// with ZERO locks and tvOS `TVDisplayModeController` consumes them safely.
+package final class FormatDescriptionMailbox: Sendable {
+    private let mailbox = Mailbox<VideoFormatDescriptionBox>()
+
+    package init() {}
+
+    package func post(_ formatDescription: CMVideoFormatDescription) {
+        mailbox.post(VideoFormatDescriptionBox(formatDescription))
+    }
+
+    package func takeLatest() -> VideoFormatDescriptionBox? {
+        mailbox.take()
+    }
+
+    package func clear() {
+        _ = mailbox.take()
+    }
+}
 
 /// Zero-lock, zero-copy latest-frame slot handing decoded `CVPixelBuffer`s from
 /// VideoToolbox's async output callback to `PictureSurfaceView`'s Metal render
 /// loop. Packs `isHdr10` into bit 0 of the aligned `CVPixelBuffer` pointer word
 /// so `(buffer, isHdr10)` transfers in ONE atomic `exchange` with zero torn
 /// SDR/HDR10 transitions.
+///
+/// When `renderWakeWriteFd` is armed by `PictureRenderDriver`, posting a frame
+/// writes 1 non-blocking byte to wake the dedicated off-main RT Metal thread
+/// immediately on decode completion (eliminating half-frame CADisplayLink wait).
 package final class PictureFrameMailbox: Sendable {
     private static let hdr10Bit: Int64 = 1
     private static let pointerMask: Int64 = ~1
 
     private let slot = AtomicWord(0)
     private let publishedCount = AtomicWord(0)
+    private let renderWakeWriteFd = AtomicWord(-1)
 
     package init() {}
 
@@ -22,9 +73,15 @@ package final class PictureFrameMailbox: Sendable {
         releaseBuffer(slot.exchange(0))
     }
 
+    /// Registers or clears the non-blocking wake-pipe write fd owned by
+    /// `PictureRenderDriver` so decode completions wake the RT render thread directly.
+    package func setRenderWakeFd(_ fd: Int32) {
+        renderWakeWriteFd.store(Int64(fd))
+    }
+
     /// Publishes the newest decoded `CVPixelBuffer` together with its `isHdr10`
     /// flag atomically in a single tagged pointer word, releasing any superseded
-    /// buffer that the display link had not yet consumed.
+    /// buffer that the renderer had not yet consumed, and wakes the RT render thread.
     package func post(_ buffer: CVPixelBuffer, isHdr10: Bool = false) {
         let rawBits = Int64(Int(bitPattern: Unmanaged.passRetained(buffer).toOpaque()))
         precondition((rawBits & Self.hdr10Bit) == 0, "CVPixelBuffer pointer must be aligned")
@@ -32,6 +89,11 @@ package final class PictureFrameMailbox: Sendable {
         let replaced = slot.exchange(tagged)
         releaseBuffer(replaced)
         publishedCount.fetchAddRelaxed(1)
+        let fd = Int32(renderWakeWriteFd.loadRelaxed())
+        if fd >= 0 {
+            var byte: UInt8 = 1
+            _ = withUnsafePointer(to: &byte) { Darwin.write(fd, $0, 1) }
+        }
     }
 
     /// Takes ownership of the newest `CVPixelBuffer`, or nil if none arrived
@@ -48,7 +110,9 @@ package final class PictureFrameMailbox: Sendable {
         guard let raw = UnsafeRawPointer(bitPattern: pointerBits) else { return nil }
         let buffer = Unmanaged<CVPixelBuffer>.fromOpaque(raw).takeRetainedValue()
         let flagged = (tagged & Self.hdr10Bit) != 0
-        let tenBit = CVPixelBufferGetPixelFormatType(buffer) == kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange
+        let fmt = CVPixelBufferGetPixelFormatType(buffer)
+        let tenBit = fmt == kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange
+            || fmt == kCVPixelFormatType_444YpCbCr10BiPlanarVideoRange
         return (buffer, flagged || tenBit)
     }
 
@@ -71,6 +135,19 @@ package final class PictureFrameMailbox: Sendable {
         let pointerBits = Int(tagged & Self.pointerMask)
         guard let raw = UnsafeRawPointer(bitPattern: pointerBits) else { return }
         Unmanaged<CVPixelBuffer>.fromOpaque(raw).release()
+    }
+}
+
+/// Lock-free bundle handed directly to `PictureSurfaceView` so its off-main RT
+/// Metal thread pulls decoded frames and hardware cursor updates without ever
+/// touching `@MainActor @Observable` `ScreenSessionManager` at 60–120 Hz.
+package struct PictureFrameSource: Sendable {
+    package let frames: PictureFrameMailbox
+    package let cursor: CursorStateMailbox
+
+    package init(frames: PictureFrameMailbox, cursor: CursorStateMailbox = CursorStateMailbox()) {
+        self.frames = frames
+        self.cursor = cursor
     }
 }
 

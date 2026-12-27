@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Dish contributors.
 
 import DishEngine
+import DishSharedUI
 import SwiftUI
 
 /// The Controllers tab (D-62, D-63): fluid `ControllerCardView` cards, Add a

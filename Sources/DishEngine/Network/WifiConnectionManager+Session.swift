@@ -42,9 +42,7 @@ extension WifiConnectionManager {
         return .granted(SessionGrant(connectionId: connectionId, tokenHex: tokenHex, saltHex: saltHex))
     }
 
-    /// Derive the session key from a grant's token and salt hex:
-    /// `HKDF-SHA256(pairingKey, sessionSalt, "satellite-session-v1" || token)`.
-    /// Nil on malformed hex, which no retry can fix.
+    /// Derive the session key: `HKDF-SHA256(pairingKey, sessionSalt, "satellite-session-v1" || token)`.
     nonisolated static func sessionMaterial(
         tokenHex: String,
         saltHex: String,
@@ -52,7 +50,8 @@ extension WifiConnectionManager {
     ) -> (token: UInt32, key: SymmetricKey)? {
         guard let tokenData = hexToBytes(tokenHex), tokenData.count == 4,
               let saltData = hexToBytes(saltHex),
-              saltData.count == ProtocolConstants.sessionSaltSize else { return nil }
+              saltData.count == ProtocolConstants.sessionSaltSize
+              || saltData.count == ProtocolConstants.sessionSaltSizeV7 else { return nil }
         let token = tokenData.reduce(UInt32(0)) { ($0 << 8) | UInt32($1) }
         let key = SessionCrypto.deriveSessionKey(pairingKey: pairingKey, salt: saltData, token: token)
         return (token, key)
@@ -142,11 +141,8 @@ extension WifiConnectionManager {
         case failed(ConnectionFailure)
     }
 
-    /// Reads a 409's range against the offer this request actually sent.
-    /// Comparing against `offered` (rather than the shared `conn.offeredProtocolVersion`)
-    /// keeps concurrent Path A + Path B pairing against a v4 Satellite from falsely
-    /// failing when the sibling request lowers the offer first, while still failing
-    /// if a server repeats a range it already rejected.
+    /// Reads a 409's range against the offer this request sent (keeping sibling
+    /// Path A + Path B retries safe while failing repeated rejected ranges).
     func settleOffer(_ conn: WifiConnection, offered: Int, supported: Int, supportedMin: Int) -> OfferStep {
         let outcome = settleRejected(supported: supported, supportedMin: supportedMin)
         if outcome.verdict == .retryLower, outcome.settledVersion < offered {

@@ -246,6 +246,62 @@ final class MoonlightControlSession: Sendable {
         sendPlaintext(MoonlightInput.mouseScroll(amount: amount))
     }
 
+    func sendMouseHScroll(amount: Int16) {
+        sendPlaintext(MoonlightInput.mouseHScroll(amount: amount))
+    }
+
+    func sendMouseMoveAbs(x: Int16, y: Int16, refWidth: Int16, refHeight: Int16) {
+        sendPlaintext(MoonlightInput.mouseMoveAbs(x: x, y: y, refWidth: refWidth, refHeight: refHeight))
+    }
+
+    func sendKeyboard(down: Bool, keyCode: UInt16, modifiers: UInt8) {
+        sendPlaintext(MoonlightInput.keyboard(down: down, keyCode: keyCode, modifiers: modifiers))
+    }
+
+    func sendUtf8Text(_ text: String) {
+        sendPlaintext(MoonlightInput.utf8Text(text))
+    }
+
+    func sendTouchEvent(eventType: UInt8, pointerId: UInt32, x: Float, y: Float, pressure: Float = 1.0) {
+        sendPlaintext(MoonlightInput.touchEvent(eventType: eventType, pointerId: pointerId, x: x, y: y, pressure: pressure))
+    }
+
+    func sendPenEvent(eventType: UInt8, toolType: UInt8, buttons: UInt8, x: Float, y: Float, pressure: Float, tilt: UInt8) {
+        sendPlaintext(MoonlightInput.penEvent(
+            eventType: eventType,
+            toolType: toolType,
+            penButtons: buttons,
+            x: x,
+            y: y,
+            pressure: pressure,
+            tilt: tilt
+        ))
+    }
+
+    func sendIdrRequest() {
+        sendPlaintext(MoonlightInput.idrFrame())
+    }
+
+    func sendRfi(startFrame: UInt32, endFrame: UInt32) {
+        sendPlaintext(MoonlightInput.referenceFrameInvalidation(startFrame: startFrame, endFrame: endFrame))
+    }
+
+    func sendFrameFecStatus(
+        frameIndex: UInt32,
+        highestSeq: UInt16,
+        nextContiguousSeq: UInt16,
+        missingPackets: UInt16,
+        fecRecovered: UInt16
+    ) {
+        sendPlaintext(MoonlightInput.frameFecStatus(
+            frameIndex: frameIndex,
+            highestSeq: highestSeq,
+            nextContiguousSeq: nextContiguousSeq,
+            missingPackets: missingPackets,
+            fecRecovered: fecRecovered
+        ))
+    }
+
     /// Graceful teardown: TERMINATION, then the ENet disconnect, then the socket.
     func stop() {
         let firstStop = !loopStopped.getAndSet(true)

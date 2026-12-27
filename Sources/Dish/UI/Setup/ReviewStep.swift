@@ -3,6 +3,7 @@
 
 import DishCore
 import DishEngine
+import DishSharedUI
 import SwiftUI
 
 /// B6, Binding · 3 of 3: the link from the pad to the PC, Emulate as and

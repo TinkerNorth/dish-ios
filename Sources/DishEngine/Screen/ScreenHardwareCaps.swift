@@ -1,14 +1,16 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // Copyright (C) 2026 Dish contributors.
 
+import AVFoundation
+import CoreMedia
 import Darwin
 import DishCore
 import Foundation
 import Security
 import VideoToolbox
 
-/// Display geometry, refresh ceiling, and EDR headroom read on the scene side
-/// and carried into `POST /api/screen` `viewer` requests.
+/// Display geometry, refresh ceiling, EDR headroom, and tvOS Match Dynamic Range
+/// state read on the scene side and carried into `POST /api/screen` `viewer` requests.
 package struct ScreenDisplayMetrics: Equatable, Sendable {
     package var widthPx: Int
     package var heightPx: Int
@@ -17,9 +19,12 @@ package struct ScreenDisplayMetrics: Equatable, Sendable {
     package var maxEdrHeadroom: Double
     /// Optional peak luminance estimate in nits when the display supports HDR10/EDR.
     package var maxLuminanceNits: Int?
+    /// True on Apple TV when `AVDisplayManager.isDisplayCriteriaMatchingEnabled`
+    /// is enabled (even while UI is in 4K SDR before switching to HDR10!).
+    package var displayCriteriaMatchingEnabled: Bool
 
     package var supportsHdr10Display: Bool {
-        maxEdrHeadroom > 1.0
+        maxEdrHeadroom > 1.0 || displayCriteriaMatchingEnabled
     }
 
     package init(
@@ -27,17 +32,19 @@ package struct ScreenDisplayMetrics: Equatable, Sendable {
         heightPx: Int = 1080,
         maxFps: Int = 60,
         maxEdrHeadroom: Double = 1.0,
-        maxLuminanceNits: Int? = nil
+        maxLuminanceNits: Int? = nil,
+        displayCriteriaMatchingEnabled: Bool = false
     ) {
         self.widthPx = max(widthPx, 320)
         self.heightPx = max(heightPx, 240)
         self.maxFps = max(maxFps, 30)
         self.maxEdrHeadroom = max(maxEdrHeadroom, 1.0)
         self.maxLuminanceNits = maxLuminanceNits
+        self.displayCriteriaMatchingEnabled = displayCriteriaMatchingEnabled
     }
 }
 
-/// Hardware feature probes used when describing this device as a protocol 6
+/// Hardware feature probes used when describing this device as a Protocol 6/7
 /// screen/sound viewer.
 package enum ScreenHardwareCaps {
 
@@ -58,18 +65,33 @@ package enum ScreenHardwareCaps {
             : [MediaAead.chacha20Poly1305.rawValue]
     }
 
-    /// Video codecs this device can decode via VideoToolbox.
-    /// HEVC hardware decode is preferred first when supported, with H.264 always offered.
-    package static func supportedVideoCodecs() -> [String] {
-        if VTIsHardwareDecodeSupported(kCMVideoCodecType_HEVC) {
-            return [ScreenVideoCodec.hevc.rawValue, ScreenVideoCodec.h264.rawValue]
-        }
-        return [ScreenVideoCodec.h264.rawValue]
+    /// True when VideoToolbox exposes hardware AV1 decode (A17 Pro / Apple TV 4K 4th gen+).
+    package static func supportsHardwareAv1() -> Bool {
+        VTIsHardwareDecodeSupported(kCMVideoCodecType_AV1)
     }
 
-    /// True when VideoToolbox exposes 10-bit hardware decode for `codec` (HEVC Main10).
+    /// Video codecs this device can decode via VideoToolbox.
+    /// Hardware AV1 > HEVC > H.264 when supported.
+    package static func supportedVideoCodecs(
+        av1HardwareDecode: Bool? = nil,
+        hevcHardwareDecode: Bool? = nil
+    ) -> [String] {
+        var codecs: [String] = []
+        if av1HardwareDecode ?? supportsHardwareAv1() {
+            codecs.append(ScreenVideoCodec.av1.rawValue)
+        }
+        if hevcHardwareDecode ?? VTIsHardwareDecodeSupported(kCMVideoCodecType_HEVC) {
+            codecs.append(ScreenVideoCodec.hevc.rawValue)
+        }
+        codecs.append(ScreenVideoCodec.h264.rawValue)
+        return codecs
+    }
+
+    /// True when VideoToolbox exposes 10-bit hardware decode for `codec` (AV1 / HEVC Main10).
     package static func supportsHdr10Decode(for codec: ScreenVideoCodec) -> Bool {
         switch codec {
+        case .av1:
+            supportsHardwareAv1()
         case .hevc:
             VTIsHardwareDecodeSupported(kCMVideoCodecType_HEVC)
         case .h264:
@@ -77,15 +99,18 @@ package enum ScreenHardwareCaps {
         }
     }
 
-    /// True when both the device display has EDR headroom (`> 1.0`) and VideoToolbox
-    /// supports 10-bit hardware decode for `codec`.
+    /// True when both the device display can output HDR10 (EDR > 1.0 or tvOS
+    /// Match Dynamic Range) and VideoToolbox supports 10-bit hardware decode for `codec`.
     package static func shouldAdvertiseHdr10(
         for codec: ScreenVideoCodec,
         display: ScreenDisplayMetrics,
-        hevcHardwareDecode: Bool? = nil
+        hevcHardwareDecode: Bool? = nil,
+        av1HardwareDecode: Bool? = nil
     ) -> Bool {
         guard display.supportsHdr10Display else { return false }
         switch codec {
+        case .av1:
+            return av1HardwareDecode ?? supportsHardwareAv1()
         case .hevc:
             return hevcHardwareDecode ?? VTIsHardwareDecodeSupported(kCMVideoCodecType_HEVC)
         case .h264:
@@ -93,12 +118,27 @@ package enum ScreenHardwareCaps {
         }
     }
 
-    /// Peak luminance estimate in nits for `viewer.display.maxLuminanceNits` when EDR > 1.0.
+    /// Maximum discrete output channels reported by `AVAudioSession` (`8`, `6`, or `2`).
+    package static func maxAudioOutputChannels() -> Int {
+        let maxCh = AVAudioSession.sharedInstance().maximumOutputNumberOfChannels
+        if maxCh >= 8 {
+            return 8
+        }
+        if maxCh >= 6 {
+            return 6
+        }
+        return 2
+    }
+
+    /// Peak luminance estimate in nits for `viewer.display.maxLuminanceNits` when HDR10 is advertised.
     package static func estimatedMaxLuminanceNits(for display: ScreenDisplayMetrics) -> Int? {
         if let explicit = display.maxLuminanceNits, explicit > 0 {
             return explicit
         }
         guard display.supportsHdr10Display else { return nil }
+        if display.maxEdrHeadroom <= 1.0 {
+            return 1000
+        }
         return max(200, min(Int((display.maxEdrHeadroom * 100.0).rounded()), 4000))
     }
 
@@ -119,21 +159,39 @@ package enum ScreenHardwareCaps {
         port: UInt16,
         viewerSalt: Data,
         display: ScreenDisplayMetrics,
-        cursor: Bool? = nil,
-        hevcHardwareDecode: Bool? = nil
+        link: ViewerLinkKind = .wifi,
+        cursor: Bool? = true,
+        maxAudioChannels: Int? = nil,
+        hevcHardwareDecode: Bool? = nil,
+        av1HardwareDecode: Bool? = nil
     ) -> ScreenViewerDescription {
+        let hasAv1 = av1HardwareDecode ?? supportsHardwareAv1()
         let hasHevc = hevcHardwareDecode ?? VTIsHardwareDecodeSupported(kCMVideoCodecType_HEVC)
-        let codecs: [ScreenVideoCodec] = hasHevc ? [.hevc, .h264] : [.h264]
+        var codecs: [ScreenVideoCodec] = []
+        if hasAv1 {
+            codecs.append(.av1)
+        }
+        if hasHevc {
+            codecs.append(.hevc)
+        }
+        codecs.append(.h264)
         let videoCaps = codecs.map { codec in
             ScreenViewerVideoCapability(
                 codec: codec.rawValue,
                 maxWidth: display.widthPx,
                 maxHeight: display.heightPx,
                 maxFps: display.maxFps,
-                hdr10: shouldAdvertiseHdr10(for: codec, display: display, hevcHardwareDecode: hasHevc)
+                hdr10: shouldAdvertiseHdr10(
+                    for: codec,
+                    display: display,
+                    hevcHardwareDecode: hasHevc,
+                    av1HardwareDecode: hasAv1
+                ),
+                chroma: ["420", "444"]
             )
         }
-        let advertiseDisplayHdr10 = shouldAdvertiseHdr10(for: .hevc, display: display, hevcHardwareDecode: hasHevc)
+        let advertiseDisplayHdr10 = (hasHevc || hasAv1) && display.supportsHdr10Display
+        let audioChannels = maxAudioChannels ?? maxAudioOutputChannels()
         return ScreenViewerDescription(
             port: Int(port),
             salt: hexEncodeLower(viewerSalt),
@@ -145,8 +203,9 @@ package enum ScreenHardwareCaps {
                 hdr10: advertiseDisplayHdr10,
                 maxLuminanceNits: advertiseDisplayHdr10 ? estimatedMaxLuminanceNits(for: display) : nil
             ),
-            audio: ScreenViewerAudioCapability(),
+            audio: ScreenViewerAudioCapability(codecs: ["opus"], maxChannels: audioChannels),
             aead: supportedAeads(),
+            link: link.wireName,
             cursor: cursor
         )
     }

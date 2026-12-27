@@ -5,6 +5,7 @@ import AppIntents
 import CoreSpotlight
 import DishCore
 import DishEngine
+import DishSharedUI
 import SwiftUI
 import UIKit
 

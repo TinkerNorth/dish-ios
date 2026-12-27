@@ -1,307 +1,47 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // Copyright (C) 2026 Dish contributors.
 
+import DishSharedUI
 import SwiftUI
 import UIKit
 
-/// A finger on a control: which one, by the order it landed in, where it is
-/// in the control's bounds (y down), where it landed and when.
-struct Finger: Equatable {
-    let id: Int
-    let location: CGPoint
-    let origin: CGPoint
-    let landedAt: TimeInterval
-}
+/// Style for zero-diff UIKit `CAShapeLayer` finger rings rendered directly
+/// inside `FingerSurfaceView` without triggering 120 Hz SwiftUI body diffs.
+struct FingerRingStyle: Equatable {
+    let diameter: CGFloat
+    let lineWidth: CGFloat
+    let maxRings: Int
+    let stroke: Color
+    let fill: Color
 
-/// A finger that lifted: where it landed, where it lifted, how long it stayed.
-struct FingerLift: Equatable {
-    let origin: CGPoint
-    let lifted: CGPoint
-    let held: TimeInterval
-}
+    static let single = FingerRingStyle(
+        diameter: DishSize.pointerRing,
+        lineWidth: DishSize.padHeldStroke,
+        maxRings: 1,
+        stroke: DishTheme.primary,
+        fill: DishTheme.padGlow
+    )
 
-/// What a touch surface reports on every change: the fingers on it in the
-/// order they landed, the lifts of this change, and the surface's size.
-struct FingerChange: Equatable {
-    let fingers: [Finger]
-    let lifts: [FingerLift]
-    let size: CGSize
-}
-
-/// A ledger after a lift, with the lift when the ledger knew the finger.
-struct LedgerLift<Key: Hashable>: Equatable {
-    let ledger: FingerLedger<Key>
-    let lift: FingerLift?
-}
-
-/// The fingers on one control in the order they landed, each known to the
-/// host by its own key; every move returns the next ledger.
-struct FingerLedger<Key: Hashable>: Equatable {
-    private(set) var fingers: [Finger]
-    private var ids: [Key: Int]
-    private var issued: Int
-
-    init() {
-        self.init(fingers: [], ids: [:], issued: 0)
-    }
-
-    private init(fingers: [Finger], ids: [Key: Int], issued: Int) {
-        self.fingers = fingers
-        self.ids = ids
-        self.issued = issued
-    }
-
-    mutating func landInPlace(_ key: Key, at location: CGPoint, time: TimeInterval) {
-        guard ids[key] == nil else {
-            moveInPlace(key, to: location)
-            return
-        }
-        let id = issued
-        issued += 1
-        ids[key] = id
-        fingers.append(Finger(id: id, location: location, origin: location, landedAt: time))
-    }
-
-    mutating func moveInPlace(_ key: Key, to location: CGPoint) {
-        guard let id = ids[key], let index = fingers.firstIndex(where: { $0.id == id }) else { return }
-        let existing = fingers[index]
-        fingers[index] = Finger(id: id, location: location, origin: existing.origin, landedAt: existing.landedAt)
-    }
-
-    mutating func liftInPlace(_ key: Key, at location: CGPoint, time: TimeInterval) -> FingerLift? {
-        guard let id = ids.removeValue(forKey: key), let index = fingers.firstIndex(where: { $0.id == id }) else { return nil }
-        let finger = fingers.remove(at: index)
-        return FingerLift(origin: finger.origin, lifted: location, held: time - finger.landedAt)
-    }
-
-    mutating func cancelInPlace(_ key: Key) {
-        guard let id = ids.removeValue(forKey: key) else { return }
-        if let index = fingers.firstIndex(where: { $0.id == id }) {
-            fingers.remove(at: index)
-        }
-    }
-
-    func landed(_ key: Key, at location: CGPoint, time: TimeInterval) -> FingerLedger {
-        var next = self
-        next.landInPlace(key, at: location, time: time)
-        return next
-    }
-
-    func moved(_ key: Key, to location: CGPoint) -> FingerLedger {
-        var next = self
-        next.moveInPlace(key, to: location)
-        return next
-    }
-
-    /// The finger lifts at `location`; its lift says where it came from and
-    /// how long it stayed.
-    func lifted(_ key: Key, at location: CGPoint, time: TimeInterval) -> LedgerLift<Key> {
-        var next = self
-        let lift = next.liftInPlace(key, at: location, time: time)
-        return LedgerLift(ledger: next, lift: lift)
-    }
-
-    /// A finger the system took back leaves without a lift.
-    func cancelled(_ key: Key) -> FingerLedger {
-        var next = self
-        next.cancelInPlace(key)
-        return next
-    }
-}
-
-/// The finger a one-finger control follows: the first that landed, and the
-/// next in line once it lifts.
-func leadFinger(_ fingers: [Finger]) -> Finger? {
-    fingers.first
-}
-
-/// Whether a button is held: while any finger is on it.
-func holding(_ fingers: [Finger]) -> Bool {
-    !fingers.isEmpty
-}
-
-/// Whether a lift was a tap: the finger stayed within `slop` of where it
-/// landed and lifted within `window`.
-func isTap(_ lift: FingerLift, slop: CGFloat, window: TimeInterval) -> Bool {
-    let travel = hypot(lift.lifted.x - lift.origin.x, lift.lifted.y - lift.origin.y)
-    return travel <= slop && lift.held <= window
-}
-
-/// How far the scroll strip's finger moved since the last report, in points
-/// and down positive: a new finger starts from where it landed, and a lifted
-/// one moved nothing.
-func scrollStep(from last: Finger?, to lead: Finger?) -> CGFloat {
-    guard let last, let lead, last.id == lead.id else { return 0 }
-    return lead.location.y - last.location.y
-}
-
-/// A finger in one of the touchpad's slots.
-struct SlotFinger: Equatable {
-    let id: Int
-    let slot: Int
-    let location: CGPoint
-}
-
-/// The touchpad's slots after its fingers changed: the fingers in their
-/// slots, the slots that came free, and the fingers to report, new or moved.
-struct SlotStep: Equatable {
-    let slotted: [SlotFinger]
-    let freed: [Int]
-    let moved: [SlotFinger]
-}
-
-/// Preallocated reusable scratch buffers for `slotFingers` so 120 Hz touch
-/// moves incur ZERO per-frame array allocations.
-struct SlotScratch {
-    var next: [SlotFinger] = []
-    var freed: [Int] = []
-    var moved: [SlotFinger] = []
-
-    init(capacity: Int = 2) {
-        next.reserveCapacity(capacity)
-        freed.reserveCapacity(capacity)
-        moved.reserveCapacity(capacity)
-    }
-}
-
-/// Reusable `@MainActor` slot state holder keeping `slotted`, `freed`, and
-/// `moved` storage alive across 120 Hz `TwoFingerSurface` and `Trackpad` events.
-@MainActor
-final class TouchSlotBuffer {
-    private(set) var slotted: [SlotFinger] = []
-    private var scratch: SlotScratch
-
-    init(capacity: Int = 2) {
-        slotted.reserveCapacity(capacity)
-        scratch = SlotScratch(capacity: capacity)
-    }
-
-    var freed: [Int] {
-        scratch.freed
-    }
-
-    var moved: [SlotFinger] {
-        scratch.moved
-    }
-
-    func step(over fingers: [Finger], slots: Int) {
-        slotFingers(slotted, over: fingers, slots: slots, into: &scratch)
-        swap(&slotted, &scratch.next)
-    }
-}
-
-/// The touchpad's `slots` over the fingers on it: a finger keeps its slot
-/// while it is down, newcomers take the free slots in landing order.
-/// Reuses `scratch` buffers in place with zero per-event heap allocations.
-func slotFingers(_ slotted: [SlotFinger], over fingers: [Finger], slots: Int, into scratch: inout SlotScratch) {
-    scratch.freed.removeAll(keepingCapacity: true)
-    scratch.next.removeAll(keepingCapacity: true)
-    scratch.moved.removeAll(keepingCapacity: true)
-    var usedMask: UInt64 = 0
-    var sIdx = 0
-    while sIdx < slotted.count {
-        let entry = slotted[sIdx]
-        if containsFingerId(entry.id, in: fingers) {
-            if entry.slot >= 0, entry.slot < 64 {
-                usedMask |= UInt64(1) << entry.slot
-            }
-        } else {
-            scratch.freed.append(entry.slot)
-        }
-        sIdx += 1
-    }
-    var candidate = 0
-    var fIdx = 0
-    while fIdx < fingers.count {
-        let finger = fingers[fIdx]
-        if let existing = findSlotted(id: finger.id, in: slotted) {
-            let updated = SlotFinger(id: finger.id, slot: existing.slot, location: finger.location)
-            scratch.next.append(updated)
-            if updated != existing {
-                scratch.moved.append(updated)
-            }
-        } else {
-            while candidate < slots,
-                  isSlotTaken(candidate, usedMask: usedMask, slotted: slotted, next: scratch.next, fingers: fingers)
-            {
-                candidate += 1
-            }
-            if candidate < slots {
-                let assigned = candidate
-                candidate += 1
-                if assigned < 64 {
-                    usedMask |= UInt64(1) << assigned
-                }
-                let added = SlotFinger(id: finger.id, slot: assigned, location: finger.location)
-                scratch.next.append(added)
-                scratch.moved.append(added)
-            }
-        }
-        fIdx += 1
-    }
-}
-
-/// Functional convenience wrapper over the zero-alloc scratch implementation.
-func slotFingers(_ slotted: [SlotFinger], over fingers: [Finger], slots: Int) -> SlotStep {
-    var scratch = SlotScratch(capacity: max(slots, 2))
-    slotFingers(slotted, over: fingers, slots: slots, into: &scratch)
-    return SlotStep(slotted: scratch.next, freed: scratch.freed, moved: scratch.moved)
-}
-
-private func containsFingerId(_ id: Int, in fingers: [Finger]) -> Bool {
-    var idx = 0
-    while idx < fingers.count {
-        if fingers[idx].id == id {
-            return true
-        }
-        idx += 1
-    }
-    return false
-}
-
-private func findSlotted(id: Int, in slotted: [SlotFinger]) -> SlotFinger? {
-    var idx = 0
-    while idx < slotted.count {
-        if slotted[idx].id == id {
-            return slotted[idx]
-        }
-        idx += 1
-    }
-    return nil
-}
-
-private func isSlotTaken(
-    _ slot: Int,
-    usedMask: UInt64,
-    slotted: [SlotFinger],
-    next: [SlotFinger],
-    fingers: [Finger]
-) -> Bool {
-    if slot < 64 {
-        return (usedMask & (UInt64(1) << slot)) != 0
-    }
-    var idx = 0
-    while idx < next.count {
-        if next[idx].slot == slot {
-            return true
-        }
-        idx += 1
-    }
-    idx = 0
-    while idx < slotted.count {
-        if slotted[idx].slot == slot, containsFingerId(slotted[idx].id, in: fingers) {
-            return true
-        }
-        idx += 1
-    }
-    return false
+    static let dual = FingerRingStyle(
+        diameter: DishSize.pointerRing,
+        lineWidth: DishSize.padHeldStroke,
+        maxRings: 2,
+        stroke: DishTheme.primary,
+        fill: DishTheme.padGlow
+    )
 }
 
 extension View {
     /// Lays a touch surface in `shape` over this view and reports its
-    /// fingers on every landing, move and lift.
-    func onFingers(_ shape: some Shape, _ onChange: @escaping @MainActor (FingerChange) -> Void) -> some View {
-        overlay(FingerSurface(shape: shape, onChange: onChange))
+    /// fingers on every landing, move and lift. Pass `ringStyle` to draw
+    /// 120 Hz touch indicator rings directly via `CAShapeLayer` with zero
+    /// SwiftUI view diffs.
+    func onFingers(
+        _ shape: some Shape,
+        ringStyle: FingerRingStyle? = nil,
+        _ onChange: @escaping @MainActor (FingerChange) -> Void
+    ) -> some View {
+        overlay(FingerSurface(shape: shape, ringStyle: ringStyle, onChange: onChange))
     }
 }
 
@@ -310,25 +50,38 @@ extension View {
 /// once, where a SwiftUI gesture waits on arbitration and can lose a finger.
 private struct FingerSurface<Hit: Shape>: UIViewRepresentable {
     let shape: Hit
+    let ringStyle: FingerRingStyle?
     let onChange: @MainActor (FingerChange) -> Void
 
     func makeUIView(context: Context) -> FingerSurfaceView {
         let view = FingerSurfaceView()
         view.isMultipleTouchEnabled = true
         view.backgroundColor = .clear
+        view.setHitPath { shape.path(in: $0) }
         return view
     }
 
     func updateUIView(_ view: FingerSurfaceView, context: Context) {
-        view.setHitPath { shape.path(in: $0) }
         view.onChange = onChange
+        if let ringStyle {
+            let strokeColor = ringStyle.stroke.resolve(in: context.environment).cgColor
+            let fillColor = ringStyle.fill.resolve(in: context.environment).cgColor
+            view.configureRings(
+                maxRings: ringStyle.maxRings,
+                diameter: ringStyle.diameter,
+                lineWidth: ringStyle.lineWidth,
+                stroke: strokeColor,
+                fill: fillColor
+            )
+        } else {
+            view.disableRings()
+        }
     }
 }
 
 /// The surface's view: the fingers on it in a ledger, reported on every
-/// change; a cancelled touch leaves without a lift, and a view leaving the
-/// window drops its fingers unreported, the model having released the
-/// screen's by then.
+/// change; consumes `event?.coalescedTouches(for:)` for full 120–240 Hz
+/// fidelity and updates `CAShapeLayer` touch rings with zero SwiftUI diffs.
 private final class FingerSurfaceView: UIView {
     typealias Ledger = FingerLedger<ObjectIdentifier>
 
@@ -340,10 +93,54 @@ private final class FingerSurfaceView: UIView {
     private var ledger = Ledger()
     private var orderedScratch: [UITouch] = []
     private var liftsScratch: [FingerLift] = []
+    private var ringLayers: [CAShapeLayer] = []
+    private var ringMaxCount = 0
 
     func setHitPath(_ builder: @escaping (CGRect) -> Path) {
         buildHitPath = builder
         hitPathDirty = true
+    }
+
+    func configureRings(
+        maxRings: Int,
+        diameter: CGFloat,
+        lineWidth: CGFloat,
+        stroke: CGColor,
+        fill: CGColor
+    ) {
+        ringMaxCount = max(maxRings, 0)
+        let radius = diameter * 0.5
+        let circleRect = CGRect(x: -radius, y: -radius, width: diameter, height: diameter)
+        let circlePath = CGPath(ellipseIn: circleRect, transform: nil)
+        while ringLayers.count < ringMaxCount {
+            let ring = CAShapeLayer()
+            ring.isHidden = true
+            layer.addSublayer(ring)
+            ringLayers.append(ring)
+        }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        for (idx, ring) in ringLayers.enumerated() {
+            ring.path = circlePath
+            ring.lineWidth = lineWidth
+            ring.strokeColor = stroke
+            ring.fillColor = fill
+            if idx >= ringMaxCount {
+                ring.isHidden = true
+            }
+        }
+        CATransaction.commit()
+    }
+
+    func disableRings() {
+        guard ringMaxCount > 0 else { return }
+        ringMaxCount = 0
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        for ring in ringLayers {
+            ring.isHidden = true
+        }
+        CATransaction.commit()
     }
 
     override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
@@ -360,13 +157,24 @@ private final class FingerSurfaceView: UIView {
         forEachInOrder(touches) { touch in
             ledger.landInPlace(ObjectIdentifier(touch), at: touch.location(in: self), time: touch.timestamp)
         }
+        updateRingLayers()
         report(lifts: [])
     }
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
         forEachInOrder(touches) { touch in
-            ledger.moveInPlace(ObjectIdentifier(touch), to: touch.location(in: self))
+            let key = ObjectIdentifier(touch)
+            if let coalesced = event?.coalescedTouches(for: touch), coalesced.count > 1 {
+                for sample in coalesced {
+                    ledger.moveInPlace(key, to: sample.location(in: self))
+                    report(lifts: [])
+                }
+                updateRingLayers()
+                return
+            }
+            ledger.moveInPlace(key, to: touch.location(in: self))
         }
+        updateRingLayers()
         report(lifts: [])
     }
 
@@ -377,6 +185,7 @@ private final class FingerSurfaceView: UIView {
                 liftsScratch.append(lift)
             }
         }
+        updateRingLayers()
         report(lifts: liftsScratch)
     }
 
@@ -384,6 +193,7 @@ private final class FingerSurfaceView: UIView {
         forEachInOrder(touches) { touch in
             ledger.cancelInPlace(ObjectIdentifier(touch))
         }
+        updateRingLayers()
         report(lifts: [])
     }
 
@@ -391,7 +201,25 @@ private final class FingerSurfaceView: UIView {
         super.willMove(toWindow: newWindow)
         if newWindow == nil {
             ledger = Ledger()
+            updateRingLayers()
         }
+    }
+
+    private func updateRingLayers() {
+        guard ringMaxCount > 0 else { return }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        let fingers = ledger.fingers
+        for idx in 0 ..< ringLayers.count {
+            let ring = ringLayers[idx]
+            if idx < ringMaxCount, idx < fingers.count {
+                ring.position = fingers[idx].location
+                ring.isHidden = false
+            } else {
+                ring.isHidden = true
+            }
+        }
+        CATransaction.commit()
     }
 
     private func forEachInOrder(_ touches: Set<UITouch>, _ body: (UITouch) -> Void) {

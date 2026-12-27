@@ -238,11 +238,20 @@ final class UdpControlTransport: MoonlightControlTransport, Sendable {
         handler.current?.handle(data)
     }
 
-    static func openConnectedUdpSocket(target: SendTarget) -> Int32? {
+    static func openConnectedUdpSocket(
+        target: SendTarget,
+        tos: Int32 = dscpExpeditedForwarding,
+        serviceType: Int32 = Int32(NET_SERVICE_TYPE_VO)
+    ) -> Int32? {
         let fd = Darwin.socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP)
         guard fd >= 0 else { return nil }
+        let intSize = socklen_t(MemoryLayout<Int32>.size)
         var one: Int32 = 1
-        _ = setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, socklen_t(MemoryLayout<Int32>.size))
+        var tosValue = tos
+        var serviceValue = serviceType
+        _ = setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, intSize)
+        _ = setsockopt(fd, IPPROTO_IP, IP_TOS, &tosValue, intSize)
+        _ = setsockopt(fd, SOL_SOCKET, SO_NET_SERVICE_TYPE, &serviceValue, intSize)
         let flags = fcntl(fd, F_GETFL, 0)
         if flags >= 0 {
             _ = fcntl(fd, F_SETFL, flags | O_NONBLOCK)

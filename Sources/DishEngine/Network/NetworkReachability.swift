@@ -6,19 +6,36 @@ import Network
 import Observation
 
 /// Current device network transport state for the Connections and Home banners.
-package enum NetworkPathStatus: Equatable {
+package enum NetworkPathStatus: Equatable, Sendable {
     case wifi
     case cellular
     case offline
 }
 
-/// Injectable network path monitor seam so unit tests control offline and
-/// cellular transitions deterministically without touching `NWPathMonitor`.
+/// Wired vs wireless LAN link hint advertised in `POST /api/screen` (`viewer.link`).
+package enum ViewerLinkKind: String, Equatable, Sendable {
+    case wifi
+    case ethernet
+
+    package var wireName: String {
+        rawValue
+    }
+}
+
+/// Injectable network path monitor seam so unit tests control offline, cellular,
+/// and wired Ethernet transitions deterministically without touching `NWPathMonitor`.
 @MainActor
 package protocol NetworkReachability: AnyObject {
     var status: NetworkPathStatus { get }
+    var linkKind: ViewerLinkKind { get }
     func start()
     func stop()
+}
+
+package extension NetworkReachability {
+    var linkKind: ViewerLinkKind {
+        .wifi
+    }
 }
 
 /// Inert reachability for unit tests and previews; defaults to `.wifi` unless set.
@@ -26,9 +43,11 @@ package protocol NetworkReachability: AnyObject {
 @Observable
 package final class InertNetworkReachability: NetworkReachability {
     package var status: NetworkPathStatus
+    package var linkKind: ViewerLinkKind
 
-    package init(status: NetworkPathStatus = .wifi) {
+    package init(status: NetworkPathStatus = .wifi, linkKind: ViewerLinkKind = .wifi) {
         self.status = status
+        self.linkKind = linkKind
     }
 
     package func start() {}
@@ -36,11 +55,13 @@ package final class InertNetworkReachability: NetworkReachability {
 }
 
 /// Live `NWPathMonitor` adapter publishing Wi-Fi/wired vs cellular vs offline
-/// on the main actor. Runs on a low-priority utility queue off all hot paths.
+/// and `ViewerLinkKind` (`.ethernet` vs `.wifi`) on the main actor. Runs on a
+/// low-priority utility queue off all hot paths.
 @MainActor
 @Observable
 package final class LiveNetworkReachability: NetworkReachability {
     package private(set) var status: NetworkPathStatus = .wifi
+    package private(set) var linkKind: ViewerLinkKind = .wifi
 
     @ObservationIgnored private var monitor: NWPathMonitor?
     @ObservationIgnored private let queue = DispatchQueue(label: "dish.network.reachability", qos: .utility)
@@ -51,10 +72,14 @@ package final class LiveNetworkReachability: NetworkReachability {
         guard monitor == nil else { return }
         let pathMonitor = NWPathMonitor()
         pathMonitor.pathUpdateHandler = { [weak self] path in
-            let next = classifyNetworkPath(path)
+            let nextStatus = classifyNetworkPath(path)
+            let nextLink = classifyViewerLink(path)
             Task { @MainActor [weak self] in
-                if self?.status != next {
-                    self?.status = next
+                if self?.status != nextStatus {
+                    self?.status = nextStatus
+                }
+                if self?.linkKind != nextLink {
+                    self?.linkKind = nextLink
                 }
             }
         }
@@ -77,4 +102,8 @@ private func classifyNetworkPath(_ path: NWPath) -> NetworkPathStatus {
         return .cellular
     }
     return .wifi
+}
+
+private func classifyViewerLink(_ path: NWPath) -> ViewerLinkKind {
+    path.usesInterfaceType(.wiredEthernet) ? .ethernet : .wifi
 }

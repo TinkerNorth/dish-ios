@@ -13,9 +13,9 @@ enum MdnsBrowser {
     /// the Info.plist declares it under `NSBonjourServices`.
     static let serviceType = "_satellite._udp."
     static let defaultTimeoutMs = BonjourScan.defaultTimeoutMs
-    /// `mid` is the satellite's stable machine id (contract §Identity), the
-    /// key remembered satellites are stored under.
-    static let txtKeys = ["udp", "pair", "http", "mid"]
+    /// `mid` is the satellite's stable machine id (contract §Identity);
+    /// `mac`, `proto`, `gs` support Protocol 7 zero-config WoL and LAN dedup.
+    static let txtKeys = ["udp", "pair", "http", "mid", "mac", "proto", "gs"]
 
     /// Browse for `timeoutMs`, resolving every advertised satellite to a
     /// `DiscoveredServer`, and say whether iOS held the browse on the Local
@@ -50,6 +50,7 @@ enum MdnsBrowser {
             pairPort: Int(txt["pair"] ?? "") ?? defaultSatelliteClientPort,
             httpPort: Int(txt["http"] ?? "") ?? defaultSatelliteClientPort,
             machineId: txt["mid"] ?? "",
+            macAddress: txt["mac"],
             source: .mdns
         )
     }

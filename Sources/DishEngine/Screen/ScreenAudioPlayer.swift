@@ -23,10 +23,11 @@ func screenAudioRenderCallback(
     #endif
     guard let ioData, ioData.pointee.mNumberBuffers >= 1 else { return noErr }
     let buffer = ioData.pointee.mBuffers
-    let bytesPerFrame = UInt64(AudioRingBuffer.channels * MemoryLayout<Float>.size)
+    let storage = inRefCon.assumingMemoryBound(to: AudioRingStorage.self)
+    let channels = max(storage.pointee.channels, 1)
+    let bytesPerFrame = UInt64(channels * MemoryLayout<Float>.size)
     let requiredBytes = UInt64(inNumberFrames) * bytesPerFrame
     guard let rawPtr = buffer.mData, UInt64(buffer.mDataByteSize) >= requiredBytes else { return noErr }
-    let storage = inRefCon.assumingMemoryBound(to: AudioRingStorage.self)
     let floatPtr = rawPtr.assumingMemoryBound(to: Float.self)
     audioRingReadInterleavedFloat32(storage, into: floatPtr, frameCount: Int(inNumberFrames))
     return noErr
@@ -74,7 +75,8 @@ package final class ScreenAudioPlayer: Sendable {
         }
     }
 
-    package let ring = AudioRingBuffer()
+    package let ring: AudioRingBuffer
+    package let activeChannels: Int
     let outputState = TrackedLock(OutputState(), "screen.audioOutput")
     private let producerState = Atomic<Int>(ProducerState.closed)
     let controlEpoch = Atomic<Int>(0)
@@ -84,7 +86,14 @@ package final class ScreenAudioPlayer: Sendable {
     private let producerDrainWriteFd: Int32
     let onSystemAudioStop: @Sendable () -> Void
 
-    package init(onSystemAudioStop: @escaping @Sendable () -> Void = {}) {
+    package init(
+        channels: Int = AudioRingBuffer.channels,
+        driftResamplingEnabled: Bool = true,
+        onSystemAudioStop: @escaping @Sendable () -> Void = {}
+    ) {
+        let safeChannels = (channels == 6 || channels == 8) ? channels : AudioRingBuffer.channels
+        activeChannels = safeChannels
+        ring = AudioRingBuffer(channels: safeChannels, driftResamplingEnabled: driftResamplingEnabled)
         self.onSystemAudioStop = onSystemAudioStop
         let (readFd, writeFd) = openNonBlockingWakePipe()
         producerDrainReadFd = readFd

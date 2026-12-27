@@ -107,7 +107,26 @@ final class MoonlightFeedbackRouter {
         case let .rgbLed(controller, red, green, blue):
             guard let slotId = link.slot(forController: controller), let route = lightbarRoute(slotId, channel: channel) else { return }
             route.pad.post(lightbarRed: red, green: green, blue: blue)
-        case .motionRequest, .termination, .unknown:
+        case let .adaptiveTriggers(controller, _, typeLeft, typeRight, left, right):
+            guard let slotId = link.slot(forController: controller),
+                  let route = channel.currentRoutes()?.bySlot[slotId] else { return }
+            var leftBlock = [UInt8](repeating: 0, count: ProtocolConstants.triggerEffectBlockBytes)
+            var rightBlock = [UInt8](repeating: 0, count: ProtocolConstants.triggerEffectBlockBytes)
+            leftBlock[0] = typeLeft
+            rightBlock[0] = typeRight
+            for idx in 0 ..< min(left.count, 10) {
+                leftBlock[idx + 1] = left[idx]
+            }
+            for idx in 0 ..< min(right.count, 10) {
+                rightBlock[idx + 1] = right[idx]
+            }
+            route.pad.post(triggerEffectsLeft: leftBlock, right: rightBlock)
+        case let .playerLeds(controller, ledMask):
+            guard let slotId = link.slot(forController: controller),
+                  let route = channel.currentRoutes()?.bySlot[slotId] else { return }
+            let playerIndex = ledMask == 0 ? -1 : Int(ledMask.trailingZeroBitCount)
+            route.pad.post(player: playerIndex)
+        case .hdrMode, .motionRequest, .termination, .unknown:
             break
         }
     }

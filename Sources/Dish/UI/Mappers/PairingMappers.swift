@@ -3,6 +3,7 @@
 
 import DishCore
 import DishEngine
+import DishSharedUI
 import SwiftUI
 
 /// The rejection that earns the refresh hint: by then the likeliest cause is
@@ -78,6 +79,7 @@ struct MoonlightPairSheetCardState: Equatable {
     let pin: String?
     let cells: [String]
     let waiting: String?
+    let webUiLink: PageLink?
     let errorTitle: String?
     let errorBody: String?
     let retry: String?
@@ -158,9 +160,20 @@ func pairSheetState(
 private func moonlightPairSheetCardState(_ pairing: OpenMoonlightPairing, words: L10n) -> MoonlightPairSheetCardState {
     let name = moonlightHostTitle(pairing.host)
     let error = pairing.failure.flatMap { moonlightNotice(for: .pairingFailed(host: pairing.host, reason: $0), words: words) }
-    let prompt = pairing.pin.map { words.typePinInto($0, name) } ?? words.connecting
+    let vendorKind = pairing.host.vendorKind
+    let prompt: String = if let pin = pairing.pin {
+        if vendorKind == .gamestream {
+            words.typePinInto(pin, name)
+        } else {
+            words.typePinInVendor(pin, vendorKind.displayName)
+        }
+    } else {
+        words.connecting
+    }
     let cells = pairing.pin.map { $0.map(String.init) } ?? []
     let waiting = pairing.inFlight && error == nil ? words.waitingForTheHostToAcceptThePin : nil
+    let webUiUrl = MoonlightVendorClassifier.webUiUrl(for: pairing.host.address, kind: vendorKind)
+    let webUiLink = webUiUrl.map { PageLink(title: words.openWebUiAction, url: $0) }
     let retry: String? = error != nil ? words.tryAgain : (pairing.pin != nil ? words.moonlightNewCode : nil)
     return MoonlightPairSheetCardState(
         title: words.pairWithHost(name),
@@ -168,6 +181,7 @@ private func moonlightPairSheetCardState(_ pairing: OpenMoonlightPairing, words:
         pin: pairing.pin,
         cells: cells,
         waiting: waiting,
+        webUiLink: webUiLink,
         errorTitle: error?.title,
         errorBody: error?.body,
         retry: retry,
