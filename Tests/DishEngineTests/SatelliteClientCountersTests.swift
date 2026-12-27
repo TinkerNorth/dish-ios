@@ -54,6 +54,7 @@ final class SatelliteClientCountersTests: XCTestCase {
         let client = try XCTUnwrap(DataPlaneTestHelpers.makeClient())
         defer { client.closeSocket() }
         client.sendReport(controllerIndex: 0, report: GamepadReport())
+        client.flushSends()
         client.processIncoming(DataPlaneTestHelpers.ackDatagram(counter: 1))
         client.processIncoming(Data([1, 2, 3]))
         XCTAssertTrue(client.setConnectionParams(

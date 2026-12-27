@@ -3,6 +3,7 @@
 
 import DishCore
 import DishEngine
+import DishSharedUI
 import SwiftUI
 import XCTest
 @testable import Dish

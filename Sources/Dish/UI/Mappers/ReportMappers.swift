@@ -3,6 +3,7 @@
 
 import DishCore
 import DishEngine
+import DishSharedUI
 import Foundation
 
 /// What the person has filled in so far: the page's own draft.

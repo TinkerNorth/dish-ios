@@ -3,6 +3,7 @@
 
 import DishCore
 import DishEngine
+import DishSharedUI
 import XCTest
 @testable import Dish
 
@@ -180,7 +181,7 @@ final class ReportMappersTests: XCTestCase {
 
         Dish
         App version: 1.1.0
-        Protocol: v6
+        Protocol: v7
         Local Network: Allowed
         Controller database: Version 3, downloaded
         Built-in version: v1

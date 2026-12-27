@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Dish contributors.
 
 import DishEngine
+import DishSharedUI
 import SwiftUI
 
 /// Both PC inventories use the same actions and retain their own navigation stack.

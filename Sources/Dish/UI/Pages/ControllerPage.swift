@@ -3,6 +3,7 @@
 
 import DishCore
 import DishEngine
+import DishSharedUI
 import SwiftUI
 
 /// What the 100% immediate-apply hardware `ControllerPage` does:

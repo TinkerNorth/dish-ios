@@ -6,18 +6,22 @@
 #  ios-ci.yml.
 #
 #  Usage: test.sh <suite>
-#    iphone      every test target of the DishApp scheme on an iPhone 17 Pro
-#    ipad        the UI tests again on an iPad Pro 11-inch, where the tabs
-#                open into a sidebar and the windows turn with the device
-#    lock-stats  the lock-law and tracked-lock tests with LOCK_STATS compiled
-#                in, on an iPhone
+#    iphone          every test target of the DishApp scheme on an iPhone 17 Pro
+#    ipad            the UI tests again on an iPad Pro 11-inch, where the tabs
+#                    open into a sidebar and the windows turn with the device
+#    lock-stats      the lock-law and tracked-lock tests with LOCK_STATS compiled
+#                    in, on an iPhone
+#    tvos            every test target of the DishTVApp scheme (including
+#                    DishTVTests and live DishTVUITests) on an Apple TV 4K
+#    tvos-lock-stats the lock-law and tracked-lock tests with LOCK_STATS compiled
+#                    in, on an Apple TV 4K
 #
 #  Environment:
 #    DISH_SIM_DESTINATION   run the iphone and lock-stats suites on this
 #                           xcodebuild destination instead of creating a
-#                           simulator, e.g.
-#                           "platform=iOS Simulator,OS=26.5,name=iPhone 17 Pro".
+#                           simulator.
 #    DISH_IPAD_DESTINATION  the same for the ipad suite.
+#    DISH_TVOS_DESTINATION  the same for the tvos and tvos-lock-stats suites.
 #    DISH_XCTESTRUN         path to a prebuilt .xctestrun from a prior
 #                           build-for-testing step; skips building and runs
 #                           xcodebuild test-without-building directly.
@@ -31,11 +35,16 @@ set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
-[ $# -eq 1 ] || { sed -n '4,29p' "$0" >&2; exit 2; }
+[ $# -eq 1 ] || { sed -n '4,32p' "$0" >&2; exit 2; }
 suite="$1"
 
 quiet=()
 [ -n "${GITHUB_ACTIONS:-}" ] || quiet=(-quiet)
+
+sim_platform="iOS"
+scheme="DishApp"
+generic_dest="generic/platform=iOS Simulator"
+is_lock_stats=0
 
 case "$suite" in
     iphone)
@@ -48,13 +57,33 @@ case "$suite" in
         ;;
     lock-stats)
         name="CI iPhone"; prefix="iPhone 17 Pro"; override="${DISH_SIM_DESTINATION:-}"
+        is_lock_stats=1
         extra=(
             -only-testing:DishEngineTests/LockLawTests
             -only-testing:DishEngineTests/TrackedLockTests
         )
         ;;
-    *) sed -n '4,29p' "$0" >&2; exit 2 ;;
+    tvos)
+        sim_platform="tvOS"
+        scheme="DishTVApp"
+        generic_dest="generic/platform=tvOS Simulator"
+        name="CI Apple TV"; prefix="Apple TV 4K"; override="${DISH_TVOS_DESTINATION:-}"
+        extra=(-enableCodeCoverage YES)
+        ;;
+    tvos-lock-stats)
+        sim_platform="tvOS"
+        generic_dest="generic/platform=tvOS Simulator"
+        name="CI Apple TV"; prefix="Apple TV 4K"; override="${DISH_TVOS_DESTINATION:-}"
+        is_lock_stats=1
+        extra=(
+            -only-testing:DishEngineTests/LockLawTests
+            -only-testing:DishEngineTests/TrackedLockTests
+        )
+        ;;
+    *) sed -n '4,32p' "$0" >&2; exit 2 ;;
 esac
+
+export DISH_SIM_PLATFORM="$sim_platform"
 
 if [ -n "${DISH_ONLY_TESTING:-}" ]; then
     for target in ${DISH_ONLY_TESTING}; do
@@ -67,8 +96,7 @@ if [ -n "${DISH_SKIP_TESTING:-}" ]; then
     done
 fi
 
-# Fast path: run tests directly against a prebuilt .xctestrun bundle (CI
-# builds once in build-and-lint and fans out test-without-building jobs).
+# Fast path: run tests directly against a prebuilt .xctestrun bundle.
 if [ -n "${DISH_XCTESTRUN:-}" ]; then
     [ -f "${DISH_XCTESTRUN}" ] || { echo "DISH_XCTESTRUN not found: ${DISH_XCTESTRUN}" >&2; exit 1; }
     command=(
@@ -88,9 +116,7 @@ if [ -n "${DISH_XCTESTRUN:-}" ]; then
     exit 0
 fi
 
-# Build + test path: overlap simulator creation/boot with build-for-testing
-# so the simulator boots while xcodebuild compiles. For lock-stats, compile
-# only DishEngineTests through the package-only workspace.
+# Build + test path: overlap simulator creation/boot with build-for-testing.
 work_tmp="$(mktemp -d "${TMPDIR:-/tmp}/dish-test-${suite}.XXXXXX")"
 sim_pid=""
 sim_out="${work_tmp}/sim.udid"
@@ -127,13 +153,13 @@ build_settings=(
     CODE_SIGNING_ALLOWED=NO
 )
 
-if [ "$suite" = "lock-stats" ]; then
+if [ "$is_lock_stats" -eq 1 ]; then
     workspace="$(scripts/engine-workspace.sh "$work_tmp")"
     derived_data="${work_tmp}/dd"
     xcodebuild build-for-testing \
         -workspace "$workspace" \
         -scheme DishEngineTests \
-        -destination "generic/platform=iOS Simulator" \
+        -destination "$generic_dest" \
         -derivedDataPath "$derived_data" \
         ${quiet[@]+"${quiet[@]}"} \
         "${build_settings[@]}" \
@@ -149,14 +175,14 @@ if [ "$suite" = "lock-stats" ]; then
 else
     xcodebuild build-for-testing \
         -project Dish.xcodeproj \
-        -scheme DishApp \
-        -destination "generic/platform=iOS Simulator" \
+        -scheme "$scheme" \
+        -destination "$generic_dest" \
         ${quiet[@]+"${quiet[@]}"} \
         "${build_settings[@]}"
     run_command=(
         xcodebuild test-without-building
-        -project Dish.xcodeproj
-        -scheme DishApp
+        -project Dish.xcodeproj \
+        -scheme "$scheme"
         ${extra[@]+"${extra[@]}"}
         ${quiet[@]+"${quiet[@]}"}
         CODE_SIGNING_ALLOWED=NO

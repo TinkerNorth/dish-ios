@@ -3,6 +3,7 @@
 
 import DishCore
 import DishEngine
+import DishSharedUI
 import SwiftUI
 
 /// B4, Destination · 2 of 3: the Satellite PCs on this Wi‑Fi first, then a

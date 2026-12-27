@@ -3,6 +3,7 @@
 
 import DishCore
 import DishEngine
+import DishSharedUI
 import SwiftUI
 
 /// What a play screen's controls and its way out do: each one an intent.
@@ -26,6 +27,16 @@ struct PlayActions {
     let summonOverlay: @MainActor () -> Void
     let dismissOverlay: @MainActor () -> Void
     let setOverlayPaused: @MainActor (Bool) -> Void
+    let toggleInputMode: @MainActor () -> Void
+    let setDesktopTouchStyle: @MainActor (DesktopTouchStyle) -> Void
+    let switchPictureApp: @MainActor (String) -> Void
+    let sendDesktopKey: @MainActor (Bool, UInt16) -> Void
+    let sendDesktopText: @MainActor (String) -> Void
+    let sendDesktopPointerAbs: @MainActor (Float, Float, UInt8) -> Void
+    let sendDesktopPointerRel: @MainActor (Int16, Int16, UInt8, Int16, Int16) -> Void
+    let updateQuickSettings: @MainActor (@escaping (inout StreamQuickSettings) -> Void) -> Void
+    let resetQuickSettings: @MainActor () -> Void
+    let applyDiagnosticFix: @MainActor (StreamDiagnosticFix) -> Void
 
     init(
         pad: @escaping @MainActor (OnScreenPadEvent) -> Void,
@@ -45,7 +56,17 @@ struct PlayActions {
         toggleOverlay: @escaping @MainActor () -> Void = {},
         summonOverlay: @escaping @MainActor () -> Void = {},
         dismissOverlay: @escaping @MainActor () -> Void = {},
-        setOverlayPaused: @escaping @MainActor (Bool) -> Void = { _ in }
+        setOverlayPaused: @escaping @MainActor (Bool) -> Void = { _ in },
+        toggleInputMode: @escaping @MainActor () -> Void = {},
+        setDesktopTouchStyle: @escaping @MainActor (DesktopTouchStyle) -> Void = { _ in },
+        switchPictureApp: @escaping @MainActor (String) -> Void = { _ in },
+        sendDesktopKey: @escaping @MainActor (Bool, UInt16) -> Void = { _, _ in },
+        sendDesktopText: @escaping @MainActor (String) -> Void = { _ in },
+        sendDesktopPointerAbs: @escaping @MainActor (Float, Float, UInt8) -> Void = { _, _, _ in },
+        sendDesktopPointerRel: @escaping @MainActor (Int16, Int16, UInt8, Int16, Int16) -> Void = { _, _, _, _, _ in },
+        updateQuickSettings: @escaping @MainActor (@escaping (inout StreamQuickSettings) -> Void) -> Void = { _ in },
+        resetQuickSettings: @escaping @MainActor () -> Void = {},
+        applyDiagnosticFix: @escaping @MainActor (StreamDiagnosticFix) -> Void = { _ in }
     ) {
         self.pad = pad
         self.touch = touch
@@ -65,6 +86,16 @@ struct PlayActions {
         self.summonOverlay = summonOverlay
         self.dismissOverlay = dismissOverlay
         self.setOverlayPaused = setOverlayPaused
+        self.toggleInputMode = toggleInputMode
+        self.setDesktopTouchStyle = setDesktopTouchStyle
+        self.switchPictureApp = switchPictureApp
+        self.sendDesktopKey = sendDesktopKey
+        self.sendDesktopText = sendDesktopText
+        self.sendDesktopPointerAbs = sendDesktopPointerAbs
+        self.sendDesktopPointerRel = sendDesktopPointerRel
+        self.updateQuickSettings = updateQuickSettings
+        self.resetQuickSettings = resetQuickSettings
+        self.applyDiagnosticFix = applyDiagnosticFix
     }
 }
 

@@ -1,17 +1,15 @@
-# The app target, generated into Dish.xcodeproj by XcodeGen
-# (scripts/generate-project.sh). This file is the source; the project is
-# committed so a clone opens in Xcode without tools, and CI regenerates it and
-# fails on any drift. Everything the app does lives in the Swift package beside
-# it; the target here is the entry point under App/, the asset catalog, the
-# Info.plist and the entitlements. The project sits at the root because Xcode
-# resolves a local package at the project's own directory and refuses one at
-# its parent. The scheme's test action lists every test target of the package,
-# so one `xcodebuild test` runs them all; PackageGraphTests pins the list.
+# The app targets (iOS/iPadOS + Apple TV tvOS), generated into Dish.xcodeproj
+# by XcodeGen (scripts/generate-project.sh). This file is the source; the
+# project is committed so a clone opens in Xcode without tools, and CI
+# regenerates it and fails on any drift. Everything the apps do lives in the
+# Swift package beside it; the targets here are the entry points under App/
+# and AppTV/, asset catalogs, Info.plists, Top Shelf extension, and entitlements.
 name: Dish
 options:
   bundleIdPrefix: com.tinkernorth
   deploymentTarget:
     iOS: "26.0"
+    tvOS: "26.0"
   xcodeVersion: "26.0"
   minimumXcodeGenVersion: "2.48.0"
   createIntermediateGroups: true
@@ -79,7 +77,7 @@ targets:
       - package: DishPackage
         product: Dish
 
-  # The shell's critical path driven through the real app on the simulator;
+  # The iOS shell's critical path driven through the real app on the simulator;
   # everything else is tested in the package.
   DishUITests:
     type: bundle.ui-testing
@@ -92,6 +90,78 @@ targets:
         GENERATE_INFOPLIST_FILE: YES
     dependencies:
       - target: DishApp
+
+  # Flagship Apple TV (tvOS 26+) Universal Purchase target sharing bundle ID
+  # `com.tinkernorth.dish.ios` and StoreKit 2 tips with an independent App
+  # Store Review track (D-97).
+  DishTVApp:
+    type: application
+    platform: tvOS
+    sources:
+      - path: AppTV/Sources
+      - path: AppTV/Resources
+      - path: App/Dish.storekit
+        buildPhase: none
+    settings:
+      base:
+        PRODUCT_NAME: Dish
+        PRODUCT_MODULE_NAME: DishTVApp
+        PRODUCT_BUNDLE_IDENTIFIER: com.tinkernorth.dish.ios
+        INFOPLIST_FILE: AppTV/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        CODE_SIGN_ENTITLEMENTS: AppTV/DishTV.entitlements
+        CODE_SIGN_STYLE: Automatic
+        PROVISIONING_PROFILE_SPECIFIER: "$(DISH_TV_PROVISIONING_PROFILE)"
+        TARGETED_DEVICE_FAMILY: "3"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+    dependencies:
+      - package: DishPackage
+        product: DishTV
+      - target: DishTVTopShelf
+        embed: true
+        codeSign: true
+
+  # Lightweight tvOS Top Shelf provider serving sectioned quick-play items
+  # from App Group `group.com.tinkernorth.dish` (zero engine overhead).
+  DishTVTopShelf:
+    type: app-extension
+    platform: tvOS
+    sources:
+      - path: AppTV/TopShelf
+    settings:
+      base:
+        PRODUCT_NAME: DishTVTopShelf
+        PRODUCT_MODULE_NAME: DishTVTopShelf
+        PRODUCT_BUNDLE_IDENTIFIER: com.tinkernorth.dish.ios.topshelf
+        INFOPLIST_FILE: AppTV/TopShelf/Info.plist
+        GENERATE_INFOPLIST_FILE: NO
+        CODE_SIGN_ENTITLEMENTS: AppTV/TopShelf/DishTVTopShelf.entitlements
+        CODE_SIGN_STYLE: Automatic
+        PROVISIONING_PROFILE_SPECIFIER: "$(DISH_TV_TOPSHELF_PROVISIONING_PROFILE)"
+        TARGETED_DEVICE_FAMILY: "3"
+        SKIP_INSTALL: YES
+    dependencies:
+      - sdk: TVServices.framework
+
+  # Live Apple TV 4K Simulator UI tests driven via XCUIRemote against
+  # LoopbackSatellite.
+  DishTVUITests:
+    type: bundle.ui-testing
+    platform: tvOS
+    sources:
+      - path: AppTV/UITests
+      - path: App/UITests/LoopbackSatellite.swift
+      - path: App/UITests/LoopbackSatellite+Rest.swift
+      - path: App/UITests/LoopbackSatellite+Udp.swift
+      - path: App/UITests/LoopbackSatellite+Media.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.tinkernorth.dish.ios.tvuitests
+        GENERATE_INFOPLIST_FILE: YES
+        TARGETED_DEVICE_FAMILY: "3"
+    dependencies:
+      - target: DishTVApp
 
 schemes:
   DishApp:
@@ -112,5 +182,24 @@ schemes:
         - package: DishPackage/DishTests
         - package: DishPackage/ArchitectureTests
         - DishUITests
+    archive:
+      config: Release
+
+  DishTVApp:
+    build:
+      targets:
+        DishTVApp: all
+    run:
+      config: Debug
+      storeKitConfiguration: App/Dish.storekit
+    test:
+      config: Debug
+      gatherCoverageData: true
+      targets:
+        - package: DishPackage/DishCoreTests
+        - package: DishPackage/DishKernelTests
+        - package: DishPackage/DishEngineTests
+        - package: DishPackage/DishTVTests
+        - DishTVUITests
     archive:
       config: Release

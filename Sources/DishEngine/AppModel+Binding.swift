@@ -79,6 +79,9 @@ package extension AppModel {
         applyRollback = applyInFlight(bindingProgress) ? rollback : nil
         rememberPhysicalControllerIfPresent(slotId)
         pads.perPcEmulation.remember(resolvedEmulation, slotId: slotId, connectionId: connectionId)
+        if ConnectionHub.isMoonlight(connectionId) {
+            network.moonlight.retrySessions(hostId: connectionId)
+        }
         refreshRouting()
         follow(path, slotId: slotId, connectionId: connectionId)
     }

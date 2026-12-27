@@ -11,8 +11,9 @@
 import DishCore
 import Foundation
 
-/// A Moonlight host (Sunshine, Apollo, Wolf) as discovery or the user named it.
-package struct MoonlightHost: Equatable {
+/// A Moonlight host (Sunshine, Apollo, Vibepollo, Wolf, Punktfunk) as discovery
+/// or the user named it.
+package struct MoonlightHost: Equatable, Sendable {
     package var name: String
     package var address: String
     package var httpPort: UInt16 = MoonlightProtocol.httpPort
@@ -20,6 +21,10 @@ package struct MoonlightHost: Equatable {
     /// What the host answered /serverinfo with; empty until asked.
     package var uniqueId = ""
     package var manual = false
+    /// Zero-config learned MAC address (normalized `AA:BB:CC:DD:EE:FF`) for WoL & dedup.
+    package var macAddress: String?
+    /// Host software flavor classified from `/serverinfo` (Apollo, Vibepollo, Sunshine, Wolf, Punktfunk).
+    package var vendorKind: HostSoftwareKind = .gamestream
 
     package init(
         name: String,
@@ -27,7 +32,9 @@ package struct MoonlightHost: Equatable {
         httpPort: UInt16 = MoonlightProtocol.httpPort,
         httpsPort: UInt16 = MoonlightProtocol.httpsPort,
         uniqueId: String = "",
-        manual: Bool = false
+        manual: Bool = false,
+        macAddress: String? = nil,
+        vendorKind: HostSoftwareKind = .gamestream
     ) {
         self.name = name
         self.address = address
@@ -35,6 +42,8 @@ package struct MoonlightHost: Equatable {
         self.httpsPort = httpsPort
         self.uniqueId = uniqueId
         self.manual = manual
+        self.macAddress = normalizeMacAddress(macAddress)
+        self.vendorKind = vendorKind
     }
 
     package var id: String {
@@ -62,9 +71,19 @@ package struct RememberedMoonlightHost: Equatable, Codable {
     /// The emulated-type pick, a CONTROLLER_ARRIVAL type or the Auto sentinel.
     package var emulatedType = Int(MoonlightControllerType.auto)
     package var paired = true
+    package var macAddress: String?
+    package var vendorKind: HostSoftwareKind = .gamestream
 
     package var host: MoonlightHost {
-        MoonlightHost(name: name, address: address, httpPort: httpPort, httpsPort: httpsPort, uniqueId: uniqueId)
+        MoonlightHost(
+            name: name,
+            address: address,
+            httpPort: httpPort,
+            httpsPort: httpsPort,
+            uniqueId: uniqueId,
+            macAddress: macAddress,
+            vendorKind: vendorKind
+        )
     }
 
     package init(from decoder: Decoder) throws {
@@ -79,6 +98,8 @@ package struct RememberedMoonlightHost: Equatable, Codable {
         lastAppName = try values.decodeIfPresent(String.self, forKey: .lastAppName) ?? ""
         emulatedType = try values.decodeIfPresent(Int.self, forKey: .emulatedType) ?? Int(MoonlightControllerType.auto)
         paired = try values.decodeIfPresent(Bool.self, forKey: .paired) ?? true
+        macAddress = try normalizeMacAddress(values.decodeIfPresent(String.self, forKey: .macAddress))
+        vendorKind = try values.decodeIfPresent(HostSoftwareKind.self, forKey: .vendorKind) ?? .gamestream
     }
 
     package init(host: MoonlightHost, paired: Bool) {
@@ -89,6 +110,8 @@ package struct RememberedMoonlightHost: Equatable, Codable {
         httpsPort = host.httpsPort
         uniqueId = host.uniqueId
         self.paired = paired
+        macAddress = host.macAddress
+        vendorKind = host.vendorKind
     }
 }
 

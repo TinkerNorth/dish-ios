@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // Copyright (C) 2026 Dish contributors.
 
+import DishSharedUI
 import SwiftUI
 
 /// A control held over the kit's touch surface in its shape, from the first

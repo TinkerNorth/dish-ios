@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // Copyright (C) 2026 Dish contributors.
 
+import CDishSimd
 import CryptoKit
 import Darwin
 import DishCore
@@ -96,6 +97,7 @@ extension ScreenMediaClient {
         guard let effectiveAudio = startAudioForOpen(
             videoEnabled: videoEnabled,
             audioEnabled: audioEnabled,
+            channels: stream.audio?.channels ?? AudioRingBuffer.channels,
             enableAudioHardware: enableAudioHardware
         ) else {
             clearPendingOpen(streamId: stream.id)
@@ -138,6 +140,7 @@ extension ScreenMediaClient {
     func launchReceiveThread(config: MediaLoopConfig, wakeReadFd: Int32, drained: DispatchGroup) {
         let thread = Thread { [weak self] in
             ThreadRole.mediaReceive.enterThread()
+            _ = dish_set_thread_realtime(16667, 2000, 4000)
             defer {
                 self?.running.set(false)
                 if wakeReadFd >= 0 {
@@ -220,6 +223,7 @@ extension ScreenMediaClient {
             maxFrameBytes: Self.clampedMaxFrameBytes(stream.maxFrameBytes),
             videoEnabled: videoEnabled,
             audioEnabled: audioEnabled,
+            audioChannels: stream.audio?.channels ?? AudioRingBuffer.channels,
             reportEveryFrames: max(stream.reportEveryFrames, 1),
             customVideoSink: customVideoSink
         )
@@ -232,6 +236,8 @@ extension ScreenMediaClient {
         _ = setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &noSigPipe, socklen_t(MemoryLayout<Int32>.size))
         var tos = af41Tos
         _ = setsockopt(fd, IPPROTO_IP, IP_TOS, &tos, socklen_t(MemoryLayout<Int32>.size))
+        var serviceType = Int32(NET_SERVICE_TYPE_VI)
+        _ = setsockopt(fd, SOL_SOCKET, SO_NET_SERVICE_TYPE, &serviceType, socklen_t(MemoryLayout<Int32>.size))
         var rcvBuf = preferredRecvBufBytes
         if setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &rcvBuf, socklen_t(MemoryLayout<Int32>.size)) != 0 {
             var fallback = fallbackRecvBufBytes

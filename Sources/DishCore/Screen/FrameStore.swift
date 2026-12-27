@@ -10,6 +10,7 @@ package struct AssembledFrameHeader: Equatable, Sendable {
     package let refFrame: UInt32
     package let isKeyframe: Bool
     package let isHdr10: Bool
+    package let isChroma444: Bool
     package let capture10us: UInt16
     package let encode10us: UInt16
     package let sendTimeUs: UInt32
@@ -29,6 +30,7 @@ package struct AssembledFrameHeader: Equatable, Sendable {
         refFrame: UInt32,
         isKeyframe: Bool,
         isHdr10: Bool = false,
+        isChroma444: Bool = false,
         capture10us: UInt16 = 0,
         encode10us: UInt16 = 0,
         sendTimeUs: UInt32,
@@ -39,6 +41,7 @@ package struct AssembledFrameHeader: Equatable, Sendable {
         self.refFrame = refFrame
         self.isKeyframe = isKeyframe
         self.isHdr10 = isHdr10
+        self.isChroma444 = isChroma444
         self.capture10us = capture10us
         self.encode10us = encode10us
         self.sendTimeUs = sendTimeUs
@@ -53,6 +56,7 @@ package struct AssembledFrame: Equatable, Sendable {
     package let refFrame: UInt32
     package let isKeyframe: Bool
     package let isHdr10: Bool
+    package let isChroma444: Bool
     package let capture10us: UInt16
     package let encode10us: UInt16
     package let sendTimeUs: UInt32
@@ -73,6 +77,7 @@ package struct AssembledFrame: Equatable, Sendable {
         refFrame: UInt32,
         isKeyframe: Bool,
         isHdr10: Bool = false,
+        isChroma444: Bool = false,
         capture10us: UInt16 = 0,
         encode10us: UInt16 = 0,
         sendTimeUs: UInt32,
@@ -84,12 +89,29 @@ package struct AssembledFrame: Equatable, Sendable {
         self.refFrame = refFrame
         self.isKeyframe = isKeyframe
         self.isHdr10 = isHdr10
+        self.isChroma444 = isChroma444
         self.capture10us = capture10us
         self.encode10us = encode10us
         self.sendTimeUs = sendTimeUs
         self.captureAgeUs = captureAgeUs
         self.completedAtUs = completedAtUs
         self.bytes = bytes
+    }
+
+    package init(header: AssembledFrameHeader, bytes: Data) {
+        self.init(
+            frame: header.frame,
+            refFrame: header.refFrame,
+            isKeyframe: header.isKeyframe,
+            isHdr10: header.isHdr10,
+            isChroma444: header.isChroma444,
+            capture10us: header.capture10us,
+            encode10us: header.encode10us,
+            sendTimeUs: header.sendTimeUs,
+            captureAgeUs: header.captureAgeUs,
+            completedAtUs: header.completedAtUs,
+            bytes: bytes
+        )
     }
 }
 
@@ -174,6 +196,22 @@ package struct FrameStore: Sendable {
 
     package var bufferedFrameCount: Int {
         activeSlotCount
+    }
+
+    /// True while any active slot is awaiting shards or an unseen frame gap is pending,
+    /// allowing `ScreenMediaClient` to tighten its `poll()` timeout from 20 ms to 1 ms.
+    package var hasIncompleteFrames: Bool {
+        if !unseenDeadlines.isEmpty {
+            return true
+        }
+        var idx = 0
+        while idx < slots.count {
+            if slots[idx].active, !slots[idx].complete {
+                return true
+            }
+            idx += 1
+        }
+        return false
     }
 
     package var bufferedByteCount: Int {
@@ -334,6 +372,7 @@ package struct FrameStore: Sendable {
                 refFrame: meta.refFrame,
                 isKeyframe: meta.isKeyframe,
                 isHdr10: meta.isHdr10,
+                isChroma444: meta.isChroma444,
                 capture10us: meta.capture10us,
                 encode10us: meta.encode10us,
                 sendTimeUs: meta.sendTimeUs,

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // Copyright (C) 2026 Dish contributors.
 
+import DishSharedUI
 import SwiftUI
 
 /// The app a host's session starts, shared by every pad on the host.

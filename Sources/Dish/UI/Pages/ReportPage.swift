@@ -3,6 +3,7 @@
 
 import DishCore
 import DishEngine
+import DishSharedUI
 import SwiftUI
 
 /// Diagnostics › Report a problem, and Ask a question: the category, the

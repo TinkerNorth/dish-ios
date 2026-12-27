@@ -83,6 +83,7 @@ package final class ConnectionStore {
             collapseLegacyGhosts(server, stableId: id)
         }
         var list = remembered()
+        let existingMac = list.first(where: { $0.id == id })?.macAddress
         let entry = RememberedWifi(
             id: id,
             name: server.name,
@@ -90,7 +91,8 @@ package final class ConnectionStore {
             udpPort: server.udpPort,
             pairPort: server.pairPort,
             httpPort: server.httpPort,
-            machineId: server.machineId
+            machineId: server.machineId,
+            macAddress: server.macAddress ?? existingMac
         )
         if let existingIndex = list.firstIndex(where: { $0.id == id }) {
             let old = list[existingIndex]

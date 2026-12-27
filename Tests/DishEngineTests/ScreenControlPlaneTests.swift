@@ -84,7 +84,7 @@ final class ScreenControlPlaneTests: XCTestCase {
         XCTAssertTrue(live)
 
         let conn = try XCTUnwrap(fixture.network.wifi.get(fixture.serverId))
-        XCTAssertEqual(conn.settledProtocolVersion, 6)
+        XCTAssertEqual(conn.settledProtocolVersion, 7)
         XCTAssertTrue(fixture.satellite.lastScreenRequested)
         XCTAssertTrue(conn.hostScreenPresent)
         XCTAssertTrue(conn.hostScreenSupported)

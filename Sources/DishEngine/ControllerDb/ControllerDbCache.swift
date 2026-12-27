@@ -21,10 +21,15 @@ package final class ControllerDbCache: Repository, Sendable {
         self.directory = directory
     }
 
-    /// `Application Support/Dish/controllers-v1` in the app's container.
+    /// `Caches/Dish/controllers-v1` on tvOS (falling back to bundled `controllers-v1`
+    /// if purged) and `Application Support/Dish/controllers-v1` on iOS/iPadOS.
     package static func defaultDirectory() -> URL {
-        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
-        let root = support ?? FileManager.default.temporaryDirectory
+        #if os(tvOS)
+        let preferred = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
+        #else
+        let preferred = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+        #endif
+        let root = preferred ?? FileManager.default.temporaryDirectory
         return root.appendingPathComponent("Dish", isDirectory: true).appendingPathComponent(BundledControllerDb.folder, isDirectory: true)
     }
 

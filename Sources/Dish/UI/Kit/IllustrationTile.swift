@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // Copyright (C) 2026 Dish contributors.
 
+import DishSharedUI
 import SwiftUI
 
 /// A tile of an illustration: an SF Symbol in the accent on its fill, with

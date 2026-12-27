@@ -284,11 +284,30 @@ package final class ScreenTelemetrySeqlock: Sendable {
 package final class ScreenTelemetryStore {
     package private(set) var snapshot = ScreenTelemetrySnapshot()
     package internal(set) var statsByPc: [String: ScreenStreamStats] = [:]
+    @ObservationIgnored private var rawStatsByPc: [String: ScreenStreamStats] = [:]
 
     package init() {}
 
     package func stats(for pcId: String) -> ScreenStreamStats {
         statsByPc[pcId] ?? ScreenStreamStats()
+    }
+
+    /// Non-observable raw telemetry lookup so `screenPlayFacts` and display-signal
+    /// readers never subscribe `PlayCover` or `TVPlayCover` to 2 Hz telemetry ticks.
+    package func rawStats(for pcId: String) -> ScreenStreamStats {
+        rawStatsByPc[pcId] ?? ScreenStreamStats()
+    }
+
+    package func setStats(_ stats: ScreenStreamStats, for pcId: String) {
+        rawStatsByPc[pcId] = stats
+        if statsByPc[pcId] != stats {
+            statsByPc[pcId] = stats
+        }
+    }
+
+    package func removeStats(for pcId: String) {
+        rawStatsByPc.removeValue(forKey: pcId)
+        statsByPc.removeValue(forKey: pcId)
     }
 
     package func update(_ next: ScreenTelemetrySnapshot) {

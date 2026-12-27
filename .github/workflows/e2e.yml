@@ -98,3 +98,55 @@ jobs:
           SATELLITE_REPO: ${{ github.workspace }}/satellite
           DISH_E2E_CREATE_SIM: "1"
         run: bash scripts/e2e_local.sh
+
+  e2e-tvos:
+    name: Pair, stream and tear down against the real satellite (Apple TV)
+    runs-on: macos-26
+    timeout-minutes: 45
+    env:
+      SATELLITE_TAG: "2.3.0"
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Checkout the satellite at its release tag
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          repository: TinkerNorth/satellite
+          ref: ${{ env.SATELLITE_TAG }}
+          path: satellite
+
+      - name: Select Xcode
+        run: scripts/select-xcode.sh
+
+      - name: Install the satellite's build dependencies
+        id: deps
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+          HOMEBREW_NO_INSTALL_CLEANUP: "1"
+        run: |
+          set -euo pipefail
+          for formula in cmake pkg-config libsodium opus; do
+            brew list --versions "$formula" > /dev/null 2>&1 || brew install "$formula"
+          done
+          libsodium_ver="$(pkg-config --modversion libsodium)"
+          opus_ver="$(pkg-config --modversion opus)"
+          echo "libsodium=${libsodium_ver}" >> "$GITHUB_OUTPUT"
+          echo "opus=${opus_ver}" >> "$GITHUB_OUTPUT"
+
+      - name: Cache built satellite bundle
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: satellite/satellite.app
+          key: satellite-app-${{ runner.os }}-${{ runner.arch }}-${{ env.SATELLITE_TAG }}-sodium-${{ steps.deps.outputs.libsodium }}-opus-${{ steps.deps.outputs.opus }}
+
+      - name: Build the satellite and drive the tvOS session
+        env:
+          SATELLITE_REPO: ${{ github.workspace }}/satellite
+          DISH_E2E_CREATE_SIM: "1"
+          DISH_E2E_PLATFORM: "tvOS"
+        run: bash scripts/e2e_local.sh

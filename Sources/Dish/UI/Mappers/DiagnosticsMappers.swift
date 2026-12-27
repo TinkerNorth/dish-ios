@@ -3,6 +3,7 @@
 
 import DishCore
 import DishEngine
+import DishSharedUI
 import Foundation
 import SwiftUI
 
@@ -394,7 +395,7 @@ func threadRoleText(_ role: ThreadRole, words: L10n = .app) -> String {
     case .feedback: words.roleFeedback
     case .moonlightUdp: words.roleMoonlightControl
     case .main: words.roleMain
-    case .other, .audioRender, .send, .videoDecode: words.roleOther
+    case .other, .audioRender, .send, .videoDecode, .render: words.roleOther
     }
 }
 

@@ -28,6 +28,8 @@ package struct DiscoveredServer: Codable, Hashable, Identifiable {
     /// The satellite's stable per-install identity from the TXT `mid`; empty
     /// for one that predates it.
     package var machineId = ""
+    /// Zero-config learned MAC address (`AA:BB:CC:DD:EE:FF`) from mDNS `mac=` or `/api/host`.
+    package var macAddress: String?
     /// Not a wire field; kept out of `CodingKeys`.
     package var source: DiscoverySource = .mdns
 
@@ -44,6 +46,7 @@ package struct DiscoveredServer: Codable, Hashable, Identifiable {
         pairPort: Int = defaultSatelliteClientPort,
         httpPort: Int = defaultSatelliteClientPort,
         machineId: String = "",
+        macAddress: String? = nil,
         source: DiscoverySource = .mdns
     ) {
         self.name = name
@@ -52,11 +55,12 @@ package struct DiscoveredServer: Codable, Hashable, Identifiable {
         self.pairPort = pairPort
         self.httpPort = httpPort
         self.machineId = machineId
+        self.macAddress = normalizeMacAddress(macAddress)
         self.source = source
     }
 
     private enum CodingKeys: String, CodingKey {
-        case name, ip, udpPort, pairPort, httpPort, machineId
+        case name, ip, udpPort, pairPort, httpPort, machineId, macAddress
     }
 
     package init(from decoder: Decoder) throws {
@@ -67,6 +71,7 @@ package struct DiscoveredServer: Codable, Hashable, Identifiable {
         pairPort = try container.decodeIfPresent(Int.self, forKey: .pairPort) ?? defaultSatelliteClientPort
         httpPort = try container.decodeIfPresent(Int.self, forKey: .httpPort) ?? defaultSatelliteClientPort
         machineId = try container.decodeIfPresent(String.self, forKey: .machineId) ?? ""
+        macAddress = try normalizeMacAddress(container.decodeIfPresent(String.self, forKey: .macAddress))
     }
 
     /// An address the user typed: unified single-field `host[:port]` supporting
@@ -108,8 +113,19 @@ package struct RememberedWifi: Codable, Hashable, Identifiable {
     var httpPort: Int
     /// The satellite's machine id, so a row that changes address keeps its identity.
     var machineId: String
+    /// Learned MAC address (`AA:BB:CC:DD:EE:FF`) for zero-config Wake-on-LAN.
+    var macAddress: String?
 
-    init(id: String, name: String, ip: String, udpPort: Int, pairPort: Int, httpPort: Int, machineId: String = "") {
+    init(
+        id: String,
+        name: String,
+        ip: String,
+        udpPort: Int,
+        pairPort: Int,
+        httpPort: Int,
+        machineId: String = "",
+        macAddress: String? = nil
+    ) {
         self.id = id
         self.name = name
         self.ip = ip
@@ -117,6 +133,7 @@ package struct RememberedWifi: Codable, Hashable, Identifiable {
         self.pairPort = pairPort
         self.httpPort = httpPort
         self.machineId = machineId
+        self.macAddress = normalizeMacAddress(macAddress)
     }
 
     package init(from decoder: Decoder) throws {
@@ -128,10 +145,19 @@ package struct RememberedWifi: Codable, Hashable, Identifiable {
         pairPort = try container.decode(Int.self, forKey: .pairPort)
         httpPort = try container.decode(Int.self, forKey: .httpPort)
         machineId = try container.decodeIfPresent(String.self, forKey: .machineId) ?? ""
+        macAddress = try normalizeMacAddress(container.decodeIfPresent(String.self, forKey: .macAddress))
     }
 
     package func toDiscovered() -> DiscoveredServer {
-        DiscoveredServer(name: name, ip: ip, udpPort: udpPort, pairPort: pairPort, httpPort: httpPort, machineId: machineId)
+        DiscoveredServer(
+            name: name,
+            ip: ip,
+            udpPort: udpPort,
+            pairPort: pairPort,
+            httpPort: httpPort,
+            machineId: machineId,
+            macAddress: macAddress
+        )
     }
 }
 

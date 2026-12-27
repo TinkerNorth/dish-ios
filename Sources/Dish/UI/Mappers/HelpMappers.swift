@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Dish contributors.
 
 import DishEngine
+import DishSharedUI
 import Foundation
 
 /// Help & FAQ, the desktops' HelpScreen on an iPhone: a way into setup, the

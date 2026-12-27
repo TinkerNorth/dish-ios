@@ -3,6 +3,7 @@
 
 import DishCore
 import DishEngine
+import DishSharedUI
 import SwiftUI
 
 /// Settings › Setup & help › Diagnostics: what the app sees right now, each

@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Dish contributors.
 
 import DishCore
+import DishSharedUI
 import Foundation
 import SwiftUI
 

@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Dish contributors.
 
 import DishEngine
+import DishSharedUI
 import SwiftUI
 
 /// iPadOS 26 menu bar commands and hardware keyboard shortcuts (`A2`).

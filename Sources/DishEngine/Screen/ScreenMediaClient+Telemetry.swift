@@ -11,6 +11,7 @@ import Foundation
 final class MediaToggleUpdate: Sendable {
     let videoEnabled: Bool
     let audioEnabled: Bool
+    let audioChannels: Int
     let codec: ScreenVideoCodec?
     let videoFps: Int
     let streamHdr10: Bool
@@ -19,6 +20,7 @@ final class MediaToggleUpdate: Sendable {
     init(
         videoEnabled: Bool,
         audioEnabled: Bool,
+        audioChannels: Int = AudioRingBuffer.channels,
         codec: ScreenVideoCodec?,
         videoFps: Int,
         streamHdr10: Bool = false,
@@ -26,6 +28,7 @@ final class MediaToggleUpdate: Sendable {
     ) {
         self.videoEnabled = videoEnabled
         self.audioEnabled = audioEnabled
+        self.audioChannels = audioChannels
         self.codec = codec
         self.videoFps = videoFps
         self.streamHdr10 = streamHdr10
@@ -47,6 +50,7 @@ struct MediaLoopConfig: Sendable {
     let maxFrameBytes: Int
     let videoEnabled: Bool
     let audioEnabled: Bool
+    let audioChannels: Int
     let reportEveryFrames: Int
     let customVideoSink: VideoFrameSink?
 
@@ -64,6 +68,7 @@ struct MediaLoopConfig: Sendable {
             maxFrameBytes: maxFrameBytes,
             videoEnabled: videoEnabled,
             audioEnabled: enabled,
+            audioChannels: audioChannels,
             reportEveryFrames: reportEveryFrames,
             customVideoSink: customVideoSink
         )
@@ -129,6 +134,8 @@ package extension ScreenMediaClient {
         switch raw {
         case "h264": 1
         case "hevc": 2
+        case "av1": 3
+        case "pyrowave": 4
         default: 0
         }
     }
@@ -137,6 +144,8 @@ package extension ScreenMediaClient {
         switch word {
         case 1: "h264"
         case 2: "hevc"
+        case 3: "av1"
+        case 4: "pyrowave"
         default: ""
         }
     }

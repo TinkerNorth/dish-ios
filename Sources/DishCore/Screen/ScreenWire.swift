@@ -22,11 +22,17 @@ package enum MediaFlags {
     package static let videoKeyframe: UInt8 = 0x01
     package static let videoRepair: UInt8 = 0x02
     package static let videoHdr10: UInt8 = 0x04
+    package static let videoChroma444: UInt8 = 0x08
+    package static let videoFecGf16: UInt8 = 0x10
+    package static let videoIntraOnly: UInt8 = 0x20
     package static let audioRedundant: UInt8 = 0x01
+    package static let audioPcm16: UInt8 = 0x02
     package static let cursorVisible: UInt8 = 0x01
     package static let cursorHasShape: UInt8 = 0x02
+    package static let cursorStandardShape: UInt8 = 0x04
     package static let cursorHeaderBytes = 12
     package static let cursorShapeHeaderBytes = 6
+    package static let cursorStandardShapeBytes = 13
     package static let reportGap: UInt8 = 0x01
     package static let reportNeedKeyframe: UInt8 = 0x02
     package static let reportBehind: UInt8 = 0x04
@@ -338,8 +344,10 @@ package struct MediaCursorShapeChunk: Equatable, Sendable {
     }
 }
 
-/// Optional additive `CURSOR` (`0x07`) downlink message (D-95), sent only when
-/// the viewer explicitly opts in via `viewer.cursor: true`.
+/// Optional additive `CURSOR` (`0x07`) downlink message (D-95 + Protocol 7),
+/// sent only when the viewer explicitly opts in via `viewer.cursor: true`.
+/// Supports position-only (12 B), standard shape fast path (`0x04`, 13 B), and
+/// chunked RGBA32 custom bitmaps (`0x02`).
 package struct MediaCursorPacket: Equatable, Sendable {
     package let flags: UInt8
     package let shapeGen: UInt16
@@ -348,6 +356,7 @@ package struct MediaCursorPacket: Equatable, Sendable {
     package let hotspotX: UInt16
     package let hotspotY: UInt16
     package let shapeChunk: MediaCursorShapeChunk?
+    package let standardShapeId: UInt8?
 
     package var isVisible: Bool {
         (flags & MediaFlags.cursorVisible) != 0
@@ -357,6 +366,10 @@ package struct MediaCursorPacket: Equatable, Sendable {
         (flags & MediaFlags.cursorHasShape) != 0 && shapeChunk != nil
     }
 
+    package var hasStandardShape: Bool {
+        (flags & MediaFlags.cursorStandardShape) != 0 && !hasShape && standardShapeId != nil
+    }
+
     package init(
         flags: UInt8,
         shapeGen: UInt16,
@@ -364,7 +377,8 @@ package struct MediaCursorPacket: Equatable, Sendable {
         y: Int16,
         hotspotX: UInt16,
         hotspotY: UInt16,
-        shapeChunk: MediaCursorShapeChunk? = nil
+        shapeChunk: MediaCursorShapeChunk? = nil,
+        standardShapeId: UInt8? = nil
     ) {
         self.flags = flags
         self.shapeGen = shapeGen
@@ -373,6 +387,7 @@ package struct MediaCursorPacket: Equatable, Sendable {
         self.hotspotX = hotspotX
         self.hotspotY = hotspotY
         self.shapeChunk = shapeChunk
+        self.standardShapeId = standardShapeId
     }
 }
 
@@ -411,6 +426,14 @@ package extension ScreenWire {
 
         package var isHdr10: Bool {
             (flags & MediaFlags.videoHdr10) != 0
+        }
+
+        package var isChroma444: Bool {
+            (flags & MediaFlags.videoChroma444) != 0
+        }
+
+        package var isIntraOnly: Bool {
+            (flags & MediaFlags.videoIntraOnly) != 0
         }
 
         package var captureUs: UInt32 {

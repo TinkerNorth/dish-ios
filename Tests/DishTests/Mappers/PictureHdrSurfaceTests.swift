@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Dish contributors.
 
 import CoreVideo
+import DishSharedUI
 import Metal
 import QuartzCore
 import XCTest

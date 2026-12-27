@@ -23,10 +23,11 @@ func screenAudioRenderCallback(
     #endif
     guard let ioData, ioData.pointee.mNumberBuffers >= 1 else { return noErr }
     let buffer = ioData.pointee.mBuffers
-    let bytesPerFrame = UInt64(AudioRingBuffer.channels * MemoryLayout<Float>.size)
+    let storage = inRefCon.assumingMemoryBound(to: AudioRingStorage.self)
+    let channels = max(storage.pointee.channels, 1)
+    let bytesPerFrame = UInt64(channels * MemoryLayout<Float>.size)
     let requiredBytes = UInt64(inNumberFrames) * bytesPerFrame
     guard let rawPtr = buffer.mData, UInt64(buffer.mDataByteSize) >= requiredBytes else { return noErr }
-    let storage = inRefCon.assumingMemoryBound(to: AudioRingStorage.self)
     let floatPtr = rawPtr.assumingMemoryBound(to: Float.self)
     audioRingReadInterleavedFloat32(storage, into: floatPtr, frameCount: Int(inNumberFrames))
     return noErr
@@ -74,17 +75,40 @@ package final class ScreenAudioPlayer: Sendable {
         }
     }
 
-    package let ring = AudioRingBuffer()
+    package let ring: AudioRingBuffer
+    package var activeChannels: Int {
+        inputChannelsWord.load(ordering: .acquiring)
+    }
+
+    package var hardwareOutputChannels: Int {
+        outputChannelsWord.load(ordering: .acquiring)
+    }
+
     let outputState = TrackedLock(OutputState(), "screen.audioOutput")
+    let inputChannelsWord: Atomic<Int>
+    let outputChannelsWord: Atomic<Int>
     private let producerState = Atomic<Int>(ProducerState.closed)
     let controlEpoch = Atomic<Int>(0)
     let running = AtomicBool(false)
     private let everStarted = AtomicBool(false)
     private let producerDrainReadFd: Int32
     private let producerDrainWriteFd: Int32
+    private let downmixScratchAddress: Int
+    private let downmixScratchCapacityFrames = 480
     let onSystemAudioStop: @Sendable () -> Void
 
-    package init(onSystemAudioStop: @escaping @Sendable () -> Void = {}) {
+    package init(
+        channels: Int = AudioRingBuffer.channels,
+        driftResamplingEnabled: Bool = true,
+        onSystemAudioStop: @escaping @Sendable () -> Void = {}
+    ) {
+        let safeChannels = Self.sanitizedChannels(channels)
+        inputChannelsWord = Atomic<Int>(safeChannels)
+        outputChannelsWord = Atomic<Int>(safeChannels)
+        ring = AudioRingBuffer(channels: safeChannels, driftResamplingEnabled: driftResamplingEnabled)
+        let scratchPtr = UnsafeMutablePointer<Float>.allocate(capacity: 480 * 2)
+        scratchPtr.initialize(repeating: 0, count: 480 * 2)
+        downmixScratchAddress = Int(bitPattern: scratchPtr)
         self.onSystemAudioStop = onSystemAudioStop
         let (readFd, writeFd) = openNonBlockingWakePipe()
         producerDrainReadFd = readFd
@@ -97,12 +121,20 @@ package final class ScreenAudioPlayer: Sendable {
         if everStarted.get() {
             performStopOnControlThread()
         }
+        if let scratchPtr = UnsafeMutablePointer<Float>(bitPattern: downmixScratchAddress) {
+            scratchPtr.deinitialize(count: downmixScratchCapacityFrames * 2)
+            scratchPtr.deallocate()
+        }
         if producerDrainWriteFd >= 0 {
             Darwin.close(producerDrainWriteFd)
         }
         if producerDrainReadFd >= 0 {
             Darwin.close(producerDrainReadFd)
         }
+    }
+
+    static func sanitizedChannels(_ channels: Int) -> Int {
+        (channels == 6 || channels == 8) ? channels : AudioRingBuffer.channels
     }
 
     package var isRunning: Bool {
@@ -120,7 +152,13 @@ package final class ScreenAudioPlayer: Sendable {
             ordering: .acquiring
         )
         guard exchanged else { return 0 }
-        let written = ring.writeInterleavedFloat32(source, frameCount: frameCount)
+        let inCh = inputChannelsWord.load(ordering: .relaxed)
+        let outCh = outputChannelsWord.load(ordering: .relaxed)
+        let written: Int = if inCh > 2, outCh == 2 {
+            writeDownmixedStereo(source, frameCount: frameCount, inputChannels: inCh)
+        } else {
+            ring.writeInterleavedFloat32(source, frameCount: frameCount)
+        }
         let (restored, _) = producerState.compareExchange(
             expected: ProducerState.writing,
             desired: ProducerState.open,
@@ -133,26 +171,69 @@ package final class ScreenAudioPlayer: Sendable {
         return written
     }
 
+    /// ITU-R BS.775 stereo fold-down (`FL + 0.7071*FC + 0.7071*RL (+ 0.7071*SL)`)
+    /// from CoreAudio MPEG 5.1/7.1 layout when hardware output is stereo.
+    private func writeDownmixedStereo(_ source: UnsafePointer<Float>, frameCount: Int, inputChannels: Int) -> Int {
+        guard let scratch = UnsafeMutablePointer<Float>(bitPattern: downmixScratchAddress) else { return 0 }
+        let gain: Float = 0.70710678
+        var remaining = frameCount
+        var offset = 0
+        var totalWritten = 0
+        while remaining > 0 {
+            let chunk = min(remaining, downmixScratchCapacityFrames)
+            var frame = 0
+            while frame < chunk {
+                let srcIdx = (offset + frame) * inputChannels
+                let fl = source[srcIdx]
+                let fr = source[srcIdx + 1]
+                let fc = source[srcIdx + 2]
+                let rl = source[srcIdx + 4]
+                let rr = source[srcIdx + 5]
+                var leftSample = fl + gain * fc + gain * rl
+                var rightSample = fr + gain * fc + gain * rr
+                if inputChannels == 8 {
+                    leftSample += gain * source[srcIdx + 6]
+                    rightSample += gain * source[srcIdx + 7]
+                }
+                scratch[frame * 2] = max(-1.0, min(1.0, leftSample))
+                scratch[frame * 2 + 1] = max(-1.0, min(1.0, rightSample))
+                frame += 1
+            }
+            totalWritten += ring.writeInterleavedFloat32(scratch, frameCount: chunk)
+            offset += chunk
+            remaining -= chunk
+        }
+        return totalWritten
+    }
+
     @discardableResult
-    package func start(enableHardwareOutput: Bool = true) -> Bool {
+    package func start(channels: Int? = nil, enableHardwareOutput: Bool = true) -> Bool {
         everStarted.set(true)
+        let desired = Self.sanitizedChannels(channels ?? activeChannels)
         let epoch = controlEpoch.wrappingAdd(1, ordering: .acquiringAndReleasing).newValue
         let outcome = AtomicBool(false)
         runSerializedOnControlQueue {
-            let started = self.performStart(enableHardwareOutput: enableHardwareOutput, expectedEpoch: epoch)
+            let started = self.performStart(
+                channels: desired,
+                enableHardwareOutput: enableHardwareOutput,
+                expectedEpoch: epoch
+            )
             outcome.set(started)
         }
         return outcome.get()
     }
 
-    package func startAsync(enableHardwareOutput: Bool = true) {
+    package func startAsync(channels: Int? = nil, enableHardwareOutput: Bool = true) {
         everStarted.set(true)
+        let desired = Self.sanitizedChannels(channels ?? activeChannels)
         let epoch = controlEpoch.wrappingAdd(1, ordering: .acquiringAndReleasing).newValue
         running.set(true)
         screenAudioControlQueue.async {
-            if !self.performStart(enableHardwareOutput: enableHardwareOutput, expectedEpoch: epoch),
-               self.controlEpoch.load(ordering: .acquiring) == epoch
-            {
+            if !self.performStart(
+                channels: desired,
+                enableHardwareOutput: enableHardwareOutput,
+                expectedEpoch: epoch
+            ), self.controlEpoch.load(ordering: .acquiring) == epoch {
                 self.onSystemAudioStop()
             }
         }
@@ -217,15 +298,17 @@ package final class ScreenAudioPlayer: Sendable {
         done.wait()
     }
 
-    private func performStart(enableHardwareOutput: Bool, expectedEpoch: Int) -> Bool {
+    private func performStart(channels: Int, enableHardwareOutput: Bool, expectedEpoch: Int) -> Bool {
         closeProducer()
         teardownOutputUnlocked()
-        ring.reset()
+        inputChannelsWord.store(channels, ordering: .releasing)
+        outputChannelsWord.store(channels, ordering: .releasing)
+        ring.reconfigure(channels: channels)
         guard controlEpoch.load(ordering: .acquiring) == expectedEpoch else {
             running.set(false)
             return false
         }
-        if enableHardwareOutput, !startAudioOutputUnlocked(expectedEpoch: expectedEpoch) {
+        if enableHardwareOutput, !startAudioOutputUnlocked(requestedChannels: channels, expectedEpoch: expectedEpoch) {
             running.set(false)
             return false
         }

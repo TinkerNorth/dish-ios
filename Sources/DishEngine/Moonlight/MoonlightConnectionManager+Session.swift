@@ -31,17 +31,11 @@ extension MoonlightConnectionManager {
     static let rikeyLength = 16
 
     /// Converge every host's session on the pads its bindings ask for: the
-    /// only entry point into the lifecycle. A host that gains its first pad
-    /// is launched, a host that keeps pads only gains and loses them on the
-    /// live stream, and a host that loses its last pad is cancelled.
+    /// only entry point into the lifecycle. Passive controller wake/re-attach
+    /// NEVER lifts `userDisconnectedHosts` (D-102 disconnect memory); only
+    /// explicit user actions (`retrySessions(hostId:)` / `connect` / user bind)
+    /// reopen a disconnected PC.
     func applyDesired(_ desired: [String: [MoonlightPadRequest]]) {
-        for (hostId, pads) in desired {
-            let previousSlots = Set((self.desired[hostId] ?? []).map(\.slotId))
-            let nextSlots = Set(pads.map(\.slotId))
-            if !nextSlots.subtracting(previousSlots).isEmpty {
-                userDisconnectedHosts.remove(hostId)
-            }
-        }
         self.desired = desired
         converge()
     }

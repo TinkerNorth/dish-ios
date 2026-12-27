@@ -155,6 +155,7 @@ package struct ScreenPlayFacts: Equatable {
     package var pictureStats: ScreenStreamStats
     package var pictureOverlayVisible: Bool
     package var pictureTelemetryHudEnabled: Bool
+    package var pictureTelemetryHudMode: TelemetryHudMode
     package var pictureAppId: String?
     package var pictureAppName: String?
     package var pictureAppIsDesktop: Bool
@@ -166,6 +167,11 @@ package struct ScreenPlayFacts: Equatable {
     package var pictureStatus: PicturePillStatus?
     package var displayMaxFps: Int
     package var onScreenBoundToPicturePc: Bool
+    package var pictureSessionInputMode: SessionInputMode
+    package var pictureDesktopTouchStyle: DesktopTouchStyle
+    package var pictureApps: [ScreenAppDto]
+    package var pictureQuickSettings: StreamQuickSettings
+    package var pictureDiagnosticFix: StreamDiagnosticFix?
 
     /// Convenience alias for tests/callers inspecting visibility.
     package var picturePillHidden: Bool {
@@ -180,6 +186,7 @@ package struct ScreenPlayFacts: Equatable {
         pictureOverlayVisible: Bool = false,
         picturePillHidden: Bool? = nil,
         pictureTelemetryHudEnabled: Bool = false,
+        pictureTelemetryHudMode: TelemetryHudMode? = nil,
         pictureAppId: String? = nil,
         pictureAppName: String? = nil,
         pictureAppIsDesktop: Bool = false,
@@ -190,14 +197,21 @@ package struct ScreenPlayFacts: Equatable {
         pictureAudioState: TelemetryAudioState = .soundOff,
         pictureStatus: PicturePillStatus? = nil,
         displayMaxFps: Int = 60,
-        onScreenBoundToPicturePc: Bool = false
+        onScreenBoundToPicturePc: Bool = false,
+        pictureSessionInputMode: SessionInputMode = .game,
+        pictureDesktopTouchStyle: DesktopTouchStyle = .trackpad,
+        pictureApps: [ScreenAppDto] = [],
+        pictureQuickSettings: StreamQuickSettings = .defaults,
+        pictureDiagnosticFix: StreamDiagnosticFix? = nil
     ) {
         self.pcs = pcs
         self.activePicturePcId = activePicturePcId
         self.activePicturePcName = activePicturePcName
         self.pictureStats = pictureStats
         self.pictureOverlayVisible = picturePillHidden.map { !$0 } ?? pictureOverlayVisible
-        self.pictureTelemetryHudEnabled = pictureTelemetryHudEnabled
+        let resolvedHudMode = pictureTelemetryHudMode ?? (pictureTelemetryHudEnabled ? .full : .off)
+        self.pictureTelemetryHudMode = resolvedHudMode
+        self.pictureTelemetryHudEnabled = resolvedHudMode.isVisible
         self.pictureAppId = pictureAppId
         self.pictureAppName = pictureAppName
         self.pictureAppIsDesktop = pictureAppIsDesktop
@@ -209,5 +223,10 @@ package struct ScreenPlayFacts: Equatable {
         self.pictureStatus = pictureStatus
         self.displayMaxFps = displayMaxFps
         self.onScreenBoundToPicturePc = onScreenBoundToPicturePc
+        self.pictureSessionInputMode = pictureSessionInputMode
+        self.pictureDesktopTouchStyle = pictureDesktopTouchStyle
+        self.pictureApps = pictureApps
+        self.pictureQuickSettings = pictureQuickSettings
+        self.pictureDiagnosticFix = pictureDiagnosticFix
     }
 }

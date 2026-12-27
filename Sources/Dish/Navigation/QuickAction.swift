@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Dish contributors.
 
 import DishEngine
+import DishSharedUI
 import Foundation
 
 /// Identifiers for Home Screen Quick Actions (`App/Info.plist` static items

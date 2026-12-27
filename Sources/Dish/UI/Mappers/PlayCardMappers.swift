@@ -3,6 +3,7 @@
 
 import DishCore
 import DishEngine
+import DishSharedUI
 import SwiftUI
 
 /// What a Play card's tiles, buttons, and context menu can trigger (D-91).

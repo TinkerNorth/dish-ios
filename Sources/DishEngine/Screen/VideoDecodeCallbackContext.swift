@@ -165,6 +165,7 @@ package final class VideoDecodeCallbackContext: Sendable {
     func handleOutput(
         sourceFrameRefCon: UnsafeMutableRawPointer?,
         status: OSStatus,
+        infoFlags: VTDecodeInfoFlags,
         imageBuffer: CVImageBuffer?
     ) {
         #if LOCK_STATS
@@ -177,7 +178,8 @@ package final class VideoDecodeCallbackContext: Sendable {
         let meta = base[encoded - 1]
         releaseMeta(sourceFrameRefCon)
         guard generation.load(ordering: .acquiring) == meta.expectedGeneration else { return }
-        deliverDecodedFrame(meta: meta, status: status, imageBuffer: imageBuffer)
+        let effectiveStatus: OSStatus = infoFlags.contains(.frameDropped) ? kVTInvalidSessionErr : status
+        deliverDecodedFrame(meta: meta, status: effectiveStatus, imageBuffer: imageBuffer)
     }
 
     private func deliverDecodedFrame(meta: MetaSlot, status: OSStatus, imageBuffer: CVImageBuffer?) {
@@ -200,7 +202,9 @@ package final class VideoDecodeCallbackContext: Sendable {
             ))
             return
         }
-        let tenBit = CVPixelBufferGetPixelFormatType(pixelBuffer) == kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange
+        let fmt = CVPixelBufferGetPixelFormatType(pixelBuffer)
+        let tenBit = fmt == kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange
+            || fmt == kCVPixelFormatType_444YpCbCr10BiPlanarVideoRange
         let isHdr10 = meta.isHdr10 || tenBit
         if isHdr10 {
             tagHdr10AttachmentsIfAbsent(on: pixelBuffer)
@@ -257,10 +261,10 @@ private func tagHdr10AttachmentsIfAbsent(on pixelBuffer: CVPixelBuffer) {
 /// Static C-convention VideoToolbox output callback invoked on VT's decode
 /// thread with zero per-frame closure/block allocations and strict
 /// `autoreleasepool` scoping.
-let videoToolboxStaticOutputCallback: VTDecompressionOutputCallback = { refCon, sourceRefCon, status, _, imageBuffer, _, _ in
+let videoToolboxStaticOutputCallback: VTDecompressionOutputCallback = { refCon, sourceRefCon, status, infoFlags, imageBuffer, _, _ in
     guard let refCon else { return }
     let ctx = Unmanaged<VideoDecodeCallbackContext>.fromOpaque(refCon).takeUnretainedValue()
     autoreleasepool {
-        ctx.handleOutput(sourceFrameRefCon: sourceRefCon, status: status, imageBuffer: imageBuffer)
+        ctx.handleOutput(sourceFrameRefCon: sourceRefCon, status: status, infoFlags: infoFlags, imageBuffer: imageBuffer)
     }
 }

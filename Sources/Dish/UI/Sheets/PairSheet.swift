@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Dish contributors.
 
 import DishEngine
+import DishSharedUI
 import SwiftUI
 
 /// What the pair sheet's controls do: a whole PIN is sent, Try again files
@@ -131,6 +132,8 @@ private struct MoonlightPairSheetCard: View {
     let state: MoonlightPairSheetCardState
     let tryAgain: @MainActor () -> Void
 
+    @Environment(\.openURL) private var openURL
+
     var body: some View {
         ScrollView {
             VStack(spacing: DishSpace.s8) {
@@ -157,6 +160,12 @@ private struct MoonlightPairSheetCard: View {
                         Text(waiting).font(DishFont.detail).foregroundStyle(DishTheme.muted)
                     }
                 }
+                if let webUi = state.webUiLink {
+                    Button { openWebUi(webUi.url) } label: {
+                        Label(webUi.title, systemImage: DishSymbol.external)
+                    }
+                    .buttonStyle(DishCardActionStyle(emphasis: .tonal))
+                }
                 if let errorTitle = state.errorTitle {
                     VStack(spacing: DishSpace.s2) {
                         Text(errorTitle).font(DishFont.headline).foregroundStyle(DishTheme.error)
@@ -174,6 +183,11 @@ private struct MoonlightPairSheetCard: View {
             .frame(maxWidth: DishSize.sheetMaxWidth)
             .frame(maxWidth: .infinity)
         }
+    }
+
+    private func openWebUi(_ url: URL?) {
+        guard let url else { return }
+        openURL(url)
     }
 }
 

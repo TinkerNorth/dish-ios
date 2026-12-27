@@ -30,8 +30,8 @@ final class VersionConsistencyTests: XCTestCase {
 
     func testTheBundledThirdPartyNoticeIsTheRepositorysOwn() throws {
         let root = try RepoFiles.read("THIRD_PARTY.md")
-        let bundled = try RepoFiles.read("Sources/Dish/Resources/THIRD_PARTY.md")
-        XCTAssertEqual(bundled, root, "copy THIRD_PARTY.md to Sources/Dish/Resources when it changes")
+        let bundled = try RepoFiles.read("Sources/DishSharedUI/Resources/THIRD_PARTY.md")
+        XCTAssertEqual(bundled, root, "copy THIRD_PARTY.md to Sources/DishSharedUI/Resources when it changes")
     }
 
     func testTheProjectCarriesTheVersionAsMarketingVersion() throws {
@@ -50,9 +50,11 @@ final class VersionConsistencyTests: XCTestCase {
     }
 
     func testTheInfoPlistWritesBothVersionsFromBuildSettings() throws {
-        let plist = try RepoFiles.read("App/Info.plist")
-        XCTAssertEqual(try plistValue(after: "CFBundleShortVersionString", in: plist), "<string>$(MARKETING_VERSION)</string>")
-        XCTAssertEqual(try plistValue(after: "CFBundleVersion", in: plist), "<string>$(CURRENT_PROJECT_VERSION)</string>")
+        for path in ["App/Info.plist", "AppTV/Info.plist", "AppTV/TopShelf/Info.plist"] {
+            let plist = try RepoFiles.read(path)
+            XCTAssertEqual(try plistValue(after: "CFBundleShortVersionString", in: plist), "<string>$(MARKETING_VERSION)</string>", path)
+            XCTAssertEqual(try plistValue(after: "CFBundleVersion", in: plist), "<string>$(CURRENT_PROJECT_VERSION)</string>", path)
+        }
     }
 
     /// The newest protocol the code offers, read from the one constant.

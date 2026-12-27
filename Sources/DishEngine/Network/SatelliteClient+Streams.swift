@@ -62,13 +62,104 @@ extension SatelliteClient {
         }
     }
 
-    /// MSG_POINTER 0x0016 (protocol 5): session-scoped 18-byte TouchpadReportV2
-    /// with no ctrlIdx, gated on `mouseControlGranted` and working with zero
-    /// bound controllers.
-    func sendPointer(sample: TouchpadSample, eventTimeMs: UInt32) {
-        guard ProtocolConstants.settledSpeaksV5(settledProtocolVersion), mouseControlGranted.get() else { return }
-        sendEncrypted(msgType: ProtocolConstants.msgPointer, payloadCount: ProtocolConstants.pointerPayloadBytes) { out in
-            Encoders.writeSessionPointerPayload(sample: sample, eventTimeMs: eventTimeMs, into: out)
+    /// MSG_POINTER 0x0016 (protocol 5: 18 B; protocol 7: 24 B with scrollH + eventTimeUs):
+    /// session-scoped pointer gated on `mouseControlGranted`.
+    func sendPointer(sample: TouchpadSample, eventTimeMs: UInt32, scrollH: Int16 = 0, eventTimeUs: UInt32 = 0) {
+        let settled = settledProtocolVersion
+        guard ProtocolConstants.settledSpeaksV5(settled), mouseControlGranted.get() else { return }
+        if ProtocolConstants.settledSpeaksV7(settled) {
+            sendEncrypted(msgType: ProtocolConstants.msgPointer, payloadCount: ProtocolConstants.pointerPayloadBytesV7) { out in
+                Protocol7Wire.writePointerV7(
+                    sample: sample,
+                    eventTimeMs: eventTimeMs,
+                    scrollH: scrollH,
+                    eventTimeUs: eventTimeUs,
+                    into: out
+                )
+            }
+        } else {
+            sendEncrypted(msgType: ProtocolConstants.msgPointer, payloadCount: ProtocolConstants.pointerPayloadBytes) { out in
+                Encoders.writeSessionPointerPayload(sample: sample, eventTimeMs: eventTimeMs, into: out)
+            }
+        }
+    }
+
+    /// Protocol 7 `0x0019 MSG_KEYBOARD` (10 B, lock-free via `txRing`).
+    func sendKeyboard(_ event: Protocol7Wire.KeyboardEvent) {
+        guard ProtocolConstants.settledSpeaksV7(settledProtocolVersion) else { return }
+        sendEncrypted(msgType: ProtocolConstants.msgKeyboard, payloadCount: ProtocolConstants.keyboardPayloadBytes) { out in
+            Protocol7Wire.writeKeyboard(event, into: out)
+        }
+    }
+
+    /// Protocol 7 `0x001A MSG_TEXT` (4 + N B, lock-free via `txRing`).
+    func sendText(_ text: String, flags: UInt8 = 0) {
+        guard ProtocolConstants.settledSpeaksV7(settledProtocolVersion), !text.isEmpty else { return }
+        let payload = Protocol7Wire.textPayload(text, flags: flags)
+        sendEncrypted(msgType: ProtocolConstants.msgText, payloadCount: payload.count) { out in
+            payload.withUnsafeBytes { src in
+                if let srcBase = src.baseAddress, let dstBase = out.baseAddress {
+                    dstBase.copyMemory(from: srcBase, byteCount: payload.count)
+                }
+            }
+        }
+    }
+
+    /// Protocol 7 `0x001B MSG_POINTER_ABS` (16 B, lock-free via `txRing`).
+    func sendPointerAbs(_ event: Protocol7Wire.PointerAbsEvent) {
+        guard ProtocolConstants.settledSpeaksV7(settledProtocolVersion) else { return }
+        sendEncrypted(msgType: ProtocolConstants.msgPointerAbs, payloadCount: ProtocolConstants.pointerAbsPayloadBytes) { out in
+            Protocol7Wire.writePointerAbs(event, into: out)
+        }
+    }
+
+    /// Protocol 7 `0x001C MSG_POINTER_REL` (14 B, lock-free via `txRing`).
+    func sendPointerRel(_ event: Protocol7Wire.PointerRelEvent) {
+        guard ProtocolConstants.settledSpeaksV7(settledProtocolVersion) else { return }
+        sendEncrypted(msgType: ProtocolConstants.msgPointerRel, payloadCount: ProtocolConstants.pointerRelPayloadBytes) { out in
+            Protocol7Wire.writePointerRel(event, into: out)
+        }
+    }
+
+    /// Protocol 7 `0x001D MSG_TOUCH` (4 + 14*N B, lock-free via `txRing`).
+    func sendTouch(contacts: [Protocol7Wire.TouchContact], flags: UInt8 = 0, displayIdx: UInt16 = 0) {
+        guard ProtocolConstants.settledSpeaksV7(settledProtocolVersion), !contacts.isEmpty else { return }
+        let payload = Protocol7Wire.touchPayload(contacts: contacts, flags: flags, displayIdx: displayIdx)
+        sendEncrypted(msgType: ProtocolConstants.msgTouch, payloadCount: payload.count) { out in
+            payload.withUnsafeBytes { src in
+                if let srcBase = src.baseAddress, let dstBase = out.baseAddress {
+                    dstBase.copyMemory(from: srcBase, byteCount: payload.count)
+                }
+            }
+        }
+    }
+
+    /// Protocol 7 `0x001E MSG_PEN` (18 B, lock-free via `txRing`).
+    func sendPen(_ event: Protocol7Wire.PenEvent) {
+        guard ProtocolConstants.settledSpeaksV7(settledProtocolVersion) else { return }
+        sendEncrypted(msgType: ProtocolConstants.msgPen, payloadCount: ProtocolConstants.penPayloadBytes) { out in
+            Protocol7Wire.writePen(event, into: out)
+        }
+    }
+
+    /// Protocol 7 `0x001F MSG_CLIPBOARD` (10 + N B, lock-free via `txRing`).
+    func sendClipboard(_ chunk: Protocol7Wire.ClipboardChunk) {
+        guard ProtocolConstants.settledSpeaksV7(settledProtocolVersion) else { return }
+        let payload = Protocol7Wire.clipboardPayload(chunk)
+        sendEncrypted(msgType: ProtocolConstants.msgClipboard, payloadCount: payload.count) { out in
+            payload.withUnsafeBytes { src in
+                if let srcBase = src.baseAddress, let dstBase = out.baseAddress {
+                    dstBase.copyMemory(from: srcBase, byteCount: payload.count)
+                }
+            }
+        }
+    }
+
+    /// Protocol 7 `0x0020 MSG_SESSION_MODE` (8 B, lock-free via `txRing`).
+    func sendSessionMode(_ msg: Protocol7Wire.SessionModeMessage) {
+        guard ProtocolConstants.settledSpeaksV7(settledProtocolVersion) else { return }
+        sendEncrypted(msgType: ProtocolConstants.msgSessionMode, payloadCount: ProtocolConstants.sessionModePayloadBytes) { out in
+            Protocol7Wire.writeSessionMode(msg, into: out)
         }
     }
 }

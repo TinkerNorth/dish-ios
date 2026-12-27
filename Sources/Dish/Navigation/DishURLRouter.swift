@@ -3,6 +3,7 @@
 
 import DishCore
 import DishEngine
+import DishSharedUI
 import Foundation
 
 /// Prefill fields for `dish://custom-connection` (`N-12`, `D-86.1`) and

@@ -268,6 +268,105 @@ jobs:
           retention-days: 1
           if-no-files-found: error
 
+  # Build DishTVApp + DishTVTopShelf + tvOS unit & UI tests once for Apple TV Simulator.
+  build-tvos-for-testing:
+    name: Build for testing (tvOS Simulator)
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Select Xcode
+        run: scripts/select-xcode.sh
+
+      - name: Build for testing (tvOS Simulator)
+        run: |
+          set -euo pipefail
+          xcodebuild build-for-testing \
+            -project Dish.xcodeproj \
+            -scheme DishTVApp \
+            -destination "generic/platform=tvOS Simulator" \
+            -derivedDataPath "$RUNNER_TEMP/tvos-test-dd" \
+            ARCHS=arm64 \
+            ONLY_ACTIVE_ARCH=YES \
+            SWIFT_COMPILATION_MODE=wholemodule \
+            SWIFT_OPTIMIZATION_LEVEL=-Onone \
+            COMPILER_INDEX_STORE_ENABLE=NO \
+            CODE_SIGNING_ALLOWED=NO
+
+      - name: Package tvOS test products
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/tvos-test-products"
+          rsync -a --exclude='*.o' --exclude='*.swiftmodule' \
+            "$RUNNER_TEMP/tvos-test-dd/Build/Products/" "$RUNNER_TEMP/tvos-test-products/"
+          tar -cf "$RUNNER_TEMP/tvos-test-products.tar" -C "$RUNNER_TEMP/tvos-test-products" .
+          ls -lh "$RUNNER_TEMP/tvos-test-products.tar"
+
+      - name: Upload tvOS test products
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tvos-test-products
+          path: ${{ runner.temp }}/tvos-test-products.tar
+          compression-level: 1
+          if-no-files-found: error
+          retention-days: 1
+
+  # Run DishCoreTests, DishKernelTests, DishEngineTests, DishTVTests, and live
+  # DishTVUITests on an Apple TV 4K Simulator.
+  test-tvos-unit-and-ui:
+    name: Unit tests and Apple TV UI tests
+    needs: [build-tvos-for-testing]
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Select Xcode
+        run: scripts/select-xcode.sh
+
+      - name: Download tvOS test products
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: tvos-test-products
+          path: ${{ runner.temp }}/tvos-test-products-archive
+
+      - name: Extract tvOS test products
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/tvos-test-products"
+          tar -xf "$RUNNER_TEMP/tvos-test-products-archive/tvos-test-products.tar" -C "$RUNNER_TEMP/tvos-test-products"
+          xctestrun="$(find "$RUNNER_TEMP/tvos-test-products" -maxdepth 1 -name '*.xctestrun' | head -n 1)"
+          [ -n "$xctestrun" ] || { echo "::error::no .xctestrun in tvos-test-products"; exit 1; }
+          echo "DISH_XCTESTRUN=$xctestrun" >> "$GITHUB_ENV"
+
+      - name: Run tvOS unit and UI tests on Apple TV 4K
+        run: scripts/test.sh tvos
+
+  # Unsigned generic Apple TV device archive verifying arm64 slice, VERSION,
+  # and embedded DishTVTopShelf.appex.
+  archive-tvos:
+    name: Unsigned tvOS device archive
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Select Xcode
+        run: scripts/select-xcode.sh
+
+      - name: Archive for a generic Apple TV device (unsigned)
+        run: scripts/archive-device-tvos.sh "$RUNNER_TEMP/DishTV.xcarchive" CODE_SIGNING_ALLOWED=NO
+
   # Branch protection requires the check named "Build, test, lint, format".
   # This fast fan-in gate asserts every parallel build, test and archive job
   # succeeded.
@@ -280,20 +379,26 @@ jobs:
       - test-iphone-ui-connections
       - test-ipad-ui
       - release-and-archive
+      - build-tvos-for-testing
+      - test-tvos-unit-and-ui
+      - archive-tvos
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - name: Verify all iOS CI gates succeeded
+      - name: Verify all iOS and tvOS CI gates succeeded
         env:
           BUILD_AND_LINT: ${{ needs.build-and-lint.result }}
           TEST_IPHONE_UNIT_AND_UI: ${{ needs.test-iphone-unit-and-ui.result }}
           TEST_IPHONE_UI_CONNECTIONS: ${{ needs.test-iphone-ui-connections.result }}
           TEST_IPAD_UI: ${{ needs.test-ipad-ui.result }}
           RELEASE_AND_ARCHIVE: ${{ needs.release-and-archive.result }}
+          BUILD_TVOS_FOR_TESTING: ${{ needs.build-tvos-for-testing.result }}
+          TEST_TVOS_UNIT_AND_UI: ${{ needs.test-tvos-unit-and-ui.result }}
+          ARCHIVE_TVOS: ${{ needs.archive-tvos.result }}
         run: |
           set -euo pipefail
           fail=0
-          for check in BUILD_AND_LINT TEST_IPHONE_UNIT_AND_UI TEST_IPHONE_UI_CONNECTIONS TEST_IPAD_UI RELEASE_AND_ARCHIVE; do
+          for check in BUILD_AND_LINT TEST_IPHONE_UNIT_AND_UI TEST_IPHONE_UI_CONNECTIONS TEST_IPAD_UI RELEASE_AND_ARCHIVE BUILD_TVOS_FOR_TESTING TEST_TVOS_UNIT_AND_UI ARCHIVE_TVOS; do
             result="${!check}"
             printf '%s: %s\n' "$check" "$result"
             if [ "$result" != "success" ]; then
@@ -338,3 +443,19 @@ jobs:
 
       - name: Run the lock statistics tests
         run: scripts/test.sh lock-stats
+
+  tvos-lock-stats:
+    name: Lock statistics build and tests (tvOS)
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Select Xcode
+        run: scripts/select-xcode.sh
+
+      - name: Run the tvOS lock statistics tests
+        run: scripts/test.sh tvos-lock-stats

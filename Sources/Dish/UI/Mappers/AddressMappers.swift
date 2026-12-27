@@ -3,6 +3,7 @@
 
 import DishCore
 import DishEngine
+import DishSharedUI
 import Foundation
 
 /// Transport chosen inside the unified `Custom connection` sheet (D-83).

@@ -3,6 +3,7 @@
 
 import DishCore
 import DishEngine
+import DishSharedUI
 import SwiftUI
 
 /// C4, the mouse (Protocol v5 slot-less MSG_POINTER 0x0016 + UIPI persistent

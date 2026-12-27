@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // Copyright (C) 2026 Dish contributors.
 
+import DishCore
 import DishEngine
+import DishSharedUI
 import SwiftUI
 
 /// What a PC page's buttons do: Re-pair opens the sheet, Connect/Disconnect
@@ -12,6 +14,8 @@ struct PcActions {
     let actScreen: @MainActor (PcScreenAction) -> Void
     let open: @MainActor (Page) -> Void
     let forget: @MainActor () -> Void
+    var updateQuickSettings: @MainActor (@escaping (inout StreamQuickSettings) -> Void) -> Void = { _ in }
+    var resetQuickSettings: @MainActor () -> Void = {}
 
     @MainActor static let preview = PcActions(act: { _ in }, actScreen: { _ in }, open: { _ in }, forget: {})
 }
@@ -34,9 +38,19 @@ struct PcDetailPage: View {
                 screen: model.screenPlayFacts,
                 activePairing: model.activePairing(for: id),
                 deviceName: model.preferencesFacts.deviceName,
+                hasLearnedMac: model.pcHasLearnedMac(for: id),
+                waking: model.isWakingPc(id),
+                quickSettings: model.quickSettings(for: id),
                 id: id
             ),
-            actions: PcActions(act: act, actScreen: actScreen, open: openPage, forget: forget),
+            actions: PcActions(
+                act: act,
+                actScreen: actScreen,
+                open: openPage,
+                forget: forget,
+                updateQuickSettings: { model.updateQuickSettings(for: id, $0) },
+                resetQuickSettings: { model.resetQuickSettings(for: id) }
+            ),
             liveStatus: { pc in
                 PcLiveOnlineStatusLabel(connectionId: pc.id, font: DishFont.headline, color: pc.status.lineColor)
             },
@@ -95,6 +109,10 @@ struct PcDetailPage: View {
         case .openMouse:
             model.openMouse(for: id)
             navigation.send(.openPlay(.mouse))
+        case .wakePc:
+            model.wakePc(id)
+        case .sleepPc:
+            model.sleepPc(id)
         }
     }
 
@@ -166,6 +184,8 @@ private struct PcSections<LiveStatus: View, LiveTelemetry: View>: View {
     @ViewBuilder let liveTelemetry: (PcDetailState) -> LiveTelemetry
 
     @State private var forgetAsked = false
+    @State private var advancedExpanded = false
+    @State private var quickSettingsOpen = false
 
     var body: some View {
         Section {
@@ -192,6 +212,26 @@ private struct PcSections<LiveStatus: View, LiveTelemetry: View>: View {
         if let mouse = state.mouseAction {
             Section {
                 PcMouseActionRow(state: mouse) { actions.act(.openMouse) }
+            }
+            .listRowBackground(DishTheme.surface)
+        }
+        if let power = state.power {
+            Section {
+                if let wakeTitle = power.wakeTitle {
+                    RowButton { actions.act(.wakePc) } label: {
+                        Label(wakeTitle, systemImage: DishSymbol.wake)
+                            .font(DishFont.body)
+                            .foregroundStyle(DishTheme.primary)
+                    }
+                    .disabled(power.waking)
+                }
+                if let sleepTitle = power.sleepTitle {
+                    RowButton { actions.act(.sleepPc) } label: {
+                        Label(sleepTitle, systemImage: DishSymbol.sleep)
+                            .font(DishFont.body)
+                            .foregroundStyle(DishTheme.primary)
+                    }
+                }
             }
             .listRowBackground(DishTheme.surface)
         }
@@ -233,6 +273,31 @@ private struct PcSections<LiveStatus: View, LiveTelemetry: View>: View {
                 SectionEyebrow(title: security.title, color: DishTheme.muted)
             }
             .listRowBackground(EmptyView())
+        }
+        Section {
+            DisclosureGroup(state.advanced.title, isExpanded: $advancedExpanded) {
+                Picker(state.advanced.quickSettings.protocolLabel, selection: protocolBinding) {
+                    ForEach(state.advanced.quickSettings.protocols) { option in
+                        Text(option.title).tag(option.value)
+                    }
+                }
+                .foregroundStyle(DishTheme.onSurface)
+                RowButton { quickSettingsOpen = true } label: {
+                    Label(state.advanced.quickSettings.title, systemImage: DishSymbol.quality)
+                        .font(DishFont.body)
+                        .foregroundStyle(DishTheme.primary)
+                }
+            }
+            .foregroundStyle(DishTheme.onSurface)
+        }
+        .listRowBackground(DishTheme.surface)
+        .sheet(isPresented: $quickSettingsOpen) {
+            StreamQuickSettingsSheet(
+                state: state.advanced.quickSettings,
+                update: actions.updateQuickSettings,
+                reset: actions.resetQuickSettings,
+                dismiss: { quickSettingsOpen = false }
+            )
         }
         Section {
             ForEach(state.actions) { action in
@@ -297,6 +362,13 @@ private struct PcSections<LiveStatus: View, LiveTelemetry: View>: View {
 
     private func askForget() {
         forgetAsked = true
+    }
+
+    private var protocolBinding: Binding<HostProtocolKind?> {
+        Binding(
+            get: { state.advanced.quickSettings.current.preferredProtocol },
+            set: { next in actions.updateQuickSettings { $0.preferredProtocol = next } }
+        )
     }
 }
 

@@ -104,27 +104,33 @@ final class PackageGraphTests: XCTestCase {
         return names
     }
 
-    /// The test targets the scheme lists, as the names after `DishPackage/`.
-    private func schemeTestTargets() -> [String] {
+    /// The unique test targets listed across `DishApp` and `DishTVApp` schemes.
+    private func schemeTestTargets() -> Set<String> {
         let marker = "- package: DishPackage/"
-        return project.split(separator: "\n")
+        return Set(project.split(separator: "\n")
             .map { $0.trimmingCharacters(in: .whitespaces) }
             .filter { $0.hasPrefix(marker) }
-            .map { String($0.dropFirst(marker.count)) }
+            .map { String($0.dropFirst(marker.count)) })
     }
 
-    func testCoreKernelAndTokensDependOnNothing() {
-        XCTAssertNil(block("DishCore")?.dependencies)
+    func testCoreKernelTokensAndSimdDependencies() {
+        XCTAssertNil(block("CDishSimd")?.dependencies)
+        XCTAssertEqual(block("DishCore")?.dependencies, ["CDishSimd"])
         XCTAssertNil(block("DishKernel")?.dependencies)
         XCTAssertNil(block("DishTokens")?.dependencies)
     }
 
-    func testTheEngineDependsOnCoreAndKernelOnly() {
-        XCTAssertEqual(block("DishEngine")?.dependencies, ["DishCore", "DishKernel"])
+    func testTheEngineDependsOnCoreKernelAndSimdOnly() {
+        XCTAssertEqual(block("DishEngine")?.dependencies, ["DishCore", "DishKernel", "CDishSimd"])
     }
 
-    func testTheUILibraryDependsOnTheEngineCoreKernelAndTokensOnly() {
-        XCTAssertEqual(block("Dish")?.dependencies, ["DishEngine", "DishCore", "DishKernel", "DishTokens"])
+    func testSharedUILibraryDependsOnEngineCoreKernelTokensAndSimdOnly() {
+        XCTAssertEqual(block("DishSharedUI")?.dependencies, ["DishEngine", "DishCore", "DishKernel", "DishTokens", "CDishSimd"])
+    }
+
+    func testTheUILibraryDependsOnSharedUIEngineCoreKernelAndTokensOnly() {
+        XCTAssertEqual(block("Dish")?.dependencies, ["DishSharedUI", "DishEngine", "DishCore", "DishKernel", "DishTokens"])
+        XCTAssertEqual(block("DishTV")?.dependencies, ["DishSharedUI", "DishEngine", "DishCore", "DishKernel", "DishTokens"])
     }
 
     func testThereAreNoThirdPartyPackages() {
@@ -132,9 +138,9 @@ final class PackageGraphTests: XCTestCase {
         XCTAssertEqual(packages, [], "Dish has no third-party dependency")
     }
 
-    func testEveryTargetTreatsWarningsAsErrors() {
+    func testEverySwiftTargetTreatsWarningsAsErrors() {
         XCTAssertGreaterThan(blocks.count, 5, "the sweep must see every target")
-        for block in blocks {
+        for block in blocks where block.name != "CDishSimd" {
             XCTAssertTrue(block.treatsWarningsAsErrors, "\(block.name) must build with warnings as errors")
         }
     }
@@ -148,32 +154,37 @@ final class PackageGraphTests: XCTestCase {
         XCTAssertTrue(manifest.contains("swiftLanguageModes: [.v6]"))
     }
 
-    func testThePackageTargetsIOSTwentySix() {
-        XCTAssertTrue(manifest.contains("platforms: [.iOS(.v26)]"))
+    func testThePackageTargetsIOSAndTvOSTwentySix() {
+        XCTAssertTrue(manifest.contains("platforms: [.iOS(.v26), .tvOS(.v26)]"))
     }
 
     func testTheManifestToolsVersionIsSixPointTwo() {
         XCTAssertEqual(manifestLines().first, "// swift-tools-version:6.2")
     }
 
-    func testTheProjectDeploysToTheManifestsIOSVersion() {
-        let deployment = project.range(of: #"deploymentTarget:\s*\n\s*iOS: "26\.0""#, options: .regularExpression)
-        XCTAssertNotNil(deployment, "project.yml must deploy to iOS 26.0, the manifest's .v26")
+    func testTheProjectDeploysToTheManifestsIOSAndTvOSVersions() {
+        let ios = project.range(of: #"deploymentTarget:\s*\n\s*iOS: "26\.0""#, options: .regularExpression)
+        XCTAssertNotNil(ios, "project.yml must deploy to iOS 26.0, the manifest's .v26")
+        let tvos = project.range(of: #"tvOS: "26\.0""#, options: .regularExpression)
+        XCTAssertNotNil(tvos, "project.yml must deploy to tvOS 26.0, the manifest's .v26")
     }
 
-    /// One `xcodebuild test` runs every test target of the package, so the
-    /// scheme lists them all and nothing else.
+    /// Every test target in Package.swift is covered across the DishApp and DishTVApp schemes.
     func testTheSchemeRunsEveryTestTarget() {
-        let testTargets = testTargetNames()
-        XCTAssertGreaterThan(testTargets.count, 2, "the sweep must see the test targets")
-        XCTAssertEqual(schemeTestTargets().sorted(), testTargets.sorted())
+        let testTargets = Set(testTargetNames())
+        XCTAssertGreaterThan(testTargets.count, 3, "the sweep must see every test target")
+        XCTAssertEqual(schemeTestTargets(), testTargets)
     }
 
-    /// The UI tests live in the project, not the package: the scheme runs
-    /// them beside the package's suites.
+    /// The UI tests live in the project, not the package: each app scheme runs
+    /// its own UI bundle beside the package's suites.
     func testTheSchemeRunsTheUITestsBesideThePackagesSuites() throws {
         let project = try RepoFiles.read("project.yml")
-        XCTAssertTrue(project.contains("  DishUITests:\n    type: bundle.ui-testing"), "project.yml declares the UI test bundle")
-        XCTAssertTrue(project.contains("        - DishUITests\n"), "the DishApp scheme lists the UI tests")
+        XCTAssertTrue(project.contains("  DishUITests:\n    type: bundle.ui-testing"), "project.yml declares the iOS UI test bundle")
+        XCTAssertTrue(project.contains("        - DishUITests\n"), "the DishApp scheme lists DishUITests")
+        XCTAssertTrue(project.contains("  DishTVApp:\n    type: application"), "project.yml declares the tvOS app target")
+        XCTAssertTrue(project.contains("  DishTVTopShelf:\n    type: app-extension"), "project.yml declares the Top Shelf extension")
+        XCTAssertTrue(project.contains("  DishTVUITests:\n    type: bundle.ui-testing"), "project.yml declares the tvOS UI test bundle")
+        XCTAssertTrue(project.contains("        - DishTVUITests\n"), "the DishTVApp scheme lists DishTVUITests")
     }
 }

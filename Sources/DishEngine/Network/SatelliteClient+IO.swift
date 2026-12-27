@@ -243,6 +243,8 @@ extension SatelliteClient {
         case ProtocolConstants.msgSessionClose: close(inner.payload, relay: handlers.sessionClose)
         case ProtocolConstants.msgPointerRefused: handlePointerRefused(inner.payload, relay: handlers.pointerRefused)
         case ProtocolConstants.msgScreenState: handleScreenState(inner.payload, relay: handlers.screenState)
+        case ProtocolConstants.msgSessionMode: handleSessionMode(inner.payload, relay: handlers.sessionMode)
+        case ProtocolConstants.msgClipboard: handleClipboard(inner.payload, relay: handlers.clipboard)
         default: break
         }
     }
@@ -307,6 +309,18 @@ extension SatelliteClient {
         guard let command = ScreenStateCommand.parse(payload) else { return }
         relay?(command.screenEpoch)
     }
+
+    /// Protocol 7 MSG_SESSION_MODE (0x0020): forwards host Game/Desktop mode switch lock-free.
+    private func handleSessionMode(_ payload: Data, relay: (@Sendable (Protocol7Wire.SessionModeMessage) -> Void)?) {
+        guard let msg = Protocol7Wire.parseSessionMode(payload) else { return }
+        relay?(msg)
+    }
+
+    /// Protocol 7 MSG_CLIPBOARD (0x001F): forwards host clipboard chunk lock-free.
+    private func handleClipboard(_ payload: Data, relay: (@Sendable (Protocol7Wire.ClipboardChunk) -> Void)?) {
+        guard let chunk = Protocol7Wire.parseClipboard(payload) else { return }
+        relay?(chunk)
+    }
 }
 
 private let heartbeatLeewayMs = 100
@@ -317,16 +331,18 @@ private let receiveJoinSeconds = 1.0
 /// DSCP EF (Expedited Forwarding), every client's `IP_TOS`.
 let dscpExpeditedForwarding: Int32 = 0xB8
 
-/// A UDP socket with DSCP EF, no SIGPIPE and a 500 ms receive timeout; nil
-/// when the system refuses one.
+/// A UDP socket with DSCP EF, WMM AC_VO (`SO_NET_SERVICE_TYPE`), no SIGPIPE
+/// and a 500 ms receive timeout; nil when the system refuses one.
 func openSocket() -> Int32? {
     let fd = socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP)
     guard fd >= 0 else { return nil }
     var tos: Int32 = dscpExpeditedForwarding
+    var serviceType = Int32(NET_SERVICE_TYPE_VO)
     var one: Int32 = 1
     var timeout = timeval(tv_sec: 0, tv_usec: receiveTimeoutUs)
     let intSize = socklen_t(MemoryLayout<Int32>.size)
     _ = setsockopt(fd, IPPROTO_IP, IP_TOS, &tos, intSize)
+    _ = setsockopt(fd, SOL_SOCKET, SO_NET_SERVICE_TYPE, &serviceType, intSize)
     _ = setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &one, intSize)
     _ = setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &timeout, socklen_t(MemoryLayout<timeval>.size))
     return fd

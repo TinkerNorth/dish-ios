@@ -9,7 +9,7 @@ import XCTest
 /// token, and sets no raw font size; DESIGN.md lists every token.
 final class ThemeTokenTests: XCTestCase {
 
-    private static let theme = "Sources/Dish/UI/Theme.swift"
+    private static let theme = "Sources/DishSharedUI/Theme.swift"
     private static let rawColours = [
         "Color(uiColor:", "UIColor(", "Color(red:", "Color(hex:", "Color(white:", "Color(.sRGB", "Color.white", "Color.black",
         "Color.gray", ".white.opacity(", ".black.opacity("
@@ -32,22 +32,42 @@ final class ThemeTokenTests: XCTestCase {
     }
 
     private var viewFiles: [String] {
-        RepoFiles.swiftFiles(under: "Sources/Dish").filter { $0 != Self.theme }
+        (RepoFiles.swiftFiles(under: "Sources/Dish")
+            + RepoFiles.swiftFiles(under: "Sources/DishSharedUI")
+            + RepoFiles.swiftFiles(under: "Sources/DishTV"))
+            .filter {
+                $0 != Self.theme && !$0.hasPrefix("Sources/DishSharedUI/Picture/") && $0 != "Sources/DishTV/Play/TVPlayInputHost.swift"
+            }
     }
 
     /// Every `static let` declared inside an `enum` of `Theme.swift`.
     private static func tokens() throws -> [Token] {
         var namespace = ""
+        var seen: Set<String> = []
         var tokens: [Token] = []
         for rawLine in try RepoFiles.read(theme).split(separator: "\n") {
             let line = rawLine.trimmingCharacters(in: .whitespaces)
-            if line.hasPrefix("enum ") {
+            if line.hasPrefix("package enum ") {
+                namespace = String(line.dropFirst("package enum ".count).prefix { $0 != " " })
+            } else if line.hasPrefix("enum ") {
                 namespace = String(line.dropFirst("enum ".count).prefix { $0 != " " })
             } else if rawLine.hasPrefix("}") {
                 namespace = ""
             }
-            guard !namespace.isEmpty, line.hasPrefix("static let ") else { continue }
-            tokens.append(Token(namespace: namespace, name: String(line.dropFirst("static let ".count).prefix { $0 != " " && $0 != ":" })))
+            let prefix: String
+            if line.hasPrefix("package static let ") {
+                prefix = "package static let "
+            } else if line.hasPrefix("static let ") {
+                prefix = "static let "
+            } else {
+                continue
+            }
+            guard !namespace.isEmpty else { continue }
+            let name = String(line.dropFirst(prefix.count).prefix { $0 != " " && $0 != ":" })
+            let ref = "\(namespace).\(name)"
+            if seen.insert(ref).inserted {
+                tokens.append(Token(namespace: namespace, name: name))
+            }
         }
         return tokens
     }
@@ -109,7 +129,7 @@ final class ThemeTokenTests: XCTestCase {
     /// own components (`SectionEyebrow`, `StatusDot`) included; its
     /// declaration names it without the namespace, so it does not count.
     func testEveryTokenOutsideTheSharedPaletteIsDrawn() throws {
-        let code = try RepoFiles.swiftFiles(under: "Sources/Dish")
+        let code = try (RepoFiles.swiftFiles(under: "Sources/Dish") + RepoFiles.swiftFiles(under: "Sources/DishSharedUI"))
             .map(RepoFiles.read)
             .flatMap { $0.split(separator: "\n") }
             .filter(Self.isCode)

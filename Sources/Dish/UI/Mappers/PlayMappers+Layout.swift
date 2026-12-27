@@ -3,6 +3,7 @@
 
 import DishCore
 import DishEngine
+import DishSharedUI
 import DishTokens
 import SwiftUI
 
@@ -44,7 +45,7 @@ struct PadMetrics: Equatable {
         clickStick: CGFloat,
         clickStickThumb: CGFloat,
         face: CGFloat,
-        faceOverlap: CGFloat = DishSpace.s4,
+        faceOverlap: CGFloat = DishSharedUI.DishSpace.s4,
         dpadKey: CGFloat,
         rail: CGFloat,
         trackpad: CGSize,
@@ -54,12 +55,12 @@ struct PadMetrics: Equatable {
         lightbarWidth: CGFloat = DishSize.lightbarWidth,
         lightbarHeight: CGFloat = DishSize.lightbarHeight,
         micMuteSize: CGFloat = DishSize.micMuteSize,
-        horizontalPadding: CGFloat = DishSpace.s6,
-        verticalPadding: CGFloat = DishSpace.s4,
-        outerGap: CGFloat = DishSpace.s6,
-        clusterGap: CGFloat = DishSpace.s4,
-        columnGap: CGFloat = DishSpace.s4,
-        rowGap: CGFloat = DishSpace.s4,
+        horizontalPadding: CGFloat = DishSharedUI.DishSpace.s6,
+        verticalPadding: CGFloat = DishSharedUI.DishSpace.s4,
+        outerGap: CGFloat = DishSharedUI.DishSpace.s6,
+        clusterGap: CGFloat = DishSharedUI.DishSpace.s4,
+        columnGap: CGFloat = DishSharedUI.DishSpace.s4,
+        rowGap: CGFloat = DishSharedUI.DishSpace.s4,
         dpadIndent: CGFloat = 37
     ) {
         self.stick = stick
@@ -125,7 +126,7 @@ struct PadMetrics: Equatable {
         clickStick: DishSize.padClickStick,
         clickStickThumb: DishSize.padClickStickThumb,
         face: DishSize.padFace,
-        faceOverlap: DishSpace.s4,
+        faceOverlap: DishSharedUI.DishSpace.s4,
         dpadKey: DishSize.padDpadKey,
         rail: DishSize.padRail,
         trackpad: CGSize(width: DishSize.padTrackpadWidth, height: DishSize.padTrackpadHeight)
@@ -138,16 +139,16 @@ struct PadMetrics: Equatable {
         clickStick: DishSize.padClickStickRegular,
         clickStickThumb: DishSize.padClickStickThumbRegular,
         face: DishSize.padFaceRegular,
-        faceOverlap: DishSpace.s6,
+        faceOverlap: DishSharedUI.DishSpace.s6,
         dpadKey: DishSize.padDpadKeyRegular,
         rail: DishSize.padRailRegular,
         trackpad: CGSize(width: DishSize.padTrackpadWidthRegular, height: DishSize.padTrackpadHeightRegular),
-        horizontalPadding: DishSpace.s8,
-        verticalPadding: DishSpace.s6,
-        outerGap: DishSpace.s8,
-        clusterGap: DishSpace.s6,
-        columnGap: DishSpace.s6,
-        rowGap: DishSpace.s6,
+        horizontalPadding: DishSharedUI.DishSpace.s8,
+        verticalPadding: DishSharedUI.DishSpace.s6,
+        outerGap: DishSharedUI.DishSpace.s8,
+        clusterGap: DishSharedUI.DishSpace.s6,
+        columnGap: DishSharedUI.DishSpace.s6,
+        rowGap: DishSharedUI.DishSpace.s6,
         dpadIndent: 64
     )
 }

@@ -74,6 +74,18 @@ package final class AppModel {
     @ObservationIgnored var playGraceTask: Task<Void, Never>?
     /// On-screen PadArrange layouts and skin override (D-73).
     package let padArrange: PadArrangeStore
+    /// Per-PC 6-control Stream Quick Settings & quiet protocol override (D-98/D-101).
+    package let quickSettings: StreamQuickSettingsStore
+    /// Hardware keyboard (`GCKeyboard`) & iPadOS mouse (`GCMouse`) bridge (D-99).
+    @ObservationIgnored package let hardwareInput = HardwareKeyboardMouseInput()
+    /// Per-PC cached `DesktopInputTarget` preserving Moonlight multi-button state.
+    @ObservationIgnored var desktopTargetsByPc: [String: DesktopInputTarget] = [:]
+    /// Per-PC Game Mode vs Desktop Mode state (D-99).
+    let sessionInputModes = StateSource<[String: SessionInputMode]>(initial: [:])
+    /// Active touch pointer style in Desktop Mode (Trackpad vs Direct touch, D-99).
+    let desktopTouchStyleSource = StateSource<DesktopTouchStyle>(initial: .trackpad)
+    /// PCs currently in the 35 s Wake-on-LAN / Wake-and-Play window (D-101).
+    let wakingPcIdsSource = StateSource<Set<String>>(initial: [])
     /// Device network path monitor (Wi-Fi / cellular / offline).
     package let reachability: any NetworkReachability
     /// The low-power countdown while a session streams.
@@ -155,6 +167,7 @@ package final class AppModel {
         dimDriftTicker: any Ticker = TimerTicker(),
         reachability: any NetworkReachability = InertNetworkReachability(),
         padArrange: PadArrangeStore = PadArrangeStore(),
+        quickSettings: StreamQuickSettingsStore? = nil,
         deviceBattery: any DeviceBattery = InertDeviceBattery(),
         batteryTicker: any Ticker = TimerTicker(),
         controllerDb: ControllerDbStore,
@@ -192,6 +205,9 @@ package final class AppModel {
         dimDrift = DimDriftWatch(ticker: dimDriftTicker)
         self.reachability = reachability
         self.padArrange = padArrange
+        self
+            .quickSettings = quickSettings ??
+            StreamQuickSettingsStore(defaults: UserDefaults(suiteName: "dish.quicksettings.ephemeral") ?? UserDefaults())
         reachability.start()
         let log = DiagnosticsLogStore()
         diagnosticsLog = log
@@ -235,11 +251,11 @@ package final class AppModel {
         clock: ClockSource = ClockSource(ticker: TimerTicker(), now: Date.init),
         localNetwork: (any LocalNetworkAccess)? = nil,
         keyStore: any KeyStore = KeychainKeyStore(),
-        pins: CertPins = CertPins(file: CertPins.defaultFile()),
+        pins: CertPins = CertPins.defaultPins(),
         networkOptions: NetworkStack.Options = .live,
         tips: any TipStore = StoreKitTipStore(),
         controllerSource: (any ControllerSource)? = nil,
-        motionSensor: any MotionSensor = DeviceMotionSensor(),
+        motionSensor: any MotionSensor = defaultMotionSensor(),
         resendTicker: any Ticker = TimerTicker(),
         diagnostics: DiagnosticsSource = DiagnosticsSource(ticker: TimerTicker()),
         pasteboard: any Pasteboard = InertPasteboard(),
@@ -294,6 +310,7 @@ package final class AppModel {
             dimDriftTicker: dimDriftTicker,
             reachability: reachability,
             padArrange: PadArrangeStore(defaults: defaults),
+            quickSettings: StreamQuickSettingsStore(defaults: defaults),
             deviceBattery: deviceBattery,
             batteryTicker: batteryTicker,
             controllerDb: controllerDb,

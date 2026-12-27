@@ -176,8 +176,20 @@ package enum ScreenWire {
 
     package static func encodeCursor(_ packet: MediaCursorPacket) -> Data {
         let hasShape = packet.shapeChunk != nil
-        let flags: UInt8 = hasShape ? (packet.flags | MediaFlags.cursorHasShape) : (packet.flags & ~MediaFlags.cursorHasShape)
-        let shapeExtra = packet.shapeChunk.map { MediaFlags.cursorShapeHeaderBytes + $0.bytes.count } ?? 0
+        let hasStandard = !hasShape && packet.standardShapeId != nil
+        var flags = packet.flags & ~(MediaFlags.cursorHasShape | MediaFlags.cursorStandardShape)
+        if hasShape {
+            flags |= MediaFlags.cursorHasShape
+        } else if hasStandard {
+            flags |= MediaFlags.cursorStandardShape
+        }
+        let shapeExtra: Int = if let chunk = packet.shapeChunk {
+            MediaFlags.cursorShapeHeaderBytes + chunk.bytes.count
+        } else if hasStandard {
+            1
+        } else {
+            0
+        }
         var out = Data(count: MediaFlags.cursorHeaderBytes + shapeExtra)
         out.withUnsafeMutableBytes { buf in
             buf[0] = MediaMessageKind.cursor
@@ -196,6 +208,8 @@ package enum ScreenWire {
                     let start = MediaFlags.cursorHeaderBytes + MediaFlags.cursorShapeHeaderBytes
                     _ = chunk.bytes.copyBytes(to: UnsafeMutableRawBufferPointer(rebasing: buf[start...]))
                 }
+            } else if let standardShapeId = packet.standardShapeId {
+                buf[12] = standardShapeId
             }
         }
         return out
@@ -307,7 +321,9 @@ package extension ScreenWire {
         guard buf.count >= MediaFlags.cursorHeaderBytes, buf[0] == MediaMessageKind.cursor else { return nil }
         let flags = buf[1]
         let hasShape = (flags & MediaFlags.cursorHasShape) != 0
+        let hasStandard = !hasShape && (flags & MediaFlags.cursorStandardShape) != 0
         var shapeChunk: MediaCursorShapeChunk?
+        var standardShapeId: UInt8?
         if hasShape {
             let headerEnd = MediaFlags.cursorHeaderBytes + MediaFlags.cursorShapeHeaderBytes
             guard buf.count >= headerEnd else { return nil }
@@ -318,6 +334,9 @@ package extension ScreenWire {
                 chunkTotal: buf[17],
                 bytes: buf.count > headerEnd ? Data(UnsafeRawBufferPointer(rebasing: buf[headerEnd...])) : Data()
             )
+        } else if hasStandard {
+            guard buf.count >= MediaFlags.cursorStandardShapeBytes else { return nil }
+            standardShapeId = buf[12]
         }
         return MediaCursorPacket(
             flags: flags,
@@ -326,7 +345,8 @@ package extension ScreenWire {
             y: Int16(bitPattern: loadU16BE(buf, at: 6)),
             hotspotX: loadU16BE(buf, at: 8),
             hotspotY: loadU16BE(buf, at: 10),
-            shapeChunk: shapeChunk
+            shapeChunk: shapeChunk,
+            standardShapeId: standardShapeId
         )
     }
 

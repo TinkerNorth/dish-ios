@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Dish contributors.
 
 import DishEngine
+import DishSharedUI
 import Foundation
 
 /// The note a Lightning iPhone shows wherever a wired pad is offered.

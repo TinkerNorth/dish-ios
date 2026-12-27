@@ -1,16 +1,22 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // Copyright (C) 2026 Dish contributors.
 
+import DishCore
 import DishKernel
 import Foundation
 
 /// What Dish does with the screen while it forwards a controller, plus
-/// opt-in diagnostics preferences (D-72: crash reporting defaults off).
+/// opt-in diagnostics preferences (D-72: crash reporting defaults off) and
+/// D-101 `Off | Compact | Full` Telemetry HUD mode.
 package struct StreamingPreferences: Equatable {
     package var keepScreenOn: Bool
     package var dimAfter: DimDelay
     package var crashReportingEnabled: Bool
-    package var playTelemetryHudEnabled: Bool
+    package var telemetryHudMode: TelemetryHudMode
+
+    package var playTelemetryHudEnabled: Bool {
+        telemetryHudMode.isVisible
+    }
 
     package init(
         keepScreenOn: Bool,
@@ -21,25 +27,38 @@ package struct StreamingPreferences: Equatable {
         self.keepScreenOn = keepScreenOn
         self.dimAfter = dimAfter
         self.crashReportingEnabled = crashReportingEnabled
-        self.playTelemetryHudEnabled = playTelemetryHudEnabled
+        telemetryHudMode = playTelemetryHudEnabled ? .full : .off
+    }
+
+    package init(
+        keepScreenOn: Bool,
+        dimAfter: DimDelay,
+        crashReportingEnabled: Bool = false,
+        telemetryHudMode: TelemetryHudMode
+    ) {
+        self.keepScreenOn = keepScreenOn
+        self.dimAfter = dimAfter
+        self.crashReportingEnabled = crashReportingEnabled
+        self.telemetryHudMode = telemetryHudMode
     }
 }
 
-/// Keep screen on, Dim screen after, crash-reporting opt-in, and D-96 opt-in
-/// Play Telemetry HUD toggle, over `UserDefaults`. A missing or unknown stored
-/// value reads as the fresh-install one; the setters are idempotent.
+/// Keep screen on, Dim screen after, crash-reporting opt-in, and D-96/D-101
+/// Play Telemetry HUD mode (`Off | Compact | Full`), over `UserDefaults`.
 @MainActor
 package final class StreamingPreferenceStore {
     static let keepScreenOnKey = "keep_screen_on"
     static let dimAfterKey = "dim_after_seconds"
     static let crashReportingKey = "crash_reporting_enabled"
     package static let playTelemetryHudKey = "play_telemetry_hud_enabled"
+    package static let playTelemetryHudModeKey = "play_telemetry_hud_mode"
+
     /// A fresh install's values, and what an unreadable stored value reads as.
     static let fallback = StreamingPreferences(
         keepScreenOn: true,
         dimAfter: .twentySeconds,
         crashReportingEnabled: false,
-        playTelemetryHudEnabled: false
+        telemetryHudMode: .off
     )
 
     private let defaults: UserDefaults
@@ -55,13 +74,21 @@ package final class StreamingPreferenceStore {
         let storedSeconds = defaults.object(forKey: Self.dimAfterKey) as? Int
         let dimAfter = storedSeconds.flatMap(DimDelay.init(rawValue:)) ?? Self.fallback.dimAfter
         let crashReporting = defaults.object(forKey: Self.crashReportingKey) as? Bool ?? Self.fallback.crashReportingEnabled
-        let telemetryHud = defaults.object(forKey: Self.playTelemetryHudKey) as? Bool ?? Self.fallback.playTelemetryHudEnabled
+        let hudMode: TelemetryHudMode = if let rawMode = defaults.string(forKey: Self.playTelemetryHudModeKey),
+                                           let parsed = TelemetryHudMode(rawValue: rawMode)
+        {
+            parsed
+        } else if let legacy = defaults.object(forKey: Self.playTelemetryHudKey) as? Bool {
+            legacy ? .full : .off
+        } else {
+            Self.fallback.telemetryHudMode
+        }
         source = StateSource(
             initial: StreamingPreferences(
                 keepScreenOn: keepScreenOn,
                 dimAfter: dimAfter,
                 crashReportingEnabled: crashReporting,
-                playTelemetryHudEnabled: telemetryHud
+                telemetryHudMode: hudMode
             )
         )
     }
@@ -74,7 +101,7 @@ package final class StreamingPreferenceStore {
                 keepScreenOn: enabled,
                 dimAfter: $0.dimAfter,
                 crashReportingEnabled: $0.crashReportingEnabled,
-                playTelemetryHudEnabled: $0.playTelemetryHudEnabled
+                telemetryHudMode: $0.telemetryHudMode
             )
         }
     }
@@ -87,7 +114,7 @@ package final class StreamingPreferenceStore {
                 keepScreenOn: $0.keepScreenOn,
                 dimAfter: delay,
                 crashReportingEnabled: $0.crashReportingEnabled,
-                playTelemetryHudEnabled: $0.playTelemetryHudEnabled
+                telemetryHudMode: $0.telemetryHudMode
             )
         }
     }
@@ -100,21 +127,26 @@ package final class StreamingPreferenceStore {
                 keepScreenOn: $0.keepScreenOn,
                 dimAfter: $0.dimAfter,
                 crashReportingEnabled: enabled,
-                playTelemetryHudEnabled: $0.playTelemetryHudEnabled
+                telemetryHudMode: $0.telemetryHudMode
             )
         }
     }
 
-    package func setPlayTelemetryHudEnabled(_ enabled: Bool) {
-        guard enabled != state.playTelemetryHudEnabled else { return }
-        defaults.set(enabled, forKey: Self.playTelemetryHudKey)
+    package func setTelemetryHudMode(_ mode: TelemetryHudMode) {
+        guard mode != state.telemetryHudMode else { return }
+        defaults.set(mode.rawValue, forKey: Self.playTelemetryHudModeKey)
+        defaults.set(mode.isVisible, forKey: Self.playTelemetryHudKey)
         source.updateState {
             StreamingPreferences(
                 keepScreenOn: $0.keepScreenOn,
                 dimAfter: $0.dimAfter,
                 crashReportingEnabled: $0.crashReportingEnabled,
-                playTelemetryHudEnabled: enabled
+                telemetryHudMode: mode
             )
         }
+    }
+
+    package func setPlayTelemetryHudEnabled(_ enabled: Bool) {
+        setTelemetryHudMode(enabled ? .full : .off)
     }
 }

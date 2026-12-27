@@ -22,6 +22,13 @@ import DishCore
 import Foundation
 import Synchronization
 
+/// Serial off-main queue draining Moonlight ENet threads and closing sockets so
+/// `@MainActor` never blocks on `loopDrained.wait` during teardown.
+private let moonlightControlTeardownQueue = DispatchQueue(
+    label: "com.tinkernorth.dish.moonlight.controlTeardown",
+    qos: .userInitiated
+)
+
 /// The datagram plumbing under the session: a UDP socket in production.
 /// Datagrams from the host arrive on the handler, from one queue.
 protocol MoonlightControlTransport: AnyObject, Sendable {
@@ -98,7 +105,7 @@ final class MoonlightControlSession: Sendable {
 
     /// Serial queue executing inbound payload decryption (`cipher.open`) and
     /// `onEvent` delivery in arrival order without blocking the ENet thread.
-    let eventQueue = DispatchQueue(label: "dish.moonlight.events", qos: .userInteractive)
+    let eventQueue = ThreadRole.moonlightUdp.queue(label: "dish.moonlight.events", qos: .userInteractive)
     let commandRing = LockFreeObjectRing<EnetCommand>(capacity: commandRingCapacity)
     let sequencesClaimed = AtomicCounter()
     let sending = AtomicBool(false)
@@ -246,6 +253,140 @@ final class MoonlightControlSession: Sendable {
         sendPlaintext(MoonlightInput.mouseScroll(amount: amount))
     }
 
+    func sendMouseHScroll(amount: Int16) {
+        sendPlaintext(MoonlightInput.mouseHScroll(amount: amount))
+    }
+
+    func sendMouseMoveAbs(x: Int16, y: Int16, refWidth: Int16, refHeight: Int16) {
+        sendPlaintext(MoonlightInput.mouseMoveAbs(x: x, y: y, refWidth: refWidth, refHeight: refHeight))
+    }
+
+    func sendKeyboard(down: Bool, keyCode: UInt16, modifiers: UInt8) {
+        sendPlaintext(MoonlightInput.keyboard(down: down, keyCode: keyCode, modifiers: modifiers))
+    }
+
+    func sendUtf8Text(_ text: String) {
+        sendPlaintext(MoonlightInput.utf8Text(text))
+    }
+
+    func sendTouchEvent(eventType: UInt8, pointerId: UInt32, x: Float, y: Float, pressure: Float = 1.0) {
+        sendPlaintext(MoonlightInput.touchEvent(eventType: eventType, pointerId: pointerId, x: x, y: y, pressure: pressure))
+    }
+
+    func sendPenEvent(eventType: UInt8, toolType: UInt8, buttons: UInt8, x: Float, y: Float, pressure: Float, tilt: UInt8) {
+        sendPlaintext(MoonlightInput.penEvent(
+            eventType: eventType,
+            toolType: toolType,
+            penButtons: buttons,
+            x: x,
+            y: y,
+            pressure: pressure,
+            tilt: tilt
+        ))
+    }
+
+    func sendIdrRequest() {
+        sendPlaintext(MoonlightInput.idrFrame())
+    }
+
+    func sendRfi(startFrame: UInt32, endFrame: UInt32) {
+        sendPlaintext(MoonlightInput.referenceFrameInvalidation(startFrame: startFrame, endFrame: endFrame))
+    }
+
+    func sendFrameFecStatus(
+        frameIndex: UInt32,
+        highestSeq: UInt16,
+        nextContiguousSeq: UInt16,
+        missingPackets: UInt16,
+        fecRecovered: UInt16
+    ) {
+        sendPlaintext(MoonlightInput.frameFecStatus(
+            frameIndex: frameIndex,
+            highestSeq: highestSeq,
+            nextContiguousSeq: nextContiguousSeq,
+            missingPackets: missingPackets,
+            fecRecovered: fecRecovered
+        ))
+    }
+
+    func seal(_ plaintext: Data) -> Data? {
+        let seq = UInt32(truncatingIfNeeded: sequencesClaimed.incrementAndGet() &- 1)
+        return cipher.seal(seq, plaintext)
+    }
+
+    func drainWakePipe() {
+        guard wakeReadFd >= 0 else { return }
+        withUnsafeTemporaryAllocation(byteCount: 64, alignment: 1) { scratch in
+            guard let base = scratch.baseAddress else { return }
+            while Darwin.read(wakeReadFd, base, 64) > 0 {}
+        }
+    }
+
+    private func received(_ datagram: Data) {
+        guard !loopStopped.get() else { return }
+        _ = enqueueCommand(EnetCommand(.datagram(datagram)))
+    }
+
+    private func sendPlaintext(_ plaintext: Data) {
+        guard sending.get(), !loopStopped.get(), let sealed = seal(plaintext) else { return }
+        _ = enqueueCommand(EnetCommand(.sendOne(sealed)))
+    }
+
+    private func sendPlaintextPair(_ first: Data, _ second: Data) {
+        guard sending.get(), !loopStopped.get(), let firstSealed = seal(first), let secondSealed = seal(second) else { return }
+        _ = enqueueCommand(EnetCommand(.sendPair(firstSealed, secondSealed)))
+    }
+
+    var isOnLoopThread: Bool {
+        let tid = loopThreadId.load()
+        return tid != 0 && tid == Int64(pthread_mach_thread_np(pthread_self()))
+    }
+
+    private func ensureLoopStarted() {
+        guard !loopStarted.getAndSet(true) else { return }
+        loopDrained.enter()
+        let drained = loopDrained
+        let threadIdWord = loopThreadId
+        let thread = Thread { [weak self] in
+            ThreadRole.send.enterThread()
+            threadIdWord.store(Int64(pthread_mach_thread_np(pthread_self())))
+            defer {
+                threadIdWord.store(0)
+                drained.leave()
+            }
+            self?.runEnetLoop()
+        }
+        thread.name = "dish.moonlight.enet"
+        thread.qualityOfService = .userInteractive
+        thread.start()
+    }
+
+    func waitForLoopDrain() {
+        guard loopStarted.get(), !isOnLoopThread else { return }
+        if loopDrained.wait(timeout: .now()) == .success {
+            return
+        }
+        blockingRegion("moonlight.enetJoin")
+        _ = loopDrained.wait(timeout: .now() + Self.enetJoinSeconds)
+    }
+
+    @discardableResult
+    func enqueueCommand(_ command: EnetCommand) -> Bool {
+        guard commandRing.enqueue(command) else { return false }
+        if loopSleeping.load(ordering: .sequentiallyConsistent) {
+            wakeLoop()
+        }
+        return true
+    }
+
+    func wakeLoop() {
+        guard wakeWriteFd >= 0 else { return }
+        var byte: UInt8 = 1
+        _ = Darwin.write(wakeWriteFd, &byte, 1)
+    }
+}
+
+extension MoonlightControlSession {
     /// Graceful teardown: TERMINATION, then the ENet disconnect, then the socket.
     func stop() {
         let firstStop = !loopStopped.getAndSet(true)
@@ -263,6 +404,29 @@ final class MoonlightControlSession: Sendable {
             stateWord.store(State.closed.rawValue, ordering: .releasing)
         }
         transport.close()
+    }
+
+    /// Non-blocking graceful teardown for `@MainActor`: enqueues TERMINATION and
+    /// wakes ENet immediately, offloading loop drain and socket close to a serial
+    /// background queue so `@MainActor` never stalls up to `enetJoinSeconds`.
+    func stopAsync() {
+        let firstStop = !loopStopped.getAndSet(true)
+        guard firstStop else { return }
+        let termination = sending.get() ? seal(MoonlightInput.termination()) : nil
+        sending.set(false)
+        let hadLoop = loopStarted.get()
+        if hadLoop {
+            _ = enqueueCommand(EnetCommand(.stop(termination: termination)))
+            wakeLoop()
+        } else {
+            stateWord.store(State.closed.rawValue, ordering: .releasing)
+        }
+        moonlightControlTeardownQueue.async {
+            if hadLoop {
+                self.waitForLoopDrain()
+            }
+            self.transport.close()
+        }
     }
 
     /// Test helper draining all commands already enqueued on the ENet thread.
@@ -295,81 +459,5 @@ final class MoonlightControlSession: Sendable {
         if !enqueueCommand(EnetCommand(.tick)) {
             tickQueued.set(false)
         }
-    }
-
-    func seal(_ plaintext: Data) -> Data? {
-        let seq = UInt32(truncatingIfNeeded: sequencesClaimed.incrementAndGet() &- 1)
-        return cipher.seal(seq, plaintext)
-    }
-
-    func drainWakePipe() {
-        guard wakeReadFd >= 0 else { return }
-        withUnsafeTemporaryAllocation(byteCount: 64, alignment: 1) { scratch in
-            guard let base = scratch.baseAddress else { return }
-            while Darwin.read(wakeReadFd, base, 64) > 0 {}
-        }
-    }
-
-    private func received(_ datagram: Data) {
-        guard !loopStopped.get() else { return }
-        _ = enqueueCommand(EnetCommand(.datagram(datagram)))
-    }
-
-    private func sendPlaintext(_ plaintext: Data) {
-        guard sending.get(), !loopStopped.get(), let sealed = seal(plaintext) else { return }
-        _ = enqueueCommand(EnetCommand(.sendOne(sealed)))
-    }
-
-    private func sendPlaintextPair(_ first: Data, _ second: Data) {
-        guard sending.get(), !loopStopped.get(), let firstSealed = seal(first), let secondSealed = seal(second) else { return }
-        _ = enqueueCommand(EnetCommand(.sendPair(firstSealed, secondSealed)))
-    }
-
-    private var isOnLoopThread: Bool {
-        let tid = loopThreadId.load()
-        return tid != 0 && tid == Int64(pthread_mach_thread_np(pthread_self()))
-    }
-
-    private func ensureLoopStarted() {
-        guard !loopStarted.getAndSet(true) else { return }
-        loopDrained.enter()
-        let drained = loopDrained
-        let threadIdWord = loopThreadId
-        let thread = Thread { [weak self] in
-            ThreadRole.send.enterThread()
-            threadIdWord.store(Int64(pthread_mach_thread_np(pthread_self())))
-            defer {
-                threadIdWord.store(0)
-                drained.leave()
-            }
-            self?.runEnetLoop()
-        }
-        thread.name = "dish.moonlight.enet"
-        thread.qualityOfService = .userInteractive
-        thread.start()
-    }
-
-    private func waitForLoopDrain() {
-        guard loopStarted.get(), !isOnLoopThread else { return }
-        if loopDrained.wait(timeout: .now()) == .success {
-            return
-        }
-        blockingRegion("moonlight.enetJoin")
-        _ = loopDrained.wait(timeout: .now() + Self.enetJoinSeconds)
-    }
-
-    @discardableResult
-    private func enqueueCommand(_ command: EnetCommand) -> Bool {
-        guard commandRing.enqueue(command) else { return false }
-        if loopSleeping.load(ordering: .sequentiallyConsistent) {
-            wakeLoop()
-        }
-        return true
-    }
-
-    private func wakeLoop() {
-        guard wakeWriteFd >= 0 else { return }
-        var byte: UInt8 = 1
-        _ = Darwin.write(wakeWriteFd, &byte, 1)
     }
 }

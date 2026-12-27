@@ -36,7 +36,7 @@ package struct MoonlightStatus: Equatable {
     }
 }
 
-package struct MoonlightServerInfo: Equatable {
+package struct MoonlightServerInfo: Equatable, Sendable {
     package var hostname: String
     package var uniqueId: String
     package var pairStatus: Int
@@ -48,6 +48,15 @@ package struct MoonlightServerInfo: Equatable {
     package var localIp: String?
     package var appVersion: String?
     package var gfeVersion: String?
+    package var codecSupport: MoonlightCodecSupport = []
+    package var maxLumaPixelsHevc = 0
+    package var vendorKind: HostSoftwareKind = .gamestream
+    package var permissionMask: UInt32?
+    package var supportsVirtualDisplay = false
+    package var supportsClipboard = false
+    package var supportsOtpPairing = false
+    package var supportsDoubleRefresh = false
+    package var webUiPort: UInt16?
 
     package var paired: Bool {
         pairStatus == 1
@@ -55,6 +64,13 @@ package struct MoonlightServerInfo: Equatable {
 
     package var busy: Bool {
         currentGame != 0 || state.hasSuffix("SERVER_BUSY")
+    }
+
+    /// True for Apollo/Vibepollo clients paired with view-only permission
+    /// (bit 0 = launch/input; absence indicates view-only restriction).
+    package var isApolloViewOnly: Bool {
+        guard vendorKind.supportsApolloExtensions, let mask = permissionMask else { return false }
+        return (mask & 0x01) == 0
     }
 }
 
@@ -109,8 +125,26 @@ package enum MoonlightXml {
 
     package static func serverInfo(_ xml: String) -> MoonlightServerInfo? {
         guard let root = XmlElement.root(of: xml) else { return nil }
+        let hostname = root.text("hostname") ?? ""
+        let appVersion = root.text("appversion")
+        let gfeVersion = root.text("GfeVersion")
+        let apolloVersion = root.text("ApolloVersion")
+        let vibepolloVersion = root.text("VibepolloVersion")
+        let vendorTag = root.text("Vendor") ?? root.text("ServerName")
+        let permissionMask = root.text("Permission").flatMap { UInt32($0) }
+        let codecBits = root.text("ServerCodecModeSupport").flatMap { UInt32($0) } ?? 0
+        let vendor = MoonlightVendorClassifier.classify(
+            hostname: hostname,
+            appVersion: appVersion,
+            gfeVersion: gfeVersion,
+            apolloVersion: apolloVersion,
+            vibepolloVersion: vibepolloVersion,
+            vendorTag: vendorTag,
+            permissionMask: permissionMask
+        )
+        let isApolloFamily = vendor.supportsApolloExtensions
         return MoonlightServerInfo(
-            hostname: root.text("hostname") ?? "",
+            hostname: hostname,
             uniqueId: root.text("uniqueid") ?? "",
             pairStatus: root.int("PairStatus") ?? 0,
             currentGame: root.int("currentgame") ?? 0,
@@ -119,8 +153,17 @@ package enum MoonlightXml {
             externalPort: root.port("ExternalPort"),
             mac: root.text("mac"),
             localIp: root.text("LocalIP"),
-            appVersion: root.text("appversion"),
-            gfeVersion: root.text("GfeVersion")
+            appVersion: appVersion,
+            gfeVersion: gfeVersion,
+            codecSupport: MoonlightCodecSupport(rawValue: codecBits),
+            maxLumaPixelsHevc: root.int("MaxLumaPixelsHEVC") ?? 0,
+            vendorKind: vendor,
+            permissionMask: permissionMask,
+            supportsVirtualDisplay: isApolloFamily || root.int("VirtualDisplay") == 1,
+            supportsClipboard: isApolloFamily || root.int("ClipboardSync") == 1,
+            supportsOtpPairing: isApolloFamily || root.int("OtpPairing") == 1,
+            supportsDoubleRefresh: vendor == .vibepollo || root.int("DoubleRefresh") == 1,
+            webUiPort: root.port("WebUIPort")
         )
     }
 

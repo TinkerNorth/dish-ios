@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Dish contributors.
 
 import DishEngine
+import DishSharedUI
 import SwiftUI
 
 /// Leaf 1 Hz RTT readout for a single online PC. Observes strictly that host's

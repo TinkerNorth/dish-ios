@@ -3,6 +3,7 @@
 
 import DishCore
 import DishEngine
+import DishSharedUI
 import SwiftUI
 
 /// One choice in the D-96 Command Overlay's `Controls` menu over a live PC picture.
@@ -39,10 +40,25 @@ func pictureOverlayModalOpen(closingDialog: Bool, controlsOpen: Bool) -> Bool {
     closingDialog || controlsOpen
 }
 
-/// D-96 on-demand translucent Command Overlay over a live PC picture.
+/// One selectable app item in the Command Overlay's `Switch app` strip (`D-99`).
+struct PictureSwitchAppItem: Equatable, Identifiable {
+    let id: String
+    let name: String
+    let isCurrent: Bool
+    let isRunning: Bool
+}
+
+/// Top-bar muted / sound-elsewhere quick-unmute badge (`D-101`).
+struct PictureTopSoundBadge: Equatable {
+    let title: String
+    let symbol: String
+}
+
+/// D-96 + D-99 + D-101 on-demand translucent Command Overlay over a live PC picture.
 struct PictureOverlayState: Equatable {
     let title: String
     let dismissTitle: String
+    let topSoundBadge: PictureTopSoundBadge?
     let resumeTitle: String
     let leaveStreamTitle: String
     let leaveStreamHint: String
@@ -57,23 +73,36 @@ struct PictureOverlayState: Equatable {
     let soundDisabled: Bool
     let soundFill: Color
     let soundInk: Color
+    let inputModeTitle: String
+    let inputModeSymbol: String
+    let isDesktopMode: Bool
+    let inputModeFill: Color
+    let inputModeInk: Color
+    let keyboardTitle: String
+    let qualityTitle: String
+    let quickSettings: StreamQuickSettingsState
+    let switchAppTitle: String
+    let switchableApps: [PictureSwitchAppItem]
     let controlsTitle: String
     let controls: [PlayPillControlOption]
     let arrangeTitle: String?
 }
 
-/// Active PC picture ground + D-96 zero-chrome-at-rest overlay & HUD state on `PlayCover`.
+/// Active PC picture ground + D-96/D-99/D-101 overlay, Desktop Mode & HUD state on `PlayCover`.
 struct PictureCoverState: Equatable {
     let pcId: String
     let pcName: String
     let maxFps: Int
     let overlayVisible: Bool
     let telemetryHudEnabled: Bool
+    let telemetryHudMode: TelemetryHudMode
     let telemetryAudioState: TelemetryAudioState
     let telemetryCondensed: Bool
     let telemetryTopOffset: CGFloat
     let showsSummonHandle: Bool
     let summonHandleLabel: String
+    let desktopOverlay: DesktopOverlayState?
+    let diagnosticBanner: PictureDiagnosticBannerState?
     let banner: PictureBannerState?
     let overlay: PictureOverlayState
 
@@ -94,17 +123,23 @@ func pictureCoverState(
     let overlayVisible = screenPlay.pictureOverlayVisible
     let isTouchLayer = activeScreen != .picture
     let isPhonePortrait = window.width == .compact && window.shape == .portrait
+    let isDesktop = screenPlay.pictureSessionInputMode == .desktop
     return PictureCoverState(
         pcId: pcId,
         pcName: pcName,
         maxFps: screenPlay.displayMaxFps,
         overlayVisible: overlayVisible,
         telemetryHudEnabled: screenPlay.pictureTelemetryHudEnabled,
+        telemetryHudMode: screenPlay.pictureTelemetryHudMode,
         telemetryAudioState: screenPlay.pictureAudioState,
-        telemetryCondensed: isPhonePortrait,
+        telemetryCondensed: isPhonePortrait || screenPlay.pictureTelemetryHudMode == .compact,
         telemetryTopOffset: overlayVisible ? DishSize.telemetryHudOverlayOffset : 0,
-        showsSummonHandle: isTouchLayer && !overlayVisible,
+        showsSummonHandle: (isTouchLayer || isDesktop) && !overlayVisible,
         summonHandleLabel: words.showOverlayControls,
+        desktopOverlay: (isDesktop && activeScreen == .picture)
+            ? desktopOverlayState(touchStyle: screenPlay.pictureDesktopTouchStyle, words: words)
+            : nil,
+        diagnosticBanner: pictureDiagnosticBannerState(screenPlay.pictureDiagnosticFix, words: words),
         banner: pictureBannerState(screenPlay: screenPlay, words: words),
         overlay: pictureOverlayState(screenPlay: screenPlay, pcName: pcName, activeScreen: activeScreen, words: words)
     )
@@ -166,24 +201,15 @@ private func pictureOverlayState(
     } else {
         pcName
     }
-    let controls = [PlayScreen.picture, .gamepad, .touchpad, .mouse].map { option in
-        PlayPillControlOption(
-            screen: option,
-            title: playScreenTitle(option, words: words),
-            symbol: playScreenSymbol(option),
-            selected: option == activeScreen
-        )
-    }
     let closeConfirm = pictureCloseConfirm(screenPlay, words: words)
     let closeHint = closeConfirm.flatMap { _ in screenPlay.pictureAppName.map(words.closesAppOnPcHint) } ?? ""
     let telemetryOn = screenPlay.pictureTelemetryHudEnabled
-    let soundSupported = screenPlay.pictureSoundSupported
-    let soundHere = screenPlay.pictureSoundHere
-    let soundTitle = !soundSupported ? words.soundNotSupported : (soundHere ? words.muteAction : words.unmuteAction)
-    let soundSymbol = !soundSupported ? DishSymbol.soundOff : (soundHere ? DishSymbol.soundActive : DishSymbol.soundOff)
+    let sound = pictureOverlaySound(screenPlay, words: words)
+    let isDesktop = screenPlay.pictureSessionInputMode == .desktop
     return PictureOverlayState(
         title: title,
         dismissTitle: words.dismissAction,
+        topSoundBadge: sound.topBadge,
         resumeTitle: words.resumeAction,
         leaveStreamTitle: words.leaveStreamAction,
         leaveStreamHint: words.leaveStreamHint,
@@ -193,14 +219,78 @@ private func pictureOverlayState(
         telemetryOn: telemetryOn,
         telemetryFill: telemetryOn ? DishTheme.primaryFill : DishTheme.surfaceDim,
         telemetryInk: telemetryOn ? DishTheme.onPrimaryFill : DishTheme.onSurface,
-        soundTitle: soundTitle,
-        soundSymbol: soundSymbol,
-        soundDisabled: !soundSupported,
-        soundFill: soundSupported && soundHere ? DishTheme.primaryFill : DishTheme.surfaceDim,
-        soundInk: !soundSupported ? DishTheme.disabled : (soundHere ? DishTheme.onPrimaryFill : DishTheme.onSurface),
+        soundTitle: sound.title,
+        soundSymbol: sound.symbol,
+        soundDisabled: sound.disabled,
+        soundFill: sound.fill,
+        soundInk: sound.ink,
+        inputModeTitle: isDesktop ? words.desktopMode : words.gameMode,
+        inputModeSymbol: DishSymbol.desktopMode,
+        isDesktopMode: isDesktop,
+        inputModeFill: isDesktop ? DishTheme.primaryFill : DishTheme.surfaceDim,
+        inputModeInk: isDesktop ? DishTheme.onPrimaryFill : DishTheme.onSurface,
+        keyboardTitle: words.keyboardLabel,
+        qualityTitle: words.streamQualityTitle,
+        quickSettings: streamQuickSettingsState(current: screenPlay.pictureQuickSettings, words: words),
+        switchAppTitle: words.switchAppAction,
+        switchableApps: pictureSwitchableApps(screenPlay),
         controlsTitle: words.controlsLabel,
-        controls: controls,
+        controls: pictureOverlayControls(activeScreen: activeScreen, words: words),
         arrangeTitle: activeScreen == .gamepad ? words.arrangeControls : nil
+    )
+}
+
+private func pictureOverlayControls(activeScreen: PlayScreen, words: L10n) -> [PlayPillControlOption] {
+    [PlayScreen.picture, .gamepad, .touchpad, .mouse].map { option in
+        PlayPillControlOption(
+            screen: option,
+            title: playScreenTitle(option, words: words),
+            symbol: playScreenSymbol(option),
+            selected: option == activeScreen
+        )
+    }
+}
+
+private func pictureSwitchableApps(_ screenPlay: ScreenPlayFacts) -> [PictureSwitchAppItem] {
+    screenPlay.pictureApps.map { app in
+        PictureSwitchAppItem(
+            id: app.id,
+            name: app.name.isEmpty ? app.id : app.name,
+            isCurrent: app.id == screenPlay.pictureAppId,
+            isRunning: app.running
+        )
+    }
+}
+
+private struct PictureOverlaySoundValues {
+    let title: String
+    let symbol: String
+    let disabled: Bool
+    let fill: Color
+    let ink: Color
+    let topBadge: PictureTopSoundBadge?
+}
+
+private func pictureOverlaySound(_ screenPlay: ScreenPlayFacts, words: L10n) -> PictureOverlaySoundValues {
+    let supported = screenPlay.pictureSoundSupported
+    let here = screenPlay.pictureSoundHere
+    let title = !supported ? words.soundNotSupported : (here ? words.muteAction : words.unmuteAction)
+    let symbol = !supported ? DishSymbol.soundOff : (here ? DishSymbol.soundActive : DishSymbol.soundOff)
+    let topBadge: PictureTopSoundBadge? = if supported, !here {
+        PictureTopSoundBadge(
+            title: screenPlay.pictureAudioState == .soundElsewhere ? words.soundElsewhere : words.soundMutedBadge,
+            symbol: DishSymbol.soundOff
+        )
+    } else {
+        nil
+    }
+    return PictureOverlaySoundValues(
+        title: title,
+        symbol: symbol,
+        disabled: !supported,
+        fill: supported && here ? DishTheme.primaryFill : DishTheme.surfaceDim,
+        ink: !supported ? DishTheme.disabled : (here ? DishTheme.onPrimaryFill : DishTheme.onSurface),
+        topBadge: topBadge
     )
 }
 

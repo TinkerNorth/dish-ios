@@ -37,6 +37,9 @@ package final class PadFeed: Sendable {
     private let latched = AtomicWord()
     private let lastMotionNs = AtomicWord(noMotionYet)
     private let fingers = AtomicWord()
+    /// Lock-free gate suppressing raw gamepad forwarding while Desktop Mode's
+    /// Virtual Mouse owns the controller's sticks and face buttons (`D-99`).
+    private let gamepadForwardingSuppressed = AtomicBool(false)
 
     package init(deviceId: String, lastInputMs: AtomicInt, sent: AtomicCounter) {
         self.deviceId = deviceId
@@ -48,6 +51,10 @@ package final class PadFeed: Sendable {
 
     package func useDeadzones(_ zones: GamepadInputProcessor.Deadzones) {
         deadzones.store(zones.packed)
+    }
+
+    package func setGamepadForwardingSuppressed(_ suppressed: Bool) {
+        gamepadForwardingSuppressed.set(suppressed)
     }
 
     /// The pad's route from now on; nil sends nothing.
@@ -67,7 +74,7 @@ package final class PadFeed: Sendable {
         let filtered = applyDeadzones(state, GamepadInputProcessor.Deadzones(packed: deadzones.loadRelaxed()))
         record.write(raw: state, filtered: filtered)
         lastInputMs.set(Int(uptimeNs() / 1_000_000))
-        guard let route = currentRoute() else { return }
+        guard !gamepadForwardingSuppressed.get(), let route = currentRoute() else { return }
         sent.increment()
         route.sink.send(filtered, slot: route.slot)
     }

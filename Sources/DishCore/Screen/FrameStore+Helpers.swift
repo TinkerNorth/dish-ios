@@ -251,6 +251,7 @@ extension FrameStore {
             refFrame: refNum,
             isKeyframe: isKf,
             isHdr10: slots[idx].isHdr10,
+            isChroma444: slots[idx].isChroma444,
             capture10us: slots[idx].capture10us,
             encode10us: slots[idx].encode10us,
             sendTimeUs: slots[idx].sendTimeUs,

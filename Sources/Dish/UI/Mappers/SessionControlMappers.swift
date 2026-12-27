@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // Copyright (C) 2026 Dish contributors.
 
-/// Only a single streaming destination can own the compact mouse shortcut.
-/// Named per-PC commands stay in the expanded list and controls sheet.
+// Only a single streaming destination can own the compact mouse shortcut.
+// Named per-PC commands stay in the expanded list and controls sheet.
+import DishSharedUI
+
 struct SessionQuickControls {
     let summary: String
     private(set) var mouse: (id: String, title: String)?

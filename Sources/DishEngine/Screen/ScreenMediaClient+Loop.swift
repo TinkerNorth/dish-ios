@@ -28,6 +28,7 @@ final class MediaReceiveRunner {
 
     var videoEnabled: Bool
     var audioEnabled: Bool
+    var audioChannels: Int
     var codec: ScreenVideoCodec?
     var videoFps: Int
     var streamHdr10: Bool
@@ -41,6 +42,7 @@ final class MediaReceiveRunner {
     var streamClock = StreamClock()
     var videoDecoder: VideoToolboxDecoder?
     var opusDecoder: Opus5msDecoder?
+    var cursorAssembler = CursorShapeAssembler()
 
     var nextUpPacketNumber: UInt64 = 0
     var nextPingSeq: UInt32 = 1
@@ -91,6 +93,7 @@ final class MediaReceiveRunner {
         self.wakeReadFd = wakeReadFd
         videoEnabled = config.videoEnabled
         audioEnabled = config.audioEnabled
+        audioChannels = config.audioChannels
         codec = config.codec
         videoFps = config.videoFps
         streamHdr10 = config.streamHdr10
@@ -103,7 +106,7 @@ final class MediaReceiveRunner {
             videoDecoder = makeVideoDecoder(codec: activeCodec, streamHdr10: streamHdr10)
         }
         if audioEnabled {
-            opusDecoder = Opus5msDecoder()
+            opusDecoder = Opus5msDecoder(channels: audioChannels)
         }
     }
 
@@ -118,7 +121,8 @@ final class MediaReceiveRunner {
         withUnsafeTemporaryAllocation(byteCount: ScreenMediaClient.maxDatagramBytes, alignment: 16) { buffer in
             while client.running.get(), !streamEnded {
                 autoreleasepool {
-                    pollOnce(timeoutMs: 20)
+                    let timeoutMs: Int32 = (videoEnabled && frameStore.hasIncompleteFrames) ? 1 : 20
+                    pollOnce(timeoutMs: timeoutMs)
                     drainWakePipe()
                     let tickNow = monotonicMicrosNow()
                     var needImmediateReport = applyPendingMediaUpdate(nowUs: tickNow)
@@ -153,13 +157,14 @@ extension MediaReceiveRunner {
         {
             urgentReport = applyVideoToggle(update, nowUs: nowUs)
         }
-        if update.audioEnabled != audioEnabled {
+        if update.audioEnabled != audioEnabled || update.audioChannels != audioChannels {
             audioEnabled = update.audioEnabled
+            audioChannels = update.audioChannels
             if audioEnabled {
-                if let existing = opusDecoder {
+                if let existing = opusDecoder, existing.channelCount == ScreenAudioPlayer.sanitizedChannels(audioChannels) {
                     existing.resetStream()
                 } else {
-                    opusDecoder = Opus5msDecoder()
+                    opusDecoder = Opus5msDecoder(channels: audioChannels)
                 }
             } else {
                 opusDecoder = nil
@@ -213,11 +218,15 @@ extension MediaReceiveRunner {
     private func makeVideoDecoder(codec: ScreenVideoCodec, streamHdr10: Bool) -> VideoToolboxDecoder {
         let decodedRing = client.decodedRing
         let wakeWriteFd = client.wakeWriteFd
+        let formatMailbox = client.formatDescriptionMailbox
         let onFatal = client.callbacks.onDecoderFatalError
         return VideoToolboxDecoder(
             codec: codec,
             streamHdr10: streamHdr10,
             mailbox: client.frameMailbox,
+            onFormatChanged: { format in
+                formatMailbox.post(format)
+            },
             onDecoded: { event in
                 decodedRing.push(event)
                 let fd = Int32(wakeWriteFd.load())
@@ -308,6 +317,7 @@ extension MediaReceiveRunner {
             handleAudioSpan(span, primary: primary, previous: previous, arrivalUs: arrivalUs)
             return false
         case MediaMessageKind.cursor:
+            handleCursorPacket(buf)
             return false
         default:
             guard let message = ScreenWire.parseDownlink(buf) else { return false }
@@ -400,42 +410,41 @@ extension MediaReceiveRunner {
         )
         if let sink = config.customVideoSink {
             let behindChanged = decoderLoad.frameSubmitted(at: submitUs)
-            let frame = AssembledFrame(
-                frame: header.frame,
-                refFrame: header.refFrame,
-                isKeyframe: header.isKeyframe,
-                isHdr10: header.isHdr10,
-                capture10us: header.capture10us,
-                encode10us: header.encode10us,
-                sendTimeUs: header.sendTimeUs,
-                captureAgeUs: header.captureAgeUs,
-                completedAtUs: header.completedAtUs,
-                bytes: Data(annexB)
-            )
-            if let event = sink(frame) {
+            if let event = sink(AssembledFrame(header: header, bytes: Data(annexB))) {
                 client.decodedRing.push(event)
                 return (behindChanged, false, true)
             }
             return (behindChanged, false, false)
         }
         guard let videoDecoder else { return (false, false, false) }
-        let accepted = videoDecoder.submit(
-            frame: header.frame,
-            annexB: annexB,
-            isKeyframe: header.isKeyframe,
-            isHdr10: header.isHdr10,
-            captureUs: header.captureUs,
-            encodeUs: header.encodeUs,
-            sendTimeUs: header.sendTimeUs,
-            captureAgeUs: header.captureAgeUs,
-            arrivalUs: header.completedAtUs,
-            submitUs: submitUs
-        )
-        guard accepted else {
+        guard videoDecoder.submit(header: header, annexB: annexB, submitUs: submitUs) else {
             framesDropped &+= 1
             return (true, true, false)
         }
         return (decoderLoad.frameSubmitted(at: submitUs), false, false)
+    }
+
+    private func handleCursorPacket(_ buf: UnsafeRawBufferPointer) {
+        guard buf.count >= MediaFlags.cursorHeaderBytes else { return }
+        let flags = buf[1]
+        let hasShape = (flags & MediaFlags.cursorHasShape) != 0
+        if !hasShape {
+            let hasStandard = (flags & MediaFlags.cursorStandardShape) != 0
+            let standardId: UInt8? = (hasStandard && buf.count >= MediaFlags.cursorStandardShapeBytes) ? buf[12] : nil
+            client.cursorMailbox.updatePosition(
+                visible: (flags & MediaFlags.cursorVisible) != 0,
+                x: Int16(bitPattern: (UInt16(buf[4]) << 8) | UInt16(buf[5])),
+                y: Int16(bitPattern: (UInt16(buf[6]) << 8) | UInt16(buf[7])),
+                hotspotX: (UInt16(buf[8]) << 8) | UInt16(buf[9]),
+                hotspotY: (UInt16(buf[10]) << 8) | UInt16(buf[11]),
+                shapeGen: (UInt16(buf[2]) << 8) | UInt16(buf[3]),
+                standardShapeId: standardId
+            )
+            return
+        }
+        if let packet = ScreenWire.parseCursor(buf) {
+            cursorAssembler.ingest(packet, into: client.cursorMailbox)
+        }
     }
 
     private func handleAudioSpan(
@@ -446,7 +455,8 @@ extension MediaReceiveRunner {
     ) {
         frameStore.recordEcho(sendTimeUs: span.sendTimeUs, arrivalUs: arrivalUs)
         guard audioEnabled, let opusDecoder else { return }
-        opusDecoder.ingest(seq: span.seq, primary: primary, previous: previous, into: client.audioPlayer)
+        let isPcm16 = (span.flags & MediaFlags.audioPcm16) != 0
+        opusDecoder.ingest(seq: span.seq, primary: primary, previous: previous, isPcm16: isPcm16, into: client.audioPlayer)
     }
 
     private func handleIdle(_ idle: MediaIdlePacket, arrivalUs: UInt64) -> Bool {

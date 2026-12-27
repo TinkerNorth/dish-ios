@@ -18,10 +18,10 @@ import Synchronization
 /// ZERO false sharing. Sequence handoff uses `.sequentiallyConsistent` ordering
 /// to close Dekker StoreLoad lost wakeups against `senderSleeping`.
 package final class OutboundTxRing: Sendable {
-    package static let capacity = 4096
-    package static let maxInnerBytes = 128
+    package static let capacity = 2048
+    package static let maxInnerBytes = ProtocolConstants.innerHeaderSize + ProtocolConstants.udpMaxInnerPayloadBytes
     private static let mask = capacity - 1
-    private static let cacheLineBytes = 64
+    private static let cacheLineBytes = 128
 
     private struct SlotHeader: ~Copyable {
         let sequence: Atomic<Int>

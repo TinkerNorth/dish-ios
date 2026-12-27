@@ -86,10 +86,14 @@ enum MotorPair {
     }
 }
 
-/// Whether this iPhone has the Taptic Engine the on-screen controller's
-/// rumble plays on; false in the simulator.
+/// Whether this device has a local Taptic Engine the on-screen controller's
+/// rumble plays on; false on Apple TV and in the simulator.
 package func phoneHasHaptics() -> Bool {
+    #if os(tvOS)
+    false
+    #else
     CHHapticEngine.capabilitiesForHardware().supportsHaptics
+    #endif
 }
 
 /// The on-screen controller's rumble on the iPhone's own Taptic Engine. The

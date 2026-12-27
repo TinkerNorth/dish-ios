@@ -297,6 +297,7 @@ extension MediaReceiveRunner {
         let rttMs = streamClock.bestRttUs.map { Int(($0 + 500) / 1000) }
         let decodeMs: Int? = lastClientDecodeUs > 0 ? (lastClientDecodeUs + 500) / 1000 : nil
         let codecName: String? = switch codec {
+        case .av1: "AV1"
         case .hevc: "HEVC"
         case .h264: "H.264"
         case nil: nil

@@ -3,6 +3,7 @@
 
 import AppIntents
 import DishEngine
+import DishSharedUI
 
 /// Stop streaming: disconnects all active controller sessions without leaving
 /// Siri or the Shortcuts app.

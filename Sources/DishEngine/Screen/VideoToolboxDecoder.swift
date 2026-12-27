@@ -7,9 +7,9 @@ import Foundation
 import VideoToolbox
 
 /// Hardware-accelerated (with automatic software fallback on Simulator)
-/// VideoToolbox H.264 / HEVC (8-bit SDR NV12 and 10-bit HDR10 P010) decoder
-/// producing zero-copy Metal-compatible `CVPixelBuffer`s directly into
-/// `PictureFrameMailbox` via a zero-allocation C output callback.
+/// VideoToolbox H.264 / HEVC / AV1 (8-bit SDR NV12, 10-bit HDR10 P010, and
+/// YUV 4:4:4) decoder producing zero-copy Metal-compatible `CVPixelBuffer`s
+/// directly into `PictureFrameMailbox` via a zero-allocation C output callback.
 ///
 /// Single-threaded ownership: `submit`, `reset`, and `invalidate` run on the
 /// media receive thread; only `videoToolboxStaticOutputCallback` runs on VT's
@@ -19,16 +19,20 @@ package final class VideoToolboxDecoder {
 
     private let codec: ScreenVideoCodec
     private let streamHdr10: Bool
+    private let streamChroma444: Bool
     private let callbackContext: VideoDecodeCallbackContext
+    private let onFormatChanged: (@Sendable (CMVideoFormatDescription) -> Void)?
     private let onFatalError: @Sendable () -> Void
 
-    private var formatDescription: CMVideoFormatDescription?
+    var formatDescription: CMVideoFormatDescription?
     private var formatIndicatesHdr10 = false
     private var session: VTDecompressionSession?
     private var sessionIsHdr10 = false
+    private var sessionIsChroma444 = false
     private var lastVPS: [Data] = []
     private var lastSPS: [Data] = []
     private var lastPPS: [Data] = []
+    var lastAv1SeqHeader: Data?
     private var scannedScratch = ScannedAnnexBFrame()
     private var awaitingKeyframe = true
     private var fatalNotified = false
@@ -36,13 +40,17 @@ package final class VideoToolboxDecoder {
     package init(
         codec: ScreenVideoCodec,
         streamHdr10: Bool = false,
+        streamChroma444: Bool = false,
         mailbox: PictureFrameMailbox,
+        onFormatChanged: (@Sendable (CMVideoFormatDescription) -> Void)? = nil,
         onDecoded: @escaping @Sendable (DecodedVideoEvent) -> Void,
         onFatalError: @escaping @Sendable () -> Void
     ) {
         self.codec = codec
         self.streamHdr10 = streamHdr10
+        self.streamChroma444 = streamChroma444
         callbackContext = VideoDecodeCallbackContext(mailbox: mailbox, onDecoded: onDecoded)
+        self.onFormatChanged = onFormatChanged
         self.onFatalError = onFatalError
         scannedScratch.sliceRanges.reserveCapacity(16)
     }
@@ -60,6 +68,7 @@ package final class VideoToolboxDecoder {
         lastVPS = []
         lastSPS = []
         lastPPS = []
+        lastAv1SeqHeader = nil
         awaitingKeyframe = true
     }
 
@@ -70,13 +79,14 @@ package final class VideoToolboxDecoder {
         formatIndicatesHdr10 = false
     }
 
-    /// Submits one complete Annex B frame from a `Data` buffer for async decode.
+    /// Submits one complete Annex B / AV1 OBU frame from a `Data` buffer for async decode.
     @discardableResult
     package func submit(
         frame: UInt32,
         annexB: Data,
         isKeyframe: Bool,
         isHdr10: Bool = false,
+        isChroma444: Bool = false,
         captureUs: UInt32 = 0,
         encodeUs: UInt32 = 0,
         sendTimeUs: UInt32 = 0,
@@ -90,6 +100,7 @@ package final class VideoToolboxDecoder {
                 annexB: raw,
                 isKeyframe: isKeyframe,
                 isHdr10: isHdr10,
+                isChroma444: isChroma444,
                 captureUs: captureUs,
                 encodeUs: encodeUs,
                 sendTimeUs: sendTimeUs,
@@ -109,6 +120,7 @@ package final class VideoToolboxDecoder {
         annexB: UnsafeRawBufferPointer,
         isKeyframe: Bool,
         isHdr10: Bool = false,
+        isChroma444: Bool = false,
         captureUs: UInt32 = 0,
         encodeUs: UInt32 = 0,
         sendTimeUs: UInt32 = 0,
@@ -123,7 +135,8 @@ package final class VideoToolboxDecoder {
               let formatDescription,
               !awaitingKeyframe || keyframe else { return false }
         let wantsHdr10 = isHdr10 || streamHdr10 || formatIndicatesHdr10
-        guard ensureSession(formatDescription: formatDescription, isHdr10: wantsHdr10),
+        let wants444 = isChroma444 || streamChroma444
+        guard ensureSession(formatDescription: formatDescription, isHdr10: wantsHdr10, isChroma444: wants444),
               let session,
               let sampleBuffer = makeSampleBuffer(from: annexB, scanned: scannedScratch, format: formatDescription, frame: frame),
               let frameRef = callbackContext.storeMeta(
@@ -142,11 +155,11 @@ package final class VideoToolboxDecoder {
 
     // MARK: - Format & Session
 
-    private func ensureSession(formatDescription: CMVideoFormatDescription, isHdr10: Bool) -> Bool {
-        if session != nil, isHdr10 != sessionIsHdr10 {
+    private func ensureSession(formatDescription: CMVideoFormatDescription, isHdr10: Bool, isChroma444: Bool) -> Bool {
+        if session != nil, isHdr10 != sessionIsHdr10 || isChroma444 != sessionIsChroma444 {
             teardownSession()
         }
-        if session == nil, !createSession(formatDescription: formatDescription, isHdr10: isHdr10) {
+        if session == nil, !createSession(formatDescription: formatDescription, isHdr10: isHdr10, isChroma444: isChroma444) {
             notifyFatalOnce()
             return false
         }
@@ -162,7 +175,7 @@ package final class VideoToolboxDecoder {
         let status = VTDecompressionSessionDecodeFrame(
             session,
             sampleBuffer: sampleBuffer,
-            flags: [._EnableAsynchronousDecompression],
+            flags: [._EnableAsynchronousDecompression, ._1xRealTimePlayback],
             frameRefcon: frameRef,
             infoFlagsOut: &infoFlags
         )
@@ -184,6 +197,7 @@ package final class VideoToolboxDecoder {
         if let existing = session {
             session = nil
             sessionIsHdr10 = false
+            sessionIsChroma444 = false
             VTDecompressionSessionWaitForAsynchronousFrames(existing)
             VTDecompressionSessionInvalidate(existing)
         }
@@ -191,12 +205,20 @@ package final class VideoToolboxDecoder {
     }
 
     private func updateFormatIfNeeded(scanned: ScannedAnnexBFrame) -> Bool {
+        if codec == .av1 {
+            return updateAv1FormatIfNeeded(scanned: scanned)
+        }
         let vps = scanned.vps.isEmpty ? lastVPS : scanned.vps
-        let sps = scanned.sps.isEmpty ? lastSPS : scanned.sps
+        let rawSps = scanned.sps.isEmpty ? lastSPS : scanned.sps
         let pps = scanned.pps.isEmpty ? lastPPS : scanned.pps
-        let hasRequiredSets = codec == .hevc ? (!vps.isEmpty && !sps.isEmpty && !pps.isEmpty) : (!sps.isEmpty && !pps.isEmpty)
+        let hasRequiredSets = codec == .hevc ? (!vps.isEmpty && !rawSps.isEmpty && !pps.isEmpty) : (!rawSps.isEmpty && !pps.isEmpty)
         guard hasRequiredSets else { return formatDescription != nil }
 
+        let sps = switch codec {
+        case .hevc: rawSps.map(AnnexBParser.ensureHevcSpsZeroReorder)
+        case .h264: rawSps.map(AnnexBParser.ensureH264SpsZeroReorder)
+        case .av1: rawSps
+        }
         let changed = vps != lastVPS || sps != lastSPS || pps != lastPPS || formatDescription == nil
         guard changed else { return true }
 
@@ -207,13 +229,17 @@ package final class VideoToolboxDecoder {
         lastVPS = vps
         lastSPS = sps
         lastPPS = pps
-        formatDescription = nextFormat
-        formatIndicatesHdr10 = Self.formatDescriptionIndicatesHdr10(nextFormat)
+        adoptFormatDescription(nextFormat)
+        return true
+    }
 
+    func adoptFormatDescription(_ nextFormat: CMVideoFormatDescription, forceHdr10: Bool = false) {
+        formatDescription = nextFormat
+        formatIndicatesHdr10 = forceHdr10 || Self.formatDescriptionIndicatesHdr10(nextFormat)
+        onFormatChanged?(nextFormat)
         if let existing = session, !VTDecompressionSessionCanAcceptFormatDescription(existing, formatDescription: nextFormat) {
             teardownSession()
         }
-        return true
     }
 
     private func buildFormatDescription(vps: [Data], sps: [Data], pps: [Data]) -> CMVideoFormatDescription? {
@@ -244,11 +270,12 @@ package final class VideoToolboxDecoder {
         return status == noErr ? format : nil
     }
 
-    private func createSession(formatDescription: CMVideoFormatDescription, isHdr10: Bool) -> Bool {
-        let pixelFormat = Self.preferredPixelFormat(isHdr10: isHdr10)
+    private func createSession(formatDescription: CMVideoFormatDescription, isHdr10: Bool, isChroma444: Bool) -> Bool {
+        let pixelFormat = Self.preferredPixelFormat(isHdr10: isHdr10, isChroma444: isChroma444)
         let pixelAttributes: [CFString: Any] = [
             kCVPixelBufferPixelFormatTypeKey: Int(pixelFormat),
-            kCVPixelBufferMetalCompatibilityKey: true
+            kCVPixelBufferMetalCompatibilityKey: true,
+            kCVPixelBufferIOSurfacePropertiesKey: [:] as [CFString: Any]
         ]
         let decoderSpec: [CFString: Any] = [
             kVTVideoDecoderSpecification_EnableHardwareAcceleratedVideoDecoder: true
@@ -270,10 +297,11 @@ package final class VideoToolboxDecoder {
         VTSessionSetProperty(created, key: kVTDecompressionPropertyKey_RealTime, value: kCFBooleanTrue)
         session = created
         sessionIsHdr10 = isHdr10
+        sessionIsChroma444 = isChroma444
         return true
     }
 
-    private func notifyFatalOnce() {
+    func notifyFatalOnce() {
         guard !fatalNotified else { return }
         fatalNotified = true
         onFatalError()
@@ -282,16 +310,21 @@ package final class VideoToolboxDecoder {
 
 package extension VideoToolboxDecoder {
 
-    /// Selects 10-bit bi-planar P010 (`420YpCbCr10BiPlanarVideoRange`) for HDR10
-    /// frames/streams and 8-bit bi-planar NV12 (`420YpCbCr8BiPlanarVideoRange`) for SDR.
+    /// Selects 8-bit NV12 / 10-bit P010 (or YUV 4:4:4 bi-planar) for VideoToolbox output.
     static func preferredPixelFormat(
         isHdr10: Bool,
+        isChroma444: Bool = false,
         formatDescription: CMVideoFormatDescription? = nil
     ) -> OSType {
-        if isHdr10 || formatDescriptionIndicatesHdr10(formatDescription) {
-            return kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange
+        let hdr = isHdr10 || formatDescriptionIndicatesHdr10(formatDescription)
+        if isChroma444 {
+            return hdr
+                ? kCVPixelFormatType_444YpCbCr10BiPlanarVideoRange
+                : kCVPixelFormatType_444YpCbCr8BiPlanarVideoRange
         }
-        return kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+        return hdr
+            ? kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange
+            : kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
     }
 
     static func formatDescriptionIndicatesHdr10(_ formatDescription: CMVideoFormatDescription?) -> Bool {
@@ -369,11 +402,17 @@ extension VideoToolboxDecoder {
             dataPointerOut: &dataPointer
         )
         guard status == kCMBlockBufferNoErr, let dataPointer, totalLength >= length else { return nil }
-        AnnexBParser.writeLengthPrefixedSlices(
-            from: annexB,
-            ranges: scanned.sliceRanges,
-            into: UnsafeMutableRawPointer(dataPointer)
-        )
+        if codec == .av1 {
+            if let srcBase = annexB.baseAddress {
+                UnsafeMutableRawPointer(dataPointer).copyMemory(from: srcBase, byteCount: length)
+            }
+        } else {
+            AnnexBParser.writeLengthPrefixedSlices(
+                from: annexB,
+                ranges: scanned.sliceRanges,
+                into: UnsafeMutableRawPointer(dataPointer)
+            )
+        }
         return blockBuffer
     }
 }

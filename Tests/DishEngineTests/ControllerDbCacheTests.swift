@@ -81,6 +81,10 @@ final class ControllerDbCacheTests: XCTestCase {
         let folder = ControllerDbCache.defaultDirectory()
         XCTAssertEqual(folder.lastPathComponent, "controllers-v1")
         XCTAssertEqual(folder.deletingLastPathComponent().lastPathComponent, "Dish")
+        #if os(tvOS)
+        XCTAssertEqual(folder.deletingLastPathComponent().deletingLastPathComponent().lastPathComponent, "Caches")
+        #else
         XCTAssertEqual(folder.deletingLastPathComponent().deletingLastPathComponent().lastPathComponent, "Application Support")
+        #endif
     }
 }

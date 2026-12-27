@@ -96,6 +96,93 @@ extension HTTPClient {
         return stampTargets(decode(ScreenTargetsResponse.self, from: raw), raw)
     }
 
+    /// Protocol 7 `GET /api/host` — host MAC addresses (for zero-config WoL) and sleep capability.
+    func getHostInfo(
+        ip: String,
+        port: Int,
+        deviceId: String,
+        hmacProof: String
+    ) async -> HostInfoDto {
+        let raw = await perform(
+            path: "/api/host",
+            ip: ip,
+            port: port,
+            method: "GET",
+            body: nil,
+            deviceId: deviceId,
+            hmacProof: hmacProof
+        )
+        var out = decode(HostInfoDto.self, from: raw) ?? HostInfoDto()
+        out.httpStatus = raw.status
+        out.reachable = raw.reachable
+        return out
+    }
+
+    /// Protocol 7 `GET /api/screen/library` — full game & app library with artwork metadata.
+    func getScreenLibrary(
+        ip: String,
+        port: Int,
+        deviceId: String,
+        hmacProof: String,
+        acceptLanguage: String? = nil
+    ) async -> ScreenLibraryResponse {
+        let raw = await perform(
+            path: "/api/screen/library",
+            ip: ip,
+            port: port,
+            method: "GET",
+            body: nil,
+            deviceId: deviceId,
+            hmacProof: hmacProof,
+            acceptLanguage: acceptLanguage
+        )
+        var out = decode(ScreenLibraryResponse.self, from: raw) ?? ScreenLibraryResponse()
+        out.httpStatus = raw.status
+        out.reachable = raw.reachable
+        return out
+    }
+
+    /// Protocol 7 `GET /api/screen/apps/{id}/art` — fetches PNG/JPEG/WebP box art bytes.
+    func getScreenAppArt(
+        ip: String,
+        port: Int,
+        appId: String,
+        deviceId: String,
+        hmacProof: String
+    ) async -> Data? {
+        let encodedId = appId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? appId
+        let raw = await perform(
+            path: "/api/screen/apps/\(encodedId)/art",
+            ip: ip,
+            port: port,
+            method: "GET",
+            body: nil,
+            deviceId: deviceId,
+            hmacProof: hmacProof
+        )
+        guard raw.status == 200, !raw.body.isEmpty else { return nil }
+        return raw.body
+    }
+
+    /// Protocol 7 `POST /api/host/sleep` — puts the paired PC to sleep (`D-101`).
+    func postHostSleep(
+        ip: String,
+        port: Int,
+        deviceId: String,
+        hmacProof: String
+    ) async -> Bool {
+        let raw = await perform(
+            path: "/api/host/sleep",
+            ip: ip,
+            port: port,
+            method: "POST",
+            body: Data("{}".utf8),
+            deviceId: deviceId,
+            hmacProof: hmacProof
+        )
+        return (200 ... 299).contains(raw.status)
+    }
+
     private func stampScreen(_ decoded: ScreenStateResponse?, _ raw: RawReply) -> ScreenStateResponse {
         var out = decoded ?? ScreenStateResponse()
         out.httpStatus = raw.status
