@@ -14,7 +14,9 @@ final class HotPathGuardTests: XCTestCase {
         "Sources/DishEngine/Screen",
         "Sources/DishEngine/Moonlight",
         "Sources/DishCore/Screen",
-        "Sources/DishSharedUI/Picture"
+        "Sources/DishCore/Moonlight",
+        "Sources/DishSharedUI/Picture",
+        "Sources/DishTV/Play"
     ]
 
     private static let hotPathIndividualFiles = [

@@ -54,8 +54,8 @@ package final class ScreenMediaClient: Sendable {
     package let viewerSalt: Data
     package let expectedViewerTag: String
     package let localPort: UInt16
-    package let frameMailbox = PictureFrameMailbox()
-    package let cursorMailbox = CursorStateMailbox()
+    package let frameMailbox: PictureFrameMailbox
+    package let cursorMailbox: CursorStateMailbox
     package let telemetrySeqlock = ScreenTelemetrySeqlock()
     package let audioPlayer: ScreenAudioPlayer
 
@@ -109,6 +109,9 @@ package final class ScreenMediaClient: Sendable {
         socketFd = fd
         localPort = port
         self.callbacks = callbacks
+        let frames = PictureFrameMailbox()
+        frameMailbox = frames
+        cursorMailbox = CursorStateMailbox(renderWakeMailbox: frames)
         audioPlayer = ScreenAudioPlayer(onSystemAudioStop: callbacks.onAudioSystemStop)
     }
 
@@ -153,6 +156,7 @@ package final class ScreenMediaClient: Sendable {
         guard let effectiveAudio = startAudioForOpen(
             videoEnabled: videoEnabled,
             audioEnabled: audioEnabled,
+            channels: stream.audio?.channels ?? AudioRingBuffer.channels,
             enableAudioHardware: enableAudioHardware
         ) else {
             lifecycle.withLock { state in
@@ -202,10 +206,11 @@ package final class ScreenMediaClient: Sendable {
     func startAudioForOpen(
         videoEnabled: Bool,
         audioEnabled: Bool,
+        channels: Int = AudioRingBuffer.channels,
         enableAudioHardware: Bool
     ) -> Bool? {
         guard audioEnabled else { return false }
-        if audioPlayer.start(enableHardwareOutput: enableAudioHardware) {
+        if audioPlayer.start(channels: channels, enableHardwareOutput: enableAudioHardware) {
             return true
         }
         callbacks.onAudioSystemStop()
@@ -256,18 +261,14 @@ package final class ScreenMediaClient: Sendable {
         guard transition.valid else { return false }
         guard transition.changed else { return true }
 
-        var effectiveAudio = audioEnabled
-        if audioEnabled, !transition.prevAudio {
-            if !audioPlayer.start(enableHardwareOutput: enableAudioHardware) {
-                callbacks.onAudioSystemStop()
-                if !videoEnabled {
-                    return false
-                }
-                effectiveAudio = false
-            }
-        } else if !audioEnabled, transition.prevAudio {
-            audioPlayer.stop()
-        }
+        let audioChannels = stream.audio?.channels ?? AudioRingBuffer.channels
+        guard let effectiveAudio = reconcileAudioPlayer(
+            audioEnabled: audioEnabled,
+            prevAudio: transition.prevAudio,
+            videoEnabled: videoEnabled,
+            audioChannels: audioChannels,
+            enableAudioHardware: enableAudioHardware
+        ) else { return false }
 
         publishDescriptorMetadata(from: stream)
         let posted = lifecycle.withLock { state -> Bool in
@@ -277,6 +278,7 @@ package final class ScreenMediaClient: Sendable {
             mediaUpdateMailbox.post(MediaToggleUpdate(
                 videoEnabled: videoEnabled,
                 audioEnabled: effectiveAudio,
+                audioChannels: audioChannels,
                 codec: codec,
                 videoFps: stream.video?.fps ?? 0,
                 streamHdr10: stream.video?.isHdr10 ?? false,
@@ -291,6 +293,24 @@ package final class ScreenMediaClient: Sendable {
         return posted
     }
 
+    private func reconcileAudioPlayer(
+        audioEnabled: Bool,
+        prevAudio: Bool,
+        videoEnabled: Bool,
+        audioChannels: Int,
+        enableAudioHardware: Bool
+    ) -> Bool? {
+        if audioEnabled, !prevAudio || audioPlayer.activeChannels != ScreenAudioPlayer.sanitizedChannels(audioChannels) {
+            if !audioPlayer.start(channels: audioChannels, enableHardwareOutput: enableAudioHardware) {
+                callbacks.onAudioSystemStop()
+                return videoEnabled ? false : nil
+            }
+        } else if !audioEnabled, prevAudio {
+            audioPlayer.stop()
+        }
+        return audioEnabled
+    }
+
     /// Stops the media thread, drains VideoToolbox callbacks, halts audio
     /// playback, clears any buffered video frame, and resets telemetry under
     /// `lifecycle` strictly after the receive thread has exited.
@@ -298,6 +318,9 @@ package final class ScreenMediaClient: Sendable {
         beginStop()
         finishStop()
     }
+}
+
+extension ScreenMediaClient {
 
     /// Non-blocking teardown for `@MainActor`.
     package func stopAsync() {
@@ -362,7 +385,7 @@ package final class ScreenMediaClient: Sendable {
         }
     }
 
-    private func signalWakeUnchecked() {
+    func signalWakeUnchecked() {
         let fd = Int32(wakeWriteFd.load())
         guard fd >= 0 else { return }
         var byte: UInt8 = 1

@@ -30,22 +30,29 @@ package struct TVPlayHostCallbacks {
 ///    gamepads never trigger UIKit Focus Engine mid-game, flipping to `true`
 ///    the moment the Command Overlay or Quick Settings drawer opens.
 /// 3. Manages `TVDisplayModeController` (`AVDisplayManager` / `AVDisplayCriteria`)
-///    lifecycle and resets HDMI display criteria to `nil` on exit.
-/// 4. Drives `LB+RB+Select+Start` Overlay chord, `Hold Start 800 ms` mode
-///    toggle, Siri Remote Clickpad virtual cursor, and Controller virtual mouse.
+///    lifecycle, refreshes Metal EDR swapchain on `AVDisplayManagerModeSwitchEnd`,
+///    and resets HDMI display criteria to `nil` on exit or background.
+/// 4. Drives per-controller `LB+RB+Select+Start` Overlay chord & `Hold Start 800 ms`
+///    mode toggle, Siri Remote Clickpad virtual cursor, and per-controller virtual
+///    mouse with clean button-release tracking.
 @MainActor
 package final class TVPlayInputHostController: GCEventViewController {
+    private static let displayCriteriaPollIntervalMs: UInt64 = 500
+
     private let metalView: PictureMetalUIView
     private let displayModeController = TVDisplayModeController()
     private var callbacks: TVPlayHostCallbacks
+    private var currentMaxFps: Int
     private var overlayVisible = false
     private var drawerOrDialogOpen = false
     private var inputMode: SessionInputMode = .game
-    private var chordMachine = TVControllerChordMachine()
-    private var virtualMouse = ControllerVirtualMouse()
+    private var chordMachines: [ObjectIdentifier: TVControllerChordMachine] = [:]
+    private var virtualMice: [ObjectIdentifier: ControllerVirtualMouse] = [:]
+    private var lastVirtualMouseButtons: [ObjectIdentifier: UInt8] = [:]
     private var remoteCursor = TVSiriRemoteCursorTracker()
     private var pollTimer: Timer?
     private var lastTickUptimeMs: UInt64 = 0
+    private var lastDisplayCheckMs: UInt64 = 0
     private var lastMenuHandledMs: UInt64 = 0
 
     init(
@@ -54,6 +61,7 @@ package final class TVPlayInputHostController: GCEventViewController {
         maxFps: Int,
         callbacks: TVPlayHostCallbacks
     ) {
+        currentMaxFps = max(maxFps, 60)
         metalView = PictureMetalUIView(
             frameSource: frameSource,
             takeLatestPictureFrame: takeLatestFrame,
@@ -82,7 +90,14 @@ package final class TVPlayInputHostController: GCEventViewController {
         ])
         installMenuGestureGuard()
         displayModeController.onModeSwitchStateChanged = { [weak self] switching in
-            self?.callbacks.onModeSwitchChanged(switching)
+            guard let self else { return }
+            callbacks.onModeSwitchChanged(switching)
+            if !switching {
+                refreshMetalHdrCriteria()
+            }
+        }
+        displayModeController.onCriteriaChanged = { [weak self] _ in
+            self?.refreshMetalHdrCriteria()
         }
         syncInteractionPolicy()
     }
@@ -90,6 +105,7 @@ package final class TVPlayInputHostController: GCEventViewController {
     override package func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         displayModeController.attach(to: view.window)
+        syncDisplayCriteriaIfAvailable(force: true)
         startPollingLoop()
     }
 
@@ -97,6 +113,7 @@ package final class TVPlayInputHostController: GCEventViewController {
         super.viewWillDisappear(animated)
         stopPollingLoop()
         displayModeController.detach()
+        metalView.updateHdrDisplayCriteria(active: false)
         controllerUserInteractionEnabled = true
     }
 
@@ -127,18 +144,20 @@ package final class TVPlayInputHostController: GCEventViewController {
         callbacks: TVPlayHostCallbacks
     ) {
         self.callbacks = callbacks
+        currentMaxFps = max(maxFps, 60)
         self.overlayVisible = overlayVisible
         self.drawerOrDialogOpen = drawerOrDialogOpen
         if self.inputMode != inputMode {
+            releaseAnyHeldVirtualMouseButtons()
             self.inputMode = inputMode
-            virtualMouse.reset()
+            virtualMice.removeAll(keepingCapacity: true)
             remoteCursor.reset()
         }
         metalView.takeLatestPictureFrame = takeLatestFrame
         metalView.updateFrameSource(frameSource)
-        metalView.updateDisplayRate(maxFps: maxFps, active: true)
+        metalView.updateDisplayRate(maxFps: currentMaxFps, active: true)
         syncInteractionPolicy()
-        syncDisplayCriteriaIfAvailable()
+        syncDisplayCriteriaIfAvailable(force: true)
     }
 
     private func installMenuGestureGuard() {
@@ -195,7 +214,15 @@ package final class TVPlayInputHostController: GCEventViewController {
         )
     }
 
-    private func syncDisplayCriteriaIfAvailable() {
+    private func refreshMetalHdrCriteria() {
+        metalView.updateHdrDisplayCriteria(active: displayModeController.isHdr10CriteriaActive)
+        metalView.updateDisplayRate(maxFps: currentMaxFps, active: true)
+    }
+
+    private func syncDisplayCriteriaIfAvailable(force: Bool = false) {
+        let nowMs = currentUptimeMs()
+        guard force || nowMs &- lastDisplayCheckMs >= Self.displayCriteriaPollIntervalMs else { return }
+        lastDisplayCheckMs = nowMs
         guard let info = callbacks.takeFormatDescription() else { return }
         _ = displayModeController.apply(
             refreshHz: info.refreshHz,
@@ -208,7 +235,7 @@ package final class TVPlayInputHostController: GCEventViewController {
         guard pollTimer == nil else { return }
         lastTickUptimeMs = currentUptimeMs()
         let timer = Timer(timeInterval: 1.0 / 60.0, repeats: true) { [weak self] _ in
-            Task { @MainActor [weak self] in
+            MainActor.assumeIsolated {
                 self?.pollControllersAndDisplay()
             }
         }
@@ -219,9 +246,19 @@ package final class TVPlayInputHostController: GCEventViewController {
     private func stopPollingLoop() {
         pollTimer?.invalidate()
         pollTimer = nil
-        chordMachine.reset()
-        virtualMouse.reset()
+        releaseAnyHeldVirtualMouseButtons()
+        chordMachines.removeAll()
+        virtualMice.removeAll()
+        lastVirtualMouseButtons.removeAll()
         remoteCursor.reset()
+    }
+
+    private func releaseAnyHeldVirtualMouseButtons() {
+        let hadHeld = lastVirtualMouseButtons.values.contains { $0 != 0 }
+        lastVirtualMouseButtons.removeAll(keepingCapacity: true)
+        if hadHeld {
+            callbacks.onPointerRel(0, 0, 0, 0, 0)
+        }
     }
 
     private func pollControllersAndDisplay() {
@@ -230,22 +267,35 @@ package final class TVPlayInputHostController: GCEventViewController {
         let dt = Float(max(nowMs &- lastTickUptimeMs, 1)) / 1000.0
         lastTickUptimeMs = nowMs
         guard !overlayVisible, !drawerOrDialogOpen else { return }
-        pollGamepads(nowMs: nowMs, dtSeconds: dt)
+        let controllers = GCController.controllers()
+        guard !controllers.isEmpty else { return }
+        pollGamepads(controllers: controllers, nowMs: nowMs, dtSeconds: dt)
         if inputMode == .desktop {
-            pollSiriRemoteCursor()
+            pollSiriRemoteCursor(controllers: controllers)
         }
     }
 
-    private func pollGamepads(nowMs: UInt64, dtSeconds: Float) {
-        for controller in GCController.controllers() {
+    private func currentUptimeMs() -> UInt64 {
+        DispatchTime.now().uptimeNanoseconds / 1_000_000
+    }
+}
+
+extension TVPlayInputHostController {
+    private func pollGamepads(controllers: [GCController], nowMs: UInt64, dtSeconds: Float) {
+        var seenIds: Set<ObjectIdentifier> = []
+        for controller in controllers {
             guard let pad = controller.extendedGamepad else { continue }
-            let chord = chordMachine.step(
+            let id = ObjectIdentifier(controller)
+            seenIds.insert(id)
+            var machine = chordMachines[id] ?? TVControllerChordMachine()
+            let chord = machine.step(
                 leftShoulder: pad.leftShoulder.isPressed,
                 rightShoulder: pad.rightShoulder.isPressed,
                 selectPressed: pad.buttonOptions?.isPressed == true,
                 startPressed: pad.buttonMenu.isPressed,
                 nowMs: nowMs
             )
+            chordMachines[id] = machine
             if chord.summonOverlay {
                 callbacks.onSummonOverlay()
                 return
@@ -255,24 +305,49 @@ package final class TVPlayInputHostController: GCEventViewController {
                 return
             }
             if inputMode == .desktop {
-                stepVirtualMouse(pad: pad, dtSeconds: dtSeconds)
+                stepVirtualMouse(id: id, pad: pad, dtSeconds: dtSeconds)
             }
+        }
+        pruneDisconnectedControllers(keeping: seenIds)
+    }
+
+    private func pruneDisconnectedControllers(keeping seenIds: Set<ObjectIdentifier>) {
+        guard chordMachines.count != seenIds.count || virtualMice.count > seenIds.count else { return }
+        var releasedAny = false
+        for id in Array(chordMachines.keys) where !seenIds.contains(id) {
+            chordMachines.removeValue(forKey: id)
+            virtualMice.removeValue(forKey: id)
+            if let prev = lastVirtualMouseButtons.removeValue(forKey: id), prev != 0 {
+                releasedAny = true
+            }
+        }
+        if releasedAny {
+            let remainingButtons = lastVirtualMouseButtons.values.reduce(UInt8(0)) { $0 | $1 }
+            callbacks.onPointerRel(0, 0, remainingButtons, 0, 0)
         }
     }
 
-    private func stepVirtualMouse(pad: GCExtendedGamepad, dtSeconds: Float) {
+    private func stepVirtualMouse(id: ObjectIdentifier, pad: GCExtendedGamepad, dtSeconds: Float) {
+        let prevButtons = lastVirtualMouseButtons[id] ?? 0
         let report = makeDesktopGamepadReport(pad)
-        let output = virtualMouse.step(report: report, dtSeconds: dtSeconds)
+        let hasActiveInput = report.buttons != 0 || report.lt != 0 || report.rt != 0
+            || report.lx != 0 || report.ly != 0 || report.rx != 0 || report.ry != 0
+        guard hasActiveInput || prevButtons != 0 else { return }
+        var mouse = virtualMice[id] ?? ControllerVirtualMouse()
+        let output = mouse.step(report: report, dtSeconds: dtSeconds)
+        virtualMice[id] = mouse
         if output.toggleKeyboard {
             callbacks.onToggleKeyboard()
         }
-        if output.hasMovementOrScroll || output.buttons != 0 {
-            callbacks.onPointerRel(output.dx, output.dy, output.buttons, output.scrollV, output.scrollH)
+        if output.hasMovementOrScroll || output.buttons != prevButtons {
+            lastVirtualMouseButtons[id] = output.buttons
+            let combinedButtons = lastVirtualMouseButtons.values.reduce(UInt8(0)) { $0 | $1 }
+            callbacks.onPointerRel(output.dx, output.dy, combinedButtons, output.scrollV, output.scrollH)
         }
     }
 
-    private func pollSiriRemoteCursor() {
-        for controller in GCController.controllers() {
+    private func pollSiriRemoteCursor(controllers: [GCController]) {
+        for controller in controllers {
             guard controller.extendedGamepad == nil, let micro = controller.microGamepad else { continue }
             micro.reportsAbsoluteDpadValues = true
             let xVal = micro.dpad.xAxis.value
@@ -307,10 +382,6 @@ package final class TVPlayInputHostController: GCEventViewController {
             rx: Int16(clamping: Int((pad.rightThumbstick.xAxis.value * 32767).rounded())),
             ry: Int16(clamping: Int((pad.rightThumbstick.yAxis.value * 32767).rounded()))
         )
-    }
-
-    private func currentUptimeMs() -> UInt64 {
-        DispatchTime.now().uptimeNanoseconds / 1_000_000
     }
 }
 

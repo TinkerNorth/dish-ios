@@ -33,6 +33,112 @@ package enum GF256 {
         return inv(denominator)
     }
 
+    /// Clean-room Luigi Rizzo / RFC 5510 systematic Vandermonde parity matrix
+    /// over GF(2^8) (`0x11D`, generator `2`), returning row-major `parityShards × dataShards`
+    /// parity coefficients used by Sunshine / Apollo / Wolf video & audio FEC.
+    package static func vandermondeParityMatrix(dataShards: Int, parityShards: Int) -> [UInt8] {
+        var parity = [UInt8](repeating: 0, count: max(0, dataShards * parityShards))
+        var scratch: [UInt8] = []
+        fillVandermondeParityMatrix(dataShards: dataShards, parityShards: parityShards, into: &parity, scratch: &scratch)
+        return parity
+    }
+
+    /// Zero-steady-state-allocation builder for the systematic Vandermonde
+    /// parity matrix `P = A_bottom · A_top^{-1}` (`parityShards × dataShards`).
+    package static func fillVandermondeParityMatrix(
+        dataShards: Int,
+        parityShards: Int,
+        into parityMatrix: inout [UInt8],
+        scratch: inout [UInt8]
+    ) {
+        guard dataShards > 0, parityShards > 0, dataShards + parityShards <= 256 else { return }
+        let parityLen = dataShards * parityShards
+        if parityMatrix.count < parityLen {
+            parityMatrix = [UInt8](repeating: 0, count: parityLen)
+        }
+        let scratchNeeded = 2 * dataShards * dataShards
+        if scratch.count < scratchNeeded {
+            scratch = [UInt8](repeating: 0, count: scratchNeeded)
+        }
+        populateVandermondeTopAndIdentity(dataCount: dataShards, scratch: &scratch)
+        invertTopInPlace(dataCount: dataShards, scratch: &scratch)
+        multiplyVandermondeBottom(dataCount: dataShards, parityCount: parityShards, scratch: scratch, into: &parityMatrix)
+    }
+
+    private static func vandermondeEntry(row: Int, col: Int) -> UInt8 {
+        if row == 0 {
+            return col == 0 ? 1 : 0
+        }
+        return tables.exp[((row - 1) * col) % 255]
+    }
+
+    private static func populateVandermondeTopAndIdentity(dataCount: Int, scratch: inout [UInt8]) {
+        let invOffset = dataCount * dataCount
+        for rowIdx in 0 ..< dataCount {
+            for colIdx in 0 ..< dataCount {
+                scratch[rowIdx * dataCount + colIdx] = vandermondeEntry(row: rowIdx, col: colIdx)
+                scratch[invOffset + rowIdx * dataCount + colIdx] = (rowIdx == colIdx) ? 1 : 0
+            }
+        }
+    }
+
+    private static func invertTopInPlace(dataCount: Int, scratch: inout [UInt8]) {
+        let invOffset = dataCount * dataCount
+        for col in 0 ..< dataCount {
+            var pivot = col
+            while pivot < dataCount, scratch[pivot * dataCount + col] == 0 {
+                pivot += 1
+            }
+            guard pivot < dataCount else { return }
+            if pivot != col {
+                swapSquareRows(dim: dataCount, base: 0, rowA: col, rowB: pivot, buffer: &scratch)
+                swapSquareRows(dim: dataCount, base: invOffset, rowA: col, rowB: pivot, buffer: &scratch)
+            }
+            let factor = inv(scratch[col * dataCount + col])
+            if factor != 1 {
+                for idx in 0 ..< dataCount {
+                    scratch[col * dataCount + idx] = mul(scratch[col * dataCount + idx], factor)
+                    scratch[invOffset + col * dataCount + idx] = mul(scratch[invOffset + col * dataCount + idx], factor)
+                }
+            }
+            for rowIdx in 0 ..< dataCount where rowIdx != col {
+                let elim = scratch[rowIdx * dataCount + col]
+                guard elim != 0 else { continue }
+                for idx in 0 ..< dataCount {
+                    scratch[rowIdx * dataCount + idx] ^= mul(elim, scratch[col * dataCount + idx])
+                    scratch[invOffset + rowIdx * dataCount + idx] ^= mul(elim, scratch[invOffset + col * dataCount + idx])
+                }
+            }
+        }
+    }
+
+    private static func swapSquareRows(dim: Int, base: Int, rowA: Int, rowB: Int, buffer: inout [UInt8]) {
+        let offA = base + rowA * dim
+        let offB = base + rowB * dim
+        for idx in 0 ..< dim {
+            buffer.swapAt(offA + idx, offB + idx)
+        }
+    }
+
+    private static func multiplyVandermondeBottom(
+        dataCount: Int,
+        parityCount: Int,
+        scratch: [UInt8],
+        into parityMatrix: inout [UInt8]
+    ) {
+        let invOffset = dataCount * dataCount
+        for parityIdx in 0 ..< parityCount {
+            let vdmRow = dataCount + parityIdx
+            for colIdx in 0 ..< dataCount {
+                var acc: UInt8 = 0
+                for inner in 0 ..< dataCount {
+                    acc ^= mul(vandermondeEntry(row: vdmRow, col: inner), scratch[invOffset + inner * dataCount + colIdx])
+                }
+                parityMatrix[parityIdx * dataCount + colIdx] = acc
+            }
+        }
+    }
+
     /// Compute one parity row over a block's data shards (short trailing shard is zero-padded).
     package static func parityRow(dataShards: [[UInt8]], shardSize: Int, row: Int) -> [UInt8] {
         precondition(row >= 0 && row <= 255 - dataShards.count, "parity row out of range for block size")

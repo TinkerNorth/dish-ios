@@ -202,7 +202,9 @@ package final class VideoDecodeCallbackContext: Sendable {
             ))
             return
         }
-        let tenBit = CVPixelBufferGetPixelFormatType(pixelBuffer) == kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange
+        let fmt = CVPixelBufferGetPixelFormatType(pixelBuffer)
+        let tenBit = fmt == kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange
+            || fmt == kCVPixelFormatType_444YpCbCr10BiPlanarVideoRange
         let isHdr10 = meta.isHdr10 || tenBit
         if isHdr10 {
             tagHdr10AttachmentsIfAbsent(on: pixelBuffer)

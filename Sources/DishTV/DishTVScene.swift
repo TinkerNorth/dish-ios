@@ -114,11 +114,13 @@ public struct DishTVScene: Scene {
         let maxFps = max(screen?.maximumFramesPerSecond ?? 60, 60)
         if let screen {
             let native = screen.nativeBounds
+            let criteriaMatching = scenes.first?.windows.first?.avDisplayManager.isDisplayCriteriaMatchingEnabled ?? false
             let metrics = ScreenDisplayMetrics(
                 widthPx: Int(max(native.width, native.height).rounded()),
                 heightPx: Int(min(native.width, native.height).rounded()),
                 maxFps: maxFps,
-                maxEdrHeadroom: max(Double(screen.potentialEDRHeadroom), 2.0)
+                maxEdrHeadroom: Double(screen.potentialEDRHeadroom),
+                displayCriteriaMatchingEnabled: criteriaMatching
             )
             model.updateDisplayMetrics(metrics)
         }

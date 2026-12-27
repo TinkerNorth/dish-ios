@@ -4,11 +4,11 @@
 import CryptoKit
 import Foundation
 
-/// Clean-room Moonlight RTP video packet parser and multi-block GF(2^8) RS
-/// frame reassembler (`UDP 47998`, LGPL-3.0-or-later).
+/// Clean-room Moonlight RTP video packet parser and multi-block GF(2^8)
+/// systematic Vandermonde RS frame reassembler (`UDP 47998`, LGPL-3.0-or-later).
 ///
 /// Reassembles up to 4 multi-FEC blocks per frame using `CDishSimd` GF(2^8)
-/// Cauchy/Vandermonde recovery with preallocated reusable slabs (zero
+/// Vandermonde recovery with fixed-stride preallocated reusable slabs (zero
 /// steady-state heap allocations) and optional `SS_ENC_VIDEO` AES-128-GCM.
 package enum MoonlightVideoPacket {
     package static let rtpHeaderSize = 12
@@ -17,6 +17,7 @@ package enum MoonlightVideoPacket {
     package static let maxFecBlocks = 4
     package static let maxDataShardsPerBlock = 255
     package static let maxParityShardsPerBlock = 64
+    package static let maxShardBytes = 1500
     package static let maxFrameBytes = 2 * 1024 * 1024
 
     package static let flagContainsPicData: UInt8 = 0x01
@@ -35,6 +36,7 @@ package enum MoonlightVideoPacket {
         package let shardIndex: Int
         package let dataShards: Int
         package let fecPercentage: Int
+        package let nvHeaderOffset: Int
         package let payloadOffset: Int
 
         package var isStartOfFrame: Bool {
@@ -93,30 +95,40 @@ package enum MoonlightVideoPacket {
             shardIndex: shardIndex,
             dataShards: effectiveDataShards,
             fecPercentage: fecPct,
+            nvHeaderOffset: offset,
             payloadOffset: offset + nvHeaderSize
         )
     }
 
-    /// Decrypts optional `SS_ENC_VIDEO` AES-128-GCM ciphertext using `rikey`.
+    /// Decrypts optional `SS_ENC_VIDEO` AES-128-GCM ciphertext directly from a
+    /// borrowed buffer using a stack-allocated 12-byte nonce (zero ciphertext copy).
+    package static func decryptFrame(
+        _ ciphertextAndTag: UnsafeRawBufferPointer,
+        frameIndex: UInt32,
+        rikey: SymmetricKey
+    ) -> Data? {
+        guard ciphertextAndTag.count >= 16, let base = ciphertextAndTag.baseAddress else { return nil }
+        let ivWords = VideoGcmNonce12(frameIndex: frameIndex)
+        let nonce: AES.GCM.Nonce? = withUnsafeBytes(of: ivWords) { raw in
+            try? AES.GCM.Nonce(data: raw)
+        }
+        guard let nonce else { return nil }
+        let ctCount = ciphertextAndTag.count - 16
+        let ct = UnsafeRawBufferPointer(start: base, count: ctCount)
+        let tag = UnsafeRawBufferPointer(start: base.advanced(by: ctCount), count: 16)
+        guard let box = try? AES.GCM.SealedBox(nonce: nonce, ciphertext: ct, tag: tag) else { return nil }
+        return try? AES.GCM.open(box, using: rikey)
+    }
+
+    /// Convenience `Data` wrapper delegating to the zero-copy buffer decryptor.
     package static func decryptFrame(
         _ ciphertextAndTag: Data,
         frameIndex: UInt32,
         rikey: SymmetricKey
     ) -> Data? {
-        guard ciphertextAndTag.count >= 16 else { return nil }
-        var iv = Data(count: 12)
-        iv[0] = UInt8(truncatingIfNeeded: frameIndex)
-        iv[1] = UInt8(truncatingIfNeeded: frameIndex >> 8)
-        iv[2] = UInt8(truncatingIfNeeded: frameIndex >> 16)
-        iv[3] = UInt8(truncatingIfNeeded: frameIndex >> 24)
-        iv[10] = 0x56 // 'V'
-        iv[11] = 0x49 // 'I'
-        guard let nonce = try? AES.GCM.Nonce(data: iv) else { return nil }
-        let ctCount = ciphertextAndTag.count - 16
-        let ct = ciphertextAndTag.prefix(ctCount)
-        let tag = ciphertextAndTag.suffix(16)
-        guard let box = try? AES.GCM.SealedBox(nonce: nonce, ciphertext: ct, tag: tag) else { return nil }
-        return try? AES.GCM.open(box, using: rikey)
+        ciphertextAndTag.withUnsafeBytes { raw in
+            decryptFrame(raw, frameIndex: frameIndex, rikey: rikey)
+        }
     }
 
     private static func readU16BE(_ buf: UnsafeRawBufferPointer, at off: Int) -> UInt16 {
@@ -141,22 +153,27 @@ package struct MoonlightAssembledFrame: Sendable {
 }
 
 /// Zero-steady-state-allocation multi-block Moonlight video frame reassembler
-/// backed by `CDishSimd` GF(2^8) RS recovery.
+/// backed by `CDishSimd` GF(2^8) systematic Vandermonde RS recovery.
 package final class MoonlightVideoReassembler {
-    private static let initialSlabBytes = 256 * 1024
-    private static let initialBlockBytes = 64 * 1024
+    static let initialSlabBytes = 256 * 1024
+    static let shardStride = MoonlightVideoPacket.maxShardBytes
+    private static let initialDataSlots = 32
+    private static let initialParitySlots = 16
 
-    private struct BlockState {
+    struct BlockState {
         var active = false
         var dataShards = 0
         var shardSize = 0
         var receivedData = 0
         var dataPresent = [UInt64](repeating: 0, count: 4)
+        var recoveredMask = [UInt64](repeating: 0, count: 4)
         var dataLengths = [Int](repeating: 0, count: MoonlightVideoPacket.maxDataShardsPerBlock)
-        var dataSlab = [UInt8](repeating: 0, count: initialBlockBytes)
+        var dataSlab = [UInt8](repeating: 0, count: initialDataSlots * shardStride)
         var parityCount = 0
+        var parityPresent: UInt64 = 0
         var parityRows = [Int](repeating: 0, count: MoonlightVideoPacket.maxParityShardsPerBlock)
-        var paritySlab = [UInt8](repeating: 0, count: 32 * 1024)
+        var parityLengths = [Int](repeating: 0, count: MoonlightVideoPacket.maxParityShardsPerBlock)
+        var paritySlab = [UInt8](repeating: 0, count: initialParitySlots * shardStride)
         var recoveredCount = 0
         var complete = false
 
@@ -166,10 +183,12 @@ package final class MoonlightVideoReassembler {
             shardSize = 0
             receivedData = 0
             parityCount = 0
+            parityPresent = 0
             recoveredCount = 0
             complete = false
             for idx in 0 ..< dataPresent.count {
                 dataPresent[idx] = 0
+                recoveredMask[idx] = 0
             }
         }
 
@@ -178,23 +197,49 @@ package final class MoonlightVideoReassembler {
             return word < dataPresent.count && (dataPresent[word] & (UInt64(1) << (index & 63))) != 0
         }
 
+        func wasRecovered(_ index: Int) -> Bool {
+            let word = index >> 6
+            return word < recoveredMask.count && (recoveredMask[word] & (UInt64(1) << (index & 63))) != 0
+        }
+
         mutating func markData(_ index: Int) {
             let word = index >> 6
             if word < dataPresent.count {
                 dataPresent[word] |= (UInt64(1) << (index & 63))
             }
         }
+
+        mutating func markRecovered(_ index: Int) {
+            let word = index >> 6
+            if word < recoveredMask.count {
+                recoveredMask[word] |= (UInt64(1) << (index & 63))
+            }
+        }
+
+        func hasParityRow(_ row: Int) -> Bool {
+            row >= 0 && row < MoonlightVideoPacket.maxParityShardsPerBlock && (parityPresent & (UInt64(1) << row)) != 0
+        }
+
+        mutating func markParityRow(_ row: Int) {
+            if row >= 0, row < MoonlightVideoPacket.maxParityShardsPerBlock {
+                parityPresent |= (UInt64(1) << row)
+            }
+        }
     }
 
-    private var activeFrame: UInt32 = 0
-    private var hasActiveFrame = false
-    private var lastCompletedFrame: UInt32 = 0
-    private var hasCompletedFrame = false
-    private var expectedBlocks = 1
-    private var blocks: [BlockState] = (0 ..< MoonlightVideoPacket.maxFecBlocks).map { _ in BlockState() }
-    private var scratch = ReedSolomonScratch()
-    private var assembledSlab = [UInt8](repeating: 0, count: initialSlabBytes)
-    private var rikey: SymmetricKey?
+    var activeFrame: UInt32 = 0
+    var hasActiveFrame = false
+    var lastCompletedFrame: UInt32 = 0
+    var hasCompletedFrame = false
+    var expectedBlocks = 1
+    var blocks: [BlockState] = (0 ..< MoonlightVideoPacket.maxFecBlocks).map { _ in BlockState() }
+    var scratch = ReedSolomonScratch()
+    var assembledSlab = [UInt8](repeating: 0, count: initialSlabBytes)
+    var rikey: SymmetricKey?
+    var cachedDataShards = 0
+    var cachedParityRows = 0
+    var vandermondeParity: [UInt8] = []
+    var vandermondeScratch: [UInt8] = []
 
     package init(encryptionKey: Data? = nil) {
         if let encryptionKey, encryptionKey.count == 16 {
@@ -216,7 +261,7 @@ package final class MoonlightVideoReassembler {
         _ datagram: UnsafeRawBufferPointer,
         onFrame: (MoonlightAssembledFrame, UnsafeBufferPointer<UInt8>) -> Void
     ) {
-        guard let header = MoonlightVideoPacket.parseHeader(datagram) else { return }
+        guard let header = MoonlightVideoPacket.parseHeader(datagram), let base = datagram.baseAddress else { return }
         if hasCompletedFrame, header.frameIndex <= lastCompletedFrame {
             return
         }
@@ -230,16 +275,20 @@ package final class MoonlightVideoReassembler {
         }
         expectedBlocks = max(expectedBlocks, min(header.lastBlock + 1, MoonlightVideoPacket.maxFecBlocks))
         guard header.currentBlock < MoonlightVideoPacket.maxFecBlocks else { return }
-        let payloadLen = datagram.count - header.payloadOffset
-        guard payloadLen > 0, let base = datagram.baseAddress else { return }
-        let payloadPtr = base.advanced(by: header.payloadOffset).assumingMemoryBound(to: UInt8.self)
-        ingestShard(blockIdx: header.currentBlock, header: header, payload: payloadPtr, length: payloadLen)
+        let shardOffset = header.isParity ? header.payloadOffset : header.nvHeaderOffset
+        let shardLen = datagram.count - shardOffset
+        guard shardLen > 0, shardLen <= Self.shardStride else { return }
+        if !header.isParity, shardLen <= MoonlightVideoPacket.nvHeaderSize {
+            return
+        }
+        let shardPtr = base.advanced(by: shardOffset).assumingMemoryBound(to: UInt8.self)
+        ingestShard(blockIdx: header.currentBlock, header: header, payload: shardPtr, length: shardLen)
 
         guard allBlocksComplete() else { return }
         emitAssembledFrame(onFrame: onFrame)
     }
 
-    private func resetBlocks() {
+    func resetBlocks() {
         for idx in 0 ..< blocks.count {
             blocks[idx].reset()
         }
@@ -252,7 +301,7 @@ package final class MoonlightVideoReassembler {
             blocks[blockIdx].dataShards = header.dataShards
             blocks[blockIdx].shardSize = length
         } else if length > blocks[blockIdx].shardSize {
-            blocks[blockIdx].shardSize = length
+            growShardSize(blockIdx: blockIdx, newSize: length)
         }
         let shardSize = blocks[blockIdx].shardSize
         if !header.isParity {
@@ -270,6 +319,30 @@ package final class MoonlightVideoReassembler {
         tryRecoverBlock(blockIdx)
     }
 
+    private func growShardSize(blockIdx: Int, newSize: Int) {
+        blocks[blockIdx].shardSize = newSize
+        let dataShards = blocks[blockIdx].dataShards
+        blocks[blockIdx].dataSlab.withUnsafeMutableBufferPointer { ptr in
+            guard let base = ptr.baseAddress else { return }
+            for pos in 0 ..< dataShards where blocks[blockIdx].hasData(pos) {
+                let existingLen = blocks[blockIdx].dataLengths[pos]
+                if existingLen < newSize {
+                    base.advanced(by: pos * Self.shardStride + existingLen).update(repeating: 0, count: newSize - existingLen)
+                }
+            }
+        }
+        let pCount = blocks[blockIdx].parityCount
+        blocks[blockIdx].paritySlab.withUnsafeMutableBufferPointer { ptr in
+            guard let base = ptr.baseAddress else { return }
+            for slot in 0 ..< pCount {
+                let existingLen = blocks[blockIdx].parityLengths[slot]
+                if existingLen < newSize {
+                    base.advanced(by: slot * Self.shardStride + existingLen).update(repeating: 0, count: newSize - existingLen)
+                }
+            }
+        }
+    }
+
     private func ingestDataShard(
         blockIdx: Int,
         index: Int,
@@ -277,14 +350,14 @@ package final class MoonlightVideoReassembler {
         length: Int,
         shardSize: Int
     ) -> Bool {
-        guard index < blocks[blockIdx].dataShards, !blocks[blockIdx].hasData(index) else { return true }
-        let needed = blocks[blockIdx].dataShards * shardSize
+        guard index >= 0, index < blocks[blockIdx].dataShards, !blocks[blockIdx].hasData(index) else { return true }
+        let needed = blocks[blockIdx].dataShards * Self.shardStride
         if blocks[blockIdx].dataSlab.count < needed {
             blocks[blockIdx].dataSlab.append(contentsOf: repeatElement(0, count: needed - blocks[blockIdx].dataSlab.count))
         }
         blocks[blockIdx].dataSlab.withUnsafeMutableBufferPointer { ptr in
             guard let dst = ptr.baseAddress else { return }
-            let out = dst.advanced(by: index * shardSize)
+            let out = dst.advanced(by: index * Self.shardStride)
             out.update(from: payload, count: length)
             if length < shardSize {
                 out.advanced(by: length).update(repeating: 0, count: shardSize - length)
@@ -307,86 +380,27 @@ package final class MoonlightVideoReassembler {
         length: Int,
         shardSize: Int
     ) {
+        guard parityRow >= 0,
+              parityRow < MoonlightVideoPacket.maxParityShardsPerBlock,
+              !blocks[blockIdx].hasParityRow(parityRow) else { return }
         let pSlot = blocks[blockIdx].parityCount
         guard pSlot < MoonlightVideoPacket.maxParityShardsPerBlock else { return }
-        let needed = (pSlot + 1) * shardSize
+        let needed = (pSlot + 1) * Self.shardStride
         if blocks[blockIdx].paritySlab.count < needed {
             blocks[blockIdx].paritySlab.append(contentsOf: repeatElement(0, count: needed - blocks[blockIdx].paritySlab.count))
         }
         blocks[blockIdx].paritySlab.withUnsafeMutableBufferPointer { ptr in
             guard let dst = ptr.baseAddress else { return }
-            let out = dst.advanced(by: pSlot * shardSize)
+            let out = dst.advanced(by: pSlot * Self.shardStride)
             out.update(from: payload, count: length)
             if length < shardSize {
                 out.advanced(by: length).update(repeating: 0, count: shardSize - length)
             }
         }
         blocks[blockIdx].parityRows[pSlot] = parityRow
+        blocks[blockIdx].parityLengths[pSlot] = length
+        blocks[blockIdx].markParityRow(parityRow)
         blocks[blockIdx].parityCount = pSlot + 1
-    }
-
-    private func tryRecoverBlock(_ blockIdx: Int) {
-        let block = blocks[blockIdx]
-        guard !block.complete, block.active else { return }
-        let missingCount = block.dataShards - block.receivedData
-        guard missingCount > 0, block.parityCount >= missingCount, block.shardSize > 0 else { return }
-
-        populateVideoRsSystem(blockIdx: blockIdx, missingCount: missingCount, shardSize: block.shardSize)
-        guard (try? scratch.solveInPlace(order: missingCount, shardSize: block.shardSize)) != nil else { return }
-        writeRecoveredVideoBlock(blockIdx: blockIdx, missingCount: missingCount, shardSize: block.shardSize)
-    }
-
-    private func populateVideoRsSystem(blockIdx: Int, missingCount: Int, shardSize: Int) {
-        scratch.prepare(order: missingCount, shardSize: shardSize)
-        scratch.missing.removeAll(keepingCapacity: true)
-        let dataShards = blocks[blockIdx].dataShards
-        for pos in 0 ..< dataShards where !blocks[blockIdx].hasData(pos) {
-            scratch.missing.append(pos)
-        }
-        for eqIdx in 0 ..< missingCount {
-            let row = blocks[blockIdx].parityRows[eqIdx]
-            fillVideoRhsRow(blockIdx: blockIdx, eqIdx: eqIdx, row: row, dataShards: dataShards, shardSize: shardSize)
-            for col in 0 ..< missingCount {
-                scratch.matrix[eqIdx * missingCount + col] = GF256.parityCoefficient(row: row, position: scratch.missing[col])
-            }
-        }
-    }
-
-    private func fillVideoRhsRow(blockIdx: Int, eqIdx: Int, row: Int, dataShards: Int, shardSize: Int) {
-        let rhsOff = eqIdx * shardSize
-        scratch.rhsSlab.withUnsafeMutableBufferPointer { rhsPtr in
-            guard let rhsBase = rhsPtr.baseAddress else { return }
-            let dst = rhsBase.advanced(by: rhsOff)
-            blocks[blockIdx].paritySlab.withUnsafeBufferPointer { parPtr in
-                if let parBase = parPtr.baseAddress {
-                    dst.update(from: parBase.advanced(by: eqIdx * shardSize), count: shardSize)
-                }
-            }
-            blocks[blockIdx].dataSlab.withUnsafeBufferPointer { dataPtr in
-                guard let dataBase = dataPtr.baseAddress else { return }
-                for pos in 0 ..< dataShards where blocks[blockIdx].hasData(pos) {
-                    let coeff = GF256.parityCoefficient(row: row, position: pos)
-                    GF256.mulAdd(coefficient: coeff, source: dataBase.advanced(by: pos * shardSize), destination: dst, count: shardSize)
-                }
-            }
-        }
-    }
-
-    private func writeRecoveredVideoBlock(blockIdx: Int, missingCount: Int, shardSize: Int) {
-        for eqIdx in 0 ..< missingCount {
-            let pos = scratch.missing[eqIdx]
-            scratch.rhsSlab.withUnsafeBufferPointer { srcPtr in
-                blocks[blockIdx].dataSlab.withUnsafeMutableBufferPointer { dstPtr in
-                    guard let srcBase = srcPtr.baseAddress, let dstBase = dstPtr.baseAddress else { return }
-                    dstBase.advanced(by: pos * shardSize).update(from: srcBase.advanced(by: eqIdx * shardSize), count: shardSize)
-                }
-            }
-            blocks[blockIdx].dataLengths[pos] = shardSize
-            blocks[blockIdx].markData(pos)
-            blocks[blockIdx].receivedData += 1
-        }
-        blocks[blockIdx].recoveredCount = missingCount
-        blocks[blockIdx].complete = true
     }
 
     private func allBlocksComplete() -> Bool {
@@ -397,96 +411,15 @@ package final class MoonlightVideoReassembler {
     }
 }
 
-extension MoonlightVideoReassembler {
-    private func emitAssembledFrame(onFrame: (MoonlightAssembledFrame, UnsafeBufferPointer<UInt8>) -> Void) {
-        let (totalBytes, totalRecovered) = copyBlocksToAssembledSlab()
-        guard totalBytes > MoonlightVideoPacket.frameHeaderSize else {
-            hasActiveFrame = false
-            return
-        }
-        let isKeyframe = assembledSlab[4] == 0x02
-            || (assembledSlab.count > 12 && assembledSlab[8] == 0x00 && assembledSlab[9] == 0x00)
-        let completedFrame = activeFrame
-        lastCompletedFrame = completedFrame
-        hasCompletedFrame = true
-        hasActiveFrame = false
-        resetBlocks()
-        deliverAssembledFrame(
-            completedFrame: completedFrame,
-            totalBytes: totalBytes,
-            isKeyframe: isKeyframe,
-            totalRecovered: totalRecovered,
-            onFrame: onFrame
-        )
-    }
+private struct VideoGcmNonce12 {
+    let w0: UInt32
+    let w1: UInt32
+    let w2: UInt32
 
-    private func copyBlocksToAssembledSlab() -> (totalBytes: Int, totalRecovered: Int) {
-        var totalBytes = 0
-        var totalRecovered = 0
-        for bIdx in 0 ..< expectedBlocks {
-            totalRecovered += blocks[bIdx].recoveredCount
-            for sIdx in 0 ..< blocks[bIdx].dataShards {
-                totalBytes += blocks[bIdx].dataLengths[sIdx]
-            }
-        }
-        guard totalBytes > MoonlightVideoPacket.frameHeaderSize, totalBytes <= MoonlightVideoPacket.maxFrameBytes else {
-            return (0, 0)
-        }
-        if assembledSlab.count < totalBytes {
-            assembledSlab.append(contentsOf: repeatElement(0, count: totalBytes - assembledSlab.count))
-        }
-        var writeOffset = 0
-        assembledSlab.withUnsafeMutableBufferPointer { dstPtr in
-            guard let dstBase = dstPtr.baseAddress else { return }
-            for bIdx in 0 ..< expectedBlocks {
-                let shardSize = blocks[bIdx].shardSize
-                blocks[bIdx].dataSlab.withUnsafeBufferPointer { srcPtr in
-                    guard let srcBase = srcPtr.baseAddress else { return }
-                    for sIdx in 0 ..< blocks[bIdx].dataShards {
-                        let len = blocks[bIdx].dataLengths[sIdx]
-                        dstBase.advanced(by: writeOffset).update(from: srcBase.advanced(by: sIdx * shardSize), count: len)
-                        writeOffset += len
-                    }
-                }
-            }
-        }
-        return (totalBytes, totalRecovered)
-    }
-
-    private func deliverAssembledFrame(
-        completedFrame: UInt32,
-        totalBytes: Int,
-        isKeyframe: Bool,
-        totalRecovered: Int,
-        onFrame: (MoonlightAssembledFrame, UnsafeBufferPointer<UInt8>) -> Void
-    ) {
-        let payloadStart = MoonlightVideoPacket.frameHeaderSize
-        let payloadLen = totalBytes - payloadStart
-        if let rikey {
-            let ct = Data(assembledSlab[payloadStart ..< totalBytes])
-            guard let plain = MoonlightVideoPacket.decryptFrame(ct, frameIndex: completedFrame, rikey: rikey) else { return }
-            plain.withUnsafeBytes { raw in
-                let typed = raw.bindMemory(to: UInt8.self)
-                let meta = MoonlightAssembledFrame(
-                    frameIndex: completedFrame,
-                    isKeyframe: isKeyframe,
-                    fecRecoveredShards: totalRecovered,
-                    byteCount: typed.count
-                )
-                onFrame(meta, typed)
-            }
-            return
-        }
-        assembledSlab.withUnsafeBufferPointer { ptr in
-            guard let base = ptr.baseAddress else { return }
-            let slice = UnsafeBufferPointer(start: base.advanced(by: payloadStart), count: payloadLen)
-            let meta = MoonlightAssembledFrame(
-                frameIndex: completedFrame,
-                isKeyframe: isKeyframe,
-                fecRecoveredShards: totalRecovered,
-                byteCount: payloadLen
-            )
-            onFrame(meta, slice)
-        }
+    init(frameIndex: UInt32) {
+        w0 = frameIndex.littleEndian
+        w1 = 0
+        // Bytes 10..11 in LE layout: 0x56 ('V') at byte 10, 0x49 ('I') at byte 11
+        w2 = UInt32(0x4956_0000).littleEndian
     }
 }

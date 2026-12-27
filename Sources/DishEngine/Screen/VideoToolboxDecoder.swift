@@ -24,7 +24,7 @@ package final class VideoToolboxDecoder {
     private let onFormatChanged: (@Sendable (CMVideoFormatDescription) -> Void)?
     private let onFatalError: @Sendable () -> Void
 
-    private var formatDescription: CMVideoFormatDescription?
+    var formatDescription: CMVideoFormatDescription?
     private var formatIndicatesHdr10 = false
     private var session: VTDecompressionSession?
     private var sessionIsHdr10 = false
@@ -32,7 +32,7 @@ package final class VideoToolboxDecoder {
     private var lastVPS: [Data] = []
     private var lastSPS: [Data] = []
     private var lastPPS: [Data] = []
-    private var lastAv1SeqHeader: Data?
+    var lastAv1SeqHeader: Data?
     private var scannedScratch = ScannedAnnexBFrame()
     private var awaitingKeyframe = true
     private var fatalNotified = false
@@ -214,7 +214,11 @@ package final class VideoToolboxDecoder {
         let hasRequiredSets = codec == .hevc ? (!vps.isEmpty && !rawSps.isEmpty && !pps.isEmpty) : (!rawSps.isEmpty && !pps.isEmpty)
         guard hasRequiredSets else { return formatDescription != nil }
 
-        let sps = codec == .hevc ? rawSps.map(AnnexBParser.ensureHevcSpsZeroReorder) : rawSps
+        let sps = switch codec {
+        case .hevc: rawSps.map(AnnexBParser.ensureHevcSpsZeroReorder)
+        case .h264: rawSps.map(AnnexBParser.ensureH264SpsZeroReorder)
+        case .av1: rawSps
+        }
         let changed = vps != lastVPS || sps != lastSPS || pps != lastPPS || formatDescription == nil
         guard changed else { return true }
 
@@ -229,39 +233,7 @@ package final class VideoToolboxDecoder {
         return true
     }
 
-    private func updateAv1FormatIfNeeded(scanned: ScannedAnnexBFrame) -> Bool {
-        guard let seqHeader = scanned.av1SequenceHeader ?? lastAv1SeqHeader else {
-            return formatDescription != nil
-        }
-        guard seqHeader != lastAv1SeqHeader || formatDescription == nil else { return true }
-        guard let info = AnnexBParser.parseAv1SequenceHeader(seqHeader) else {
-            notifyFatalOnce()
-            return false
-        }
-        let extensions: [CFString: Any] = [
-            kCMFormatDescriptionExtension_SampleDescriptionExtensionAtoms: [
-                "av1C": info.av1CRecord as CFData
-            ]
-        ]
-        var created: CMVideoFormatDescription?
-        let status = CMVideoFormatDescriptionCreate(
-            allocator: kCFAllocatorDefault,
-            codecType: kCMVideoCodecType_AV1,
-            width: info.width,
-            height: info.height,
-            extensions: extensions as CFDictionary,
-            formatDescriptionOut: &created
-        )
-        guard status == noErr, let created else {
-            notifyFatalOnce()
-            return false
-        }
-        lastAv1SeqHeader = seqHeader
-        adoptFormatDescription(created, forceHdr10: info.isHdr10)
-        return true
-    }
-
-    private func adoptFormatDescription(_ nextFormat: CMVideoFormatDescription, forceHdr10: Bool = false) {
+    func adoptFormatDescription(_ nextFormat: CMVideoFormatDescription, forceHdr10: Bool = false) {
         formatDescription = nextFormat
         formatIndicatesHdr10 = forceHdr10 || Self.formatDescriptionIndicatesHdr10(nextFormat)
         onFormatChanged?(nextFormat)
@@ -329,7 +301,7 @@ package final class VideoToolboxDecoder {
         return true
     }
 
-    private func notifyFatalOnce() {
+    func notifyFatalOnce() {
         guard !fatalNotified else { return }
         fatalNotified = true
         onFatalError()

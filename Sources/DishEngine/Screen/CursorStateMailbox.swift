@@ -90,8 +90,11 @@ package final class CursorStateMailbox: Sendable {
     /// Word 1: `[hotspotX(16) | hotspotY(16) | updateSeq(32)]`
     private let hotspotAndSeqWord = Atomic<UInt64>(0)
     private let shapeMailbox = Mailbox<CursorShapeBitmap>()
+    private let renderWakeMailbox: PictureFrameMailbox?
 
-    package init() {}
+    package init(renderWakeMailbox: PictureFrameMailbox? = nil) {
+        self.renderWakeMailbox = renderWakeMailbox
+    }
 
     /// Zero-allocation hot-path update for position/visibility/standard-shape packets.
     package func updatePosition(
@@ -114,6 +117,7 @@ package final class CursorStateMailbox: Sendable {
         let nextSeq = UInt64(prevSeq &+ 1) << 32
         let hotBits = UInt64(hotspotX) | (UInt64(hotspotY) << 16)
         hotspotAndSeqWord.store(hotBits | nextSeq, ordering: .releasing)
+        renderWakeMailbox?.signalRenderWake()
     }
 
     /// Publishes an assembled RGBA32 custom cursor bitmap off the hot position word
@@ -124,6 +128,7 @@ package final class CursorStateMailbox: Sendable {
         let prevSeq = UInt32(truncatingIfNeeded: prev >> 32)
         let hotBits = prev & 0xFFFF_FFFF
         hotspotAndSeqWord.store(hotBits | (UInt64(prevSeq &+ 1) << 32), ordering: .releasing)
+        renderWakeMailbox?.signalRenderWake()
     }
 
     /// Clears cursor visibility on stream teardown.

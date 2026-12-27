@@ -78,6 +78,8 @@ package final class AppModel {
     package let quickSettings: StreamQuickSettingsStore
     /// Hardware keyboard (`GCKeyboard`) & iPadOS mouse (`GCMouse`) bridge (D-99).
     @ObservationIgnored package let hardwareInput = HardwareKeyboardMouseInput()
+    /// Per-PC cached `DesktopInputTarget` preserving Moonlight multi-button state.
+    @ObservationIgnored var desktopTargetsByPc: [String: DesktopInputTarget] = [:]
     /// Per-PC Game Mode vs Desktop Mode state (D-99).
     let sessionInputModes = StateSource<[String: SessionInputMode]>(initial: [:])
     /// Active touch pointer style in Desktop Mode (Trackpad vs Direct touch, D-99).

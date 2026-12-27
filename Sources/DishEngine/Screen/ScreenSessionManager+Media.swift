@@ -321,9 +321,7 @@ package extension ScreenSessionManager {
             || currentTime.timeIntervalSince(lastPub ?? .distantPast) >= Self.telemetryPublishIntervalSeconds
         if dueForPublish {
             lastTelemetryPublishAt[pcId] = currentTime
-            if telemetry.statsByPc[pcId] != stats {
-                telemetry.statsByPc[pcId] = stats
-            }
+            telemetry.setStats(stats, for: pcId)
         }
     }
 
@@ -351,7 +349,7 @@ package extension ScreenSessionManager {
         }
         rawTelemetry.removeValue(forKey: pcId)
         lastTelemetryPublishAt.removeValue(forKey: pcId)
-        telemetry.statsByPc.removeValue(forKey: pcId)
+        telemetry.removeStats(for: pcId)
         updateSnapshot(for: pcId) { snap in
             snap.hasPicture = false
             snap.stalled = false

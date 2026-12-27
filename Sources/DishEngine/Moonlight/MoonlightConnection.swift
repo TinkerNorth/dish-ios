@@ -20,6 +20,13 @@ protocol MoonlightLiveSession: MoonlightPadSending {
     var linkReport: String { get }
     func tick()
     func stop()
+    func stopAsync()
+}
+
+extension MoonlightLiveSession {
+    func stopAsync() {
+        stop()
+    }
 }
 
 extension MoonlightControlSession: MoonlightLiveSession {}
@@ -140,20 +147,20 @@ final class MoonlightConnection: Identifiable {
         startTicking(session)
     }
 
-    /// The `sendTermination` effect: the session is told it is ending.
+    /// The `sendTermination` effect: the session is told it is ending (non-blocking on `@MainActor`).
     func sendTermination() {
-        session?.stop()
+        session?.stopAsync()
     }
 
     /// The `teardown` effect: the clocks and the pings stopped, the session
-    /// stopped and forgotten, the host-side pad state forgotten. The pads
-    /// stay claimed by their bindings.
+    /// stopped asynchronously and forgotten, the host-side pad state forgotten.
+    /// The pads stay claimed by their bindings.
     func teardown() {
         ticker?.cancel()
         ticker = nil
         pinger?.stop()
         pinger = nil
-        session?.stop()
+        session?.stopAsync()
         session = nil
         link.clear()
         resetAllRumbleMixes()

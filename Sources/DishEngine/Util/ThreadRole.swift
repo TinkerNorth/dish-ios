@@ -25,6 +25,8 @@ package enum ThreadRole: Int, CaseIterable {
     case videoDecode
     /// The RemoteIO real-time audio render callback thread.
     case audioRender
+    /// The off-main real-time Metal presentation thread.
+    case render
     /// The main thread, and so the main actor.
     case main
     /// Anything unmarked.
@@ -41,6 +43,7 @@ package enum ThreadRole: Int, CaseIterable {
         case .mediaReceive: "MediaReceive"
         case .videoDecode: "VideoDecode"
         case .audioRender: "AudioRender"
+        case .render: "Render"
         case .main: "Main"
         case .other: "Other"
         }

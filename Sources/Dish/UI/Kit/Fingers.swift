@@ -162,6 +162,7 @@ private final class FingerSurfaceView: UIView {
     }
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+        var needsFinalReport = false
         forEachInOrder(touches) { touch in
             let key = ObjectIdentifier(touch)
             if let coalesced = event?.coalescedTouches(for: touch), coalesced.count > 1 {
@@ -169,13 +170,15 @@ private final class FingerSurfaceView: UIView {
                     ledger.moveInPlace(key, to: sample.location(in: self))
                     report(lifts: [])
                 }
-                updateRingLayers()
                 return
             }
             ledger.moveInPlace(key, to: touch.location(in: self))
+            needsFinalReport = true
         }
         updateRingLayers()
-        report(lifts: [])
+        if needsFinalReport {
+            report(lifts: [])
+        }
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {

@@ -59,17 +59,34 @@ package struct ScannedAnnexBFrame: Equatable, Sendable {
 }
 
 /// Parsed AV1 Sequence Header parameters used to build an ISO/IEC 14496-15 `av1C`
-/// configuration atom for VideoToolbox `kCMVideoCodecType_AV1`.
+/// configuration atom and CoreMedia color extensions for VideoToolbox `kCMVideoCodecType_AV1`.
 package struct Av1ConfigInfo: Equatable, Sendable {
     package let width: Int32
     package let height: Int32
     package let isHdr10: Bool
+    package let highBitDepth: Bool
+    package let colorPrimaries: UInt8
+    package let transferCharacteristics: UInt8
+    package let matrixCoefficients: UInt8
     package let av1CRecord: Data
 
-    package init(width: Int32, height: Int32, isHdr10: Bool, av1CRecord: Data) {
+    package init(
+        width: Int32,
+        height: Int32,
+        isHdr10: Bool,
+        highBitDepth: Bool = false,
+        colorPrimaries: UInt8 = 2,
+        transferCharacteristics: UInt8 = 2,
+        matrixCoefficients: UInt8 = 2,
+        av1CRecord: Data
+    ) {
         self.width = width
         self.height = height
         self.isHdr10 = isHdr10
+        self.highBitDepth = highBitDepth
+        self.colorPrimaries = colorPrimaries
+        self.transferCharacteristics = transferCharacteristics
+        self.matrixCoefficients = matrixCoefficients
         self.av1CRecord = av1CRecord
     }
 }

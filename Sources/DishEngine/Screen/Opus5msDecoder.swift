@@ -7,7 +7,7 @@ import Foundation
 
 /// Sentinel status returned by `opusDecoderInputProc` once the single packet
 /// for this `AudioConverterFillComplexBuffer` call has been consumed.
-private let opusPacketConsumedStatus: OSStatus = 0x6F70_646E // 'opdn'
+let opusPacketConsumedStatus: OSStatus = 0x6F70_646E // 'opdn'
 
 /// In-place RFC 7845 Opus/Vorbis -> CoreAudio MPEG channel order remapping
 /// executed on the `mediaReceive` decode scratch buffer (ZERO allocations,
@@ -61,7 +61,7 @@ package enum AudioChannelRemap {
 
 /// Single-threaded mutable input box bridged into `AudioConverterFillComplexBuffer`.
 /// Owned exclusively by `Opus5msDecoder` on the media receive thread.
-private final class OpusInputState {
+final class OpusInputState {
     var packetPointer: UnsafeRawPointer?
     var packetByteCount: UInt32 = 0
     var channelCount: UInt32 = 2
@@ -82,7 +82,7 @@ private final class OpusInputState {
     }
 }
 
-private func opusDecoderInputProc(
+func opusDecoderInputProc(
     _: AudioConverterRef,
     ioNumberDataPackets: UnsafeMutablePointer<UInt32>,
     ioData: UnsafeMutablePointer<AudioBufferList>,
@@ -125,8 +125,43 @@ package final class Opus5msDecoder {
     package static let channels = 2
     package static let framesPerPacket = 240 // 5 ms at 48 kHz
 
+    /// Builds an RFC 7845 `OpusHead` decompression magic cookie for multistream
+    /// surround Opus (`5.1` 6 ch: 4 streams, 2 coupled, map `[0,4,1,2,3,5]`;
+    /// `7.1` 8 ch: 5 streams, 3 coupled, map `[0,6,1,2,3,4,5,7]`).
+    package static func opusHeadMagicCookie(channels: Int) -> Data? {
+        let streams: UInt8
+        let coupled: UInt8
+        let map: [UInt8]
+        switch channels {
+        case 6:
+            streams = 4
+            coupled = 2
+            map = [0, 4, 1, 2, 3, 5]
+        case 8:
+            streams = 5
+            coupled = 3
+            map = [0, 6, 1, 2, 3, 4, 5, 7]
+        default:
+            return nil
+        }
+        var head = Data(capacity: 21 + map.count)
+        head.append(contentsOf: [0x4F, 0x70, 0x75, 0x73, 0x48, 0x65, 0x61, 0x64]) // "OpusHead"
+        head.append(1) // version
+        head.append(UInt8(channels))
+        head.append(contentsOf: [0x00, 0x00]) // pre-skip (0 for raw live stream)
+        head.append(contentsOf: [0x80, 0xBB, 0x00, 0x00]) // 48000 Hz LE
+        head.append(contentsOf: [0x00, 0x00]) // output gain
+        head.append(1) // channel mapping family 1 (Vorbis surround)
+        head.append(streams)
+        head.append(coupled)
+        head.append(contentsOf: map)
+        return head
+    }
+
     package let channelCount: Int
-    private let converter: AudioConverterRef
+    package let converterRemapsOutputLayout: Bool
+    private let converter: AudioConverterRef?
+    private let multistreamBank: OpusMultistreamBank?
     private let inputState: OpusInputState
     private var pcmScratch: [Float]
     private var hasLastSeq = false
@@ -139,6 +174,21 @@ package final class Opus5msDecoder {
         let supportedChannels = (channels == 6 || channels == 8) ? channels : Self.channels
         channelCount = supportedChannels
         inputState = OpusInputState(channels: supportedChannels)
+        pcmScratch = [Float](repeating: 0, count: Self.framesPerPacket * supportedChannels)
+        if let created = Self.makeAudioConverter(channels: supportedChannels) {
+            converterRemapsOutputLayout = Self.configureSurroundLayout(on: created, channels: supportedChannels)
+            converter = created
+            multistreamBank = nil
+        } else if supportedChannels > 2, let bank = OpusMultistreamBank(channels: supportedChannels) {
+            converterRemapsOutputLayout = true
+            converter = nil
+            multistreamBank = bank
+        } else {
+            return nil
+        }
+    }
+
+    static func makeAudioConverter(channels: Int) -> AudioConverterRef? {
         var inDesc = AudioStreamBasicDescription(
             mSampleRate: Self.sampleRate,
             mFormatID: kAudioFormatOpus,
@@ -146,11 +196,11 @@ package final class Opus5msDecoder {
             mBytesPerPacket: 0,
             mFramesPerPacket: UInt32(Self.framesPerPacket),
             mBytesPerFrame: 0,
-            mChannelsPerFrame: UInt32(supportedChannels),
+            mChannelsPerFrame: UInt32(channels),
             mBitsPerChannel: 0,
             mReserved: 0
         )
-        let bytesPerFrame = UInt32(supportedChannels * MemoryLayout<Float>.size)
+        let bytesPerFrame = UInt32(channels * MemoryLayout<Float>.size)
         var outDesc = AudioStreamBasicDescription(
             mSampleRate: Self.sampleRate,
             mFormatID: kAudioFormatLinearPCM,
@@ -158,31 +208,62 @@ package final class Opus5msDecoder {
             mBytesPerPacket: bytesPerFrame,
             mFramesPerPacket: 1,
             mBytesPerFrame: bytesPerFrame,
-            mChannelsPerFrame: UInt32(supportedChannels),
+            mChannelsPerFrame: UInt32(channels),
             mBitsPerChannel: 32,
             mReserved: 0
         )
         var created: AudioConverterRef?
         let status = AudioConverterNew(&inDesc, &outDesc, &created)
-        guard status == noErr, let created else { return nil }
-        converter = created
-        pcmScratch = [Float](repeating: 0, count: Self.framesPerPacket * supportedChannels)
+        return status == noErr ? created : nil
+    }
+
+    private static func configureSurroundLayout(on converter: AudioConverterRef, channels: Int) -> Bool {
+        guard let cookie = opusHeadMagicCookie(channels: channels) else { return false }
+        cookie.withUnsafeBytes { raw in
+            if let base = raw.baseAddress {
+                _ = AudioConverterSetProperty(
+                    converter,
+                    kAudioConverterDecompressionMagicCookie,
+                    UInt32(cookie.count),
+                    base
+                )
+            }
+        }
+        guard let layoutTag = ScreenAudioPlayer.channelLayoutTag(for: channels) else { return false }
+        var layout = AudioChannelLayout(
+            mChannelLayoutTag: layoutTag,
+            mChannelBitmap: AudioChannelBitmap(rawValue: 0),
+            mNumberChannelDescriptions: 0,
+            mChannelDescriptions: AudioChannelDescription()
+        )
+        let layoutStatus = AudioConverterSetProperty(
+            converter,
+            kAudioConverterOutputChannelLayout,
+            UInt32(MemoryLayout<AudioChannelLayout>.size),
+            &layout
+        )
+        return layoutStatus == noErr
     }
 
     deinit {
-        AudioConverterDispose(converter)
+        if let converter {
+            AudioConverterDispose(converter)
+        }
     }
 
     /// Resets internal decoder state after a multi-packet gap or stream restart.
     package func reset() {
-        AudioConverterReset(converter)
+        if let converter {
+            AudioConverterReset(converter)
+        }
+        multistreamBank?.reset()
     }
 
     /// Resets sequence tracking and decoder state (e.g. when audio re-enables).
     package func resetStream() {
         hasLastSeq = false
         lastSeq = 0
-        AudioConverterReset(converter)
+        reset()
     }
 
     /// Decodes one protocol 6/7 `AUDIO` packet (recovering a single-packet drop
@@ -286,6 +367,10 @@ package final class Opus5msDecoder {
 
     private func decodeInto(_ rawIn: UnsafeRawBufferPointer, write: (UnsafePointer<Float>, Int) -> Void) -> Int? {
         guard !rawIn.isEmpty else { return nil }
+        if let multistreamBank {
+            return decodeViaMultistream(multistreamBank, rawIn: rawIn, write: write)
+        }
+        guard let converter else { return nil }
         var outputFrames = UInt32(Self.framesPerPacket)
         inputState.packetPointer = rawIn.baseAddress
         inputState.packetByteCount = UInt32(rawIn.count)
@@ -294,7 +379,42 @@ package final class Opus5msDecoder {
             inputState.packetPointer = nil
             inputState.packetByteCount = 0
         }
-        let status: OSStatus = pcmScratch.withUnsafeMutableBytes { rawOut in
+        let status = fillConverterBuffer(converter, outputFrames: &outputFrames)
+        guard status == noErr || (status == opusPacketConsumedStatus && outputFrames > 0) else {
+            return nil
+        }
+        let decodedCount = Int(outputFrames)
+        if decodedCount > 0 {
+            pcmScratch.withUnsafeMutableBufferPointer { buf in
+                if let base = buf.baseAddress {
+                    if channelCount > 2, !converterRemapsOutputLayout {
+                        AudioChannelRemap.remapVorbisToCoreAudioInPlace(base, frameCount: decodedCount, channels: channelCount)
+                    }
+                    write(base, decodedCount)
+                }
+            }
+        }
+        return decodedCount
+    }
+
+    private func decodeViaMultistream(
+        _ bank: OpusMultistreamBank,
+        rawIn: UnsafeRawBufferPointer,
+        write: (UnsafePointer<Float>, Int) -> Void
+    ) -> Int? {
+        guard let decodedCount = bank.decode(rawIn, into: &pcmScratch) else { return nil }
+        if decodedCount > 0 {
+            pcmScratch.withUnsafeBufferPointer { buf in
+                if let base = buf.baseAddress {
+                    write(base, decodedCount)
+                }
+            }
+        }
+        return decodedCount
+    }
+
+    private func fillConverterBuffer(_ converter: AudioConverterRef, outputFrames: inout UInt32) -> OSStatus {
+        pcmScratch.withUnsafeMutableBytes { rawOut in
             var list = AudioBufferList(
                 mNumberBuffers: 1,
                 mBuffers: AudioBuffer(
@@ -312,20 +432,5 @@ package final class Opus5msDecoder {
                 nil
             )
         }
-        guard status == noErr || (status == opusPacketConsumedStatus && outputFrames > 0) else {
-            return nil
-        }
-        let decodedCount = Int(outputFrames)
-        if decodedCount > 0 {
-            pcmScratch.withUnsafeMutableBufferPointer { buf in
-                if let base = buf.baseAddress {
-                    if channelCount > 2 {
-                        AudioChannelRemap.remapVorbisToCoreAudioInPlace(base, frameCount: decodedCount, channels: channelCount)
-                    }
-                    write(base, decodedCount)
-                }
-            }
-        }
-        return decodedCount
     }
 }

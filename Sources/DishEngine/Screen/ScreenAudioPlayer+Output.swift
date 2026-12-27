@@ -53,10 +53,21 @@ extension ScreenAudioPlayer {
     /// installs the live handles in a brief lock hold. Uses `.measurement` mode
     /// on iOS (bypassing system DSP) and `.default` on tvOS HDMI/eARC, negotiating
     /// stereo, 5.1 (`MPEG_5_1_A`), or 7.1 (`MPEG_7_1_C`) output channels.
-    func startAudioOutputUnlocked(expectedEpoch: Int) -> Bool {
+    func startAudioOutputUnlocked(requestedChannels: Int, expectedEpoch: Int) -> Bool {
         let session = AVAudioSession.sharedInstance()
-        guard configureAudioSession(session) else { return false }
-        guard let unit = buildRemoteIOUnit(channels: activeChannels) else {
+        guard let negotiatedChannels = configureAudioSession(session, requestedChannels: requestedChannels) else {
+            return false
+        }
+        outputChannelsWord.store(negotiatedChannels, ordering: .releasing)
+        ring.reconfigure(channels: negotiatedChannels)
+        var unit = buildRemoteIOUnit(channels: negotiatedChannels)
+        if unit == nil, negotiatedChannels > 2 {
+            // Stereo fallback when the active hardware route rejects surround RemoteIO.
+            outputChannelsWord.store(AudioRingBuffer.channels, ordering: .releasing)
+            ring.reconfigure(channels: AudioRingBuffer.channels)
+            unit = buildRemoteIOUnit(channels: AudioRingBuffer.channels)
+        }
+        guard let unit else {
             try? session.setActive(false, options: .notifyOthersOnDeactivation)
             return false
         }
@@ -81,7 +92,7 @@ extension ScreenAudioPlayer {
         return true
     }
 
-    private func configureAudioSession(_ session: AVAudioSession) -> Bool {
+    private func configureAudioSession(_ session: AVAudioSession, requestedChannels: Int) -> Int? {
         do {
             #if os(tvOS)
             try session.setCategory(.playback, mode: .default, options: [])
@@ -91,13 +102,20 @@ extension ScreenAudioPlayer {
             try session.setPreferredSampleRate(Opus5msDecoder.sampleRate)
             try session.setPreferredIOBufferDuration(0.005)
             try session.setActive(true)
-            let desiredChannels = min(activeChannels, max(session.maximumOutputNumberOfChannels, 2))
+            let desiredChannels = min(requestedChannels, max(session.maximumOutputNumberOfChannels, 2))
             if desiredChannels > 2 {
                 try? session.setPreferredOutputNumberOfChannels(desiredChannels)
             }
-            return true
+            let actual = session.outputNumberOfChannels
+            if requestedChannels >= 8, actual >= 8 {
+                return 8
+            }
+            if requestedChannels >= 6, actual >= 6 {
+                return 6
+            }
+            return AudioRingBuffer.channels
         } catch {
-            return false
+            return nil
         }
     }
 

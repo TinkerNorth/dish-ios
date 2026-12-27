@@ -56,27 +56,56 @@ package final class FormatDescriptionMailbox: Sendable {
 /// so `(buffer, isHdr10)` transfers in ONE atomic `exchange` with zero torn
 /// SDR/HDR10 transitions.
 ///
-/// When `renderWakeWriteFd` is armed by `PictureRenderDriver`, posting a frame
-/// writes 1 non-blocking byte to wake the dedicated off-main RT Metal thread
-/// immediately on decode completion (eliminating half-frame CADisplayLink wait).
+/// Owns its non-blocking render wake pipe for the entire lifetime of the mailbox
+/// (closed strictly in `deinit`), so decode callbacks and cursor updates can
+/// ALWAYS wake the off-main RT Metal thread immediately with ZERO fd
+/// use-after-close across render-driver restarts or teardowns.
 package final class PictureFrameMailbox: Sendable {
     private static let hdr10Bit: Int64 = 1
     private static let pointerMask: Int64 = ~1
 
     private let slot = AtomicWord(0)
     private let publishedCount = AtomicWord(0)
-    private let renderWakeWriteFd = AtomicWord(-1)
+    private let wakeReadFd: Int32
+    private let wakeWriteFd: Int32
 
-    package init() {}
+    package init() {
+        let (readFd, writeFd) = openNonBlockingWakePipe()
+        wakeReadFd = readFd
+        wakeWriteFd = writeFd
+    }
 
     deinit {
         releaseBuffer(slot.exchange(0))
+        if wakeWriteFd >= 0 {
+            Darwin.close(wakeWriteFd)
+        }
+        if wakeReadFd >= 0 {
+            Darwin.close(wakeReadFd)
+        }
     }
 
-    /// Registers or clears the non-blocking wake-pipe write fd owned by
-    /// `PictureRenderDriver` so decode completions wake the RT render thread directly.
-    package func setRenderWakeFd(_ fd: Int32) {
-        renderWakeWriteFd.store(Int64(fd))
+    /// Lifetime-owned read end of the render wake pipe watched by `PictureRenderDriver`.
+    package var renderWakeReadFd: Int32 {
+        wakeReadFd
+    }
+
+    /// Writes 1 non-blocking byte to wake the RT render thread immediately (safe from
+    /// any hot thread; the fd stays open for the entire lifetime of `PictureFrameMailbox`).
+    package func signalRenderWake() {
+        guard wakeWriteFd >= 0 else { return }
+        var byte: UInt8 = 1
+        _ = withUnsafePointer(to: &byte) { Darwin.write(wakeWriteFd, $0, 1) }
+    }
+
+    /// Drains pending bytes from the render wake pipe on `ThreadRole.render`.
+    package func drainRenderWakePipe() {
+        guard wakeReadFd >= 0 else { return }
+        var buf: (UInt64, UInt64, UInt64, UInt64) = (0, 0, 0, 0)
+        withUnsafeMutableBytes(of: &buf) { raw in
+            guard let ptr = raw.baseAddress else { return }
+            while Darwin.read(wakeReadFd, ptr, raw.count) > 0 {}
+        }
     }
 
     /// Publishes the newest decoded `CVPixelBuffer` together with its `isHdr10`
@@ -89,11 +118,7 @@ package final class PictureFrameMailbox: Sendable {
         let replaced = slot.exchange(tagged)
         releaseBuffer(replaced)
         publishedCount.fetchAddRelaxed(1)
-        let fd = Int32(renderWakeWriteFd.loadRelaxed())
-        if fd >= 0 {
-            var byte: UInt8 = 1
-            _ = withUnsafePointer(to: &byte) { Darwin.write(fd, $0, 1) }
-        }
+        signalRenderWake()
     }
 
     /// Takes ownership of the newest `CVPixelBuffer`, or nil if none arrived

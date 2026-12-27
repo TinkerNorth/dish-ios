@@ -70,6 +70,7 @@ package final class PictureMetalUIView: UIView {
     private var currentMaxFps: Int
     private var isActive: Bool
     package private(set) var currentSurfaceMode: PictureMetalSurfaceMode = .sdr
+    private var hdrDisplayCriteriaActive = false
 
     package var attachedToWindowOverrideForTesting: Bool?
     package var edrHeadroomOverrideForTesting: CGFloat?
@@ -113,11 +114,13 @@ package final class PictureMetalUIView: UIView {
         if let override = edrHeadroomOverrideForTesting {
             return override
         }
+        let screenHeadroom = window?.screen.potentialEDRHeadroom ?? 1.0
         #if os(tvOS)
-        return window?.screen.potentialEDRHeadroom ?? 2.0
-        #else
-        return window?.screen.potentialEDRHeadroom ?? 1.0
+        if hdrDisplayCriteriaActive {
+            return max(screenHeadroom, 2.0)
+        }
         #endif
+        return screenHeadroom
     }
 
     package var isDisplayLinkRunning: Bool {
@@ -208,6 +211,12 @@ package final class PictureMetalUIView: UIView {
         }
     }
 
+    package func updateHdrDisplayCriteria(active: Bool) {
+        guard hdrDisplayCriteriaActive != active else { return }
+        hdrDisplayCriteriaActive = active
+        renderDriver?.update(maxFps: currentMaxFps, edrHeadroom: currentEdrHeadroom)
+    }
+
     package func pollFrameForTesting() {
         handleMainDisplayLink()
     }
@@ -243,7 +252,11 @@ package final class PictureMetalUIView: UIView {
                     renderer: renderer,
                     frameSource: frameSource,
                     maxFps: currentMaxFps,
-                    edrHeadroom: currentEdrHeadroom
+                    edrHeadroom: currentEdrHeadroom,
+                    initialMode: currentSurfaceMode,
+                    onRequestSurfaceMode: { [weak self] mode in
+                        self?.applySurfaceModeOnMain(mode)
+                    }
                 )
             }
             return
@@ -253,6 +266,15 @@ package final class PictureMetalUIView: UIView {
         displayLink = link
         applyPreferredFrameRate()
         link.add(to: .main, forMode: .common)
+    }
+
+    private func applySurfaceModeOnMain(_ mode: PictureMetalSurfaceMode) {
+        guard let metalLayer, let renderer else { return }
+        if currentSurfaceMode != mode {
+            currentSurfaceMode = mode
+            renderer.applySurfaceMode(mode, to: metalLayer)
+        }
+        renderDriver?.noteAppliedSurfaceMode(mode)
     }
 
     private func stopPresentation() {

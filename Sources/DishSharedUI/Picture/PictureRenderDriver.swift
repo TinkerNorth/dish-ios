@@ -11,63 +11,102 @@ import Metal
 import QuartzCore
 import Synchronization
 
+/// Serial off-main queue joining stopped `PictureRenderDriver` pthreads so
+/// `@MainActor` never blocks inside `pthread_join` during navigation/teardown.
+private let pictureRenderTeardownQueue = DispatchQueue(
+    label: "com.tinkernorth.dish.picture.renderTeardown",
+    qos: .userInitiated
+)
+
+/// Compact atomic bitmask encoding of `PictureMetalSurfaceMode` so `@MainActor`
+/// and `ThreadRole.render` coordinate `CAMetalLayer` mode switches lock-free
+/// without EVER mutating `CAMetalLayer` properties off the main thread.
+private enum SurfaceModeMask {
+    static func encode(_ mode: PictureMetalSurfaceMode) -> UInt64 {
+        var bits: UInt64 = 0
+        if mode.layerPixelFormat == .bgr10a2Unorm {
+            bits |= 1
+        } else if mode.layerPixelFormat == .rgba16Float {
+            bits |= 2
+        }
+        if mode.wantsExtendedDynamicRange {
+            bits |= (1 << 2)
+        }
+        if mode.usesPqColorSpace {
+            bits |= (1 << 3)
+        }
+        if mode.usesTenBitInput {
+            bits |= (1 << 4)
+        }
+        if mode.isChroma444 {
+            bits |= (1 << 5)
+        }
+        if mode.toneMapsHdrToSdr {
+            bits |= (1 << 6)
+        }
+        return bits
+    }
+
+    static func decode(_ bits: UInt64) -> PictureMetalSurfaceMode {
+        let format: MTLPixelFormat = switch bits & 3 {
+        case 1: .bgr10a2Unorm
+        case 2: .rgba16Float
+        default: .bgra8Unorm
+        }
+        return PictureMetalSurfaceMode(
+            layerPixelFormat: format,
+            wantsExtendedDynamicRange: (bits & (1 << 2)) != 0,
+            usesPqColorSpace: (bits & (1 << 3)) != 0,
+            usesTenBitInput: (bits & (1 << 4)) != 0,
+            isChroma444: (bits & (1 << 5)) != 0,
+            toneMapsHdrToSdr: (bits & (1 << 6)) != 0
+        )
+    }
+}
+
 /// Shared lock-free control block bridging `@MainActor` `PictureMetalUIView`
 /// lifecycle/configuration updates to the dedicated off-main RT render thread.
 final class PictureRenderControl: Sendable {
     let running = Atomic<Bool>(true)
     let maxFps = Atomic<Int>(60)
     let edrHeadroomBits = Atomic<UInt64>(Double(1.0).bitPattern)
-    let surfaceModeRaw = Atomic<UInt64>(0)
-    let wakeReadFd: Int32
-    let wakeWriteFd: Int32
+    let appliedModeMask = Atomic<UInt64>(SurfaceModeMask.encode(.sdr))
+    let requestedModeMask = Atomic<UInt64>(SurfaceModeMask.encode(.sdr))
+    let onRequestSurfaceMode: @MainActor @Sendable (PictureMetalSurfaceMode) -> Void
 
-    init(maxFps: Int, edrHeadroom: CGFloat) {
+    init(
+        maxFps: Int,
+        edrHeadroom: CGFloat,
+        initialMode: PictureMetalSurfaceMode,
+        onRequestSurfaceMode: @escaping @MainActor @Sendable (PictureMetalSurfaceMode) -> Void
+    ) {
         self.maxFps.store(max(maxFps, 60), ordering: .relaxed)
         edrHeadroomBits.store(Double(edrHeadroom).bitPattern, ordering: .relaxed)
-        var fds: [Int32] = [-1, -1]
-        if Darwin.pipe(&fds) == 0 {
-            _ = Darwin.fcntl(fds[0], F_SETFL, O_NONBLOCK)
-            _ = Darwin.fcntl(fds[1], F_SETFL, O_NONBLOCK)
-            _ = Darwin.fcntl(fds[0], F_SETFD, FD_CLOEXEC)
-            _ = Darwin.fcntl(fds[1], F_SETFD, FD_CLOEXEC)
-        }
-        wakeReadFd = fds[0]
-        wakeWriteFd = fds[1]
-    }
-
-    deinit {
-        if wakeReadFd >= 0 {
-            Darwin.close(wakeReadFd)
-        }
-        if wakeWriteFd >= 0 {
-            Darwin.close(wakeWriteFd)
-        }
-    }
-
-    func signalWake() {
-        guard wakeWriteFd >= 0 else { return }
-        var byte: UInt8 = 1
-        _ = Darwin.write(wakeWriteFd, &byte, 1)
-    }
-
-    func drainWakePipe() {
-        guard wakeReadFd >= 0 else { return }
-        var buf: (UInt64, UInt64, UInt64, UInt64) = (0, 0, 0, 0)
-        withUnsafeMutableBytes(of: &buf) { raw in
-            guard let ptr = raw.baseAddress else { return }
-            while Darwin.read(wakeReadFd, ptr, raw.count) > 0 {}
-        }
+        let mask = SurfaceModeMask.encode(initialMode)
+        appliedModeMask.store(mask, ordering: .releasing)
+        requestedModeMask.store(mask, ordering: .releasing)
+        self.onRequestSurfaceMode = onRequestSurfaceMode
     }
 
     var edrHeadroom: CGFloat {
         CGFloat(Double(bitPattern: edrHeadroomBits.load(ordering: .relaxed)))
     }
+
+    var appliedMode: PictureMetalSurfaceMode {
+        SurfaceModeMask.decode(appliedModeMask.load(ordering: .acquiring))
+    }
+
+    func noteAppliedMode(_ mode: PictureMetalSurfaceMode) {
+        appliedModeMask.store(SurfaceModeMask.encode(mode), ordering: .releasing)
+    }
 }
 
-/// Owns the dedicated off-main real-time presentation thread
-/// (`THREAD_TIME_CONSTRAINT_POLICY`) running `CADisplayLink` + immediate pipe
-/// wakeup from `PictureFrameMailbox`, completely eliminating `@MainActor` /
-/// `@Observable` vsync polling at 60–120 Hz.
+/// Owns the dedicated off-main real-time presentation thread (`ThreadRole.render`,
+/// `THREAD_TIME_CONSTRAINT_POLICY`) running `CADisplayLink` + immediate wake
+/// from `PictureFrameMailbox`'s lifetime-owned wake pipe (shared with
+/// `CursorStateMailbox`), with non-blocking `@MainActor` stop and strictly
+/// main-thread `CAMetalLayer` mode updates.
+@MainActor
 final class PictureRenderDriver {
     private let control: PictureRenderControl
     private let frameSource: PictureFrameSource
@@ -78,48 +117,68 @@ final class PictureRenderDriver {
         renderer: PictureMetalRenderer,
         frameSource: PictureFrameSource,
         maxFps: Int,
-        edrHeadroom: CGFloat
+        edrHeadroom: CGFloat,
+        initialMode: PictureMetalSurfaceMode,
+        onRequestSurfaceMode: @escaping @MainActor @Sendable (PictureMetalSurfaceMode) -> Void
     ) {
-        let control = PictureRenderControl(maxFps: maxFps, edrHeadroom: edrHeadroom)
+        guard let renderState = renderer.makeRenderState() else { return nil }
+        let control = PictureRenderControl(
+            maxFps: maxFps,
+            edrHeadroom: edrHeadroom,
+            initialMode: initialMode,
+            onRequestSurfaceMode: onRequestSurfaceMode
+        )
         self.control = control
         self.frameSource = frameSource
-        frameSource.frames.setRenderWakeFd(control.wakeWriteFd)
 
         let context = PictureRenderThreadContext(
             layer: layer,
             renderer: renderer,
+            renderState: renderState,
             frameSource: frameSource,
             control: control
         )
         let opaque = Unmanaged.passRetained(context).toOpaque()
+        var attr = pthread_attr_t()
+        pthread_attr_init(&attr)
+        pthread_attr_set_qos_class_np(&attr, QOS_CLASS_USER_INTERACTIVE, 0)
         var tid: pthread_t?
-        let rc = pthread_create(&tid, nil, pictureRenderThreadEntry, opaque)
+        let rc = pthread_create(&tid, &attr, pictureRenderThreadEntry, opaque)
+        pthread_attr_destroy(&attr)
         guard rc == 0, let tid else {
             Unmanaged<PictureRenderThreadContext>.fromOpaque(opaque).release()
-            frameSource.frames.setRenderWakeFd(-1)
             return nil
         }
         thread = tid
     }
 
-    deinit {
-        stop()
-    }
-
     func update(maxFps: Int, edrHeadroom: CGFloat) {
         control.maxFps.store(max(maxFps, 60), ordering: .relaxed)
         control.edrHeadroomBits.store(Double(edrHeadroom).bitPattern, ordering: .relaxed)
-        control.signalWake()
+        frameSource.frames.signalRenderWake()
     }
 
+    func noteAppliedSurfaceMode(_ mode: PictureMetalSurfaceMode) {
+        control.noteAppliedMode(mode)
+        frameSource.frames.signalRenderWake()
+    }
+
+    /// Non-blocking stop for `@MainActor`: clears `running`, wakes the RT thread
+    /// via `PictureFrameMailbox`'s lifetime-owned pipe, and offloads `pthread_join`
+    /// to serial `pictureRenderTeardownQueue` (zero main-thread stall or CA deadlock).
     func stop() {
-        frameSource.frames.setRenderWakeFd(-1)
         let wasRunning = control.running.exchange(false, ordering: .acquiringAndReleasing)
         guard wasRunning else { return }
-        control.signalWake()
+        frameSource.frames.signalRenderWake()
         if let tid = thread {
-            pthread_join(tid, nil)
             thread = nil
+            let rawTid = Int(bitPattern: tid)
+            pictureRenderTeardownQueue.async {
+                if let ptr = UnsafeMutableRawPointer(bitPattern: rawTid) {
+                    let handle = ptr.assumingMemoryBound(to: _opaque_pthread_t.self)
+                    pthread_join(handle, nil)
+                }
+            }
         }
     }
 }
@@ -128,6 +187,7 @@ final class PictureRenderDriver {
 private final class PictureRenderThreadContext: NSObject {
     let layer: CAMetalLayer
     let renderer: PictureMetalRenderer
+    let renderState: PictureMetalRenderState
     let frameSource: PictureFrameSource
     let control: PictureRenderControl
     var runLoop: CFRunLoop?
@@ -137,22 +197,24 @@ private final class PictureRenderThreadContext: NSObject {
     var lastFrame: (buffer: CVPixelBuffer, isHdr10: Bool)?
     var lastCursorSeq: UInt32 = 0
     var appliedMaxFps = 0
-    var currentMode: PictureMetalSurfaceMode = .sdr
 
     init(
         layer: CAMetalLayer,
         renderer: PictureMetalRenderer,
+        renderState: PictureMetalRenderState,
         frameSource: PictureFrameSource,
         control: PictureRenderControl
     ) {
         self.layer = layer
         self.renderer = renderer
+        self.renderState = renderState
         self.frameSource = frameSource
         self.control = control
         super.init()
     }
 
     func run() {
+        ThreadRole.render.enterThread()
         let fps = max(control.maxFps.load(ordering: .relaxed), 60)
         let periodUs = UInt32(max(1_000_000 / fps, 4000))
         dish_set_thread_realtime(periodUs, 2000, 4000)
@@ -175,7 +237,7 @@ private final class PictureRenderThreadContext: NSObject {
     }
 
     func handleWakeSignal() {
-        control.drainWakePipe()
+        frameSource.frames.drainRenderWakePipe()
         if let wakeCfFd {
             CFFileDescriptorEnableCallBacks(wakeCfFd, kCFFileDescriptorReadCallBack)
         }
@@ -194,7 +256,7 @@ private final class PictureRenderThreadContext: NSObject {
             let newFrame = frameSource.frames.takeLatestFrame()
             let pendingBitmap = frameSource.cursor.takePendingBitmap()
             if let pendingBitmap {
-                renderer.uploadCustomCursorIfNeeded(pendingBitmap)
+                renderer.uploadCustomCursorIfNeeded(pendingBitmap, into: renderState)
             }
             let cursorSeq = frameSource.cursor.updateSequence
             let cursorChanged = cursorSeq != lastCursorSeq || pendingBitmap != nil
@@ -203,19 +265,38 @@ private final class PictureRenderThreadContext: NSObject {
             }
             guard newFrame != nil || cursorChanged, let frame = lastFrame else { return }
             lastCursorSeq = cursorSeq
-            let cursorState = frameSource.cursor.readState()
-            let mode = PictureMetalSurfaceMode.resolve(
-                pixelFormat: CVPixelBufferGetPixelFormatType(frame.buffer),
-                isHdr10Flag: frame.isHdr10,
-                edrHeadroom: control.edrHeadroom,
-                preferBgr10a2: renderer.prefersBgr10a2
-            )
-            if mode != currentMode {
-                currentMode = mode
-                renderer.applySurfaceMode(mode, to: layer)
-            }
-            renderer.draw(pixelBuffer: frame.buffer, into: layer, mode: mode, cursorState: cursorState)
+            drawOrRequestModeSwitch(frame: frame, cursorState: frameSource.cursor.readState())
         }
+    }
+
+    private func drawOrRequestModeSwitch(frame: (buffer: CVPixelBuffer, isHdr10: Bool), cursorState: CursorRenderState) {
+        let desiredMode = PictureMetalSurfaceMode.resolve(
+            pixelFormat: CVPixelBufferGetPixelFormatType(frame.buffer),
+            isHdr10Flag: frame.isHdr10,
+            edrHeadroom: control.edrHeadroom,
+            preferBgr10a2: renderer.prefersBgr10a2
+        )
+        let appliedMode = control.appliedMode
+        let desiredMask = SurfaceModeMask.encode(desiredMode)
+        if desiredMode != appliedMode {
+            let prevRequested = control.requestedModeMask.exchange(desiredMask, ordering: .acquiringAndReleasing)
+            if prevRequested != desiredMask {
+                let callback = control.onRequestSurfaceMode
+                Task { @MainActor in
+                    callback(desiredMode)
+                }
+            }
+            if desiredMode.layerPixelFormat != appliedMode.layerPixelFormat {
+                return
+            }
+        }
+        renderer.draw(
+            pixelBuffer: frame.buffer,
+            into: layer,
+            mode: appliedMode,
+            cursorState: cursorState,
+            state: renderState
+        )
     }
 
     private func syncFrameRateIfChanged() {
@@ -236,7 +317,8 @@ private final class PictureRenderThreadContext: NSObject {
     }
 
     private func installWakePipe(on cfRunLoop: CFRunLoop) {
-        guard control.wakeReadFd >= 0 else { return }
+        let readFd = frameSource.frames.renderWakeReadFd
+        guard readFd >= 0 else { return }
         var ctx = CFFileDescriptorContext(
             version: 0,
             info: Unmanaged.passUnretained(self).toOpaque(),
@@ -244,7 +326,7 @@ private final class PictureRenderThreadContext: NSObject {
             release: nil,
             copyDescription: nil
         )
-        guard let cfFd = CFFileDescriptorCreate(kCFAllocatorDefault, control.wakeReadFd, false, pictureRenderWakeCallback, &ctx) else {
+        guard let cfFd = CFFileDescriptorCreate(kCFAllocatorDefault, readFd, false, pictureRenderWakeCallback, &ctx) else {
             return
         }
         CFFileDescriptorEnableCallBacks(cfFd, kCFFileDescriptorReadCallBack)
@@ -267,11 +349,7 @@ private final class PictureRenderThreadContext: NSObject {
         }
         wakeCfFd = nil
         lastFrame = nil
-        if currentMode != .sdr {
-            currentMode = .sdr
-            renderer.applySurfaceMode(.sdr, to: layer)
-        }
-        renderer.flushCache()
+        renderState.flushCache()
     }
 }
 

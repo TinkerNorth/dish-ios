@@ -31,10 +31,10 @@ extension PictureMetalRenderer {
     }
 
     static func makeCursorPipeline(
-        device: MTLDevice, library: MTLLibrary, format: MTLPixelFormat
+        device: MTLDevice, library: MTLLibrary, fragment: String, format: MTLPixelFormat
     ) -> MTLRenderPipelineState? {
         guard let vertex = library.makeFunction(name: "cursorVertex"),
-              let frag = library.makeFunction(name: "cursorFragment") else { return nil }
+              let frag = library.makeFunction(name: fragment) else { return nil }
         let desc = MTLRenderPipelineDescriptor()
         desc.vertexFunction = vertex
         desc.fragmentFunction = frag
@@ -136,6 +136,20 @@ extension PictureMetalRenderer {
     fragment float4 cursorFragment(VertexOut i [[stage_in]], texture2d<float> cur [[texture(0)]]) {
         constexpr sampler s(coord::normalized, filter::linear, address::clamp_to_edge);
         return cur.sample(s, i.uv);
+    }
+    fragment float4 cursorPqFragment(VertexOut i [[stage_in]], texture2d<float> cur [[texture(0)]]) {
+        constexpr sampler s(coord::normalized, filter::linear, address::clamp_to_edge);
+        float4 c = cur.sample(s, i.uv);
+        float3 lin709 = select(pow((c.rgb + 0.055) / 1.055, 2.4), c.rgb / 12.92, c.rgb <= 0.04045);
+        float3 lin2020 = max(float3(
+            0.6274040 * lin709.r + 0.3292820 * lin709.g + 0.0433136 * lin709.b,
+            0.0690970 * lin709.r + 0.9195400 * lin709.g + 0.0113612 * lin709.b,
+            0.0163916 * lin709.r + 0.0880132 * lin709.g + 0.8955950 * lin709.b
+        ), 0.0);
+        float3 y = lin2020 * (203.0 / 10000.0);
+        float3 ym = pow(y, 0.1593017578125);
+        float3 pq = pow((0.8359375 + 18.8515625 * ym) / (1.0 + 18.6875 * ym), 78.84375);
+        return float4(pq, c.a);
     }
     static float3 ycbcr2020(float y, float2 c) {
         return clamp(float3(y + 1.4746 * c.y, y - 0.16455313 * c.x - 0.57135313 * c.y, y + 1.8814 * c.x), 0.0, 1.0);

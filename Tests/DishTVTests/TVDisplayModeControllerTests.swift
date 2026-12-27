@@ -7,6 +7,9 @@ import DishEngine
 import DishSharedUI
 import DishTV
 import XCTest
+#if os(tvOS)
+import UIKit
+#endif
 
 @MainActor
 final class TVDisplayModeControllerTests: XCTestCase {
@@ -85,4 +88,24 @@ final class TVDisplayModeControllerTests: XCTestCase {
         controller.detach()
         XCTAssertEqual(driver.clearCount, clearsBeforeReset + 2)
     }
+
+    #if os(tvOS)
+    func testResetsCriteriaImmediatelyOnBackgroundNotification() throws {
+        let center = NotificationCenter()
+        let controller = TVDisplayModeController(center: center)
+        let driver = SpyDisplayCriteriaDriver()
+        controller.attach(driver: driver)
+        let format = try makeTestFormatDescription()
+
+        XCTAssertTrue(controller.apply(refreshHz: 60, isHdr10: true, formatDescription: format))
+        XCTAssertTrue(controller.isHdr10CriteriaActive)
+        let clearsBefore = driver.clearCount
+
+        center.post(name: UIApplication.willResignActiveNotification, object: nil)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        XCTAssertNil(controller.currentKey)
+        XCTAssertFalse(controller.isHdr10CriteriaActive)
+        XCTAssertGreaterThan(driver.clearCount, clearsBefore)
+    }
+    #endif
 }

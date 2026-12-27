@@ -28,6 +28,7 @@ final class MediaReceiveRunner {
 
     var videoEnabled: Bool
     var audioEnabled: Bool
+    var audioChannels: Int
     var codec: ScreenVideoCodec?
     var videoFps: Int
     var streamHdr10: Bool
@@ -92,6 +93,7 @@ final class MediaReceiveRunner {
         self.wakeReadFd = wakeReadFd
         videoEnabled = config.videoEnabled
         audioEnabled = config.audioEnabled
+        audioChannels = config.audioChannels
         codec = config.codec
         videoFps = config.videoFps
         streamHdr10 = config.streamHdr10
@@ -104,7 +106,7 @@ final class MediaReceiveRunner {
             videoDecoder = makeVideoDecoder(codec: activeCodec, streamHdr10: streamHdr10)
         }
         if audioEnabled {
-            opusDecoder = Opus5msDecoder()
+            opusDecoder = Opus5msDecoder(channels: audioChannels)
         }
     }
 
@@ -155,13 +157,14 @@ extension MediaReceiveRunner {
         {
             urgentReport = applyVideoToggle(update, nowUs: nowUs)
         }
-        if update.audioEnabled != audioEnabled {
+        if update.audioEnabled != audioEnabled || update.audioChannels != audioChannels {
             audioEnabled = update.audioEnabled
+            audioChannels = update.audioChannels
             if audioEnabled {
-                if let existing = opusDecoder {
+                if let existing = opusDecoder, existing.channelCount == ScreenAudioPlayer.sanitizedChannels(audioChannels) {
                     existing.resetStream()
                 } else {
-                    opusDecoder = Opus5msDecoder()
+                    opusDecoder = Opus5msDecoder(channels: audioChannels)
                 }
             } else {
                 opusDecoder = nil
@@ -407,38 +410,14 @@ extension MediaReceiveRunner {
         )
         if let sink = config.customVideoSink {
             let behindChanged = decoderLoad.frameSubmitted(at: submitUs)
-            let frame = AssembledFrame(
-                frame: header.frame,
-                refFrame: header.refFrame,
-                isKeyframe: header.isKeyframe,
-                isHdr10: header.isHdr10,
-                capture10us: header.capture10us,
-                encode10us: header.encode10us,
-                sendTimeUs: header.sendTimeUs,
-                captureAgeUs: header.captureAgeUs,
-                completedAtUs: header.completedAtUs,
-                bytes: Data(annexB)
-            )
-            if let event = sink(frame) {
+            if let event = sink(AssembledFrame(header: header, bytes: Data(annexB))) {
                 client.decodedRing.push(event)
                 return (behindChanged, false, true)
             }
             return (behindChanged, false, false)
         }
         guard let videoDecoder else { return (false, false, false) }
-        let accepted = videoDecoder.submit(
-            frame: header.frame,
-            annexB: annexB,
-            isKeyframe: header.isKeyframe,
-            isHdr10: header.isHdr10,
-            captureUs: header.captureUs,
-            encodeUs: header.encodeUs,
-            sendTimeUs: header.sendTimeUs,
-            captureAgeUs: header.captureAgeUs,
-            arrivalUs: header.completedAtUs,
-            submitUs: submitUs
-        )
-        guard accepted else {
+        guard videoDecoder.submit(header: header, annexB: annexB, submitUs: submitUs) else {
             framesDropped &+= 1
             return (true, true, false)
         }

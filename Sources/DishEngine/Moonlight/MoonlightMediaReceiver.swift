@@ -9,6 +9,13 @@ import DishCore
 import Foundation
 import Synchronization
 
+/// Serial off-main queue draining Moonlight RTP media threads so `@MainActor`
+/// never blocks on thread joins during stream teardown.
+private let moonlightMediaTeardownQueue = DispatchQueue(
+    label: "com.tinkernorth.dish.moonlight.mediaTeardown",
+    qos: .userInitiated
+)
+
 /// Configuration for a live clean-room Moonlight RTP video + audio stream.
 package struct MoonlightMediaConfig: Sendable {
     package let hostIp: String
@@ -57,17 +64,19 @@ package struct MoonlightMediaConfig: Sendable {
 }
 
 /// Clean-room lock-free Moonlight RTP video (`47998`) + audio (`48000`) media
-/// receiver feeding directly into `VideoToolboxDecoder` -> `PictureFrameMailbox`
-/// and `Opus5msDecoder` -> `ScreenAudioPlayer` (zero locks, zero steady-state
-/// heap allocations, `SO_NET_SERVICE_TYPE = NET_SERVICE_TYPE_VI`).
+/// receiver supporting both IPv4 and IPv6 sockets, feeding directly into
+/// `VideoToolboxDecoder` -> `PictureFrameMailbox` and `Opus5msDecoder` ->
+/// `ScreenAudioPlayer` (zero locks, zero steady-state heap allocations,
+/// `SO_NET_SERVICE_TYPE = NET_SERVICE_TYPE_VI`, thread-owned socket fds, and
+/// lifetime-owned wake pipe).
 package final class MoonlightMediaReceiver: Sendable {
+    static let recvBufBytes: Int32 = 2 * 1024 * 1024
+    static let af41Tos: Int32 = 0x88
     private static let pingIntervalNs: UInt64 = 500_000_000
     private static let maxDatagramBytes = 2048
-    private static let recvBufBytes: Int32 = 2 * 1024 * 1024
-    private static let af41Tos: Int32 = 0x88
 
-    package let frameMailbox = PictureFrameMailbox()
-    package let cursorMailbox = CursorStateMailbox()
+    package let frameMailbox: PictureFrameMailbox
+    package let cursorMailbox: CursorStateMailbox
     package let formatDescriptionMailbox = FormatDescriptionMailbox()
     package let telemetrySeqlock = ScreenTelemetrySeqlock()
 
@@ -75,19 +84,33 @@ package final class MoonlightMediaReceiver: Sendable {
         PictureFrameSource(frames: frameMailbox, cursor: cursorMailbox)
     }
 
+    let hdr10Enabled = AtomicBool(false)
+    private let audioPlayer = ScreenAudioPlayer(channels: 2, driftResamplingEnabled: true)
     private let running = AtomicBool(false)
-    private let hdr10Enabled = AtomicBool(false)
     private let fatalDecodeFlag = AtomicBool(false)
     private let completionRing = DecodeCompletionRing()
     private let idrRequestedCallback = Mailbox<MoonlightIdrCallbackBox>()
-    private let videoFdWord = Atomic<Int32>(-1)
-    private let audioFdWord = Atomic<Int32>(-1)
+    private let wakeReadFd: Int32
+    private let wakeWriteFd: Int32
     private let drained = DispatchGroup()
 
-    package init() {}
+    package init() {
+        let frames = PictureFrameMailbox()
+        frameMailbox = frames
+        cursorMailbox = CursorStateMailbox(renderWakeMailbox: frames)
+        let (readFd, writeFd) = openNonBlockingWakePipe()
+        wakeReadFd = readFd
+        wakeWriteFd = writeFd
+    }
 
     deinit {
         stop()
+        if wakeWriteFd >= 0 {
+            Darwin.close(wakeWriteFd)
+        }
+        if wakeReadFd >= 0 {
+            Darwin.close(wakeReadFd)
+        }
     }
 
     package func setOnIdrRequested(_ callback: @escaping @Sendable () -> Void) {
@@ -103,22 +126,40 @@ package final class MoonlightMediaReceiver: Sendable {
         guard !running.getAndSet(true) else { return false }
         hdr10Enabled.set(config.hdr10)
         fatalDecodeFlag.set(false)
-        guard let videoAddr = Self.makeSockaddr(ip: config.hostIp, port: config.videoPort),
-              let audioAddr = Self.makeSockaddr(ip: config.hostIp, port: config.audioPort),
-              let videoFd = Self.openMediaUdpSocket(),
-              let audioFd = Self.openMediaUdpSocket() else
+        guard let videoAddr = Self.makeAddress(ip: config.hostIp, port: config.videoPort),
+              let audioAddr = Self.makeAddress(ip: config.hostIp, port: config.audioPort),
+              let videoFd = Self.openMediaUdpSocket(family: videoAddr.family) else
         {
             running.set(false)
             return false
         }
-        videoFdWord.store(videoFd, ordering: .releasing)
-        audioFdWord.store(audioFd, ordering: .releasing)
+        guard let audioFd = Self.openMediaUdpSocket(family: audioAddr.family) else {
+            Darwin.close(videoFd)
+            running.set(false)
+            return false
+        }
+        let channels = max(config.audioChannels, 2)
+        _ = audioPlayer.start(channels: channels, enableHardwareOutput: config.enableAudioHardware)
+        drainWakePipe()
         drained.enter()
+        let group = drained
+        let player = audioPlayer
         let thread = Thread { [weak self] in
             ThreadRole.mediaReceive.enterThread()
             dish_set_thread_realtime(16667, 2000, 4000)
-            defer { self?.drained.leave() }
-            self?.runLoop(config: config, videoFd: videoFd, audioFd: audioFd, videoAddr: videoAddr, audioAddr: audioAddr)
+            defer {
+                Darwin.close(videoFd)
+                Darwin.close(audioFd)
+                group.leave()
+            }
+            self?.runLoop(
+                config: config,
+                videoFd: videoFd,
+                audioFd: audioFd,
+                videoAddr: videoAddr,
+                audioAddr: audioAddr,
+                audioPlayer: player
+            )
         }
         thread.name = "dish.moonlight.media"
         thread.qualityOfService = .userInteractive
@@ -126,37 +167,67 @@ package final class MoonlightMediaReceiver: Sendable {
         return true
     }
 
+    /// Synchronous teardown (for `deinit` and off-main callers).
     package func stop() {
         let wasRunning = running.getAndSet(false)
-        let vfd = videoFdWord.exchange(-1, ordering: .acquiringAndReleasing)
-        let afd = audioFdWord.exchange(-1, ordering: .acquiringAndReleasing)
-        if vfd >= 0 {
-            Darwin.close(vfd)
-        }
-        if afd >= 0 {
-            Darwin.close(afd)
-        }
+        signalWake()
         if wasRunning {
+            blockingRegion("moonlight.mediaJoin")
             _ = drained.wait(timeout: .now() + 1.5)
         }
+        audioPlayer.stop()
         frameMailbox.clear()
         cursorMailbox.clear()
         formatDescriptionMailbox.clear()
+    }
+
+    /// Non-blocking teardown for `@MainActor` callers: signals the wake pipe
+    /// immediately and joins the media thread on serial `moonlightMediaTeardownQueue`.
+    package func stopAsync() {
+        let wasRunning = running.getAndSet(false)
+        signalWake()
+        audioPlayer.stopAsync()
+        frameMailbox.clear()
+        cursorMailbox.clear()
+        formatDescriptionMailbox.clear()
+        guard wasRunning else { return }
+        let group = drained
+        moonlightMediaTeardownQueue.async { [weak self] in
+            blockingRegion("moonlight.mediaJoin")
+            _ = group.wait(timeout: .now() + 1.5)
+            self?.audioPlayer.stop()
+            self?.frameMailbox.clear()
+            self?.cursorMailbox.clear()
+            self?.formatDescriptionMailbox.clear()
+        }
+    }
+
+    private func signalWake() {
+        guard wakeWriteFd >= 0 else { return }
+        var byte: UInt8 = 1
+        _ = withUnsafePointer(to: &byte) { Darwin.write(wakeWriteFd, $0, 1) }
+    }
+
+    private func drainWakePipe() {
+        guard wakeReadFd >= 0 else { return }
+        var buf: (UInt64, UInt64, UInt64, UInt64) = (0, 0, 0, 0)
+        withUnsafeMutableBytes(of: &buf) { raw in
+            guard let ptr = raw.baseAddress else { return }
+            while Darwin.read(wakeReadFd, ptr, raw.count) > 0 {}
+        }
     }
 
     private func runLoop(
         config: MoonlightMediaConfig,
         videoFd: Int32,
         audioFd: Int32,
-        videoAddr: sockaddr_in,
-        audioAddr: sockaddr_in
+        videoAddr: MoonlightMediaAddress,
+        audioAddr: MoonlightMediaAddress,
+        audioPlayer: ScreenAudioPlayer
     ) {
         let decoder = makeVideoDecoder(config: config)
         let channels = max(config.audioChannels, 2)
-        let audioPlayer = config.enableAudioHardware ? ScreenAudioPlayer(channels: channels, driftResamplingEnabled: true) : nil
-        audioPlayer?.start()
         defer {
-            audioPlayer?.stop()
             decoder.invalidate()
         }
 
@@ -239,12 +310,23 @@ package final class MoonlightMediaReceiver: Sendable {
     }
 
     private func pollMediaSockets(context: MoonlightLoopContext, state: inout MoonlightLoopMetrics) {
-        var pfds: [pollfd] = [
+        var pfds = (
             pollfd(fd: context.videoFd, events: Int16(POLLIN), revents: 0),
-            pollfd(fd: context.audioFd, events: Int16(POLLIN), revents: 0)
-        ]
-        guard Darwin.poll(&pfds, 2, 1) > 0 else { return }
-        if (pfds[0].revents & Int16(POLLIN)) != 0 {
+            pollfd(fd: context.audioFd, events: Int16(POLLIN), revents: 0),
+            pollfd(fd: wakeReadFd, events: Int16(POLLIN), revents: 0)
+        )
+        let nfds: nfds_t = wakeReadFd >= 0 ? 3 : 2
+        let ready: Int32 = withUnsafeMutablePointer(to: &pfds) { ptr in
+            ptr.withMemoryRebound(to: pollfd.self, capacity: 3) { pollPtr in
+                Darwin.poll(pollPtr, nfds, 1)
+            }
+        }
+        guard ready > 0 else { return }
+        if (pfds.2.revents & Int16(POLLIN)) != 0 {
+            drainWakePipe()
+        }
+        guard running.get() else { return }
+        if (pfds.0.revents & Int16(POLLIN)) != 0 {
             let idrCallback = state.idrCallbackHeld
             drainVideoSocket(
                 fd: context.videoFd,
@@ -255,7 +337,7 @@ package final class MoonlightMediaReceiver: Sendable {
                 idrCallback: idrCallback
             )
         }
-        if (pfds[1].revents & Int16(POLLIN)) != 0 {
+        if (pfds.1.revents & Int16(POLLIN)) != 0 {
             drainAudioSocket(
                 fd: context.audioFd,
                 reassembler: context.audioReassembler,
@@ -276,158 +358,5 @@ package final class MoonlightMediaReceiver: Sendable {
             }
             metrics.lastDecodeUs = UInt32(clamping: event.decodeUs)
         }
-    }
-
-    private func drainVideoSocket(
-        fd: Int32,
-        reassembler: MoonlightVideoReassembler,
-        decoder: VideoToolboxDecoder,
-        chroma444: Bool,
-        metrics: inout MoonlightLoopMetrics,
-        idrCallback: MoonlightIdrCallbackBox?
-    ) {
-        for _ in 0 ..< 64 {
-            let received: Int = metrics.recvBuf.withUnsafeMutableBytes { raw in
-                guard let base = raw.baseAddress else { return -1 }
-                return Darwin.recv(fd, base, raw.count, MSG_DONTWAIT)
-            }
-            guard received > 0 else { break }
-            metrics.bytesInWindow &+= UInt64(received)
-            let arrivalUs = DispatchTime.now().uptimeNanoseconds / 1000
-            metrics.recvBuf.withUnsafeBytes { raw in
-                let slice = UnsafeRawBufferPointer(rebasing: raw[..<received])
-                reassembler.ingest(slice) { meta, accessUnit in
-                    let isHdr = hdr10Enabled.get()
-                    let rawUnit = UnsafeRawBufferPointer(accessUnit)
-                    let ok = decoder.submit(
-                        frame: meta.frameIndex,
-                        annexB: rawUnit,
-                        isKeyframe: meta.isKeyframe,
-                        isHdr10: isHdr,
-                        isChroma444: chroma444,
-                        arrivalUs: arrivalUs,
-                        submitUs: DispatchTime.now().uptimeNanoseconds / 1000
-                    )
-                    if !ok, meta.isKeyframe {
-                        idrCallback?.callback()
-                    }
-                }
-            }
-        }
-    }
-
-    private func drainAudioSocket(
-        fd: Int32,
-        reassembler: MoonlightAudioReassembler,
-        opusDecoder: Opus5msDecoder?,
-        audioPlayer: ScreenAudioPlayer?,
-        metrics: inout MoonlightLoopMetrics
-    ) {
-        for _ in 0 ..< 32 {
-            let received: Int = metrics.recvBuf.withUnsafeMutableBytes { raw in
-                guard let base = raw.baseAddress else { return -1 }
-                return Darwin.recv(fd, base, raw.count, MSG_DONTWAIT)
-            }
-            guard received > 0 else { break }
-            metrics.bytesInWindow &+= UInt64(received)
-            metrics.recvBuf.withUnsafeBytes { raw in
-                let slice = UnsafeRawBufferPointer(rebasing: raw[..<received])
-                reassembler.ingest(slice) { _, opusSlice, _ in
-                    guard let opusDecoder, let audioPlayer else { return }
-                    _ = opusDecoder.decodeRaw(UnsafeRawBufferPointer(opusSlice), into: audioPlayer)
-                }
-            }
-        }
-    }
-
-    private func publishWindowIfDue(nowNs: UInt64, metrics: inout MoonlightLoopMetrics) {
-        guard nowNs &- metrics.lastWindowNs >= 1_000_000_000 else { return }
-        let elapsedSec = Double(nowNs &- metrics.lastWindowNs) / 1_000_000_000.0
-        let bps = Int(min(Double(metrics.bytesInWindow) * 8.0 / max(elapsedSec, 0.1), Double(Int.max)))
-        let fps = Int(min(Double(metrics.fpsFrames) / max(elapsedSec, 0.1), Double(Int.max)))
-        telemetrySeqlock.write(ScreenTelemetryHotValues(
-            clientDecodeUs: Int(metrics.lastDecodeUs),
-            fps: fps,
-            bitrateBps: bps,
-            hdr10Active: hdr10Enabled.get()
-        ))
-        metrics.lastWindowNs = nowNs
-        metrics.fpsFrames = 0
-        metrics.bytesInWindow = 0
-    }
-}
-
-extension MoonlightMediaReceiver {
-    private func sendPing(fd: Int32, addr: sockaddr_in, payload: String?, fallback: Data?, seq: UInt32) {
-        let packet = payload.map { MoonlightMediaPing.ssPing(payload: $0, sequence: seq) } ?? fallback ?? MoonlightMediaPing.legacy
-        var dst = addr
-        _ = packet.withUnsafeBytes { raw in
-            withUnsafePointer(to: &dst) { addrPtr in
-                addrPtr.withMemoryRebound(to: sockaddr.self, capacity: 1) { sa in
-                    Darwin.sendto(fd, raw.baseAddress, raw.count, 0, sa, socklen_t(MemoryLayout<sockaddr_in>.size))
-                }
-            }
-        }
-    }
-
-    private static func openMediaUdpSocket() -> Int32? {
-        let fd = Darwin.socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP)
-        guard fd >= 0 else { return nil }
-        var noSigPipe: Int32 = 1
-        _ = setsockopt(fd, SOL_SOCKET, SO_NOSIGPIPE, &noSigPipe, socklen_t(MemoryLayout<Int32>.size))
-        var tos = af41Tos
-        _ = setsockopt(fd, IPPROTO_IP, IP_TOS, &tos, socklen_t(MemoryLayout<Int32>.size))
-        var serviceType = Int32(NET_SERVICE_TYPE_VI)
-        _ = setsockopt(fd, SOL_SOCKET, SO_NET_SERVICE_TYPE, &serviceType, socklen_t(MemoryLayout<Int32>.size))
-        var rcvBuf = recvBufBytes
-        _ = setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &rcvBuf, socklen_t(MemoryLayout<Int32>.size))
-        _ = Darwin.fcntl(fd, F_SETFL, O_NONBLOCK)
-        return fd
-    }
-
-    private static func makeSockaddr(ip: String, port: UInt16) -> sockaddr_in? {
-        var addr = sockaddr_in()
-        addr.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
-        addr.sin_family = sa_family_t(AF_INET)
-        addr.sin_port = port.bigEndian
-        let ok = ip.withCString { Darwin.inet_pton(AF_INET, $0, &addr.sin_addr) }
-        return ok == 1 ? addr : nil
-    }
-}
-
-private struct MoonlightLoopContext {
-    let config: MoonlightMediaConfig
-    let videoFd: Int32
-    let audioFd: Int32
-    let videoAddr: sockaddr_in
-    let audioAddr: sockaddr_in
-    let videoReassembler: MoonlightVideoReassembler
-    let audioReassembler: MoonlightAudioReassembler
-    let decoder: VideoToolboxDecoder
-    let opusDecoder: Opus5msDecoder?
-    let audioPlayer: ScreenAudioPlayer?
-    let videoPingFallback: Data?
-    let audioPingFallback: Data?
-}
-
-private struct MoonlightLoopMetrics {
-    var lastWindowNs: UInt64
-    var lastPingNs: UInt64 = 0
-    var pingSeq: UInt32 = 1
-    var recvBuf: [UInt8]
-    var idrCallbackHeld: MoonlightIdrCallbackBox?
-    var framesDecoded: UInt64 = 0
-    var fpsFrames = 0
-    var bytesInWindow: UInt64 = 0
-    var width = 0
-    var height = 0
-    var lastDecodeUs: UInt32 = 0
-}
-
-private final class MoonlightIdrCallbackBox: Sendable {
-    let callback: @Sendable () -> Void
-
-    init(_ callback: @escaping @Sendable () -> Void) {
-        self.callback = callback
     }
 }

@@ -97,6 +97,7 @@ extension ScreenMediaClient {
         guard let effectiveAudio = startAudioForOpen(
             videoEnabled: videoEnabled,
             audioEnabled: audioEnabled,
+            channels: stream.audio?.channels ?? AudioRingBuffer.channels,
             enableAudioHardware: enableAudioHardware
         ) else {
             clearPendingOpen(streamId: stream.id)
@@ -222,6 +223,7 @@ extension ScreenMediaClient {
             maxFrameBytes: Self.clampedMaxFrameBytes(stream.maxFrameBytes),
             videoEnabled: videoEnabled,
             audioEnabled: audioEnabled,
+            audioChannels: stream.audio?.channels ?? AudioRingBuffer.channels,
             reportEveryFrames: max(stream.reportEveryFrames, 1),
             customVideoSink: customVideoSink
         )

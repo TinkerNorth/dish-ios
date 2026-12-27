@@ -52,6 +52,10 @@ package extension AppModel {
             next[pcId] = mode
             return next
         }
+        if pcId == screen.activePicturePcId {
+            pads.source.processor.setGamepadForwardingSuppressed(mode == .desktop)
+            refreshHardwareDesktopInputTarget(for: pcId)
+        }
         if let client = network.wifi.get(pcId)?.client {
             client.sendSessionMode(Protocol7Wire.SessionModeMessage(mode: mode))
         }
@@ -66,54 +70,18 @@ package extension AppModel {
     // MARK: - Protocol 7 & Moonlight Desktop Input (`D-99`)
 
     func sendDesktopKeyboard(down: Bool, hidUsage: UInt16, modifiers: UInt8 = 0, to pcId: String? = nil) {
-        guard let targetId = pcId ?? screen.activePicturePcId else { return }
-        let vk = HidToWin32Vk.win32Vk(forHidUsage: hidUsage) ?? 0
-        if let client = network.wifi.get(targetId)?.client {
-            let flags: UInt8 = down ? Protocol7Wire.KeyboardEvent.flagKeyDown : 0
-            client.sendKeyboard(Protocol7Wire.KeyboardEvent(
-                flags: flags,
-                hidUsage: hidUsage,
-                modifiers: modifiers,
-                keyCode: vk
-            ))
-            return
-        }
-        if let mlSession = moonlightControlSession(for: targetId), vk > 0 {
-            mlSession.sendKeyboard(down: down, keyCode: vk, modifiers: modifiers)
-        }
+        guard let target = resolveDesktopInputTarget(for: pcId) else { return }
+        target.sendKeyboard(down: down, hidUsage: hidUsage, modifiers: modifiers)
     }
 
     func sendDesktopText(_ text: String, to pcId: String? = nil) {
-        guard !text.isEmpty, let targetId = pcId ?? screen.activePicturePcId else { return }
-        if let client = network.wifi.get(targetId)?.client {
-            client.sendText(text)
-            return
-        }
-        if let mlSession = moonlightControlSession(for: targetId) {
-            mlSession.sendUtf8Text(text)
-        }
+        guard !text.isEmpty, let target = resolveDesktopInputTarget(for: pcId) else { return }
+        target.sendText(text)
     }
 
     func sendDesktopPointerAbs(xNorm: Float, yNorm: Float, buttons: UInt8 = 0, to pcId: String? = nil) {
-        guard let targetId = pcId ?? screen.activePicturePcId else { return }
-        let clampedX = min(max(xNorm, 0), 1)
-        let clampedY = min(max(yNorm, 0), 1)
-        if let client = network.wifi.get(targetId)?.client {
-            let wireX = UInt16((clampedX * 65535.0).rounded())
-            let wireY = UInt16((clampedY * 65535.0).rounded())
-            client.sendPointerAbs(Protocol7Wire.PointerAbsEvent(buttons: buttons, xNorm: wireX, yNorm: wireY))
-            return
-        }
-        if let mlSession = moonlightControlSession(for: targetId) {
-            let refW: Int16 = 1920
-            let refH: Int16 = 1080
-            mlSession.sendMouseMoveAbs(
-                x: Int16((clampedX * Float(refW)).rounded()),
-                y: Int16((clampedY * Float(refH)).rounded()),
-                refWidth: refW,
-                refHeight: refH
-            )
-        }
+        guard let target = resolveDesktopInputTarget(for: pcId) else { return }
+        target.sendPointerAbs(xNorm: xNorm, yNorm: yNorm, buttons: buttons)
     }
 
     func sendDesktopPointerRel(
@@ -124,28 +92,8 @@ package extension AppModel {
         scrollH: Int16 = 0,
         to pcId: String? = nil
     ) {
-        guard let targetId = pcId ?? screen.activePicturePcId else { return }
-        if let client = network.wifi.get(targetId)?.client {
-            client.sendPointerRel(Protocol7Wire.PointerRelEvent(
-                buttons: buttons,
-                dx: dx,
-                dy: dy,
-                scrollV: scrollV,
-                scrollH: scrollH
-            ))
-            return
-        }
-        if let mlSession = moonlightControlSession(for: targetId) {
-            if dx != 0 || dy != 0 {
-                mlSession.sendMouseMoveRel(deltaX: dx, deltaY: dy)
-            }
-            if scrollV != 0 {
-                mlSession.sendMouseScroll(amount: scrollV)
-            }
-            if scrollH != 0 {
-                mlSession.sendMouseHScroll(amount: scrollH)
-            }
-        }
+        guard let target = resolveDesktopInputTarget(for: pcId) else { return }
+        target.sendPointerRel(dx: dx, dy: dy, buttons: buttons, scrollV: scrollV, scrollH: scrollH)
     }
 
     func sendDesktopPen(_ event: Protocol7Wire.PenEvent, to pcId: String? = nil) {
@@ -154,27 +102,47 @@ package extension AppModel {
     }
 
     func startHardwareKeyboardMouse() {
-        hardwareInput.onKeyEvent = { [weak self] event in
-            Task { @MainActor [weak self] in
-                self?.sendDesktopKeyboard(down: event.isDown, hidUsage: event.hidUsage, modifiers: event.modifiers)
-            }
+        let activePcId = screen.activePicturePcId
+        if let activePcId {
+            pads.source.processor.setGamepadForwardingSuppressed(sessionInputMode(for: activePcId) == .desktop)
         }
-        hardwareInput.onMouseEvent = { [weak self] event in
-            Task { @MainActor [weak self] in
-                self?.sendDesktopPointerRel(
-                    dx: event.dx,
-                    dy: event.dy,
-                    buttons: event.buttons,
-                    scrollV: event.scrollV,
-                    scrollH: event.scrollH
-                )
-            }
-        }
+        refreshHardwareDesktopInputTarget(for: activePcId)
+        hardwareInput.onKeyEvent = nil
+        hardwareInput.onMouseEvent = nil
         hardwareInput.start()
     }
 
     func stopHardwareKeyboardMouse() {
+        pads.source.processor.setGamepadForwardingSuppressed(false)
         hardwareInput.stop()
+        hardwareInput.targetBox.store(nil)
+        desktopTargetsByPc.removeAll()
+    }
+
+    private func refreshHardwareDesktopInputTarget(for pcId: String?) {
+        hardwareInput.targetBox.store(resolveDesktopInputTarget(for: pcId))
+    }
+
+    private func resolveDesktopInputTarget(for pcId: String?) -> DesktopInputTarget? {
+        guard let targetId = pcId ?? screen.activePicturePcId else { return nil }
+        if let client = network.wifi.get(targetId)?.client {
+            if let existing = desktopTargetsByPc[targetId], existing.matches(satellite: client) {
+                return existing
+            }
+            let created = DesktopInputTarget(satellite: client)
+            desktopTargetsByPc[targetId] = created
+            return created
+        }
+        if let mlSession = moonlightControlSession(for: targetId) {
+            if let existing = desktopTargetsByPc[targetId], existing.matches(moonlight: mlSession) {
+                return existing
+            }
+            let created = DesktopInputTarget(moonlight: mlSession)
+            desktopTargetsByPc[targetId] = created
+            return created
+        }
+        desktopTargetsByPc.removeValue(forKey: targetId)
+        return nil
     }
 
     private func moonlightControlSession(for pcId: String) -> MoonlightControlSession? {
@@ -331,7 +299,7 @@ package extension AppModel {
     // MARK: - Actionable Single-Fix Diagnostics (`D-102`)
 
     func activeStreamDiagnosticFix(for fact: PcScreenFact) -> StreamDiagnosticFix? {
-        let liveStats = screen.telemetry.stats(for: fact.id)
+        let liveStats = screen.telemetry.rawStats(for: fact.id)
         let inputs = StreamDiagnosticInputs(
             streamStartedSecondsAgo: 0,
             packetsReceived: liveStats.hasPicture ? 1 : 0,

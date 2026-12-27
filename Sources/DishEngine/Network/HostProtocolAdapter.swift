@@ -56,7 +56,7 @@ package final class PunktfunkTransportAdapter: HostProtocolAdapter {
     package func sendPointerAbsolute(xNorm _: Float, yNorm _: Float, buttons _: UInt8) {}
 
     package func stop() {
-        gameStreamBridge?.stop()
+        gameStreamBridge?.stopAsync()
         frameSource.frames.clear()
         frameSource.cursor.clear()
         formatDescriptionMailbox.clear()

@@ -166,7 +166,7 @@ package extension AppModel {
     func activePictureDisplaySignal(for pcId: String? = nil) -> (refreshHz: Int, isHdr10: Bool)? {
         guard let targetId = pcId ?? screen.activePicturePcId else { return nil }
         let snap = screen.snapshot(for: targetId)
-        let stats = screen.telemetry.stats(for: targetId)
+        let stats = screen.telemetry.rawStats(for: targetId)
         let video = snap.state?.stream?.video
         let hz = video?.virtualRefreshHz ?? video?.fps ?? stats.fps
         let resolvedHz = hz > 0 ? hz : screen.displayMetrics.maxFps
@@ -274,6 +274,9 @@ package extension AppModel {
     /// Unified leave action for `PlayCover`: stops an active picture (leaving
     /// the app running on the PC) or stops the on-screen controller.
     func leavePlayCover() {
+        pads.source.processor.setGamepadForwardingSuppressed(false)
+        hardwareInput.targetBox.store(nil)
+        desktopTargetsByPc.removeAll()
         if screen.activePicturePcId != nil {
             closePicturePlay()
         } else {

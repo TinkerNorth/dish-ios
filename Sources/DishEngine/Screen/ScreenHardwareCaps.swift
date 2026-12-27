@@ -87,6 +87,17 @@ package enum ScreenHardwareCaps {
         return codecs
     }
 
+    /// True when VideoToolbox exposes hardware HEVC 4:4:4 RExt decode
+    /// (A17 Pro / M-series / Apple TV 4K 4th gen+; avoids CPU software fallback
+    /// on A14/A15 Apple TV 4K 2nd/3rd gen!).
+    package static func supportsHardwareChroma444(
+        for codec: ScreenVideoCodec,
+        hevc444HardwareDecode: Bool? = nil
+    ) -> Bool {
+        guard codec == .hevc else { return false }
+        return hevc444HardwareDecode ?? (VTIsHardwareDecodeSupported(kCMVideoCodecType_HEVC) && supportsHardwareAv1())
+    }
+
     /// True when VideoToolbox exposes 10-bit hardware decode for `codec` (AV1 / HEVC Main10).
     package static func supportsHdr10Decode(for codec: ScreenVideoCodec) -> Bool {
         switch codec {
@@ -163,33 +174,17 @@ package enum ScreenHardwareCaps {
         cursor: Bool? = true,
         maxAudioChannels: Int? = nil,
         hevcHardwareDecode: Bool? = nil,
-        av1HardwareDecode: Bool? = nil
+        av1HardwareDecode: Bool? = nil,
+        hevc444HardwareDecode: Bool? = nil
     ) -> ScreenViewerDescription {
         let hasAv1 = av1HardwareDecode ?? supportsHardwareAv1()
         let hasHevc = hevcHardwareDecode ?? VTIsHardwareDecodeSupported(kCMVideoCodecType_HEVC)
-        var codecs: [ScreenVideoCodec] = []
-        if hasAv1 {
-            codecs.append(.av1)
-        }
-        if hasHevc {
-            codecs.append(.hevc)
-        }
-        codecs.append(.h264)
-        let videoCaps = codecs.map { codec in
-            ScreenViewerVideoCapability(
-                codec: codec.rawValue,
-                maxWidth: display.widthPx,
-                maxHeight: display.heightPx,
-                maxFps: display.maxFps,
-                hdr10: shouldAdvertiseHdr10(
-                    for: codec,
-                    display: display,
-                    hevcHardwareDecode: hasHevc,
-                    av1HardwareDecode: hasAv1
-                ),
-                chroma: ["420", "444"]
-            )
-        }
+        let videoCaps = buildVideoCapabilities(
+            display: display,
+            hasAv1: hasAv1,
+            hasHevc: hasHevc,
+            hevc444HardwareDecode: hevc444HardwareDecode
+        )
         let advertiseDisplayHdr10 = (hasHevc || hasAv1) && display.supportsHdr10Display
         let audioChannels = maxAudioChannels ?? maxAudioOutputChannels()
         return ScreenViewerDescription(
@@ -208,6 +203,41 @@ package enum ScreenHardwareCaps {
             link: link.wireName,
             cursor: cursor
         )
+    }
+
+    private static func buildVideoCapabilities(
+        display: ScreenDisplayMetrics,
+        hasAv1: Bool,
+        hasHevc: Bool,
+        hevc444HardwareDecode: Bool?
+    ) -> [ScreenViewerVideoCapability] {
+        var codecs: [ScreenVideoCodec] = []
+        if hasAv1 {
+            codecs.append(.av1)
+        }
+        if hasHevc {
+            codecs.append(.hevc)
+        }
+        codecs.append(.h264)
+        return codecs.map { codec in
+            let supports444 = supportsHardwareChroma444(
+                for: codec,
+                hevc444HardwareDecode: hevc444HardwareDecode ?? (hasHevc && hasAv1)
+            )
+            return ScreenViewerVideoCapability(
+                codec: codec.rawValue,
+                maxWidth: display.widthPx,
+                maxHeight: display.heightPx,
+                maxFps: display.maxFps,
+                hdr10: shouldAdvertiseHdr10(
+                    for: codec,
+                    display: display,
+                    hevcHardwareDecode: hasHevc,
+                    av1HardwareDecode: hasAv1
+                ),
+                chroma: supports444 ? ["420", "444"] : ["420"]
+            )
+        }
     }
 
     private static func sysctlBool(_ name: String) -> Bool {

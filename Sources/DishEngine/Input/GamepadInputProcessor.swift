@@ -41,6 +41,7 @@ package final class GamepadInputProcessor {
     private var feeds: [DeviceId: PadFeed] = [:]
     private var deadzones: [DeviceId: Deadzones] = [:]
     private var resolve: RouteResolver = { _ in nil }
+    private var gamepadForwardingSuppressed = false
     /// What a pad no one tuned reads, from its first report.
     private let untunedZones: Deadzones
 
@@ -57,9 +58,24 @@ package final class GamepadInputProcessor {
         }
         let feed = PadFeed(deviceId: deviceId, lastInputMs: lastInputMs, sent: sent)
         feed.useDeadzones(deadzones[deviceId] ?? untunedZones)
+        feed.setGamepadForwardingSuppressed(gamepadForwardingSuppressed)
         feed.post(route: resolve(deviceId))
         feeds[deviceId] = feed
         return feed
+    }
+
+    /// Suppresses or restores raw gamepad forwarding across all feeds (used
+    /// when toggling between Game Mode and Desktop Mode Virtual Mouse). Sends a
+    /// neutral released report on suppression so no button remains stuck held.
+    package func setGamepadForwardingSuppressed(_ suppressed: Bool) {
+        guard gamepadForwardingSuppressed != suppressed else { return }
+        gamepadForwardingSuppressed = suppressed
+        for feed in feeds.values {
+            feed.setGamepadForwardingSuppressed(suppressed)
+        }
+        if suppressed {
+            zeroAndSendAll()
+        }
     }
 
     /// Every feed's route from now on, and the route of every feed made later.

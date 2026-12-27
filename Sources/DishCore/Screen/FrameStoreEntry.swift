@@ -20,6 +20,7 @@ struct FrameSlab: Sendable {
     var refFrame: UInt32 = 0
     var isKeyframe = false
     var isHdr10 = false
+    var isChroma444 = false
     var capture10us: UInt16 = 0
     var encode10us: UInt16 = 0
     var plan = ShardPlan(frameBytes: 1, dataShards: 1)
@@ -65,6 +66,7 @@ struct FrameSlab: Sendable {
         refFrame = header.refFrame
         isKeyframe = header.isKeyframe
         isHdr10 = header.isHdr10
+        isChroma444 = header.isChroma444
         capture10us = header.capture10us
         encode10us = header.encode10us
         self.plan = plan
@@ -100,6 +102,7 @@ struct FrameSlab: Sendable {
         active = false
         frame = 0
         isHdr10 = false
+        isChroma444 = false
         capture10us = 0
         encode10us = 0
         storedBytes = 0
@@ -147,6 +150,7 @@ struct FrameSlab: Sendable {
             && header.dataShards == UInt16(plan.dataShards)
             && header.isKeyframe == isKeyframe
             && header.isHdr10 == isHdr10
+            && header.isChroma444 == isChroma444
             && header.refFrame == refFrame
             && plan.expectedShardLength(for: Int(header.shard)) == payloadCount
     }

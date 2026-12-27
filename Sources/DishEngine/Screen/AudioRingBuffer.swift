@@ -34,7 +34,8 @@ package struct AudioRingStorage: ~Copyable {
     let samplesAddress: Int
     let frameCapacity: Int
     let frameMask: Int
-    let channels: Int
+    let maxChannels: Int
+    var channels: Int
     let targetDepthFrames: Int
     let driftResamplingEnabled: Bool
     var pad0 = CacheLinePad128()
@@ -43,15 +44,21 @@ package struct AudioRingStorage: ~Copyable {
     var pad1 = CacheLinePad128()
     let readFrame: Atomic<Int>
     let underrunFrames: Atomic<Int>
-    /// Consumer-private PI clock-drift servo state (touched ONLY on `audioRender`).
+    /// Atomic bit-pattern mirror of PI resampling rate so observers read lock-free
+    /// with zero C11/Swift data race against `audioRender`.
+    let currentRateBits: Atomic<UInt64>
+    /// Consumer-private PI clock-drift servo & Hermite boundary history
+    /// (touched ONLY on `audioRender`, or during stopped `reset()`).
     var fracPos: Double = 0
     var piIntegral: Double = 0
-    var currentRate = 1.0
     var primed = false
+    var hasPrevFrame = false
+    var yPrev = AudioPrevFrame8()
 
     init(
         samplesAddress: Int,
         frameCapacity: Int,
+        maxChannels: Int,
         channels: Int,
         targetDepthFrames: Int,
         driftResamplingEnabled: Bool
@@ -59,6 +66,7 @@ package struct AudioRingStorage: ~Copyable {
         self.samplesAddress = samplesAddress
         self.frameCapacity = frameCapacity
         frameMask = frameCapacity - 1
+        self.maxChannels = maxChannels
         self.channels = channels
         self.targetDepthFrames = targetDepthFrames
         self.driftResamplingEnabled = driftResamplingEnabled
@@ -66,6 +74,7 @@ package struct AudioRingStorage: ~Copyable {
         overrunFrames = Atomic<Int>(0)
         readFrame = Atomic<Int>(0)
         underrunFrames = Atomic<Int>(0)
+        currentRateBits = Atomic<UInt64>(Double(1.0).bitPattern)
     }
 }
 
@@ -81,9 +90,6 @@ private let audioSampleRateHz = 48000.0
 
 /// Real-time consumer read operating directly on `UnsafeMutablePointer<AudioRingStorage>`
 /// with zero Swift class bridging, zero ARC, zero locks, and zero allocations.
-/// When `driftResamplingEnabled` is true, runs a smooth PI-controlled 4-tap
-/// Hermite fractional resampler targeting `targetDepthFrames` (~9 ms @ 48 kHz)
-/// to eliminate 120-170 ms clock-drift creep and hard 5 ms drops forever.
 @discardableResult
 package func audioRingReadInterleavedFloat32(
     _ storage: UnsafeMutablePointer<AudioRingStorage>,
@@ -145,14 +151,17 @@ private func audioRingReadDirect(
             let dstSecond = destination.advanced(by: firstPart * channels)
             dstSecond.update(from: base, count: secondPart * channels)
         }
+        let lastIdx = (read &+ toRead &- 1) & mask
+        storage.pointee.yPrev = AudioPrevFrame8(from: base.advanced(by: lastIdx * channels), channels: channels)
+        storage.pointee.hasPrevFrame = true
         storage.pointee.readFrame.store(read &+ toRead, ordering: .releasing)
     }
-
     if toRead < frameCount {
         let missingFrames = frameCount - toRead
         let silenceStart = destination.advanced(by: toRead * channels)
         silenceStart.update(repeating: 0, count: missingFrames * channels)
         storage.pointee.underrunFrames.wrappingAdd(missingFrames, ordering: .relaxed)
+        storage.pointee.hasPrevFrame = false
     }
     return toRead
 }
@@ -223,7 +232,7 @@ private func updatePiResampleRate(
     } else if rate > audioDriftRateMax {
         rate = audioDriftRateMax
     }
-    storage.pointee.currentRate = rate
+    storage.pointee.currentRateBits.store(rate.bitPattern, ordering: .relaxed)
     return rate
 }
 
@@ -245,26 +254,15 @@ private func resampleHermiteFromRing(
         if baseOffset + 1 >= available {
             break
         }
-        let mu = Float(pos - Double(baseOffset))
-        let mu2 = mu * mu
-        let mu3 = mu2 * mu
-        let i0 = (read &+ max(baseOffset - 1, 0)) & mask
-        let i1 = (read &+ baseOffset) & mask
-        let i2 = (read &+ min(baseOffset + 1, available - 1)) & mask
-        let i3 = (read &+ min(baseOffset + 2, available - 1)) & mask
-        let dstOff = produced * channels
-        var ch = 0
-        while ch < channels {
-            let y0 = base[i0 * channels + ch]
-            let y1 = base[i1 * channels + ch]
-            let y2 = base[i2 * channels + ch]
-            let y3 = base[i3 * channels + ch]
-            let a0 = -0.5 * y0 + 1.5 * y1 - 1.5 * y2 + 0.5 * y3
-            let a1 = y0 - 2.5 * y1 + 2.0 * y2 - 0.5 * y3
-            let a2 = -0.5 * y0 + 0.5 * y2
-            destination[dstOff + ch] = ((a0 * mu3) + (a1 * mu2) + (a2 * mu) + y1)
-            ch += 1
-        }
+        interpolateHermiteFrame(
+            storage: storage,
+            base: base,
+            read: read,
+            available: available,
+            baseOffset: baseOffset,
+            mu: Float(pos - Double(baseOffset)),
+            destination: destination.advanced(by: produced * channels)
+        )
         pos += rate
         produced += 1
     }
@@ -272,6 +270,9 @@ private func resampleHermiteFromRing(
     let consumedInt = min(Int(pos), available)
     storage.pointee.fracPos = max(0, pos - Double(consumedInt))
     if consumedInt > 0 {
+        let lastIdx = (read &+ consumedInt &- 1) & mask
+        storage.pointee.yPrev = AudioPrevFrame8(from: base.advanced(by: lastIdx * channels), channels: channels)
+        storage.pointee.hasPrevFrame = true
         storage.pointee.readFrame.store(read &+ consumedInt, ordering: .releasing)
     }
     if produced < frameCount {
@@ -279,30 +280,92 @@ private func resampleHermiteFromRing(
         destination.advanced(by: produced * channels).update(repeating: 0, count: missing * channels)
         storage.pointee.underrunFrames.wrappingAdd(missing, ordering: .relaxed)
         storage.pointee.primed = false
+        storage.pointee.hasPrevFrame = false
         storage.pointee.fracPos = 0
     }
     return produced
 }
 
+private func interpolateHermiteFrame(
+    storage: UnsafeMutablePointer<AudioRingStorage>,
+    base: UnsafeMutablePointer<Float>,
+    read: Int,
+    available: Int,
+    baseOffset: Int,
+    mu: Float,
+    destination: UnsafeMutablePointer<Float>
+) {
+    let channels = storage.pointee.channels
+    let mask = storage.pointee.frameMask
+    let hasPrev = storage.pointee.hasPrevFrame
+    let mu2 = mu * mu
+    let mu3 = mu2 * mu
+    let i0 = (read &+ max(baseOffset - 1, 0)) & mask
+    let i1 = (read &+ baseOffset) & mask
+    let i2 = (read &+ min(baseOffset + 1, available - 1)) & mask
+    let i3 = (read &+ min(baseOffset + 2, available - 1)) & mask
+    var ch = 0
+    while ch < channels {
+        let y0 = (baseOffset == 0 && hasPrev) ? storage.pointee.yPrev.channel(ch) : base[i0 * channels + ch]
+        let y1 = base[i1 * channels + ch]
+        let y2 = base[i2 * channels + ch]
+        let y3 = base[i3 * channels + ch]
+        let a0 = -0.5 * y0 + 1.5 * y1 - 1.5 * y2 + 0.5 * y3
+        let a1 = y0 - 2.5 * y1 + 2.0 * y2 - 0.5 * y3
+        let a2 = -0.5 * y0 + 0.5 * y2
+        destination[ch] = ((a0 * mu3) + (a1 * mu2) + (a2 * mu) + y1)
+        ch += 1
+    }
+}
+
+package struct AudioPrevFrame8: Sendable {
+    var c0: Float = 0
+    var c1: Float = 0
+    var c2: Float = 0
+    var c3: Float = 0
+    var c4: Float = 0
+    var c5: Float = 0
+    var c6: Float = 0
+    var c7: Float = 0
+
+    init() {}
+
+    init(from src: UnsafePointer<Float>, channels: Int) {
+        c0 = channels > 0 ? src[0] : 0
+        c1 = channels > 1 ? src[1] : 0
+        c2 = channels > 2 ? src[2] : 0
+        c3 = channels > 3 ? src[3] : 0
+        c4 = channels > 4 ? src[4] : 0
+        c5 = channels > 5 ? src[5] : 0
+        c6 = channels > 6 ? src[6] : 0
+        c7 = channels > 7 ? src[7] : 0
+    }
+
+    func channel(_ index: Int) -> Float {
+        switch index {
+        case 0: c0
+        case 1: c1
+        case 2: c2
+        case 3: c3
+        case 4: c4
+        case 5: c5
+        case 6: c6
+        default: c7
+        }
+    }
+}
+
 /// Lock-free single-producer, single-consumer (SPSC) ring buffer for 48 kHz
 /// interleaved Float32 PCM frames (stereo 2.0, 5.1 surround, or 7.1 surround)
 /// with 128-byte cache-line padding and optional adaptive PI clock-drift resampling.
-///
-/// Producer: media-lane audio decode path (`writeInterleavedFloat32`).
-/// Consumer: RemoteIO `AudioUnit` render callback (`audioRingReadInterleavedFloat32`).
-/// Neither side allocates, locks, retains Swift objects, or calls ObjC runtime hooks.
 package final class AudioRingBuffer: Sendable {
 
     package static let channels = 2
-    /// Default capacity: 8,192 frames (~170 ms at 48 kHz), power of two.
+    package static let maxSupportedChannels = 8
     package static let defaultFrameCapacity = 8192
-    /// Default steady-state cushion for adaptive PI drift resampling (9 ms @ 48 kHz).
     package static let defaultTargetDepthFrames = 432
 
-    /// Address of heap-allocated `AudioRingStorage` stored as `Int` for strict
-    /// Swift 6 `Sendable` conformance without unchecked concurrency.
     private let storageAddress: Int
-    package let channelCount: Int
 
     package init(
         frameCapacity: Int = AudioRingBuffer.defaultFrameCapacity,
@@ -310,20 +373,21 @@ package final class AudioRingBuffer: Sendable {
         driftResamplingEnabled: Bool = false,
         targetDepthFrames: Int = AudioRingBuffer.defaultTargetDepthFrames
     ) {
-        let safeChannels = max(1, min(channels, 8))
-        channelCount = safeChannels
+        let safeChannels = max(1, min(channels, Self.maxSupportedChannels))
+        let maxCh = Self.maxSupportedChannels
         let clamped = max(frameCapacity, 512)
         var powerOfTwo = 1
         while powerOfTwo < clamped {
             powerOfTwo <<= 1
         }
-        let sampleCount = powerOfTwo * safeChannels
+        let sampleCount = powerOfTwo * maxCh
         let samplePtr = UnsafeMutablePointer<Float>.allocate(capacity: sampleCount)
         samplePtr.initialize(repeating: 0, count: sampleCount)
         let headerPtr = UnsafeMutablePointer<AudioRingStorage>.allocate(capacity: 1)
         headerPtr.initialize(to: AudioRingStorage(
             samplesAddress: Int(bitPattern: samplePtr),
             frameCapacity: powerOfTwo,
+            maxChannels: maxCh,
             channels: safeChannels,
             targetDepthFrames: min(max(targetDepthFrames, 120), powerOfTwo / 2),
             driftResamplingEnabled: driftResamplingEnabled
@@ -333,7 +397,7 @@ package final class AudioRingBuffer: Sendable {
 
     deinit {
         if let headerPtr = UnsafeMutablePointer<AudioRingStorage>(bitPattern: storageAddress) {
-            let sampleCount = headerPtr.pointee.frameCapacity * headerPtr.pointee.channels
+            let sampleCount = headerPtr.pointee.frameCapacity * headerPtr.pointee.maxChannels
             if let samplePtr = UnsafeMutablePointer<Float>(bitPattern: headerPtr.pointee.samplesAddress) {
                 samplePtr.deinitialize(count: sampleCount)
                 samplePtr.deallocate()
@@ -343,12 +407,16 @@ package final class AudioRingBuffer: Sendable {
         }
     }
 
+    package var channelCount: Int {
+        guard let storage = UnsafeMutablePointer<AudioRingStorage>(bitPattern: storageAddress) else { return Self.channels }
+        return storage.pointee.channels
+    }
+
     /// Raw pointer to `AudioRingStorage` handed directly to RemoteIO's `inputProcRefCon`.
     package var rawStoragePointer: UnsafeMutableRawPointer? {
         UnsafeMutableRawPointer(bitPattern: storageAddress)
     }
 
-    /// Number of frames currently queued for playback.
     package var bufferedFrames: Int {
         guard let storage = UnsafeMutablePointer<AudioRingStorage>(bitPattern: storageAddress) else { return 0 }
         let write = storage.pointee.writeFrame.load(ordering: .acquiring)
@@ -356,22 +424,27 @@ package final class AudioRingBuffer: Sendable {
         return max(write &- read, 0)
     }
 
-    /// Current adaptive PI resampling rate (1.0 when steady or disabled).
+    /// Current adaptive PI resampling rate (1.0 when steady or disabled), read lock-free.
     package var currentDriftRate: Double {
         guard let storage = UnsafeMutablePointer<AudioRingStorage>(bitPattern: storageAddress) else { return 1.0 }
-        return storage.pointee.currentRate
+        return Double(bitPattern: storage.pointee.currentRateBits.load(ordering: .relaxed))
     }
 
-    /// Total frames padded with silence due to buffer underrun.
     package var totalUnderrunFrames: Int {
         guard let storage = UnsafeMutablePointer<AudioRingStorage>(bitPattern: storageAddress) else { return 0 }
         return storage.pointee.underrunFrames.load(ordering: .relaxed)
     }
 
-    /// Total frames dropped because the buffer exceeded capacity.
     package var totalOverrunFrames: Int {
         guard let storage = UnsafeMutablePointer<AudioRingStorage>(bitPattern: storageAddress) else { return 0 }
         return storage.pointee.overrunFrames.load(ordering: .relaxed)
+    }
+
+    /// Reconfigures active channel stride while both producer and consumer are stopped.
+    package func reconfigure(channels: Int) {
+        guard let storage = UnsafeMutablePointer<AudioRingStorage>(bitPattern: storageAddress) else { return }
+        storage.pointee.channels = max(1, min(channels, storage.pointee.maxChannels))
+        reset()
     }
 
     /// Resets read/write indices and PI servo state when the audio unit is stopped.
@@ -381,12 +454,12 @@ package final class AudioRingBuffer: Sendable {
         storage.pointee.readFrame.store(0, ordering: .releasing)
         storage.pointee.fracPos = 0
         storage.pointee.piIntegral = 0
-        storage.pointee.currentRate = 1.0
+        storage.pointee.currentRateBits.store(Double(1.0).bitPattern, ordering: .relaxed)
         storage.pointee.primed = false
+        storage.pointee.hasPrevFrame = false
+        storage.pointee.yPrev = AudioPrevFrame8()
     }
 
-    /// Appends interleaved Float32 frames from the producer thread.
-    /// If the ring is full, drops incoming overflow frames to stay bounded.
     @discardableResult
     package func writeInterleavedFloat32(_ source: UnsafePointer<Float>, frameCount: Int) -> Int {
         guard frameCount > 0,
@@ -418,7 +491,6 @@ package final class AudioRingBuffer: Sendable {
         return toWrite
     }
 
-    /// Reads interleaved Float32 frames into `destination`.
     @discardableResult
     package func readInterleavedFloat32(into destination: UnsafeMutablePointer<Float>, frameCount: Int) -> Int {
         guard let storage = UnsafeMutablePointer<AudioRingStorage>(bitPattern: storageAddress) else { return 0 }

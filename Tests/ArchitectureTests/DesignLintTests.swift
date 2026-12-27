@@ -12,7 +12,8 @@ import XCTest
 final class DesignLintTests: XCTestCase {
 
     func testSourcesContainZeroGplLicenseHeaders() throws {
-        let files = RepoFiles.swiftFiles(under: "Sources")
+        let root = RepoFiles.root.appendingPathComponent("Sources")
+        let files = collectSourceFiles(under: root)
         XCTAssertGreaterThan(files.count, 50)
         for file in files {
             let source = try RepoFiles.read(file)
@@ -21,6 +22,22 @@ final class DesignLintTests: XCTestCase {
                 "\(file) must remain clean-room LGPL-3.0-or-later, never GPL"
             )
         }
+    }
+
+    private func collectSourceFiles(under directory: URL) -> [String] {
+        let allowedExtensions: Set = ["swift", "c", "h"]
+        guard let enumerator = FileManager.default.enumerator(
+            at: directory,
+            includingPropertiesForKeys: nil
+        ) else { return [] }
+        let prefix = RepoFiles.root.path + "/"
+        var out: [String] = []
+        for case let url as URL in enumerator where allowedExtensions.contains(url.pathExtension) {
+            if url.path.hasPrefix(prefix) {
+                out.append(String(url.path.dropFirst(prefix.count)))
+            }
+        }
+        return out.sorted()
     }
 
     func testTvOsHdrMetalSurfaceGuardsIosOnlyEdrProperties() throws {

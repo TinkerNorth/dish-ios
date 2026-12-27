@@ -126,6 +126,23 @@ final class LockLawTests: XCTestCase {
         expectExactly("taken inside another on the screen media lane", observed: Set(snapshot.edges.keys.map(label)), listed: [])
     }
 
+    /// Clean-room Moonlight RTP video/audio receiver + off-main RT render role:
+    /// `.mediaReceive`, `.videoDecode`, `.audioRender`, and `.render` all take
+    /// ZERO tracked locks and have ZERO blocking-under-lock or nested-lock edges.
+    func testTheMoonlightMediaLaneAndRenderRoleTakeNoLock() throws {
+        let run = try LockLawMoonlightMediaRun.run()
+        XCTAssertGreaterThan(run.videoFramesDecoded, 0, "Moonlight video frames decoded through VideoToolbox")
+        XCTAssertGreaterThan(run.renderFramesConsumed, 0, "RT render role woke and consumed decoded frames")
+        XCTAssertGreaterThan(run.audioCallbacksRun, 0, "audio render callback pulled PCM from the lock-free ring")
+        let snapshot = run.snapshot
+        expectExactly("MediaReceive may acquire on Moonlight media", observed: snapshot.acquired(by: .mediaReceive), listed: [])
+        expectExactly("VideoDecode may acquire on Moonlight media", observed: snapshot.acquired(by: .videoDecode), listed: [])
+        expectExactly("AudioRender may acquire on Moonlight media", observed: snapshot.acquired(by: .audioRender), listed: [])
+        expectExactly("Render may acquire on RT presentation", observed: snapshot.acquired(by: .render), listed: [])
+        expectExactly("held across a blocking call on Moonlight media", observed: Set(snapshot.blocking.keys.map(label)), listed: [])
+        expectExactly("taken inside another on Moonlight media", observed: Set(snapshot.edges.keys.map(label)), listed: [])
+    }
+
     private struct HotRun {
         let snapshot: LockStatsSnapshot
         let reports: Int

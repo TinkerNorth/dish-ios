@@ -6,6 +6,7 @@
 #include <mach/mach.h>
 #include <mach/mach_time.h>
 #include <mach/thread_policy.h>
+#include <pthread.h>
 
 int dish_set_thread_realtime(uint32_t period_us, uint32_t computation_us, uint32_t constraint_us) {
     mach_timebase_info_data_t info;
@@ -19,7 +20,7 @@ int dish_set_thread_realtime(uint32_t period_us, uint32_t computation_us, uint32
     policy.constraint = (uint32_t)((double)constraint_us * ticks_per_us);
     policy.preemptible = 1;
     kern_return_t rc = thread_policy_set(
-        mach_thread_self(),
+        pthread_mach_thread_np(pthread_self()),
         THREAD_TIME_CONSTRAINT_POLICY,
         (thread_policy_t)&policy,
         THREAD_TIME_CONSTRAINT_POLICY_COUNT

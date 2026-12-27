@@ -69,6 +69,11 @@ package final class TVDisplayModeController {
     package private(set) var currentKey: TVDisplayModeKey?
     package private(set) var isModeSwitchInProgress = false
     package var onModeSwitchStateChanged: (@MainActor (Bool) -> Void)?
+    package var onCriteriaChanged: (@MainActor (TVDisplayModeKey?) -> Void)?
+
+    package var isHdr10CriteriaActive: Bool {
+        currentKey?.isHdr10 == true
+    }
 
     private var driver: (any TVDisplayCriteriaDriver)?
     private let center: NotificationCenter
@@ -108,6 +113,24 @@ package final class TVDisplayModeController {
                 Task { @MainActor [weak self] in
                     self?.handleModeSwitchChange(inProgress: false)
                 }
+            },
+            center.addObserver(
+                forName: UIApplication.willResignActiveNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    self?.resetToDefault()
+                }
+            },
+            center.addObserver(
+                forName: UIApplication.didEnterBackgroundNotification,
+                object: nil,
+                queue: .main
+            ) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    self?.resetToDefault()
+                }
             }
         ]
         #endif
@@ -121,6 +144,7 @@ package final class TVDisplayModeController {
         guard key != currentKey, let driver else { return false }
         currentKey = key
         driver.applyCriteria(refreshRate: Float(clampedHz), formatDescription: formatDescription)
+        onCriteriaChanged?(key)
         return true
     }
 
@@ -133,8 +157,12 @@ package final class TVDisplayModeController {
 
     /// Resets HDMI output cleanly back to Apple TV's default UI mode.
     package func resetToDefault() {
+        let hadKey = currentKey != nil
         currentKey = nil
         driver?.clearCriteria()
+        if hadKey {
+            onCriteriaChanged?(nil)
+        }
         if isModeSwitchInProgress {
             handleModeSwitchChange(inProgress: false)
         }
