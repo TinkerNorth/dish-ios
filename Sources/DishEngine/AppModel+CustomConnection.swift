@@ -197,6 +197,60 @@ package extension AppModel {
         }?.toDiscovered()
     }
 
+    /// Runs a `< 800 ms` parallel auto-probe (`D-98`) across Satellite,
+    /// Moonlight/Sunshine/Apollo/Vibepollo/Wolf, and Punktfunk for a single
+    /// `host[:port]` input (or honors an explicit `forcedProtocol` override),
+    /// then connects or opens pairing on the detected protocol.
+    func probeAndConnectHost(
+        _ text: String,
+        udpPort: String = "",
+        forcedProtocol: HostProtocolKind? = nil
+    ) async -> HostProtocolKind? {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        if forcedProtocol == .satellite {
+            return addByAddress(trimmed, udpPort: udpPort) ? .satellite : nil
+        }
+        if forcedProtocol == .moonlight || forcedProtocol == .punktfunk {
+            return connectCustomMoonlight(trimmed) ? forcedProtocol : nil
+        }
+        guard case let .valid(parsed) = parseHostAddress(trimmed) else { return nil }
+        let host = parsed.host
+        let explicitPort = parsed.httpPort.map { UInt16(truncatingIfNeeded: $0) }
+        let prober = makeLiveHostAutoProbe()
+        let result = await prober.probe(host: host, explicitPort: explicitPort)
+        guard let winner = result.preferred else {
+            return addByAddress(trimmed, udpPort: udpPort) ? .satellite : nil
+        }
+        switch winner.protocolKind {
+        case .satellite:
+            return addByAddress(trimmed, udpPort: udpPort) ? .satellite : nil
+        case .moonlight, .punktfunk:
+            return connectCustomMoonlight(trimmed) ? winner.protocolKind : nil
+        }
+    }
+
+    private func makeLiveHostAutoProbe() -> HostAutoProbe {
+        let http = network.wifi.http
+        let moonlight = network.moonlight
+        return HostAutoProbe(
+            satelliteProbe: { host, port in
+                let caps = await http.getCapabilities(ip: host, port: Int(port))
+                guard caps.reachable else { return nil }
+                return AutoProbeHit(
+                    protocolKind: .satellite,
+                    softwareKind: .satellite,
+                    address: host,
+                    port: port,
+                    hostname: host
+                )
+            },
+            moonlightProbe: { host, port in
+                await moonlight.probeEndpoint(host: host, port: port)
+            }
+        )
+    }
+
     /// Connects a Moonlight host by `host[:port]` from the unified `Custom connection`
     /// sheet. Probes `/serverinfo`; opens pairing when unpaired, dismisses when paired,
     /// or surfaces reach error.

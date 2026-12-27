@@ -19,12 +19,6 @@ final class PrivacyUsageTests: XCTestCase {
         return try XCTUnwrap(PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any])
     }
 
-    private func catalog() throws -> [String: Any] {
-        let data = try Data(contentsOf: RepoFiles.url("App/Resources/InfoPlist.xcstrings"))
-        let root = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
-        return try XCTUnwrap(root["strings"] as? [String: Any])
-    }
-
     private func importedModules() throws -> Set<String> {
         let files = RepoFiles.swiftFiles(under: "Sources")
         return try Set(files.flatMap { try RepoFiles.imports(of: RepoFiles.read($0)) })
@@ -47,16 +41,28 @@ final class PrivacyUsageTests: XCTestCase {
     }
 
     func testEveryQuestionIsWordedInEveryLanguage() throws {
-        let plist = try infoPlist()
-        let strings = try catalog()
-        let keys = plist.keys.filter { $0.hasSuffix("UsageDescription") }
-        XCTAssertEqual(Set(keys), ["NSLocalNetworkUsageDescription", "NSBluetoothAlwaysUsageDescription"])
-        for key in keys {
-            let localizations = (strings[key] as? [String: Any])?["localizations"] as? [String: Any]
-            for language in Self.languages {
-                XCTAssertNotNil(value(localizations?[language]), "\(key) in \(language)")
+        for (plistPath, catalogPath) in [
+            ("App/Info.plist", "App/Resources/InfoPlist.xcstrings"),
+            ("AppTV/Info.plist", "AppTV/Resources/InfoPlist.xcstrings")
+        ] {
+            let plistData = try Data(contentsOf: RepoFiles.url(plistPath))
+            let plist = try XCTUnwrap(PropertyListSerialization.propertyList(from: plistData, format: nil) as? [String: Any])
+            let catData = try Data(contentsOf: RepoFiles.url(catalogPath))
+            let root = try XCTUnwrap(JSONSerialization.jsonObject(with: catData) as? [String: Any])
+            let strings = try XCTUnwrap(root["strings"] as? [String: Any])
+            let keys = plist.keys.filter { $0.hasSuffix("UsageDescription") }
+            XCTAssertEqual(Set(keys), ["NSLocalNetworkUsageDescription", "NSBluetoothAlwaysUsageDescription"], plistPath)
+            for key in keys {
+                let localizations = (strings[key] as? [String: Any])?["localizations"] as? [String: Any]
+                for language in Self.languages {
+                    XCTAssertNotNil(value(localizations?[language]), "\(plistPath) \(key) in \(language)")
+                }
+                XCTAssertEqual(
+                    value(localizations?["en"]),
+                    plist[key] as? String,
+                    "\(plistPath) \(key): catalog English matches Info.plist"
+                )
             }
-            XCTAssertEqual(value(localizations?["en"]), plist[key] as? String, "\(key): the catalog's English is the Info.plist's")
         }
     }
 }

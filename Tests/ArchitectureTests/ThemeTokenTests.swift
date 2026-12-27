@@ -32,8 +32,12 @@ final class ThemeTokenTests: XCTestCase {
     }
 
     private var viewFiles: [String] {
-        (RepoFiles.swiftFiles(under: "Sources/Dish") + RepoFiles.swiftFiles(under: "Sources/DishSharedUI"))
-            .filter { $0 != Self.theme && !$0.hasPrefix("Sources/DishSharedUI/Picture/") }
+        (RepoFiles.swiftFiles(under: "Sources/Dish")
+            + RepoFiles.swiftFiles(under: "Sources/DishSharedUI")
+            + RepoFiles.swiftFiles(under: "Sources/DishTV"))
+            .filter {
+                $0 != Self.theme && !$0.hasPrefix("Sources/DishSharedUI/Picture/") && $0 != "Sources/DishTV/Play/TVPlayInputHost.swift"
+            }
     }
 
     /// Every `static let` declared inside an `enum` of `Theme.swift`.

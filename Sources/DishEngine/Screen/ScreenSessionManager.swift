@@ -140,6 +140,7 @@ package final class ScreenSessionManager {
     @ObservationIgnored var undoAutoBoundControllers: @MainActor ([String]) -> Void = { _ in }
 
     @ObservationIgnored var mediaClients: [String: ScreenMediaClient] = [:]
+    @ObservationIgnored var cachedFormatDescriptions: [String: VideoFormatDescriptionBox] = [:]
     @ObservationIgnored var activeStreamIds: [String: UInt32] = [:]
     @ObservationIgnored var stateGeneration: [String: UInt64] = [:]
     @ObservationIgnored var refreshTasks: [String: Task<Void, Never>] = [:]
@@ -214,8 +215,7 @@ package final class ScreenSessionManager {
     /// Latest `CMVideoFormatDescription` from VideoToolbox for the active PC,
     /// consumed by tvOS `TVDisplayModeController` to configure `AVDisplayCriteria`.
     package func takeActiveVideoFormatDescription() -> CMVideoFormatDescription? {
-        guard let pcId = activePicturePcId, let client = mediaClients[pcId] else { return nil }
-        return client.formatDescriptionMailbox.takeLatest()?.formatDescription
+        activeVideoFormatDescription(for: activePicturePcId)
     }
 
     /// Lock-free pull of the latest decoded `CVPixelBuffer` for the active

@@ -177,6 +177,9 @@ final class UdpControlTransport: MoonlightControlTransport, Sendable {
             return true
         }
         guard installed else {
+            source.setCancelHandler {}
+            source.cancel()
+            source.resume()
             Darwin.close(fd)
             return false
         }
@@ -374,6 +377,7 @@ final class MoonlightMediaPinger: Sendable {
         }
         guard installed else {
             source.cancel()
+            source.resume()
             for lane in createdLanes {
                 lane.readSource.cancel()
                 lane.readSource.resume()

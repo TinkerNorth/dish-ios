@@ -360,6 +360,20 @@ package final class MoonlightConnectionManager {
         await addManual(address)
     }
 
+    /// Non-mutating `/serverinfo` probe for `< 800 ms` parallel auto-probe (`D-98`).
+    func probeEndpoint(host: String, port: UInt16) async -> AutoProbeHit? {
+        let endpoint = MoonlightEndpoint(address: host, httpPort: port)
+        guard let info = await plainServerInfo(endpoint), !Task.isCancelled else { return nil }
+        return AutoProbeHit(
+            protocolKind: info.vendorKind == .punktfunk ? .punktfunk : .moonlight,
+            softwareKind: info.vendorKind,
+            address: host,
+            port: info.externalPort ?? port,
+            hostname: info.hostname.isEmpty ? host : info.hostname,
+            macAddress: info.mac
+        )
+    }
+
     private func addManual(_ address: String) async -> MoonlightHost? {
         let trimmed = address.trimmingCharacters(in: .whitespacesAndNewlines)
         let parsed = parseHostAddress(trimmed)

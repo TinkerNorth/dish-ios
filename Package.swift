@@ -12,9 +12,10 @@ let package = Package(
     defaultLocalization: "en",
     platforms: [.iOS(.v26), .tvOS(.v26)],
     products: [
-        // The iOS/iPadOS app links `Dish`; the tvOS app links `DishSharedUI`
-        // + `DishEngine` + `DishTokens`; lower modules stay independently linkable.
+        // The iOS/iPadOS app links `Dish`; the Apple TV app links `DishTV`;
+        // lower modules stay independently linkable on both platforms.
         .library(name: "Dish", targets: ["Dish"]),
+        .library(name: "DishTV", targets: ["DishTV"]),
         .library(name: "DishSharedUI", targets: ["DishSharedUI"]),
         .library(name: "DishTokens", targets: ["DishTokens"]),
         .library(name: "DishEngine", targets: ["DishEngine"]),
@@ -75,6 +76,15 @@ let package = Package(
             path: "Sources/Dish",
             swiftSettings: warningsAreErrors
         ),
+        // Native 10-foot Apple TV (tvOS 26+) SwiftUI projection: top floating TabView,
+        // Focus Engine Play Lanes, GCEventViewController input isolation, AVDisplayCriteria,
+        // TVPairSheet, TVLinkQRModal, and Top Shelf snapshot writer.
+        .target(
+            name: "DishTV",
+            dependencies: ["DishSharedUI", "DishEngine", "DishCore", "DishKernel", "DishTokens"],
+            path: "Sources/DishTV",
+            swiftSettings: warningsAreErrors
+        ),
         .testTarget(
             name: "DishCoreTests",
             dependencies: ["DishCore"],
@@ -99,6 +109,12 @@ let package = Package(
             name: "DishTests",
             dependencies: ["Dish", "DishSharedUI", "DishCore", "DishEngine", "DishTokens"],
             path: "Tests/DishTests",
+            swiftSettings: warningsAreErrors
+        ),
+        .testTarget(
+            name: "DishTVTests",
+            dependencies: ["DishTV", "DishSharedUI", "DishCore", "DishEngine", "DishTokens"],
+            path: "Tests/DishTVTests",
             swiftSettings: warningsAreErrors
         ),
         // The repository's rules, read from the tree: imports, the package

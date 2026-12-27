@@ -63,7 +63,17 @@ final class ImportBoundariesTests: XCTestCase {
                 "DishSharedUI", "DishCore", "DishEngine", "DishKernel", "DishTokens"
             ]
         ),
-        Layer(directory: "App/Sources", allowed: ["SwiftUI", "AppIntents", "Dish"])
+        Layer(
+            directory: "Sources/DishTV",
+            allowed: [
+                "Foundation", "Observation", "SwiftUI", "UIKit", "AVKit", "AVFoundation",
+                "CoreMedia", "CoreVideo", "CoreImage", "CoreGraphics", "GameController", "TVServices",
+                "DishSharedUI", "DishCore", "DishEngine", "DishKernel", "DishTokens"
+            ]
+        ),
+        Layer(directory: "App/Sources", allowed: ["SwiftUI", "AppIntents", "Dish"]),
+        Layer(directory: "AppTV/Sources", allowed: ["SwiftUI", "DishTV"]),
+        Layer(directory: "AppTV/TopShelf", allowed: ["Foundation", "TVServices"])
     ]
 
     /// The only files of the UI library that may import UIKit: the theme's

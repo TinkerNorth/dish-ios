@@ -10,7 +10,7 @@ import XCTest
 /// the scene.
 final class NoSuppressionsTests: XCTestCase {
 
-    private static let scene = "Sources/Dish/DishScene.swift"
+    private static let scenes: Set = ["Sources/Dish/DishScene.swift", "Sources/DishTV/DishTVScene.swift"]
     private static let singletons = [
         "UIApplication.shared", "UIDevice.current", "UserDefaults.standard", "Bundle.main", "AppDependencyManager.shared"
     ]
@@ -49,7 +49,7 @@ final class NoSuppressionsTests: XCTestCase {
     }
 
     func testUIKitAndFoundationSingletonsAreReadOnlyByTheScene() throws {
-        for file in RepoFiles.swiftFiles(under: "Sources") where file != Self.scene {
+        for file in RepoFiles.swiftFiles(under: "Sources") where !Self.scenes.contains(file) {
             let offenders = try RepoFiles.offendingLines(in: file) { line in Self.singletons.contains { line.contains($0) } }
             XCTAssertEqual(offenders, [], "the scene reads the host's singletons and hands values down")
         }

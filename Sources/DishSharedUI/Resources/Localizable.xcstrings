@@ -1000,6 +1000,41 @@
         }
       }
     },
+    "%lld KB of %lld KB": {
+      "extractionState": "manual",
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld KB od %lld KB"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld KB von %lld KB"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld KB de %lld KB"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld Ko sur %lld Ko"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld KB de %lld KB"
+          }
+        }
+      }
+    },
     "%lld PCs": {
       "localizations": {
         "bs": {
@@ -3352,6 +3387,41 @@
         }
       }
     },
+    "A/V calibrated latency": {
+      "extractionState": "manual",
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kalibrirana A/V latencija"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kalibrierte A/V-Latenz"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Latencia A/V calibrada"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Latence A/V calibrée"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Latência A/V calibrada"
+          }
+        }
+      }
+    },
     "ABOUT DISH": {
       "localizations": {
         "bs": {
@@ -3522,6 +3592,41 @@
         }
       }
     },
+    "Accept this code in Satellite on %@.": {
+      "extractionState": "manual",
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prihvati ovaj kod u Satelliteu na %@."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bestätige diesen Code in Satellite auf %@."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Acepta este código en Satellite en %@."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Acceptez ce code dans Satellite sur %@."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aceite este código no Satellite em %@."
+          }
+        }
+      }
+    },
     "Active": {
       "localizations": {
         "bs": {
@@ -3654,6 +3759,41 @@
           "stringUnit": {
             "state": "translated",
             "value": "Gatilhos adaptáveis"
+          }
+        }
+      }
+    },
+    "Add PC": {
+      "extractionState": "manual",
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dodaj PC"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "PC hinzufügen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Añadir PC"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ajouter un PC"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adicionar PC"
           }
         }
       }
@@ -4406,6 +4546,76 @@
           "stringUnit": {
             "state": "translated",
             "value": "Aparência"
+          }
+        }
+      }
+    },
+    "Apple TV": {
+      "extractionState": "manual",
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apple TV"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apple TV"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apple TV"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apple TV"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apple TV"
+          }
+        }
+      }
+    },
+    "Apple TV settings storage is close to its 500 KB limit.": {
+      "extractionState": "manual",
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pohrana postavki na Apple TV-u je blizu ograničenja od 500 KB."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der Einstellungsspeicher auf dem Apple TV nähert sich dem Limit von 500 KB."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El almacenamiento de ajustes del Apple TV está cerca de su límite de 500 KB."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le stockage des réglages de l’Apple TV approche de sa limite de 500 Ko."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O armazenamento de ajustes da Apple TV está perto do limite de 500 KB."
           }
         }
       }
@@ -7227,6 +7437,41 @@
         }
       }
     },
+    "Connect a controller to this Apple TV, or use Dish on your phone.": {
+      "extractionState": "manual",
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Poveži kontroler na ovaj Apple TV ili koristi Dish na telefonu."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verbinde einen Controller mit diesem Apple TV oder nutze Dish auf deinem Telefon."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conecta un mando a este Apple TV o usa Dish en tu teléfono."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Connectez une manette à cet Apple TV ou utilisez Dish sur votre téléphone."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conecte um controle a esta Apple TV ou use o Dish no seu telefone."
+          }
+        }
+      }
+    },
     "Connect a wired or Bluetooth controller, or use the on-screen gamepad.": {
       "localizations": {
         "bs": {
@@ -8700,6 +8945,41 @@
         }
       }
     },
+    "Desktop cursor": {
+      "extractionState": "manual",
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kursor radne površine"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Desktop-Cursor"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cursor de escritorio"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Curseur du bureau"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cursor da área de trabalho"
+          }
+        }
+      }
+    },
     "Desktop mode": {
       "localizations": {
         "bs": {
@@ -9517,6 +9797,41 @@
           "stringUnit": {
             "state": "translated",
             "value": "O Dish apaga o pareamento e o PIN será necessário de novo. %@ mantém o próprio registro deste dispositivo até você removê-lo por lá."
+          }
+        }
+      }
+    },
+    "Dish detects Satellite, Sunshine, Apollo, Vibepollo, Wolf, and Punktfunk automatically.": {
+      "extractionState": "manual",
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dish automatski prepoznaje Satellite, Sunshine, Apollo, Vibepollo, Wolf i Punktfunk."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dish erkennt Satellite, Sunshine, Apollo, Vibepollo, Wolf und Punktfunk automatisch."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dish detecta Satellite, Sunshine, Apollo, Vibepollo, Wolf y Punktfunk automáticamente."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dish détecte automatiquement Satellite, Sunshine, Apollo, Vibepollo, Wolf et Punktfunk."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Dish detecta Satellite, Sunshine, Apollo, Vibepollo, Wolf e Punktfunk automaticamente."
           }
         }
       }
@@ -11275,6 +11590,41 @@
         }
       }
     },
+    "Enter your PC’s address or hostname.": {
+      "extractionState": "manual",
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unesi adresu ili ime domaćina PC-ja."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gib die Adresse oder den Hostnamen deines PCs ein."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Introduce la dirección o el nombre de tu PC."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saisissez l’adresse ou le nom de votre PC."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Digite o endereço ou nome do PC."
+          }
+        }
+      }
+    },
     "Epoch": {
       "localizations": {
         "bs": {
@@ -12603,6 +12953,41 @@
         }
       }
     },
+    "Game Mode on your TV": {
+      "extractionState": "manual",
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Način igre na TV-u"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Spielmodus am Fernseher"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modo Juego en tu TV"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mode Jeu sur votre TV"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Modo Jogo na sua TV"
+          }
+        }
+      }
+    },
     "Game mode": {
       "localizations": {
         "bs": {
@@ -13249,6 +13634,41 @@
           "stringUnit": {
             "state": "translated",
             "value": "O host não pode receber este tipo"
+          }
+        }
+      }
+    },
+    "Host didn’t answer.": {
+      "extractionState": "manual",
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Domaćin nije odgovorio."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Host hat nicht geantwortet."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El equipo no respondió."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L’hôte n’a pas répondu."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O host não respondeu."
           }
         }
       }
@@ -17756,6 +18176,41 @@
         }
       }
     },
+    "No controllers paired to this Apple TV": {
+      "extractionState": "manual",
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nema kontrolera uparenih s ovim Apple TV-om"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keine Controller mit diesem Apple TV gekoppelt"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No hay mandos emparejados con este Apple TV"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucune manette appairée à cet Apple TV"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nenhum controle pareado com esta Apple TV"
+          }
+        }
+      }
+    },
     "No controls": {
       "localizations": {
         "bs": {
@@ -18810,6 +19265,41 @@
           "stringUnit": {
             "state": "translated",
             "value": "Nada é pareado sem um PIN"
+          }
+        }
+      }
+    },
+    "Nothing to play yet": {
+      "extractionState": "manual",
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Još nema ništa za igranje"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Noch nichts zum Spielen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nada para jugar todavía"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rien à lancer pour l’instant"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nada para jogar ainda"
           }
         }
       }
@@ -20177,6 +20667,41 @@
         }
       }
     },
+    "Pair a Bluetooth controller in Apple TV Settings › Remotes and Devices › Bluetooth, or use Dish on your phone.": {
+      "extractionState": "manual",
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Upari Bluetooth kontroler u Apple TV Postavke › Daljinski upravljači i uređaji › Bluetooth ili koristi Dish na telefonu."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kopple einen Bluetooth-Controller in Apple TV Einstellungen › Fernbedienungen und Geräte › Bluetooth oder nutze Dish auf deinem Telefon."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Empareja un mando Bluetooth en Ajustes de Apple TV › Mandos y dispositivos › Bluetooth, o usa Dish en tu teléfono."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Appairez une manette Bluetooth dans Réglages Apple TV › Télécommandes et appareils › Bluetooth, ou utilisez Dish sur votre téléphone."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pareie um controle Bluetooth em Ajustes da Apple TV › Controles Remotos e Dispositivos › Bluetooth, ou use o Dish no seu telefone."
+          }
+        }
+      }
+    },
     "Pair a PC on the Connections tab to bind this controller.": {
       "localizations": {
         "bs": {
@@ -20207,6 +20732,41 @@
           "stringUnit": {
             "state": "translated",
             "value": "Pareie um PC na aba Conexões para vincular este controle."
+          }
+        }
+      }
+    },
+    "Pair a PC to play it on this Apple TV.": {
+      "extractionState": "manual",
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Upari PC da bi ga igrao na ovom Apple TV-u."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kopple einen PC, um auf diesem Apple TV zu spielen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Empareja un PC para jugarlo en este Apple TV."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Appairez un PC pour y jouer sur cet Apple TV."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pareie um PC para jogar nesta Apple TV."
           }
         }
       }
@@ -21855,6 +22415,41 @@
         }
       }
     },
+    "Press Menu on the Siri Remote or LB + RB + Select + Start on a controller to open controls.": {
+      "extractionState": "manual",
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pritisni Menu na Siri Remoteu ili LB + RB + Select + Start na kontroleru za otvaranje kontrola."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drücke Menü auf der Siri Remote oder LB + RB + Select + Start auf einem Controller, um die Steuerung zu öffnen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pulsa Menú en el Siri Remote o LB + RB + Select + Start en un mando para abrir los controles."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Appuyez sur Menu sur la Siri Remote ou LB + RB + Select + Start sur une manette pour ouvrir les commandes."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pressione Menu no Siri Remote ou LB + RB + Select + Start em um controle para abrir os controles."
+          }
+        }
+      }
+    },
     "Preview file": {
       "localizations": {
         "bs": {
@@ -21889,6 +22484,41 @@
         }
       }
     },
+    "Privacy": {
+      "extractionState": "manual",
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Privatnost"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Datenschutz"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Privacidad"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Confidentialité"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Privacidade"
+          }
+        }
+      }
+    },
     "Privacy policy": {
       "localizations": {
         "bs": {
@@ -21919,6 +22549,41 @@
           "stringUnit": {
             "state": "translated",
             "value": "Política de privacidade"
+          }
+        }
+      }
+    },
+    "Probing host…": {
+      "extractionState": "manual",
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Provjera domaćina…"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Host wird geprüft…"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Comprobando equipo…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Détection de l’hôte…"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verificando host…"
           }
         }
       }
@@ -22021,6 +22686,41 @@
           "stringUnit": {
             "state": "translated",
             "value": "Protocolo %lld"
+          }
+        }
+      }
+    },
+    "Protocol override": {
+      "extractionState": "manual",
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ručni izbor protokola"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Protokoll überschreiben"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Forzar protocolo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Forcer le protocole"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Forçar protocolo"
           }
         }
       }
@@ -22871,6 +23571,41 @@
         }
       }
     },
+    "Refresh rate": {
+      "extractionState": "manual",
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Brzina osvježavanja"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bildwiederholrate"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Frecuencia de actualización"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fréquence de rafraîchissement"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Taxa de atualização"
+          }
+        }
+      }
+    },
     "Remembered": {
       "comment": "Moonlight hosts: the trust chip of a paired host that is out of sight.",
       "localizations": {
@@ -22936,6 +23671,41 @@
           "stringUnit": {
             "state": "translated",
             "value": "Renomear controle"
+          }
+        }
+      }
+    },
+    "Rename this Apple TV": {
+      "extractionState": "manual",
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preimenuj ovaj Apple TV"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diesen Apple TV umbenennen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Renombrar este Apple TV"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Renommer cet Apple TV"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Renomear esta Apple TV"
           }
         }
       }
@@ -24382,6 +25152,111 @@
         }
       }
     },
+    "Scan this QR code with your phone to open this link.": {
+      "extractionState": "manual",
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Skeniraj ovaj QR kod telefonom da otvoriš ovu vezu."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scanne diesen QR-Code mit deinem Telefon, um diesen Link zu öffnen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escanea este código QR con tu teléfono para abrir este enlace."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scannez ce code QR avec votre téléphone pour ouvrir ce lien."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escaneie este código QR com seu telefone para abrir este link."
+          }
+        }
+      }
+    },
+    "Scan with Dish on your phone to assist pairing or enter a custom address.": {
+      "extractionState": "manual",
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Skeniraj pomoću Dish-a na telefonu da pomogneš uparivanju ili uneseš prilagođenu adresu."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mit Dish auf dem Telefon scannen, um beim Koppeln zu helfen oder eine Adresse einzugeben."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escanea con Dish en tu teléfono para ayudar a emparejar o escribir una dirección."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scannez avec Dish sur votre téléphone pour faciliter l’appairage ou saisir une adresse."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escaneie com o Dish no telefone para ajudar no pareamento ou digitar um endereço."
+          }
+        }
+      }
+    },
+    "Scan with your phone": {
+      "extractionState": "manual",
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Skeniraj telefonom"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mit dem Telefon scannen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escanea con tu teléfono"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scannez avec votre téléphone"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escaneie com seu telefone"
+          }
+        }
+      }
+    },
     "Scanning your network for hosts advertising GameStream. They appear here as they answer.": {
       "comment": "Moonlight hosts: the list's line while the sweep runs.",
       "localizations": {
@@ -24963,6 +25838,41 @@
         }
       }
     },
+    "Set Apple TV to 4K SDR with Match Dynamic Range and Match Frame Rate turned on.": {
+      "extractionState": "manual",
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Postavi Apple TV na 4K SDR s uključenim opcijama Uskladi dinamički raspon i Uskladi broj sličica."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stelle Apple TV auf 4K SDR ein und aktiviere „An Dynamikbereich anpassen“ und „An Bildrate anpassen“."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Configura Apple TV en 4K SDR con Ajustar al rango dinámico y Ajustar a la frecuencia de fotogramas activados."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Réglez l’Apple TV sur 4K SDR avec Adapter à la plage dynamique et Adapter à la fréquence d’images activés."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Configure a Apple TV para 4K SDR com Igualar Intervalo Dinâmico e Igualar Taxa de Quadros ativados."
+          }
+        }
+      }
+    },
     "Set Emulate as to DualSense or DualShock 4 on the controller’s page to enable the motion channel.": {
       "localizations": {
         "bs": {
@@ -25061,6 +25971,41 @@
           "stringUnit": {
             "state": "translated",
             "value": "Configurações"
+          }
+        }
+      }
+    },
+    "Settings storage": {
+      "extractionState": "manual",
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pohrana postavki"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Einstellungsspeicher"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Almacenamiento de ajustes"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stockage des réglages"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Armazenamento de ajustes"
           }
         }
       }
@@ -25333,6 +26278,41 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mostrar"
+          }
+        }
+      }
+    },
+    "Show QR code": {
+      "extractionState": "manual",
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prikaži QR kod"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "QR-Code anzeigen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostrar código QR"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Afficher le code QR"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostrar código QR"
           }
         }
       }
@@ -26769,6 +27749,41 @@
           "stringUnit": {
             "state": "translated",
             "value": "Encerra a exibição aqui. O app continua em execução no PC para retomar depois."
+          }
+        }
+      }
+    },
+    "Stream defaults": {
+      "extractionState": "manual",
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zadane postavke prijenosa"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stream-Standardwerte"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ajustes predeterminados"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paramètres de flux par défaut"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Padrões de transmissão"
           }
         }
       }
@@ -28767,6 +29782,41 @@
         }
       }
     },
+    "This Apple TV": {
+      "extractionState": "manual",
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ovaj Apple TV"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dieser Apple TV"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este Apple TV"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cet Apple TV"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta Apple TV"
+          }
+        }
+      }
+    },
     "This PC is no longer remembered.": {
       "localizations": {
         "bs": {
@@ -30170,6 +31220,41 @@
         }
       }
     },
+    "Turn on Game Mode or PC Mode on your TV’s HDMI input to cut display lag.": {
+      "extractionState": "manual",
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uključi Način igre ili PC način na HDMI ulazu TV-a da smanjiš kašnjenje slike."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aktiviere den Spiel- oder PC-Modus am HDMI-Eingang deines Fernsehers, um die Verzögerung zu verringern."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Activa el Modo Juego o Modo PC en la entrada HDMI de tu TV para reducir la latencia."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Activez le Mode Jeu ou Mode PC sur l’entrée HDMI de votre TV pour réduire la latence."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ative o Modo Jogo ou Modo PC na entrada HDMI da sua TV para reduzir o atraso."
+          }
+        }
+      }
+    },
     "Turn on “Allow screen and sound” in Satellite on the PC.": {
       "localizations": {
         "bs": {
@@ -30997,6 +32082,41 @@
           "stringUnit": {
             "state": "translated",
             "value": "Use um ou dois dedos"
+          }
+        }
+      }
+    },
+    "Use the Siri Remote touchpad or right stick to move the cursor. Hold Start to switch modes.": {
+      "extractionState": "manual",
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Koristi Siri Remote dodirnu plohu ili desnu palicu za pomicanje kursora. Drži Start za promjenu načina."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nutze das Siri Remote-Touchpad oder den rechten Stick für den Cursor. Halte Start zum Wechseln des Modus."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Usa el panel táctil del Siri Remote o el stick derecho para mover el cursor. Mantén Start para cambiar de modo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Utilisez le pavé tactile de la Siri Remote ou le stick droit pour le curseur. Maintenez Start pour changer de mode."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use o touchpad do Siri Remote ou o analógico direito para mover o cursor. Segure Start para alternar modos."
           }
         }
       }

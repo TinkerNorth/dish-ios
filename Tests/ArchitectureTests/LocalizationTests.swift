@@ -155,7 +155,9 @@ final class LocalizationTests: XCTestCase {
 
     func testOnlyTheCatalogReaderReadsTheTables() throws {
         let readers = ["localizedString(forKey", "String(localized", "NSLocalizedString(", "LocalizedStringKey"]
-        let uiFiles = RepoFiles.swiftFiles(under: "Sources/Dish") + RepoFiles.swiftFiles(under: "Sources/DishSharedUI")
+        let uiFiles = RepoFiles.swiftFiles(under: "Sources/Dish")
+            + RepoFiles.swiftFiles(under: "Sources/DishSharedUI")
+            + RepoFiles.swiftFiles(under: "Sources/DishTV")
         for file in uiFiles where file != Self.reader {
             let offenders = try RepoFiles.offendingLines(in: file) { line in readers.contains { line.contains($0) } }
             XCTAssertEqual(offenders, [], "the tables are read in StringCatalog.swift and nowhere else")
@@ -164,7 +166,9 @@ final class LocalizationTests: XCTestCase {
 
     func testOnlyTheFunnelNamesAKey() throws {
         let lookups = ["catalog.text(", "catalog.format(", "Bundle.module"]
-        let uiFiles = RepoFiles.swiftFiles(under: "Sources/Dish") + RepoFiles.swiftFiles(under: "Sources/DishSharedUI")
+        let uiFiles = RepoFiles.swiftFiles(under: "Sources/Dish")
+            + RepoFiles.swiftFiles(under: "Sources/DishSharedUI")
+            + RepoFiles.swiftFiles(under: "Sources/DishTV")
         for file in uiFiles where !Self.isInTheFunnel(file) && file != "Sources/DishSharedUI/Theme.swift" {
             let offenders = try RepoFiles.offendingLines(in: file) { line in lookups.contains { line.contains($0) } }
             XCTAssertEqual(offenders, [], "a key is named in the L10n files and nowhere else")
@@ -193,7 +197,8 @@ final class LocalizationTests: XCTestCase {
     }
 
     func testViewsHoldNoEnglishLiterals() throws {
-        for file in RepoFiles.swiftFiles(under: "Sources/Dish") where !Self.isInTheFunnel(file) {
+        let uiFiles = RepoFiles.swiftFiles(under: "Sources/Dish") + RepoFiles.swiftFiles(under: "Sources/DishTV")
+        for file in uiFiles where !Self.isInTheFunnel(file) {
             let offenders = try RepoFiles.offendingLines(in: file, where: Self.holdsALiteral)
             XCTAssertEqual(offenders, [], "a view reads its words from L10n")
         }

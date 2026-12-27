@@ -155,6 +155,25 @@ package extension AppModel {
         screen.takeActiveVideoFormatDescription()
     }
 
+    /// Returns the newest VideoToolbox `CMVideoFormatDescription` for `pcId`
+    /// (retained until teardown so tvOS `TVDisplayModeController` stays idempotent).
+    func activeVideoFormatDescription(for pcId: String? = nil) -> CMVideoFormatDescription? {
+        screen.activeVideoFormatDescription(for: pcId)
+    }
+
+    /// Target video refresh rate (Hz) and HDR10 state of the active picture stream
+    /// for tvOS `AVDisplayCriteria` matching.
+    func activePictureDisplaySignal(for pcId: String? = nil) -> (refreshHz: Int, isHdr10: Bool)? {
+        guard let targetId = pcId ?? screen.activePicturePcId else { return nil }
+        let snap = screen.snapshot(for: targetId)
+        let stats = screen.telemetry.stats(for: targetId)
+        let video = snap.state?.stream?.video
+        let hz = video?.virtualRefreshHz ?? video?.fps ?? stats.fps
+        let resolvedHz = hz > 0 ? hz : screen.displayMetrics.maxFps
+        let isHdr10 = (video?.isHdr10 ?? false) || stats.hdr10
+        return (refreshHz: resolvedHz, isHdr10: isHdr10)
+    }
+
     func takeLatestPictureFrame() -> CVPixelBuffer? {
         screen.takeLatestPictureFrame()
     }

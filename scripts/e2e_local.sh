@@ -64,6 +64,15 @@ SATELLITE_REPO="${SATELLITE_REPO:-$(cd "${DISH_ROOT}/.." && pwd)/satellite}"
 SATELLITE_BUILD_DIR="${SATELLITE_BUILD_DIR:-build-e2e}"
 BUILD_TYPE="${BUILD_TYPE:-Release}"
 CREATE_SIM="${DISH_E2E_CREATE_SIM:-0}"
+E2E_PLATFORM="${DISH_E2E_PLATFORM:-iOS}"
+if [ "${E2E_PLATFORM}" = "tvOS" ]; then
+    E2E_SIM_NAME="e2e Apple TV"
+    E2E_SIM_PREFIX="Apple TV 4K"
+else
+    E2E_SIM_NAME="e2e iPhone"
+    E2E_SIM_PREFIX="iPhone 17 Pro"
+fi
+export DISH_SIM_PLATFORM="${E2E_PLATFORM}"
 # The newest available "iPhone 17 Pro" by id. A bare name means OS=latest,
 # which fails on a Mac whose newest runtime has no such device, and a runner
 # whose device set is not created yet lists none at all.
@@ -141,8 +150,8 @@ trap cleanup EXIT
 # When CI requests a managed simulator, create and boot it in the background
 # now so Data Migration overlaps with compiling satellite and DishEngineTests.
 if [ -z "${DISH_SIM_DESTINATION:-}" ] && [ "${CREATE_SIM}" = "1" ]; then
-    log "creating and booting simulator in background while building"
-    ("${DISH_ROOT}/scripts/ci-simulator.sh" create "e2e iPhone" "iPhone 17 Pro" >"${SIM_OUT}" 2>"${SIM_ERR}") &
+    log "creating and booting ${E2E_PLATFORM} simulator in background while building"
+    ("${DISH_ROOT}/scripts/ci-simulator.sh" create "${E2E_SIM_NAME}" "${E2E_SIM_PREFIX}" >"${SIM_OUT}" 2>"${SIM_ERR}") &
     SIM_PID=$!
 fi
 
@@ -169,7 +178,7 @@ fi
 # Build only DishEngineTests (and its direct package dependencies: DishCore,
 # DishKernel, DishEngine) so the e2e lane does not compile the SwiftUI app or
 # unrelated test targets.
-log "building DishEngineTests for the iOS simulator"
+log "building DishEngineTests for the ${E2E_PLATFORM} simulator"
 E2E_WORKSPACE="$("${DISH_ROOT}/scripts/engine-workspace.sh" "${E2E_WORK}")"
 E2E_DD="${E2E_WORK}/dd"
 quiet=()
@@ -179,7 +188,7 @@ quiet=()
     xcodebuild build-for-testing \
         -workspace "${E2E_WORKSPACE}" \
         -scheme DishEngineTests \
-        -destination "generic/platform=iOS Simulator" \
+        -destination "generic/platform=${E2E_PLATFORM} Simulator" \
         -derivedDataPath "${E2E_DD}" \
         ${quiet[@]+"${quiet[@]}"} \
         ARCHS=arm64 \
@@ -201,7 +210,7 @@ if [ -n "${SIM_PID}" ]; then
     fi
     [ "${sim_status}" -eq 0 ] || fail "simulator boot failed (exit ${sim_status})"
     SIM_UDID="$(cat "${SIM_OUT}")"
-    DESTINATION="platform=iOS Simulator,id=${SIM_UDID}"
+    DESTINATION="platform=${E2E_PLATFORM} Simulator,id=${SIM_UDID}"
 else
     DESTINATION="${DISH_SIM_DESTINATION:-$(default_destination)}"
 fi
@@ -252,7 +261,7 @@ status=0
         TEST_RUNNER_DISH_E2E_REST_PORT="${REST_PORT}" \
         TEST_RUNNER_DISH_E2E_UDP_PORT="${UDP_PORT}" \
         TEST_RUNNER_DISH_E2E_ADMIN_PORT="${ADMIN_PORT}" \
-            scripts/ci-simulator.sh run "${SIM_UDID}" "e2e iPhone" "iPhone 17 Pro" \
+            scripts/ci-simulator.sh run "${SIM_UDID}" "${E2E_SIM_NAME}" "${E2E_SIM_PREFIX}" \
                 xcodebuild test-without-building \
                 -xctestrun "${XCTESTRUN}" \
                 -only-testing:DishEngineTests/IntegrationLiveSatelliteE2ETests

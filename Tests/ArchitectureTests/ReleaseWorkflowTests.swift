@@ -94,8 +94,20 @@ final class ReleaseWorkflowTests: XCTestCase {
         let appTarget = project[app.upperBound ..< tests.lowerBound]
         XCTAssertTrue(
             appTarget.contains(#"PROVISIONING_PROFILE_SPECIFIER: "$(DISH_PROVISIONING_PROFILE)""#),
-            "the app target, and only it, reads the profile release.yml names"
+            "the iOS app target reads the profile release.yml names"
         )
-        XCTAssertEqual(project.components(separatedBy: "PROVISIONING_PROFILE_SPECIFIER").count, 2, "one target names a profile")
+        XCTAssertTrue(
+            project.contains(#"PROVISIONING_PROFILE_SPECIFIER: "$(DISH_TV_PROVISIONING_PROFILE)""#),
+            "the tvOS app target reads its own scoped profile setting"
+        )
+        XCTAssertTrue(
+            project.contains(#"PROVISIONING_PROFILE_SPECIFIER: "$(DISH_TV_TOPSHELF_PROVISIONING_PROFILE)""#),
+            "the tvOS Top Shelf extension reads its own scoped profile setting"
+        )
+        XCTAssertEqual(
+            project.components(separatedBy: "PROVISIONING_PROFILE_SPECIFIER").count,
+            4,
+            "exactly three bundle targets (DishApp, DishTVApp, DishTVTopShelf) name scoped profiles"
+        )
     }
 }

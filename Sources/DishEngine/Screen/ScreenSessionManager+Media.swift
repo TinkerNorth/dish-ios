@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // Copyright (C) 2026 Dish contributors.
 
+import CoreMedia
 import DishCore
 import Foundation
 
@@ -326,9 +327,25 @@ package extension ScreenSessionManager {
         }
     }
 
+    /// Returns the newest `CMVideoFormatDescription` decoded for `pcId` (draining
+    /// the lock-free mailbox and retaining the latest box until stream teardown so
+    /// repeated display-criteria sync checks stay idempotent).
+    func activeVideoFormatDescription(for pcId: String? = nil) -> CMVideoFormatDescription? {
+        guard let targetId = pcId ?? activePicturePcId else { return nil }
+        guard let client = mediaClients[targetId] else {
+            cachedFormatDescriptions.removeValue(forKey: targetId)
+            return nil
+        }
+        if let fresh = client.formatDescriptionMailbox.takeLatest() {
+            cachedFormatDescriptions[targetId] = fresh
+        }
+        return cachedFormatDescriptions[targetId]?.formatDescription
+    }
+
     internal func teardownMediaClient(for pcId: String) {
         activeStreamIds.removeValue(forKey: pcId)
         statsPullPending.removeValue(forKey: pcId)
+        cachedFormatDescriptions.removeValue(forKey: pcId)
         if let existing = mediaClients.removeValue(forKey: pcId) {
             existing.stopAsync()
         }

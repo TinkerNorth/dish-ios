@@ -1,0 +1,354 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+// Copyright (C) 2026 Dish contributors.
+
+#if os(tvOS)
+import DishCore
+import DishEngine
+import DishSharedUI
+import Foundation
+import SwiftUI
+import TVServices
+import UIKit
+
+/// Root tvOS `Scene` composition root (`D-97`):
+/// - Wires `AppModel` with Apple TV durable storage laws: Keychain `CertPins`,
+///   `NSCachesDirectory` `ControllerDbCache`, `DeviceKind.tv`, `InertMotionSensor`,
+///   `InertNowPlayingController`, `InertPasteboard`, `InertDeviceBattery`, and
+///   `InertDiagnosticsMailer`.
+/// - Syncs `UIScreen.maximumFramesPerSecond`, `UIScreen.calibratedLatency`, and
+///   `UserDefaults` footprint + `UserDefaults.sizeLimitExceededNotification`.
+/// - Publishes paired PCs & playable apps into App Group `group.com.tinkernorth.dish`
+///   for `DishTVTopShelf` and routes `dish://play/<pcId>/<appId>` deep links.
+@MainActor
+public struct DishTVScene: Scene {
+    @State private var root: TVOnFirstUse<TVSceneRoot>
+    @Environment(\.scenePhase) private var scenePhase
+
+    public init() {
+        _root = State(initialValue: TVOnFirstUse { TVSceneRoot() })
+    }
+
+    private var model: AppModel {
+        root.value.model
+    }
+
+    private var shell: TVShellState {
+        root.value.shell
+    }
+
+    public var body: some Scene {
+        WindowGroup {
+            TVShellView(
+                appVersion: root.value.appVersion,
+                thirdPartyNoticeText: root.value.thirdPartyNoticeText
+            )
+            .environment(model)
+            .environment(shell)
+            .preferredColorScheme(tvColorScheme(for: model.preferencesFacts.appearance))
+            .onChange(of: model.pictureHoldingScreenAwake, initial: true) { _, awake in
+                UIApplication.shared.isIdleTimerDisabled = awake
+            }
+            .onChange(of: scenePhase, initial: true) { _, phase in
+                handleScenePhase(phase)
+            }
+            .onChange(of: topShelfSnapshot, initial: true) { _, snapshot in
+                publishTopShelf(snapshot)
+            }
+            .onOpenURL(perform: handleOpenURL)
+            .onReceive(NotificationCenter.default.publisher(for: UserDefaults.sizeLimitExceededNotification)) { _ in
+                syncDisplayAndStorageDiagnostics(limitExceeded: true)
+            }
+        }
+    }
+
+    private var topShelfSnapshot: TVTopShelfSnapshot {
+        TVTopShelfStore.makeSnapshot(
+            paired: model.pairedConnectionsWithoutLatency,
+            screenPcs: model.screenPlayFacts.pcs,
+            desktopName: L10n.app.desktopApp
+        )
+    }
+
+    private func publishTopShelf(_ snapshot: TVTopShelfSnapshot) {
+        let groupDefaults = UserDefaults(suiteName: TVTopShelfSnapshot.appGroupIdentifier)
+        if TVTopShelfStore.save(snapshot, to: groupDefaults) {
+            TVTopShelfContentProvider.topShelfContentDidChange()
+        }
+    }
+
+    private func handleOpenURL(_ url: URL) {
+        guard let route = parseTVDishURL(url) else { return }
+        switch route {
+        case let .play(pcId, appId):
+            shell.selectedTab = .home
+            model.pressPlayAppTile(appId: appId, on: pcId, cardStaysInView: false)
+        case let .pc(pcId):
+            shell.openPcDetail(pcId)
+        }
+    }
+
+    private func handleScenePhase(_ phase: ScenePhase) {
+        switch phase {
+        case .background:
+            let app = UIApplication.shared
+            let bgTask = root.value.backgroundTask
+            bgTask.begin(on: app)
+            model.enteredBackground {
+                bgTask.end(on: app)
+            }
+        case .active:
+            root.value.backgroundTask.end(on: UIApplication.shared)
+            syncDisplayAndStorageDiagnostics(limitExceeded: shell.displayDiagnostics.storageLimitExceeded)
+            model.updateAcceptLanguage(Locale.preferredLanguages.first)
+            model.enteredForeground()
+        case .inactive:
+            model.enteredInactive()
+        @unknown default:
+            break
+        }
+    }
+
+    private func syncDisplayAndStorageDiagnostics(limitExceeded: Bool) {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let screen = scenes.first?.screen
+        let maxFps = max(screen?.maximumFramesPerSecond ?? 60, 60)
+        if let screen {
+            let native = screen.nativeBounds
+            let metrics = ScreenDisplayMetrics(
+                widthPx: Int(max(native.width, native.height).rounded()),
+                heightPx: Int(min(native.width, native.height).rounded()),
+                maxFps: maxFps,
+                maxEdrHeadroom: max(Double(screen.potentialEDRHeadroom), 2.0)
+            )
+            model.updateDisplayMetrics(metrics)
+        }
+        let calibratedMs: Int? = if let latency = screen?.calibratedLatency, latency > 0 {
+            Int((latency * 1000.0).rounded())
+        } else {
+            nil
+        }
+        let bytes = measureUserDefaultsBytes(root.value.defaults)
+        shell.displayDiagnostics = TVDisplayDiagnostics(
+            maxFramesPerSecond: maxFps,
+            calibratedLatencyMs: calibratedMs,
+            userDefaultsBytes: bytes,
+            storageLimitExceeded: limitExceeded
+        )
+    }
+}
+
+@MainActor
+private final class TVOnFirstUse<Value> {
+    private let make: () -> Value
+    private var made: Value?
+
+    init(_ make: @escaping () -> Value) {
+        self.make = make
+    }
+
+    var value: Value {
+        if let made {
+            return made
+        }
+        let fresh = make()
+        made = fresh
+        return fresh
+    }
+}
+
+@MainActor
+private final class TVBackgroundCloseTask {
+    private var identifier: UIBackgroundTaskIdentifier = .invalid
+
+    func begin(on app: UIApplication) {
+        end(on: app)
+        identifier = app.beginBackgroundTask(withName: "DishTVBackgroundClose") { [weak self] in
+            Task { @MainActor [weak self] in
+                self?.end(on: app)
+            }
+        }
+    }
+
+    func end(on app: UIApplication) {
+        guard identifier != .invalid else { return }
+        let current = identifier
+        identifier = .invalid
+        app.endBackgroundTask(current)
+    }
+}
+
+@MainActor
+private struct TVSceneRoot {
+    let model: AppModel
+    let shell: TVShellState
+    let defaults: UserDefaults
+    let appVersion: String
+    let thirdPartyNoticeText: String?
+    let backgroundTask = TVBackgroundCloseTask()
+
+    init() {
+        let env = ProcessInfo.processInfo.environment
+        let harness = TVUITestHarness.from(environment: env, defaults: .standard)
+        let resolvedDefaults = harness?.defaults ?? .standard
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""
+        let hardware = env["SIMULATOR_MODEL_IDENTIFIER"] ?? tvUnameMachine()
+        let identity = DeviceIdentity(
+            appVersion: version,
+            appBuild: build,
+            model: hardware,
+            systemVersion: UIDevice.current.systemVersion
+        )
+        let gateway: any ControllerDbGateway = URL(string: ControllerDbSchedule.baseURLString)
+            .map { ControllerDbHTTPClient(base: $0) } ?? OfflineControllerDbGateway()
+        let model = AppModel(
+            defaults: resolvedDefaults,
+            keyStore: harness?.keyStore ?? KeychainKeyStore(),
+            pins: harness?.pins ?? CertPins.defaultPins(),
+            networkOptions: harness?.networkOptions ?? .live,
+            motionSensor: InertMotionSensor(),
+            pasteboard: InertPasteboard(),
+            deviceBattery: InertDeviceBattery(),
+            deviceKind: .tv,
+            devicePort: .usbC,
+            reachability: LiveNetworkReachability(),
+            controllerDbGateway: gateway,
+            controllerDbCache: ControllerDbCache(directory: ControllerDbCache.defaultDirectory()),
+            identity: identity,
+            mailer: InertDiagnosticsMailer(),
+            deviceConditions: SystemDeviceConditions(process: ProcessInfo.processInfo),
+            nowPlaying: InertNowPlayingController()
+        )
+        harness?.apply(to: model)
+        model.updateAcceptLanguage(Locale.preferredLanguages.first)
+        self.model = model
+        shell = TVShellState()
+        defaults = resolvedDefaults
+        appVersion = version
+        if let url = L10n.app.catalog.bundle.url(forResource: "THIRD_PARTY", withExtension: "md") {
+            thirdPartyNoticeText = try? String(contentsOf: url, encoding: .utf8)
+        } else {
+            thirdPartyNoticeText = nil
+        }
+    }
+}
+
+/// Loopback UI test harness read strictly when `DishTVUITests` launches
+/// `DishTVApp` with `DISH_UI_TEST_SATELLITES` set in its environment.
+private struct TVUITestHarness {
+    let defaults: UserDefaults
+    let keyStore: any KeyStore
+    let pins: CertPins
+    let networkOptions: NetworkStack.Options
+    let closeWatchSeconds: TimeInterval?
+    let overlayHideSeconds: TimeInterval?
+
+    private struct SeedServer: Decodable {
+        let name: String
+        let ip: String
+        let udpPort: Int
+        let pairPort: Int
+        let httpPort: Int
+        let machineId: String
+    }
+
+    static func from(environment: [String: String], defaults: UserDefaults) -> TVUITestHarness? {
+        guard let raw = environment["DISH_UI_TEST_SATELLITES"],
+              let data = raw.data(using: .utf8),
+              let seeds = try? JSONDecoder().decode([SeedServer].self, from: data) else { return nil }
+        let servers = seeds.map {
+            DiscoveredServer(
+                name: $0.name,
+                ip: $0.ip,
+                udpPort: $0.udpPort,
+                pairPort: $0.pairPort,
+                httpPort: $0.httpPort,
+                machineId: $0.machineId,
+                source: .mdns
+            )
+        }
+        let isolated = makeIsolatedDefaults(environment: environment, source: defaults)
+        let keyStore = parseKeyStore(environment["DISH_UI_TEST_PAIRING_KEYS"])
+        let pinFile = FileManager.default.temporaryDirectory
+            .appendingPathComponent("dish-tv-uitest-pins-\(UUID().uuidString).json")
+        let discovery = WifiConnectionManager.DiscoveryPaths(
+            scan: { WifiConnectionManager.ScanResult(mdns: servers, localNetworkDenied: false) },
+            startContinuous: { onUpdate in
+                Task { @MainActor in onUpdate(servers, false) }
+                return WifiConnectionManager.ContinuousDiscoveryHandle(cancel: {})
+            }
+        )
+        return TVUITestHarness(
+            defaults: isolated,
+            keyStore: keyStore,
+            pins: CertPins(file: pinFile),
+            networkOptions: NetworkStack.Options(
+                approvalPolling: WifiConnectionManager.ApprovalPolling(intervalMs: 250, timeoutMs: 120_000),
+                discovery: discovery
+            ),
+            closeWatchSeconds: environment["DISH_UI_TEST_CLOSE_WATCH_SECONDS"].flatMap(TimeInterval.init),
+            overlayHideSeconds: environment["DISH_UI_TEST_OVERLAY_HIDE_SECONDS"].flatMap(TimeInterval.init)
+        )
+    }
+
+    private static func makeIsolatedDefaults(environment: [String: String], source: UserDefaults) -> UserDefaults {
+        let suiteName = "com.tinkernorth.dish.tvuitest.\(UUID().uuidString)"
+        let isolated = UserDefaults(suiteName: suiteName) ?? source
+        for (key, value) in source.volatileDomain(forName: UserDefaults.argumentDomain) {
+            isolated.set(value, forKey: key)
+        }
+        if let remembered = environment["DISH_UI_TEST_REMEMBERED_WIFI"] {
+            isolated.set(Data(remembered.utf8), forKey: "wifi_list")
+        }
+        return isolated
+    }
+
+    private static func parseKeyStore(_ rawKeys: String?) -> InMemoryKeyStore {
+        let keyStore = InMemoryKeyStore()
+        if let rawKeys,
+           let keyData = rawKeys.data(using: .utf8),
+           let keys = try? JSONDecoder().decode([String: String].self, from: keyData)
+        {
+            for (serverId, hex) in keys {
+                keyStore.setPairingKeyHex(hex, for: serverId)
+            }
+        }
+        return keyStore
+    }
+
+    @MainActor
+    func apply(to model: AppModel) {
+        model.screen.enableAudioHardware = false
+        if let closeWatchSeconds {
+            model.screen.closeAppWatchDuration = closeWatchSeconds
+        }
+        if let overlayHideSeconds {
+            model.screen.overlayAutoHideDuration = overlayHideSeconds
+        }
+    }
+}
+
+private func tvColorScheme(for appearance: Appearance) -> ColorScheme? {
+    switch appearance {
+    case .system: nil
+    case .light: .light
+    case .dark: .dark
+    }
+}
+
+private func tvUnameMachine() -> String {
+    var system = utsname()
+    uname(&system)
+    return withUnsafePointer(to: &system.machine) { machine in
+        machine.withMemoryRebound(to: CChar.self, capacity: MemoryLayout.size(ofValue: machine.pointee)) {
+            String(cString: $0)
+        }
+    }
+}
+
+private func measureUserDefaultsBytes(_ defaults: UserDefaults) -> Int {
+    let dict = defaults.dictionaryRepresentation()
+    let data = try? PropertyListSerialization.data(fromPropertyList: dict, format: .binary, options: 0)
+    return data?.count ?? 0
+}
+#endif

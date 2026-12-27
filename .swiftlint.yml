@@ -5,6 +5,7 @@ included:
   - Sources
   - Tests
   - App
+  - AppTV
 
 excluded:
   - .build

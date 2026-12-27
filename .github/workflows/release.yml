@@ -160,6 +160,9 @@ jobs:
           scripts/archive-device.sh "$RUNNER_TEMP/Dish.xcarchive" \
             CURRENT_PROJECT_VERSION=${{ github.run_number }} \
             CODE_SIGNING_ALLOWED=NO
+          scripts/archive-device-tvos.sh "$RUNNER_TEMP/DishTV.xcarchive" \
+            CURRENT_PROJECT_VERSION=${{ github.run_number }} \
+            CODE_SIGNING_ALLOWED=NO
 
       - name: Import signing certificate and profile
         id: sign
@@ -271,6 +274,8 @@ jobs:
             # never changes shape, signed or not. ios-ci.yml stages the same
             # way on every pull request.
             scripts/stage-ipa.sh "${archive}" "${TAG}"
+            scripts/package-ipa.sh "$RUNNER_TEMP/DishTV.xcarchive" "dist/dish-tvos-${TAG}-unsigned.ipa"
+            cp "dist/dish-tvos-${TAG}-unsigned.ipa" "dist/dish-tvos.ipa"
           fi
           # What the app carries, which Syft cannot read inside an IPA; the
           # hardening folds it into the product SBOM, signed tag or not.

@@ -34,6 +34,7 @@ final class DeviceFamilyTests: XCTestCase {
     func testTheAppTargetsTheIPhoneAndTheIPad() throws {
         let project = try RepoFiles.read("project.yml")
         XCTAssertTrue(project.contains(#"TARGETED_DEVICE_FAMILY: "1,2""#), "project.yml builds for the iPhone (1) and the iPad (2)")
+        XCTAssertTrue(project.contains(#"TARGETED_DEVICE_FAMILY: "3""#), "project.yml builds DishTVApp for Apple TV (3)")
     }
 
     /// The iPad turns every way, as iPadOS asks of an app that shares the
