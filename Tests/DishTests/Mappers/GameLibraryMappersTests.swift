@@ -243,14 +243,15 @@ final class GameLibraryMappersTests: XCTestCase {
         let exportDir = FileManager.default.temporaryDirectory.appendingPathComponent("dish-topshelf-test-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: exportDir) }
         let pngBytes = try makeTinyPngData()
+        let validName = "\(AppArtworkCache.stableHashKey(pcId: "pc-1", appId: "hades2", kind: .cover)).jpg"
         let exported = AppArtworkCache.exportTopShelfThumbnail(
             from: pngBytes,
             to: exportDir,
-            filename: "hades2.jpg",
+            filename: validName,
             maxPixelSize: 320
         )
         XCTAssertTrue(exported)
-        XCTAssertTrue(FileManager.default.fileExists(atPath: exportDir.appendingPathComponent("hades2.jpg").path))
+        XCTAssertTrue(FileManager.default.fileExists(atPath: exportDir.appendingPathComponent(validName).path))
     }
 
     private func makeTinyPngData() throws -> Data {

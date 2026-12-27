@@ -28,14 +28,28 @@ final class TVDisplayModeControllerTests: XCTestCase {
         }
     }
 
-    private func makeTestFormatDescription(width: Int32 = 1920, height: Int32 = 1080) throws -> CMVideoFormatDescription {
+    private func makeTestFormatDescription(
+        width: Int32 = 1920,
+        height: Int32 = 1080,
+        isHdr10: Bool = false
+    ) throws -> CMVideoFormatDescription {
+        var extensions: CFDictionary?
+        if isHdr10 {
+            let dict: [CFString: Any] = [
+                kCMFormatDescriptionExtension_ColorPrimaries: kCMFormatDescriptionColorPrimaries_ITU_R_2020,
+                kCMFormatDescriptionExtension_TransferFunction: kCMFormatDescriptionTransferFunction_SMPTE_ST_2084_PQ,
+                kCMFormatDescriptionExtension_YCbCrMatrix: kCMFormatDescriptionYCbCrMatrix_ITU_R_2020,
+                kCMFormatDescriptionExtension_BitsPerComponent: NSNumber(value: 10)
+            ]
+            extensions = dict as CFDictionary
+        }
         var format: CMVideoFormatDescription?
         let status = CMVideoFormatDescriptionCreate(
             allocator: kCFAllocatorDefault,
             codecType: kCMVideoCodecType_HEVC,
             width: width,
             height: height,
-            extensions: nil,
+            extensions: extensions,
             formatDescriptionOut: &format
         )
         XCTAssertEqual(status, noErr)
@@ -109,6 +123,45 @@ final class TVDisplayModeControllerTests: XCTestCase {
         // Mid-stream resolution change (4K -> 1080p) at identical Hz/SDR must re-apply.
         XCTAssertTrue(controller.apply(refreshHz: 60, isHdr10: false, formatDescription: format1080))
         XCTAssertEqual(driver.applied.count, 3)
+    }
+
+    func testHdr10ToSdrNeverAppliesStalePqFormatDescriptionAndReappliesOnRealSdrFormat() throws {
+        let controller = TVDisplayModeController()
+        let driver = SpyDisplayCriteriaDriver()
+        controller.attach(driver: driver)
+        let pq4k = try makeTestFormatDescription(width: 3840, height: 2160, isHdr10: true)
+        let sdr4k = try makeTestFormatDescription(width: 3840, height: 2160, isHdr10: false)
+
+        XCTAssertTrue(TVDisplayModeController.isFormatDescriptionHdr10(pq4k))
+        XCTAssertFalse(TVDisplayModeController.isFormatDescriptionHdr10(sdr4k))
+
+        // Start in 4K60 HDR10 with PQ format description.
+        XCTAssertTrue(controller.apply(refreshHz: 60, isHdr10: true, formatDescription: pq4k))
+        XCTAssertEqual(driver.applied.count, 1)
+        let clearsBefore = driver.clearCount
+
+        // Stream switches to SDR while VideoToolbox still holds the stale PQ format description:
+        // must clear HDMI criteria immediately and NEVER re-apply the PQ format description!
+        XCTAssertTrue(controller.apply(refreshHz: 60, isHdr10: false, formatDescription: pq4k))
+        XCTAssertEqual(driver.clearCount, clearsBefore + 1)
+        XCTAssertEqual(driver.applied.count, 1, "Stale HDR10 PQ format must NEVER be applied when isHdr10 == false")
+        XCTAssertNil(controller.currentKey)
+        XCTAssertFalse(controller.isHdr10CriteriaActive)
+
+        // Repeated polls with stale PQ format do not spam clearCriteria.
+        XCTAssertFalse(controller.apply(refreshHz: 60, isHdr10: false, formatDescription: pq4k))
+        XCTAssertEqual(driver.clearCount, clearsBefore + 1)
+
+        // Once the real SDR format description arrives, apply SDR cleanly!
+        XCTAssertTrue(controller.apply(refreshHz: 60, isHdr10: false, formatDescription: sdr4k))
+        XCTAssertEqual(driver.applied.count, 2)
+        XCTAssertEqual(controller.currentKey, TVDisplayModeKey(refreshHz: 60, isHdr10: false))
+
+        // Re-entering HDR10: initial SDR format then real PQ format at same (60, true) must re-apply!
+        XCTAssertTrue(controller.apply(refreshHz: 60, isHdr10: true, formatDescription: sdr4k))
+        XCTAssertEqual(driver.applied.count, 3)
+        XCTAssertTrue(controller.apply(refreshHz: 60, isHdr10: true, formatDescription: pq4k))
+        XCTAssertEqual(driver.applied.count, 4, "Dynamic range change on formatDescription must re-apply even at same key")
     }
 
     #if os(tvOS)

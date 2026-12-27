@@ -416,7 +416,8 @@ package extension ScreenSessionManager {
             viewer: viewerDesc,
             quickSettings: quick,
             displayWidth: displayMetrics.widthPx,
-            displayHeight: displayMetrics.heightPx
+            displayHeight: displayMetrics.heightPx,
+            includeAutoResets: keepStreamId != nil
         )
         let response = await wifi.writeScreen(for: pcId, request: request, acceptLanguage: acceptLanguage)
         if response.httpStatus == 200 {

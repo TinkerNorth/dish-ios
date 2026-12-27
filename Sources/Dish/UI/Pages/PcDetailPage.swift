@@ -44,6 +44,7 @@ struct PcDetailPage: View {
                 sparseQuickSettings: model.perPcSparseSettings(for: id),
                 inheritedQuickSettings: model.globalStreamDefaults,
                 displayMetrics: model.displayMetrics,
+                capabilityGate: model.streamCapabilityGate(for: id),
                 id: id
             ),
             actions: PcActions(

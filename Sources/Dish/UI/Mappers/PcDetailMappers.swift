@@ -200,6 +200,7 @@ func pcDetailPageState(
     sparseQuickSettings: SparseStreamSettings = .empty,
     inheritedQuickSettings: StreamQuickSettings = .defaults,
     displayMetrics: ScreenDisplayMetrics = ScreenDisplayMetrics(),
+    capabilityGate: StreamCapabilityGate? = nil,
     id: String,
     words: L10n = .app
 ) -> PcDetailPageState {
@@ -208,13 +209,16 @@ func pcDetailPageState(
     }
     let screenFact = screen.pcs.first { $0.id == id }
     let pairingBanner = pcActivePairingState(activePairing, serverId: id, deviceName: deviceName, words: words)
+    let resolvedGate = capabilityGate
+        ?? screenFact.map { StreamCapabilityGate.resolve(display: displayMetrics, hostScreen: $0.hostScreenCapabilities) }
     let options = PcDetailOptions(
         hasLearnedMac: hasLearnedMac,
         waking: waking,
         quickSettings: quickSettings,
         sparseQuickSettings: sparseQuickSettings,
         inheritedQuickSettings: inheritedQuickSettings,
-        displayMetrics: displayMetrics
+        displayMetrics: displayMetrics,
+        capabilityGate: resolvedGate
     )
     return PcDetailPageState(
         title: connectionTitle(pc),
@@ -275,6 +279,7 @@ private func pcDetailState(
         quickSettings: streamQuickSettingsState(
             current: options.quickSettings,
             display: options.displayMetrics,
+            capabilities: options.capabilityGate,
             sparseOverrides: options.sparseQuickSettings,
             inherited: options.inheritedQuickSettings,
             words: words

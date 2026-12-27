@@ -71,13 +71,13 @@ final class StreamSettingsCascadeTests: XCTestCase {
         XCTAssertNil(migrated.codec, "Legacy auto fields must not become explicit overrides")
     }
 
-    func testSatelliteWireDtoEncodesExactKeysAndZeroBitrateForAutoReset() throws {
+    func testSatelliteWireDtoEncodesExactKeysAndOmitsSessionMode() throws {
         let settings = StreamQuickSettings(
             resolution: .p4k,
             frameRate: .fps144,
             bitrate: .auto,
             pacingMode: .smooth,
-            codec: .pyrowave,
+            codec: .hevc,
             color: .yuv444,
             hdr: .on,
             audio: .surround71,
@@ -88,7 +88,7 @@ final class StreamSettingsCascadeTests: XCTestCase {
             resolved: settings,
             displayWidth: 3840,
             displayHeight: 2160,
-            includeZeroBitrateForAuto: true
+            includeAutoResets: true
         )
         let data = try JSONEncoder().encode(wire)
         let obj = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
@@ -97,12 +97,72 @@ final class StreamSettingsCascadeTests: XCTestCase {
         XCTAssertEqual(obj["maxFps"] as? Int, 144)
         XCTAssertEqual(obj["maxBitrateKbps"] as? Int, 0)
         XCTAssertEqual(obj["hdr"] as? String, "hdr10")
-        XCTAssertEqual(obj["codec"] as? String, "pyrowave")
+        XCTAssertEqual(obj["codec"] as? String, "hevc")
         XCTAssertEqual(obj["chroma"] as? String, "444")
         XCTAssertEqual(obj["audioChannels"] as? Int, 8)
         XCTAssertEqual(obj["pacingMode"] as? String, "smooth")
         XCTAssertEqual(obj["displayStrategy"] as? String, "physical")
-        XCTAssertEqual(obj["sessionMode"] as? String, "desktop")
+        XCTAssertNil(obj["sessionMode"], "sessionMode belongs at top level on ScreenWriteRequest, never inside quickSettings")
+    }
+
+    func testSatelliteWireDtoEmitsAutoResetSentinelsAndMapsPyroWaveToAuto() throws {
+        let resetWire = ScreenQuickSettingsWireDto(
+            resolved: .defaults,
+            displayWidth: 3840,
+            displayHeight: 2160,
+            includeAutoResets: true
+        )
+        let resetData = try JSONEncoder().encode(resetWire)
+        let resetObj = try XCTUnwrap(JSONSerialization.jsonObject(with: resetData) as? [String: Any])
+        XCTAssertEqual(resetObj["maxWidth"] as? Int, 0)
+        XCTAssertEqual(resetObj["maxHeight"] as? Int, 0)
+        XCTAssertEqual(resetObj["maxFps"] as? Int, 0)
+        XCTAssertEqual(resetObj["maxBitrateKbps"] as? Int, 0)
+        XCTAssertEqual(resetObj["audioChannels"] as? Int, 0)
+        XCTAssertEqual(resetObj["codec"] as? String, "auto")
+        XCTAssertEqual(resetObj["hdr"] as? String, "auto")
+        XCTAssertEqual(resetObj["displayStrategy"] as? String, "auto")
+        XCTAssertEqual(resetObj["chroma"] as? String, "420")
+        XCTAssertEqual(resetObj["pacingMode"] as? String, "balanced")
+        XCTAssertNil(resetObj["sessionMode"])
+
+        let pyroWire = ScreenQuickSettingsWireDto(
+            resolved: StreamQuickSettings(codec: .pyrowave),
+            displayWidth: 1920,
+            displayHeight: 1080,
+            includeAutoResets: true
+        )
+        XCTAssertEqual(pyroWire.codec, "auto")
+    }
+
+    func testAppArtworkValidationEnforcesSizeMagicBytesAndTopShelfFilename() {
+        let png = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00])
+        let jpeg = Data([0xFF, 0xD8, 0xFF, 0xE0])
+        let webp = Data([0x52, 0x49, 0x46, 0x46, 0x00, 0x00, 0x00, 0x00, 0x57, 0x45, 0x42, 0x50])
+        let svg = Data("<svg xmlns=\"http://www.w3.org/2000/svg\"/>".utf8)
+        let tiff = Data([0x49, 0x49, 0x2A, 0x00, 0x08, 0x00, 0x00, 0x00])
+        let pdf = Data("%PDF-1.7\n".utf8)
+        let exr = Data([0x76, 0x2F, 0x31, 0x01, 0x02, 0x00, 0x00, 0x00])
+
+        XCTAssertTrue(AppArtworkValidation.isValidImagePayload(png))
+        XCTAssertTrue(AppArtworkValidation.isValidImagePayload(jpeg))
+        XCTAssertTrue(AppArtworkValidation.isValidImagePayload(webp))
+        XCTAssertFalse(AppArtworkValidation.isValidImagePayload(Data()))
+        XCTAssertFalse(AppArtworkValidation.isValidImagePayload(svg))
+        XCTAssertFalse(AppArtworkValidation.isValidImagePayload(tiff))
+        XCTAssertFalse(AppArtworkValidation.isValidImagePayload(pdf))
+        XCTAssertFalse(AppArtworkValidation.isValidImagePayload(exr))
+
+        let oversizedPng = png + Data(repeating: 0, count: AppArtworkValidation.maxImageBytes)
+        XCTAssertFalse(AppArtworkValidation.isValidImagePayload(oversizedPng))
+
+        XCTAssertTrue(AppArtworkValidation.isValidTopShelfFilename("0123456789abcdef.jpg"))
+        XCTAssertTrue(AppArtworkValidation.isValidTopShelfFilename(String(repeating: "aB", count: 32) + ".jpg"))
+        XCTAssertFalse(AppArtworkValidation.isValidTopShelfFilename("hades2.jpg"))
+        XCTAssertFalse(AppArtworkValidation.isValidTopShelfFilename("../0123456789abcdef.jpg"))
+        XCTAssertFalse(AppArtworkValidation.isValidTopShelfFilename("0123456789abcdef.png"))
+        XCTAssertFalse(AppArtworkValidation.isValidTopShelfFilename("0123456789abcde.jpg"))
+        XCTAssertFalse(AppArtworkValidation.isValidTopShelfFilename(String(repeating: "a", count: 65) + ".jpg"))
     }
 
     func testReconfigureFastPathClassifiesSatelliteAndMoonlightCorrectly() {

@@ -193,18 +193,26 @@ private func makeLibraryCard(
 ) -> GameLibraryCardState {
     let display = appDisplayName(kind: app.kind, rawName: app.name, words: words)
     let isDesktop = app.id == ScreenDecisions.desktopAppId || app.kind == "desktop"
-    let artKind: AppArtKind = isWidescreen ? .hero : .cover
-    let artMeta = isWidescreen ? (app.art?.hero ?? app.art?.cover) : (app.art?.cover ?? app.art?.hero)
-    let hasArt = !isDesktop && (artMeta != nil || app.hasArt)
-    let artwork: AppArtworkRequest? = hasArt
-        ? AppArtworkRequest(
+    let preferredKind: AppArtKind = isWidescreen ? .hero : .cover
+    let fallbackKind: AppArtKind = isWidescreen ? .cover : .hero
+    let resolvedKind: AppArtKind? = if isDesktop {
+        nil
+    } else if app.hasArtwork(for: preferredKind) {
+        preferredKind
+    } else if app.hasArtwork(for: fallbackKind) {
+        fallbackKind
+    } else {
+        nil
+    }
+    let artwork: AppArtworkRequest? = resolvedKind.map { kind in
+        AppArtworkRequest(
             pcId: pcId,
             appId: app.id,
-            kind: artKind,
-            etag: artMeta?.etag ?? app.artEtag,
+            kind: kind,
+            etag: app.artworkEtag(for: kind),
             maxPixelSize: isWidescreen ? 640 : 480
         )
-        : nil
+    }
     let icon = appIcon(for: app.kind)
     let symbol: String = switch icon {
     case let .symbol(name): name

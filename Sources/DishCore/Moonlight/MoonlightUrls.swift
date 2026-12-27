@@ -141,7 +141,9 @@ package enum MoonlightUrls {
     }
 
     /// Joining the session the host already runs for this client: carries the
-    /// key, surround ask, and optional updated mode/HDR/virtual display params (`D-103`).
+    /// key, surround ask, explicit `mode` (including `1920x1080x60`), explicit
+    /// `hdrMode` (`0` or `1`) so HDR10 -> SDR transitions take effect, and
+    /// optional virtual display / double refresh params (`D-103`).
     package static func resume(
         _ endpoint: MoonlightEndpoint,
         uniqueId: String,
@@ -151,14 +153,10 @@ package enum MoonlightUrls {
         var params = [
             ("rikey", hexEncodeLower(launch.rikey)),
             ("rikeyid", String(launch.rikeyId)),
-            ("surroundAudioInfo", launch.surroundAudioInfo)
+            ("surroundAudioInfo", launch.surroundAudioInfo),
+            ("mode", launch.mode),
+            ("hdrMode", launch.hdrMode ? "1" : "0")
         ]
-        if launch.mode != MoonlightLaunchRequest.mode {
-            params.append(("mode", launch.mode))
-        }
-        if launch.hdrMode {
-            params.append(("hdrMode", "1"))
-        }
         if launch.virtualDisplay {
             params.append(("virtualDisplay", "1"))
         }

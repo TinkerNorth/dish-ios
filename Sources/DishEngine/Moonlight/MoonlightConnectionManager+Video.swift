@@ -37,12 +37,13 @@ package extension MoonlightConnectionManager {
     }
 
     /// Fetches authenticated binary PNG/JPEG/WebP app cover art from a paired
-    /// Sunshine / Apollo / Vibepollo / Wolf PC via mTLS `/appasset` (`D-104`).
+    /// Sunshine / Apollo / Vibepollo / Wolf PC via mTLS `/appasset` (`D-104`),
+    /// enforcing `<= 4 MiB` and magic-byte validation.
     func fetchAppAsset(for hostId: String, appId: String) async -> Data? {
         guard let host = hostFor(hostId) else { return nil }
         let request = MoonlightUrls.appAsset(host.endpoint, appId: appId, uniqueId: uniqueId, nonce: nonce())
         let reply = await gateway.getSecure(request, hostId: hostId)
-        guard reply.ok, !reply.bodyData.isEmpty else { return nil }
+        guard reply.ok, AppArtworkValidation.isValidImagePayload(reply.bodyData) else { return nil }
         return reply.bodyData
     }
 
@@ -133,9 +134,30 @@ package extension MoonlightConnectionManager {
         rememberApp(hostId: hostId, appId: appId, appName: title)
         let conn = findOrCreate(host)
         conn.updateHost(host)
-        if switching, conn.hasSession {
+        if let otherHostId = activeVideoHostId, otherHostId != hostId {
+            detachMediaReceiver(for: otherHostId, notifyClose: false)
+        }
+        let prevAppId = conn.sessionAppId ?? attempts[host.id]?.appId
+        let changingApp = !switching && prevAppId != nil && prevAppId != appId
+        let wasActiveVideo = activeVideoHostId == hostId
+        if switching || wasActiveVideo {
+            isSwitchingVideoStream = true
+        }
+        defer {
+            if !switching {
+                isSwitchingVideoStream = false
+                if wasActiveVideo, activeVideoHostId == nil {
+                    onVideoSurfaceEvent?(false, hostId)
+                }
+            }
+        }
+        if conn.hasSession {
             detachMediaReceiver(for: hostId, notifyClose: false)
+            attempts[host.id]?.lastPadLeftLive = false
             await run(conn.apply(.stopRequested), on: conn)
+            if changingApp {
+                _ = await cancelHostApp(host)
+            }
         }
         let attempt = MoonlightSessionAttempt()
         attempt.appId = appId
@@ -144,7 +166,7 @@ package extension MoonlightConnectionManager {
         attempt.rikeyId = Self.rikeyId(from: random(4))
         attempt.wantsVideoMedia = true
         attempts[host.id] = attempt
-        await run(conn.apply(.startRequested), on: conn)
+        await run(conn.apply(switching ? .resumeRequested : .startRequested), on: conn)
     }
 
     internal func attachMediaReceiver(for conn: MoonlightConnection, attempt: MoonlightSessionAttempt, ports: MoonlightStreamPorts) {

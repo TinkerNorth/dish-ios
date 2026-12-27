@@ -55,6 +55,7 @@ package struct TVPlayLaneItem: Equatable, Identifiable {
 package func tvPlayLanes(
     paired: [ConnectionFact],
     screenPcs: [PcScreenFact],
+    moonlightAppsByPc: [String: [ScreenAppDto]] = [:],
     wakingPcIds: Set<String>,
     macResolver: (String) -> Bool,
     words: L10n = .app
@@ -62,6 +63,7 @@ package func tvPlayLanes(
     let screenById = Dictionary(uniqueKeysWithValues: screenPcs.map { ($0.id, $0) })
     return paired.map { pc in
         let screen = screenById[pc.id]
+        let mlApps = pc.kind == .moonlight ? (moonlightAppsByPc[pc.id] ?? []) : []
         let pcName = pc.name.isEmpty ? pc.address : pc.name
         let status = tvConnectionStatus(pc, words: words)
         let hasMac = macResolver(pc.id)
@@ -70,6 +72,7 @@ package func tvPlayLanes(
         let tiles = tvLaneTiles(
             pc: pc,
             screen: screen,
+            moonlightApps: mlApps,
             pcName: pcName,
             online: status.online,
             canWake: isOffline && hasMac,
@@ -78,6 +81,7 @@ package func tvPlayLanes(
         let headerAction = tvLaneHeaderAction(
             pc: pc,
             screen: screen,
+            moonlightRunning: mlApps.contains(where: \.running),
             hasMac: hasMac,
             waking: isWaking
         )
@@ -99,14 +103,17 @@ package func tvPlayLanes(
 package func tvAllApps(
     pc: ConnectionFact?,
     screen: PcScreenFact?,
+    moonlightApps: [ScreenAppDto] = [],
     customAppIds: Set<String> = [],
     words: L10n = .app
 ) -> [TVPlayTileItem] {
     guard let pcId = pc?.id ?? screen?.id else { return [] }
     let pcName = pc?.name.isEmpty == false ? (pc?.name ?? pcId) : (screen?.pcName ?? pcId)
-    let entries = tvEffectiveApps(screen: screen, words: words)
+    let entries = tvEffectiveApps(screen: screen, moonlightApps: moonlightApps, words: words)
     let online = pc.map { !isConnectionOffline($0.state) && $0.state != .needsPairing } ?? (screen?.linkState == .connected)
-    let currentAppId = (screen?.state?.video.placement ?? .none) != .none ? screen?.state?.app?.id : nil
+    let currentAppId = (screen?.state?.video.placement ?? .none) != .none
+        ? screen?.state?.app?.id
+        : moonlightApps.first(where: \.running)?.id
     return entries.map { entry in
         makeTileItem(
             entry: entry,
@@ -131,7 +138,7 @@ package func tvLibraryTiles(
     customAppIds: Set<String>,
     words: L10n = .app
 ) -> [TVPlayTileItem] {
-    apps.map { app in
+    apps.filter { !$0.hidden }.map { app in
         let entry = makeEntry(from: app, words: words)
         return makeTileItem(
             entry: entry,
@@ -222,10 +229,10 @@ private struct TVAppEntry {
     let symbol: String
     let running: Bool
     let isWidescreen: Bool
-    let hasArt: Bool
+    let hasCover: Bool
     let coverEtag: String?
-    let heroEtag: String?
     let hasHero: Bool
+    let heroEtag: String?
     let sourceBadge: String?
     let hdrSupported: Bool
 }
@@ -235,17 +242,24 @@ private struct TVAppInput {
     let kind: String
     let rawName: String
     let running: Bool
-    let hasArt: Bool
+    let hasCover: Bool
     let coverEtag: String?
-    let heroEtag: String?
     let hasHero: Bool
+    let heroEtag: String?
     let source: String?
     let hdrSupported: Bool
 }
 
-private func tvEffectiveApps(screen: PcScreenFact?, words: L10n) -> [TVAppEntry] {
-    if let live = screen?.state?.apps, !live.isEmpty {
-        return live.map { makeEntry(from: $0, words: words) }
+private func tvEffectiveApps(
+    screen: PcScreenFact?,
+    moonlightApps: [ScreenAppDto] = [],
+    words: L10n
+) -> [TVAppEntry] {
+    if let live = screen?.state?.apps {
+        let visible = live.filter { !$0.hidden }
+        if !visible.isEmpty {
+            return visible.map { makeEntry(from: $0, words: words) }
+        }
     }
     if let remembered = screen?.rememberedApps, !remembered.isEmpty {
         return remembered.map { app in
@@ -255,10 +269,10 @@ private func tvEffectiveApps(screen: PcScreenFact?, words: L10n) -> [TVAppEntry]
                     kind: app.kind,
                     rawName: app.name,
                     running: false,
-                    hasArt: app.hasArt,
+                    hasCover: app.hasArt,
                     coverEtag: app.artEtag,
-                    heroEtag: app.artEtag,
                     hasHero: false,
+                    heroEtag: nil,
                     source: app.source,
                     hdrSupported: app.hdrSupported
                 ),
@@ -266,16 +280,20 @@ private func tvEffectiveApps(screen: PcScreenFact?, words: L10n) -> [TVAppEntry]
             )
         }
     }
+    let visibleMoonlight = moonlightApps.filter { !$0.hidden }
+    if !visibleMoonlight.isEmpty {
+        return visibleMoonlight.map { makeEntry(from: $0, words: words) }
+    }
     return [makeEntry(
         TVAppInput(
             id: ScreenDecisions.desktopAppId,
             kind: "desktop",
             rawName: words.desktopApp,
             running: false,
-            hasArt: false,
+            hasCover: false,
             coverEtag: nil,
-            heroEtag: nil,
             hasHero: false,
+            heroEtag: nil,
             source: nil,
             hdrSupported: false
         ),
@@ -290,10 +308,10 @@ private func makeEntry(from app: ScreenAppDto, words: L10n) -> TVAppEntry {
             kind: app.kind,
             rawName: app.name,
             running: app.running && app.kind != "desktop",
-            hasArt: app.hasArt || app.art?.cover != nil || app.art?.hero != nil,
-            coverEtag: app.art?.cover?.etag ?? app.artEtag,
-            heroEtag: app.art?.hero?.etag ?? app.art?.cover?.etag ?? app.artEtag,
-            hasHero: app.art?.hero != nil,
+            hasCover: app.hasArtwork(for: .cover),
+            coverEtag: app.artworkEtag(for: .cover),
+            hasHero: app.hasArtwork(for: .hero),
+            heroEtag: app.artworkEtag(for: .hero),
             source: app.source,
             hdrSupported: app.hdrSupported
         ),
@@ -318,6 +336,7 @@ private func makeEntry(_ input: TVAppInput, words: L10n) -> TVAppEntry {
         || input.kind == "steamBigPicture"
         || input.kind == "playnite"
         || input.kind == "launcher"
+    let isDesktop = input.kind == "desktop" || input.id == ScreenDecisions.desktopAppId
     return TVAppEntry(
         id: input.id,
         kind: input.kind,
@@ -325,10 +344,10 @@ private func makeEntry(_ input: TVAppInput, words: L10n) -> TVAppEntry {
         symbol: symbol,
         running: input.running,
         isWidescreen: widescreen,
-        hasArt: input.hasArt && input.kind != "desktop",
+        hasCover: !isDesktop && input.hasCover,
         coverEtag: input.coverEtag,
+        hasHero: !isDesktop && input.hasHero,
         heroEtag: input.heroEtag,
-        hasHero: input.hasHero,
         sourceBadge: GameLibraryFormatting.sourceDisplayName(input.source, words: words),
         hdrSupported: input.hdrSupported
     )
@@ -344,25 +363,18 @@ private func makeTileItem(
     hasCustomSettings: Bool,
     words: L10n
 ) -> TVPlayTileItem {
-    let artKind: AppArtKind = entry.isWidescreen ? .hero : .cover
-    let artRequest: AppArtworkRequest? = entry.hasArt
-        ? AppArtworkRequest(
-            pcId: pcId,
-            appId: entry.id,
-            kind: artKind,
-            etag: entry.isWidescreen ? entry.heroEtag : entry.coverEtag,
-            maxPixelSize: entry.isWidescreen ? 760 : 540
-        )
-        : nil
-    let heroRequest: AppArtworkRequest? = entry.hasArt
-        ? AppArtworkRequest(
-            pcId: pcId,
-            appId: entry.id,
-            kind: entry.hasHero ? .hero : .cover,
-            etag: entry.heroEtag ?? entry.coverEtag,
-            maxPixelSize: 1280
-        )
-        : nil
+    let artRequest: AppArtworkRequest? = resolveTileArtwork(
+        entry: entry,
+        pcId: pcId,
+        preferHero: entry.isWidescreen,
+        maxPixelSize: entry.isWidescreen ? 760 : 540
+    )
+    let heroRequest: AppArtworkRequest? = resolveTileArtwork(
+        entry: entry,
+        pcId: pcId,
+        preferHero: true,
+        maxPixelSize: 1280
+    )
     return TVPlayTileItem(
         id: "\(pcId):\(entry.id)",
         appId: entry.id,
@@ -385,16 +397,32 @@ private func makeTileItem(
     )
 }
 
+private func resolveTileArtwork(
+    entry: TVAppEntry,
+    pcId: String,
+    preferHero: Bool,
+    maxPixelSize: Int
+) -> AppArtworkRequest? {
+    let candidates: [(available: Bool, kind: AppArtKind, etag: String?)] = preferHero
+        ? [(entry.hasHero, .hero, entry.heroEtag), (entry.hasCover, .cover, entry.coverEtag)]
+        : [(entry.hasCover, .cover, entry.coverEtag), (entry.hasHero, .hero, entry.heroEtag)]
+    guard let match = candidates.first(where: \.available) else { return nil }
+    return AppArtworkRequest(pcId: pcId, appId: entry.id, kind: match.kind, etag: match.etag, maxPixelSize: maxPixelSize)
+}
+
 private func tvLaneTiles(
     pc: ConnectionFact,
     screen: PcScreenFact?,
+    moonlightApps: [ScreenAppDto],
     pcName: String,
     online: Bool,
     canWake: Bool,
     words: L10n
 ) -> [TVPlayTileItem] {
-    let all = tvEffectiveApps(screen: screen, words: words)
-    let currentAppId = (screen?.state?.video.placement ?? .none) != .none ? screen?.state?.app?.id : nil
+    let all = tvEffectiveApps(screen: screen, moonlightApps: moonlightApps, words: words)
+    let currentAppId = (screen?.state?.video.placement ?? .none) != .none
+        ? screen?.state?.app?.id
+        : moonlightApps.first(where: \.running)?.id
     let enabled = online || canWake
     let capped = all.count > 4 ? Array(all.prefix(3)) : all
     var tiles = capped.map { entry in
@@ -437,6 +465,7 @@ private func tvLaneTiles(
 private func tvLaneHeaderAction(
     pc: ConnectionFact,
     screen: PcScreenFact?,
+    moonlightRunning: Bool,
     hasMac: Bool,
     waking: Bool
 ) -> TVLaneHeaderAction? {
@@ -447,6 +476,9 @@ private func tvLaneHeaderAction(
         return hasMac ? .wake(pcId: pc.id, waking: waking) : .reconnect(pcId: pc.id)
     }
     if let placement = screen?.state?.video.placement, placement != .none {
+        return .stop(pcId: pc.id)
+    }
+    if moonlightRunning {
         return .stop(pcId: pc.id)
     }
     return nil

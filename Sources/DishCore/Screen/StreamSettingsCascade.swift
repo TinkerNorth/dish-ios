@@ -320,8 +320,10 @@ package enum StreamReconfigureFastPath: Equatable, Sendable {
 }
 
 /// Exact Satellite Protocol 7 JSON payload for `POST /api/screen { quickSettings }` (`D-103`).
-/// Encodes `maxBitrateKbps: 0` when resetting bitrate back to `Auto` so Satellite
-/// clears any prior manual cap override.
+/// When `includeAutoResets` is `true` (live mid-stream updates / resets), emits
+/// explicit Satellite reset sentinels (`0` / `"auto"`) for every resettable knob
+/// matching `satellite/src/core/screen/stream_params.cpp`. `sessionMode` is
+/// carried strictly at top level on `ScreenWriteRequest` (never nested here).
 package struct ScreenQuickSettingsWireDto: Encodable, Equatable, Sendable {
     package var maxWidth: Int?
     package var maxHeight: Int?
@@ -333,13 +335,12 @@ package struct ScreenQuickSettingsWireDto: Encodable, Equatable, Sendable {
     package var audioChannels: Int?
     package var pacingMode: String?
     package var displayStrategy: String?
-    package var sessionMode: String?
 
     package init(
         resolved: StreamQuickSettings,
         displayWidth: Int,
         displayHeight: Int,
-        includeZeroBitrateForAuto: Bool = false
+        includeAutoResets: Bool = false
     ) {
         if let dim = resolved.resolution.dimensions {
             maxWidth = dim.width
@@ -347,11 +348,18 @@ package struct ScreenQuickSettingsWireDto: Encodable, Equatable, Sendable {
         } else if resolved.resolution == .native, displayWidth > 0, displayHeight > 0 {
             maxWidth = displayWidth
             maxHeight = displayHeight
+        } else if includeAutoResets {
+            maxWidth = 0
+            maxHeight = 0
         }
-        maxFps = resolved.frameRate.fps
+        if let fps = resolved.frameRate.fps {
+            maxFps = fps
+        } else if includeAutoResets {
+            maxFps = 0
+        }
         if let kbps = resolved.effectiveBitrateKbps {
             maxBitrateKbps = kbps
-        } else if includeZeroBitrateForAuto {
+        } else if includeAutoResets {
             maxBitrateKbps = 0
         }
         hdr = switch resolved.hdr {
@@ -359,20 +367,25 @@ package struct ScreenQuickSettingsWireDto: Encodable, Equatable, Sendable {
         case .on: "hdr10"
         case .off: "off"
         }
-        codec = resolved.codec == .auto ? nil : resolved.codec.rawValue
+        if resolved.codec == .auto || resolved.codec == .pyrowave {
+            codec = includeAutoResets ? "auto" : nil
+        } else {
+            codec = resolved.codec.rawValue
+        }
         chroma = resolved.color.rawValue
         if let channels = resolved.audio.channels, channels > 0 {
             audioChannels = channels
+        } else if includeAutoResets {
+            audioChannels = 0
         }
         pacingMode = resolved.pacingMode.rawValue
         displayStrategy = resolved.displayStrategy.rawValue
-        sessionMode = resolved.sessionMode.rawValue
     }
 
     private enum CodingKeys: String, CodingKey {
         case maxWidth, maxHeight, maxFps, maxBitrateKbps
         case hdr, codec, chroma, audioChannels
-        case pacingMode, displayStrategy, sessionMode
+        case pacingMode, displayStrategy
     }
 
     package func encode(to encoder: Encoder) throws {
@@ -387,7 +400,6 @@ package struct ScreenQuickSettingsWireDto: Encodable, Equatable, Sendable {
         try container.encodeIfPresent(audioChannels, forKey: .audioChannels)
         try container.encodeIfPresent(pacingMode, forKey: .pacingMode)
         try container.encodeIfPresent(displayStrategy, forKey: .displayStrategy)
-        try container.encodeIfPresent(sessionMode, forKey: .sessionMode)
     }
 }
 

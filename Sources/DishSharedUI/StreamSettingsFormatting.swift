@@ -160,7 +160,7 @@ package enum GameLibraryFormatting {
     package static func distinctSources(in apps: [ScreenAppDto]) -> [String] {
         var seen: Set<String> = []
         var out: [String] = []
-        for app in apps {
+        for app in apps where !app.hidden {
             guard let source = app.source?.lowercased(), !source.isEmpty, source != "system" else { continue }
             if seen.insert(source).inserted {
                 out.append(source)

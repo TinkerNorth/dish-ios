@@ -39,6 +39,10 @@ package extension AppModel {
         if let explicit = sessionInputModes.state[pcId] {
             return explicit
         }
+        if ConnectionHub.isMoonlight(pcId), network.moonlight.activeVideoHostId == pcId {
+            let name = network.moonlight.activeVideoAppName ?? ""
+            return name.localizedCaseInsensitiveContains("desktop") ? .desktop : .game
+        }
         if let hostMode = screen.snapshot(for: pcId).state?.sessionMode {
             return hostMode
         }
@@ -52,7 +56,7 @@ package extension AppModel {
             next[pcId] = mode
             return next
         }
-        if pcId == screen.activePicturePcId {
+        if pcId == activePictureStreamPcId {
             pads.source.processor.setGamepadForwardingSuppressed(mode == .desktop)
             refreshHardwareDesktopInputTarget(for: pcId)
         }
@@ -62,8 +66,21 @@ package extension AppModel {
         screen.notePictureOverlayInteraction()
     }
 
+    func clearExplicitSessionInputMode(for pcId: String) {
+        guard sessionInputModes.state[pcId] != nil else { return }
+        sessionInputModes.updateState { current in
+            var next = current
+            next.removeValue(forKey: pcId)
+            return next
+        }
+        if pcId == activePictureStreamPcId {
+            pads.source.processor.setGamepadForwardingSuppressed(sessionInputMode(for: pcId) == .desktop)
+            refreshHardwareDesktopInputTarget(for: pcId)
+        }
+    }
+
     func toggleSessionInputMode(for pcId: String? = nil) {
-        guard let targetId = pcId ?? screen.activePicturePcId else { return }
+        guard let targetId = pcId ?? activePictureStreamPcId else { return }
         setSessionInputMode(sessionInputMode(for: targetId).toggled, for: targetId)
     }
 
@@ -97,12 +114,12 @@ package extension AppModel {
     }
 
     func sendDesktopPen(_ event: Protocol7Wire.PenEvent, to pcId: String? = nil) {
-        guard let targetId = pcId ?? screen.activePicturePcId else { return }
+        guard let targetId = pcId ?? activePictureStreamPcId else { return }
         network.wifi.get(targetId)?.client?.sendPen(event)
     }
 
     func startHardwareKeyboardMouse() {
-        let activePcId = screen.activePicturePcId
+        let activePcId = activePictureStreamPcId
         if let activePcId {
             pads.source.processor.setGamepadForwardingSuppressed(sessionInputMode(for: activePcId) == .desktop)
         }
@@ -124,7 +141,7 @@ package extension AppModel {
     }
 
     private func resolveDesktopInputTarget(for pcId: String?) -> DesktopInputTarget? {
-        guard let targetId = pcId ?? screen.activePicturePcId else { return nil }
+        guard let targetId = pcId ?? activePictureStreamPcId else { return nil }
         if let client = network.wifi.get(targetId)?.client {
             if let existing = desktopTargetsByPc[targetId], existing.matches(satellite: client) {
                 return existing
@@ -166,6 +183,9 @@ package extension AppModel {
 
     func switchActivePictureApp(_ appId: String) {
         if let mlHostId = network.moonlight.activeVideoHostId {
+            if appId != network.moonlight.activeVideoAppId {
+                clearLiveSessionOverrides(for: mlHostId)
+            }
             network.moonlight.startVideoStream(hostId: mlHostId, appId: appId)
             return
         }

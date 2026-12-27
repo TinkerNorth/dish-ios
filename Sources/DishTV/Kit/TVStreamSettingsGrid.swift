@@ -12,6 +12,7 @@ import SwiftUI
 package struct TVStreamSettingsGrid: View {
     let current: StreamQuickSettings
     let display: ScreenDisplayMetrics
+    var capabilities: StreamCapabilityGate?
     var sparseOverrides: SparseStreamSettings?
     var inherited: StreamQuickSettings?
     let onUpdate: @MainActor (@escaping (inout StreamQuickSettings) -> Void) -> Void
@@ -19,6 +20,10 @@ package struct TVStreamSettingsGrid: View {
 
     private let words = L10n.app
     private let columns = Array(repeating: GridItem(.flexible(), spacing: DishSpace.s5), count: 2)
+
+    private var gate: StreamCapabilityGate {
+        capabilities ?? StreamCapabilityGate.resolve(display: display)
+    }
 
     private var canReset: Bool {
         if let sparseOverrides {
@@ -100,12 +105,12 @@ package struct TVStreamSettingsGrid: View {
     }
 
     private func cycleFrameRate() {
-        let next = nextCase(after: current.frameRate, in: StreamFrameRatePreset.allCases)
+        let next = nextCase(after: current.frameRate, in: gate.allowedFrameRates)
         onUpdate { $0.frameRate = next }
     }
 
     private func cycleHdr() {
-        let next = nextCase(after: current.hdr, in: StreamHdrPreset.allCases)
+        let next = nextCase(after: current.hdr, in: gate.allowedHdrModes)
         onUpdate { $0.hdr = next }
     }
 
@@ -123,12 +128,12 @@ package struct TVStreamSettingsGrid: View {
     }
 
     private func cycleCodec() {
-        let next = nextCase(after: current.codec, in: StreamCodecPreset.allCases)
+        let next = nextCase(after: current.codec, in: gate.allowedCodecs)
         onUpdate { $0.codec = next }
     }
 
     private func cycleColor() {
-        let next = nextCase(after: current.color, in: StreamColorPreset.allCases)
+        let next = nextCase(after: current.color, in: gate.allowedColorModes)
         onUpdate { $0.color = next }
     }
 
@@ -148,7 +153,8 @@ package struct TVStreamSettingsGrid: View {
     }
 
     private func nextCase<T: Equatable>(after current: T, in all: [T]) -> T {
-        guard let idx = all.firstIndex(of: current), !all.isEmpty else { return current }
+        guard !all.isEmpty else { return current }
+        guard let idx = all.firstIndex(of: current) else { return all[0] }
         return all[(idx + 1) % all.count]
     }
 }

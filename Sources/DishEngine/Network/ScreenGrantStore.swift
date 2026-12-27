@@ -135,9 +135,10 @@ package final class ScreenGrantStore {
         persist()
     }
 
-    /// Updates the PC's remembered app list from a `GET / POST /api/screen` response.
+    /// Updates the PC's remembered app list from a `GET / POST /api/screen` response,
+    /// filtering out hidden apps so they are never persisted into offline storage.
     package func recordApps(_ apps: [ScreenAppDto], for serverId: String) {
-        let mapped = apps.map(RememberedScreenApp.init)
+        let mapped = apps.filter { !$0.hidden }.map(RememberedScreenApp.init)
         var entry = grants[serverId] ?? RememberedScreenGrant(granted: true)
         guard entry.apps != mapped || !entry.granted else { return }
         entry.granted = true

@@ -188,6 +188,8 @@ package struct ScreenPlayFacts: Equatable {
     package var pictureHasLiveSessionOverrides: Bool
     package var pictureDiagnosticFix: StreamDiagnosticFix?
     package var displayMetrics: ScreenDisplayMetrics
+    package var pictureCapabilityGate: StreamCapabilityGate?
+    package var moonlightAppsByPc: [String: [ScreenAppDto]]
 
     /// Convenience alias for tests/callers inspecting visibility.
     package var picturePillHidden: Bool {
@@ -220,7 +222,9 @@ package struct ScreenPlayFacts: Equatable {
         pictureQuickSettings: StreamQuickSettings = .defaults,
         pictureHasLiveSessionOverrides: Bool = false,
         pictureDiagnosticFix: StreamDiagnosticFix? = nil,
-        displayMetrics: ScreenDisplayMetrics = ScreenDisplayMetrics()
+        displayMetrics: ScreenDisplayMetrics = ScreenDisplayMetrics(),
+        pictureCapabilityGate: StreamCapabilityGate? = nil,
+        moonlightAppsByPc: [String: [ScreenAppDto]] = [:]
     ) {
         self.pcs = pcs
         self.activePicturePcId = activePicturePcId
@@ -248,5 +252,7 @@ package struct ScreenPlayFacts: Equatable {
         self.pictureHasLiveSessionOverrides = pictureHasLiveSessionOverrides
         self.pictureDiagnosticFix = pictureDiagnosticFix
         self.displayMetrics = displayMetrics
+        self.pictureCapabilityGate = pictureCapabilityGate
+        self.moonlightAppsByPc = moonlightAppsByPc
     }
 }

@@ -32,6 +32,7 @@ final class MediaReceiveRunner {
     var codec: ScreenVideoCodec?
     var videoFps: Int
     var streamHdr10: Bool
+    var streamChroma444: Bool
     var maxFrameBytes: Int
 
     var replay = ReplayWindow()
@@ -97,13 +98,14 @@ final class MediaReceiveRunner {
         codec = config.codec
         videoFps = config.videoFps
         streamHdr10 = config.streamHdr10
+        streamChroma444 = config.chroma444
         lastFrameHdr10 = config.streamHdr10
         maxFrameBytes = config.maxFrameBytes
         frameStore = FrameStore(maxFrameBytes: config.maxFrameBytes)
         gapNeededScratch.reserveCapacity(ShardPlan.maxBlocks)
 
         if videoEnabled, let activeCodec = codec, config.customVideoSink == nil {
-            videoDecoder = makeVideoDecoder(codec: activeCodec, streamHdr10: streamHdr10)
+            videoDecoder = makeVideoDecoder(codec: activeCodec, streamHdr10: streamHdr10, streamChroma444: streamChroma444)
         }
         if audioEnabled {
             opusDecoder = Opus5msDecoder(channels: audioChannels)
@@ -156,7 +158,7 @@ extension MediaReceiveRunner {
             || (update.videoHeight > 0 && update.videoHeight != currentHeight)
         if update.videoEnabled != videoEnabled || update.codec != codec
             || update.videoFps != videoFps || update.streamHdr10 != streamHdr10
-            || dimensionsChanged
+            || update.chroma444 != streamChroma444 || dimensionsChanged
         {
             urgentReport = applyVideoToggle(update, nowUs: nowUs)
         }
@@ -180,10 +182,12 @@ extension MediaReceiveRunner {
         let wasEnabled = videoEnabled
         let previousCodec = codec
         let previousHdr10 = streamHdr10
+        let previousChroma444 = streamChroma444
         videoEnabled = update.videoEnabled
         codec = update.codec
         videoFps = update.videoFps
         streamHdr10 = update.streamHdr10
+        streamChroma444 = update.chroma444
         lastFrameHdr10 = update.streamHdr10
         maxFrameBytes = update.maxFrameBytes
         if videoEnabled {
@@ -191,9 +195,11 @@ extension MediaReceiveRunner {
                 resetVideoReceiveState()
             }
             if config.customVideoSink == nil, let activeCodec = codec {
-                if !wasEnabled || previousCodec != activeCodec || videoDecoder == nil {
+                let needsNewDecoder = !wasEnabled || previousCodec != activeCodec
+                    || previousChroma444 != streamChroma444 || videoDecoder == nil
+                if needsNewDecoder {
                     videoDecoder?.invalidate()
-                    videoDecoder = makeVideoDecoder(codec: activeCodec, streamHdr10: streamHdr10)
+                    videoDecoder = makeVideoDecoder(codec: activeCodec, streamHdr10: streamHdr10, streamChroma444: streamChroma444)
                 } else if previousHdr10 != streamHdr10 {
                     videoDecoder?.setStreamHdr10(streamHdr10)
                 }
@@ -223,7 +229,7 @@ extension MediaReceiveRunner {
         videoBlocked = false
     }
 
-    private func makeVideoDecoder(codec: ScreenVideoCodec, streamHdr10: Bool) -> VideoToolboxDecoder {
+    private func makeVideoDecoder(codec: ScreenVideoCodec, streamHdr10: Bool, streamChroma444: Bool) -> VideoToolboxDecoder {
         let decodedRing = client.decodedRing
         let wakeWriteFd = client.wakeWriteFd
         let formatMailbox = client.formatDescriptionMailbox
@@ -231,6 +237,7 @@ extension MediaReceiveRunner {
         return VideoToolboxDecoder(
             codec: codec,
             streamHdr10: streamHdr10,
+            streamChroma444: streamChroma444,
             mailbox: client.frameMailbox,
             onFormatChanged: { format in
                 formatMailbox.post(format)

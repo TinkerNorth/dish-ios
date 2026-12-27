@@ -180,11 +180,25 @@ struct StreamSettingsKnobSections: View {
     }
 
     private var frameRateBinding: Binding<StreamFrameRatePreset> {
-        Binding(get: { state.current.frameRate }, set: { next in update { $0.frameRate = next } })
+        Binding(
+            get: {
+                state.frameRates.contains(where: { $0.value == state.current.frameRate })
+                    ? state.current.frameRate
+                    : .auto
+            },
+            set: { next in update { $0.frameRate = next } }
+        )
     }
 
     private var hdrBinding: Binding<StreamHdrPreset> {
-        Binding(get: { state.current.hdr }, set: { next in update { $0.hdr = next } })
+        Binding(
+            get: {
+                state.hdrModes.contains(where: { $0.value == state.current.hdr })
+                    ? state.current.hdr
+                    : .auto
+            },
+            set: { next in update { $0.hdr = next } }
+        )
     }
 
     private var bitrateBinding: Binding<StreamBitratePreset> {
@@ -204,11 +218,25 @@ struct StreamSettingsKnobSections: View {
     }
 
     private var codecBinding: Binding<StreamCodecPreset> {
-        Binding(get: { state.current.codec }, set: { next in update { $0.codec = next } })
+        Binding(
+            get: {
+                state.codecs.contains(where: { $0.value == state.current.codec })
+                    ? state.current.codec
+                    : .auto
+            },
+            set: { next in update { $0.codec = next } }
+        )
     }
 
     private var colorBinding: Binding<StreamColorPreset> {
-        Binding(get: { state.current.color }, set: { next in update { $0.color = next } })
+        Binding(
+            get: {
+                state.colorModes.contains(where: { $0.value == state.current.color })
+                    ? state.current.color
+                    : .yuv420
+            },
+            set: { next in update { $0.color = next } }
+        )
     }
 
     private var audioBinding: Binding<StreamAudioPreset> {

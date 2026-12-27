@@ -14,6 +14,7 @@ struct PcDetailOptions: Equatable {
     let sparseQuickSettings: SparseStreamSettings
     let inheritedQuickSettings: StreamQuickSettings
     let displayMetrics: ScreenDisplayMetrics
+    let capabilityGate: StreamCapabilityGate?
 
     init(
         hasLearnedMac: Bool = false,
@@ -21,7 +22,8 @@ struct PcDetailOptions: Equatable {
         quickSettings: StreamQuickSettings = .defaults,
         sparseQuickSettings: SparseStreamSettings = .empty,
         inheritedQuickSettings: StreamQuickSettings = .defaults,
-        displayMetrics: ScreenDisplayMetrics = ScreenDisplayMetrics()
+        displayMetrics: ScreenDisplayMetrics = ScreenDisplayMetrics(),
+        capabilityGate: StreamCapabilityGate? = nil
     ) {
         self.hasLearnedMac = hasLearnedMac
         self.waking = waking
@@ -29,6 +31,7 @@ struct PcDetailOptions: Equatable {
         self.sparseQuickSettings = sparseQuickSettings
         self.inheritedQuickSettings = inheritedQuickSettings
         self.displayMetrics = displayMetrics
+        self.capabilityGate = capabilityGate
     }
 }
 

@@ -221,6 +221,7 @@ extension ScreenMediaClient {
             captureStrategy: stream.captureStrategy ?? stream.telemetry?.strategyActive ?? stream.video?.displayMode,
             videoFps: stream.video?.fps ?? 0,
             streamHdr10: stream.video?.isHdr10 ?? false,
+            chroma444: stream.video?.isChroma444 ?? false,
             maxFrameBytes: Self.clampedMaxFrameBytes(stream.maxFrameBytes),
             videoEnabled: videoEnabled,
             audioEnabled: audioEnabled,

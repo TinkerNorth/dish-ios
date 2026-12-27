@@ -74,9 +74,11 @@ public struct DishTVScene: Scene {
     }
 
     private var topShelfSnapshot: TVTopShelfSnapshot {
-        TVTopShelfStore.makeSnapshot(
+        let screenPlay = model.screenPlayFacts
+        return TVTopShelfStore.makeSnapshot(
             paired: model.pairedConnectionsWithoutLatency,
-            screenPcs: model.screenPlayFacts.pcs,
+            screenPcs: screenPlay.pcs,
+            moonlightAppsByPc: screenPlay.moonlightAppsByPc,
             desktopName: L10n.app.desktopApp
         )
     }
@@ -89,7 +91,11 @@ public struct DishTVScene: Scene {
     }
 
     private func syncTopShelfArtwork(for snapshot: TVTopShelfSnapshot) async {
-        guard let artDir = TVTopShelfSnapshot.sharedArtworkDirectory(), !snapshot.pcs.isEmpty else { return }
+        guard let artDir = TVTopShelfSnapshot.sharedArtworkDirectory() else { return }
+        if snapshot.pcs.isEmpty {
+            AppArtworkCache.pruneTopShelfDirectory(artDir, keeping: [])
+            return
+        }
         var files: [String: String] = [:]
         let modelRef = model
         for pc in snapshot.pcs {
@@ -118,10 +124,13 @@ public struct DishTVScene: Scene {
                 }
             }
         }
+        AppArtworkCache.pruneTopShelfDirectory(artDir, keeping: Set(files.values))
         guard !files.isEmpty, !Task.isCancelled else { return }
+        let screenPlay = model.screenPlayFacts
         let enriched = TVTopShelfStore.makeSnapshot(
             paired: model.pairedConnectionsWithoutLatency,
-            screenPcs: model.screenPlayFacts.pcs,
+            screenPcs: screenPlay.pcs,
+            moonlightAppsByPc: screenPlay.moonlightAppsByPc,
             desktopName: L10n.app.desktopApp,
             artFiles: files
         )

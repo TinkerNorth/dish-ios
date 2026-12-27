@@ -16,6 +16,24 @@ package extension AppModel {
         screen.displayMetrics
     }
 
+    /// Intersects local device hardware capabilities with host capabilities for
+    /// `pcId` (Satellite `/api/server/capabilities` or Moonlight `/serverinfo`).
+    func streamCapabilityGate(for pcId: String? = nil) -> StreamCapabilityGate {
+        guard let pcId else {
+            return StreamCapabilityGate.resolve(display: screen.displayMetrics)
+        }
+        if ConnectionHub.isMoonlight(pcId) {
+            return StreamCapabilityGate.resolve(
+                display: screen.displayMetrics,
+                moonlightCodecSupport: network.moonlight.hostFacts[pcId]?.codecSupport
+            )
+        }
+        return StreamCapabilityGate.resolve(
+            display: screen.displayMetrics,
+            hostScreen: network.wifi.get(pcId)?.hostScreenCapabilities
+        )
+    }
+
     var activePictureStreamPcId: String? {
         network.moonlight.activeVideoHostId ?? screen.activePicturePcId
     }
@@ -160,26 +178,48 @@ package extension AppModel {
         dispatchLiveStreamReconfigure(from: previous, to: next, pcId: pcId)
     }
 
-    /// Promotes active transient session overrides into Tier 3 Per-Game settings (`Save for this game`).
+    /// Promotes active transient session overrides into Tier 3 Per-Game settings (`Save for this game`),
+    /// re-diffing against `Global + Per-PC` so inherited defaults are never stored redundantly.
     func saveActiveSessionSettingsForCurrentGame() {
         guard let pcId = activePictureStreamPcId,
               let appId = activePictureStreamAppId,
               !appId.isEmpty,
               let live = liveSessionStreamOverrides.state[pcId],
               !live.isEmpty else { return }
-        perGameStreamSettings.updateSparse(for: pcId, appId: appId) { existing in
-            existing = existing.merging(live)
-        }
+        let inherited = inheritedStreamSettings(for: pcId, appId: appId)
+        let target = resolvedStreamSettings(for: pcId, appId: appId, includeLiveSession: true)
+        let sparse = SparseStreamSettings.diff(from: inherited, to: target)
+        perGameStreamSettings.updateSparse(for: pcId, appId: appId) { $0 = sparse }
         clearLiveSessionOverrides(for: pcId)
     }
 
-    /// Promotes active transient session overrides into Tier 2 Per-PC settings (`Save for this PC`).
+    /// Promotes active transient session overrides into Tier 2 Per-PC settings (`Save for this PC`),
+    /// re-diffing against Tier 1 Global AND clearing conflicting Tier 3 Per-Game overrides for
+    /// the promoted knobs so the active stream never snaps back to stale Per-Game values.
     func saveActiveSessionSettingsForCurrentPc() {
         guard let pcId = activePictureStreamPcId,
               let live = liveSessionStreamOverrides.state[pcId],
               !live.isEmpty else { return }
-        quickSettings.updateSparse(for: pcId) { existing in
-            existing = existing.merging(live)
+        let global = globalStreamSettings.settings
+        let currentPerPc = StreamSettingsCascade.resolve(
+            global: global,
+            perPc: quickSettings.sparseSettings(for: pcId)
+        )
+        let promotedTarget = live.applying(onto: currentPerPc)
+        let sparsePerPc = SparseStreamSettings.diff(from: global, to: promotedTarget)
+        quickSettings.updateSparse(for: pcId) { $0 = sparsePerPc }
+        if let appId = activePictureStreamAppId, !appId.isEmpty {
+            perGameStreamSettings.updateSparse(for: pcId, appId: appId) { gameSparse in
+                for knob in StreamSettingKnob.allCases where live.isCustomized(knob) {
+                    gameSparse.resetKnob(knob)
+                }
+                if live.doubleRefresh != nil {
+                    gameSparse.doubleRefresh = nil
+                }
+                if live.preferredProtocol != nil {
+                    gameSparse.preferredProtocol = nil
+                }
+            }
         }
         clearLiveSessionOverrides(for: pcId)
     }
@@ -191,17 +231,19 @@ package extension AppModel {
     ) {
         let isSatellite = !ConnectionHub.isMoonlight(pcId)
         let fastPath = StreamReconfigureFastPath.classify(from: previous, to: next, isSatellite: isSatellite)
-        if previous.sessionMode != next.sessionMode, let explicitMode = next.sessionMode.sessionInputMode {
-            setSessionInputMode(explicitMode, for: pcId)
+        if previous.sessionMode != next.sessionMode {
+            if let explicitMode = next.sessionMode.sessionInputMode {
+                setSessionInputMode(explicitMode, for: pcId)
+            } else {
+                clearExplicitSessionInputMode(for: pcId)
+            }
         }
         guard fastPath != .none else { return }
-        let resetBitrate = previous.effectiveBitrateKbps != nil && next.effectiveBitrateKbps == nil
         if isSatellite {
             Task { [weak self] in
                 _ = await self?.screen.applyLiveQuickSettings(
                     next,
                     fastPath: fastPath,
-                    resetBitrateToAuto: resetBitrate,
                     on: pcId
                 )
             }
@@ -274,7 +316,7 @@ package extension AppModel {
         }
     }
 
-    private func moonlightLibraryApps(for pcId: String) -> [ScreenAppDto] {
+    internal func moonlightLibraryApps(for pcId: String) -> [ScreenAppDto] {
         let activeId = network.moonlight.activeVideoHostId == pcId ? network.moonlight.activeVideoAppId : nil
         return (network.moonlight.hostApps[pcId] ?? []).map { app in
             let isLauncher = app.title.localizedCaseInsensitiveContains("desktop")

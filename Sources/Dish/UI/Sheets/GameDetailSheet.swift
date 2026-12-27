@@ -27,6 +27,7 @@ struct GameDetailSheet: View {
             sparseOverrides: model.perGameSparseSettings(for: pcId, appId: appId),
             inheritedSettings: model.inheritedStreamSettings(for: pcId, appId: appId),
             displayMetrics: model.displayMetrics,
+            capabilities: model.streamCapabilityGate(for: pcId),
             now: model.clockNow
         )
         GameDetailSheetBody(

@@ -87,6 +87,7 @@ package struct TVSettingsView: View {
             TVStreamSettingsGrid(
                 current: model.globalStreamDefaults,
                 display: model.displayMetrics,
+                capabilities: model.streamCapabilityGate(for: nil),
                 onUpdate: model.updateGlobalStreamSettings,
                 onReset: model.resetGlobalStreamSettings
             )

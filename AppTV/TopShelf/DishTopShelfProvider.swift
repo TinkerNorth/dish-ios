@@ -78,12 +78,24 @@ final class DishTopShelfProvider: TVTopShelfContentProvider {
     }
 
     private static func artworkURL(artFile: String?) -> URL? {
-        guard let artFile, !artFile.isEmpty, !artFile.contains("/"),
+        guard let artFile, isValidArtFilename(artFile),
               let dir = FileManager.default
                   .containerURL(forSecurityApplicationGroupIdentifier: appGroupIdentifier)?
                   .appendingPathComponent("Library/Caches/TopShelfArt", isDirectory: true) else { return nil }
         let fileURL = dir.appendingPathComponent(artFile)
         return FileManager.default.fileExists(atPath: fileURL.path) ? fileURL : nil
+    }
+
+    /// Strict `^[0-9a-fA-F]{16,64}\.jpg$` check preventing path traversal or non-JPEG files.
+    private static func isValidArtFilename(_ filename: String) -> Bool {
+        guard filename.hasSuffix(".jpg") else { return false }
+        let stem = filename.dropLast(4)
+        guard stem.count >= 16, stem.count <= 64 else { return false }
+        return stem.utf8.allSatisfy { byte in
+            (0x30 ... 0x39).contains(byte)
+                || (0x41 ... 0x46).contains(byte)
+                || (0x61 ... 0x66).contains(byte)
+        }
     }
 
     private static func appURL(pcId: String, appId: String) -> URL? {

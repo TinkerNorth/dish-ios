@@ -64,9 +64,23 @@ private enum SurfaceModeMask {
     }
 }
 
+/// Pure render-thread compatibility rule preventing Metal draws with mismatched
+/// input pixel formats (`.r8Unorm` vs `.r16Unorm`, 4:2:0 vs 4:4:4) or drawable
+/// pixel formats while `@MainActor` applies a requested `CAMetalLayer` switch.
+package enum PictureRenderModePolicy {
+    package static func shouldSkipDraw(
+        desired: PictureMetalSurfaceMode,
+        applied: PictureMetalSurfaceMode
+    ) -> Bool {
+        desired.layerPixelFormat != applied.layerPixelFormat
+            || desired.usesTenBitInput != applied.usesTenBitInput
+            || desired.isChroma444 != applied.isChroma444
+    }
+}
+
 /// Shared lock-free control block bridging `@MainActor` `PictureMetalUIView`
 /// lifecycle/configuration updates to the dedicated off-main RT render thread.
-final class PictureRenderControl: Sendable {
+package final class PictureRenderControl: Sendable {
     let running = Atomic<Bool>(true)
     let maxFps = Atomic<Int>(60)
     let edrHeadroomBits = Atomic<UInt64>(Double(1.0).bitPattern)
@@ -74,9 +88,10 @@ final class PictureRenderControl: Sendable {
     let requestedModeMask = Atomic<UInt64>(SurfaceModeMask.encode(.sdr))
     let appliedHdrMetadataWord = Atomic<Int64>(0)
     let requestedHdrMetadataWord = Atomic<Int64>(0)
+    let redrawPending = Atomic<Bool>(false)
     let onRequestSurfaceMode: @MainActor @Sendable (PictureMetalSurfaceMode, HdrLuminanceMetadata?) -> Void
 
-    init(
+    package init(
         maxFps: Int,
         edrHeadroom: CGFloat,
         initialMode: PictureMetalSurfaceMode,
@@ -94,13 +109,18 @@ final class PictureRenderControl: Sendable {
         CGFloat(Double(bitPattern: edrHeadroomBits.load(ordering: .relaxed)))
     }
 
-    var appliedMode: PictureMetalSurfaceMode {
+    package var appliedMode: PictureMetalSurfaceMode {
         SurfaceModeMask.decode(appliedModeMask.load(ordering: .acquiring))
     }
 
-    func noteAppliedMode(_ mode: PictureMetalSurfaceMode, hdrMetadataWord: Int64) {
+    package func noteAppliedMode(_ mode: PictureMetalSurfaceMode, hdrMetadataWord: Int64) {
         appliedModeMask.store(SurfaceModeMask.encode(mode), ordering: .releasing)
         appliedHdrMetadataWord.store(hdrMetadataWord, ordering: .releasing)
+        redrawPending.store(true, ordering: .releasing)
+    }
+
+    package func consumeRedrawPending() -> Bool {
+        redrawPending.exchange(false, ordering: .acquiringAndReleasing)
     }
 }
 
@@ -157,7 +177,11 @@ final class PictureRenderDriver {
 
     func update(maxFps: Int, edrHeadroom: CGFloat) {
         control.maxFps.store(max(maxFps, 24), ordering: .relaxed)
-        control.edrHeadroomBits.store(Double(edrHeadroom).bitPattern, ordering: .relaxed)
+        let newBits = Double(edrHeadroom).bitPattern
+        let prevBits = control.edrHeadroomBits.exchange(newBits, ordering: .acquiringAndReleasing)
+        if prevBits != newBits {
+            control.redrawPending.store(true, ordering: .releasing)
+        }
         frameSource.frames.signalRenderWake()
     }
 
@@ -263,10 +287,11 @@ private final class PictureRenderThreadContext: NSObject {
             }
             let cursorSeq = frameSource.cursor.updateSequence
             let cursorChanged = cursorSeq != lastCursorSeq || pendingBitmap != nil
+            let redrawRequested = control.consumeRedrawPending()
             if let newFrame {
                 lastFrame = newFrame
             }
-            guard newFrame != nil || cursorChanged, let frame = lastFrame else { return }
+            guard newFrame != nil || cursorChanged || redrawRequested, let frame = lastFrame else { return }
             lastCursorSeq = cursorSeq
             drawOrRequestModeSwitch(frame: frame, cursorState: frameSource.cursor.readState())
         }
@@ -293,7 +318,7 @@ private final class PictureRenderThreadContext: NSObject {
                     callback(desiredMode, metadata)
                 }
             }
-            if desiredMode.layerPixelFormat != appliedMode.layerPixelFormat {
+            if PictureRenderModePolicy.shouldSkipDraw(desired: desiredMode, applied: appliedMode) {
                 return
             }
         }

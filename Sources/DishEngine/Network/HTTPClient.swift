@@ -21,7 +21,7 @@ import Foundation
 /// aborts the exchange, which surfaces here as unreachable (status 0).
 final class HTTPClient: Sendable {
 
-    private let session: URLSession
+    let session: URLSession
 
     init(pinVerifier: @escaping PinVerifier) {
         let cfg = URLSessionConfiguration.ephemeral

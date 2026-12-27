@@ -8,15 +8,14 @@ import SwiftUI
 
 /// Trailing `380 pt` (`DishLayout.tvDrawerWidth`) slide-over 10-knob Stream
 /// Quick Settings drawer over live video (`D-97`, `D-101`, `D-103`):
-/// - All 10 knobs (`Resolution`, `Frame rate` up to `240 Hz`, `HDR`, `Bitrate`
-///   `5..250 Mbps`, `Frame pacing`, `Codec` incl. `PyroWave`, `Color`, `Sound`,
-///   `Display strategy`, `Session mode`)
+/// - All 10 knobs gated by local device + host capabilities (no PyroWave)
 /// - Live resolved display summary (`Auto (3840×2160 · 60 Hz · HDR10)`)
 /// - Transient `This session` scope with one-click `Save for this game` and
-///   `Save for this PC` promotion actions, plus `Reset to default`.
+///   `Save for this PC` promotion actions, plus `Reset to default` / `Reset to Auto`.
 package struct TVQuickSettingsDrawer: View {
     let current: StreamQuickSettings
     var display = ScreenDisplayMetrics()
+    var capabilities: StreamCapabilityGate?
     var hasLiveOverrides = false
     var canSaveForGame = false
     let onUpdate: @MainActor (@escaping (inout StreamQuickSettings) -> Void) -> Void
@@ -26,6 +25,10 @@ package struct TVQuickSettingsDrawer: View {
     let onDismiss: @MainActor () -> Void
 
     private let words = L10n.app
+
+    private var gate: StreamCapabilityGate {
+        capabilities ?? StreamCapabilityGate.resolve(display: display)
+    }
 
     package var body: some View {
         VStack(alignment: .leading, spacing: DishSpace.s5) {
@@ -151,10 +154,14 @@ package struct TVQuickSettingsDrawer: View {
                 .buttonStyle(TVActionButtonStyle(emphasis: .subtle, compact: true))
                 .accessibilityIdentifier("tv.quickSettings.reset")
         } else if current != .defaults {
-            Button(words.resetToAuto, action: onReset)
+            Button(words.resetToAuto, action: resetToAutoForSession)
                 .buttonStyle(TVActionButtonStyle(emphasis: .tonal, compact: true))
                 .accessibilityIdentifier("tv.quickSettings.reset")
         }
+    }
+
+    private func resetToAutoForSession() {
+        onUpdate { $0 = .defaults }
     }
 
     private func cycleRow(id: String, label: String, value: String, action: @escaping @MainActor () -> Void) -> some View {
@@ -179,12 +186,12 @@ package struct TVQuickSettingsDrawer: View {
     }
 
     private func cycleFrameRate() {
-        let next = nextCase(after: current.frameRate, in: StreamFrameRatePreset.allCases)
+        let next = nextCase(after: current.frameRate, in: gate.allowedFrameRates)
         onUpdate { $0.frameRate = next }
     }
 
     private func cycleHdr() {
-        let next = nextCase(after: current.hdr, in: StreamHdrPreset.allCases)
+        let next = nextCase(after: current.hdr, in: gate.allowedHdrModes)
         onUpdate { $0.hdr = next }
     }
 
@@ -202,12 +209,12 @@ package struct TVQuickSettingsDrawer: View {
     }
 
     private func cycleCodec() {
-        let next = nextCase(after: current.codec, in: StreamCodecPreset.allCases)
+        let next = nextCase(after: current.codec, in: gate.allowedCodecs)
         onUpdate { $0.codec = next }
     }
 
     private func cycleColor() {
-        let next = nextCase(after: current.color, in: StreamColorPreset.allCases)
+        let next = nextCase(after: current.color, in: gate.allowedColorModes)
         onUpdate { $0.color = next }
     }
 
@@ -227,7 +234,8 @@ package struct TVQuickSettingsDrawer: View {
     }
 
     private func nextCase<T: Equatable>(after current: T, in all: [T]) -> T {
-        guard let idx = all.firstIndex(of: current), !all.isEmpty else { return current }
+        guard !all.isEmpty else { return current }
+        guard let idx = all.firstIndex(of: current) else { return all[0] }
         return all[(idx + 1) % all.count]
     }
 }

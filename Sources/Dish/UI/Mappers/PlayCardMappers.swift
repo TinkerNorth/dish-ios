@@ -169,17 +169,20 @@ private struct AppEntry {
 }
 
 private func effectiveApps(for pc: PcScreenFact, words: L10n) -> [AppEntry] {
-    if pc.linkState == .connected || pc.linkState == .unstable, let liveApps = pc.state?.apps, !liveApps.isEmpty {
-        return liveApps.map { app in
-            AppEntry(
-                id: app.id,
-                kind: app.kind,
-                rawName: app.name,
-                running: app.running && app.kind != "desktop",
-                closing: app.closing || pc.closingAppIds.contains(app.id),
-                hasArt: app.hasArt || app.art?.cover != nil,
-                artEtag: app.art?.cover?.etag ?? app.artEtag
-            )
+    if pc.linkState == .connected || pc.linkState == .unstable, let liveApps = pc.state?.apps {
+        let visible = liveApps.filter { !$0.hidden }
+        if !visible.isEmpty {
+            return visible.map { app in
+                AppEntry(
+                    id: app.id,
+                    kind: app.kind,
+                    rawName: app.name,
+                    running: app.running && app.kind != "desktop",
+                    closing: app.closing || pc.closingAppIds.contains(app.id),
+                    hasArt: app.hasArtwork(for: .cover),
+                    artEtag: app.artworkEtag(for: .cover)
+                )
+            }
         }
     }
     if !pc.rememberedApps.isEmpty {

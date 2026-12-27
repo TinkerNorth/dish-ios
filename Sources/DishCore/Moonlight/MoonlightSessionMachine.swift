@@ -70,15 +70,32 @@ package struct MoonlightSessionMachineState: Equatable {
     /// The host refused the launch with an app of ours already running and
     /// offered to hand it back: the next launch is a /resume.
     package var resuming = false
+    /// Live mid-stream reconfiguration asked for an optimistic `/resume` first;
+    /// if the host app exited in the meantime and `/resume` fails, fall back
+    /// cleanly to `/launch` instead of failing immediately.
+    package var optimisticResume = false
+    /// Prevents looping back into `/resume` after an optimistic `/resume` has
+    /// already fallen back to `/launch`.
+    package var triedResume = false
 
-    package init(phase: MoonlightSessionPhase = .idle, resuming: Bool = false) {
+    package init(
+        phase: MoonlightSessionPhase = .idle,
+        resuming: Bool = false,
+        optimisticResume: Bool = false,
+        triedResume: Bool = false
+    ) {
         self.phase = phase
         self.resuming = resuming
+        self.optimisticResume = optimisticResume
+        self.triedResume = triedResume
     }
 }
 
 package enum MoonlightSessionEvent: Equatable {
     case startRequested
+    /// Starts with an optimistic `/resume` (used for live Fast Path 3
+    /// reconfiguration), falling back to `/launch` if the host session ended.
+    case resumeRequested
     /// `paired` is PairStatus for this client over mutual TLS; `remembered`
     /// is a stored pairing with this host; `identityChanged` is a uniqueid
     /// that is not the one remembered.
@@ -179,8 +196,17 @@ private func stopFrom(_ state: MoonlightSessionMachineState) -> MoonlightSession
 
 /// A failed session is restarted, never resumed in place.
 private func fromIdle(_ event: MoonlightSessionEvent) -> MoonlightSessionReduction {
-    guard event == .startRequested else { return .ignored }
-    return MoonlightSessionReduction(next: MoonlightSessionMachineState(phase: .checkingInfo), effects: [.fetchServerInfo])
+    switch event {
+    case .startRequested:
+        MoonlightSessionReduction(next: MoonlightSessionMachineState(phase: .checkingInfo), effects: [.fetchServerInfo])
+    case .resumeRequested:
+        MoonlightSessionReduction(
+            next: MoonlightSessionMachineState(phase: .checkingInfo, resuming: true, optimisticResume: true),
+            effects: [.fetchServerInfo]
+        )
+    default:
+        .ignored
+    }
 }
 
 private func fromCheckingInfo(_ state: MoonlightSessionMachineState, _ event: MoonlightSessionEvent) -> MoonlightSessionReduction {
@@ -196,9 +222,15 @@ private func fromCheckingInfo(_ state: MoonlightSessionMachineState, _ event: Mo
         }
         var next = state
         next.phase = .launching
-        // A running app is asked for with a /launch first, as every client
-        // does: the host says whether it is ours to resume.
-        next.resuming = false
+        if state.optimisticResume {
+            next.resuming = true
+            next.triedResume = true
+        } else {
+            // A running app is asked for with a /launch first, as every client
+            // does: the host says whether it is ours to resume.
+            next.resuming = false
+            next.triedResume = false
+        }
         return MoonlightSessionReduction(next: next, effects: [.sendLaunch])
     case .serverInfoFailed:
         return fail(state, .unreachable)
@@ -212,17 +244,28 @@ private func fromLaunching(_ state: MoonlightSessionMachineState, _ event: Moonl
     case .launchOk:
         var next = state
         next.phase = .rtsp(.options)
+        next.optimisticResume = false
         return MoonlightSessionReduction(next: next, effects: [.openRtsp])
     case let .launchBusy(resumable):
         // One resume, only when the host offered it: a second busy after
         // resuming is the host keeping the app, not a reason to ask again.
-        guard resumable, !state.resuming else { return fail(state, .appAlreadyRunning) }
+        guard resumable, !state.resuming, !state.triedResume else { return fail(state, .appAlreadyRunning) }
         var next = state
         next.resuming = true
+        next.triedResume = true
         return MoonlightSessionReduction(next: next, effects: [.sendLaunch])
     case .launchFailed:
-        // A failed /resume is not a refused /launch: the host has the session
-        // and would not hand it back, which closing the app fixes, not a retry.
+        // During live reconfiguration, an optimistic `/resume` may fail if the
+        // host app exited; fall back cleanly to `/launch` once.
+        if state.resuming, state.optimisticResume {
+            var next = state
+            next.resuming = false
+            next.optimisticResume = false
+            next.triedResume = true
+            return MoonlightSessionReduction(next: next, effects: [.sendLaunch])
+        }
+        // A failed host-offered `/resume` is not a refused `/launch`: the host
+        // holds the session and would not hand it back, which closing the app fixes.
         return fail(state, state.resuming ? .resumeFailed : .launchRejected)
     case .noAppsAvailable:
         return fail(state, .noApps)

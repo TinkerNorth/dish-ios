@@ -44,6 +44,7 @@ func gameDetailSheetState(
     sparseOverrides: SparseStreamSettings,
     inheritedSettings: StreamQuickSettings,
     displayMetrics: ScreenDisplayMetrics = ScreenDisplayMetrics(),
+    capabilities: StreamCapabilityGate? = nil,
     now: Date = Date(),
     words: L10n = .app
 ) -> GameDetailSheetState {
@@ -61,6 +62,7 @@ func gameDetailSheetState(
     let quick = streamQuickSettingsState(
         current: resolvedSettings,
         display: displayMetrics,
+        capabilities: capabilities,
         sparseOverrides: sparseOverrides,
         inherited: inheritedSettings,
         titleOverride: words.gameSettingsTitle,
@@ -93,19 +95,36 @@ private func resolveDetailArtwork(
     app: ScreenAppDto?,
     isDesktop: Bool
 ) -> (hero: AppArtworkRequest?, logo: AppArtworkRequest?) {
-    let heroMeta = app?.art?.hero ?? app?.art?.cover
-    let hasHero = !isDesktop && (heroMeta != nil || app?.hasArt == true)
-    let hero: AppArtworkRequest? = hasHero
-        ? AppArtworkRequest(
+    guard !isDesktop, let app else { return (nil, nil) }
+    let hero: AppArtworkRequest? = if app.hasArtwork(for: .hero) {
+        AppArtworkRequest(
             pcId: pcId,
             appId: appId,
-            kind: app?.art?.hero != nil ? .hero : .cover,
-            etag: heroMeta?.etag ?? app?.artEtag,
+            kind: .hero,
+            etag: app.artworkEtag(for: .hero),
             maxPixelSize: 960
         )
-        : nil
-    let logo: AppArtworkRequest? = app?.art?.logo.map {
-        AppArtworkRequest(pcId: pcId, appId: appId, kind: .logo, etag: $0.etag, maxPixelSize: 480)
+    } else if app.hasArtwork(for: .cover) {
+        AppArtworkRequest(
+            pcId: pcId,
+            appId: appId,
+            kind: .cover,
+            etag: app.artworkEtag(for: .cover),
+            maxPixelSize: 960
+        )
+    } else {
+        nil
+    }
+    let logo: AppArtworkRequest? = if app.hasArtwork(for: .logo) {
+        AppArtworkRequest(
+            pcId: pcId,
+            appId: appId,
+            kind: .logo,
+            etag: app.artworkEtag(for: .logo),
+            maxPixelSize: 480
+        )
+    } else {
+        nil
     }
     return (hero, logo)
 }

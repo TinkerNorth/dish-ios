@@ -146,7 +146,8 @@ package struct TVConnectionDetailView: View {
     }
 
     private func appsSection(pc: ConnectionFact, screen: PcScreenFact?) -> some View {
-        let apps = tvAllApps(pc: pc, screen: screen, words: words)
+        let mlApps = model.screenPlayFacts.moonlightAppsByPc[pcId] ?? []
+        let apps = tvAllApps(pc: pc, screen: screen, moonlightApps: mlApps, words: words)
         return VStack(alignment: .leading, spacing: DishSpace.s5) {
             TVSectionHeader(title: words.appsSection)
             HStack(spacing: DishSpace.s5) {
@@ -180,6 +181,7 @@ package struct TVConnectionDetailView: View {
             TVStreamSettingsGrid(
                 current: quick,
                 display: model.displayMetrics,
+                capabilities: model.streamCapabilityGate(for: pcId),
                 sparseOverrides: model.perPcSparseSettings(for: pcId),
                 inherited: model.globalStreamDefaults,
                 onUpdate: { mutate in model.updateQuickSettings(for: pcId, mutate) },

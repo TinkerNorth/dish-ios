@@ -38,6 +38,7 @@ package struct TVGameDetailView: View {
                     TVStreamSettingsGrid(
                         current: resolved,
                         display: model.displayMetrics,
+                        capabilities: model.streamCapabilityGate(for: pcId),
                         sparseOverrides: sparse,
                         inherited: inherited,
                         onUpdate: updatePerGameSettings,
@@ -53,18 +54,19 @@ package struct TVGameDetailView: View {
         .accessibilityIdentifier("tv.gameDetail.\(appId)")
     }
 
+    private func heroArtworkRequest(app: ScreenAppDto?, isDesktop: Bool) -> AppArtworkRequest? {
+        guard !isDesktop else { return nil }
+        if app?.hasArtwork(for: .hero) == true {
+            return AppArtworkRequest(pcId: pcId, appId: appId, kind: .hero, etag: app?.artworkEtag(for: .hero), maxPixelSize: 1280)
+        }
+        if app?.hasArtwork(for: .cover) == true {
+            return AppArtworkRequest(pcId: pcId, appId: appId, kind: .cover, etag: app?.artworkEtag(for: .cover), maxPixelSize: 1280)
+        }
+        return nil
+    }
+
     private func heroBanner(app: ScreenAppDto?, title: String, pcName: String, isDesktop: Bool) -> some View {
-        let heroMeta = app?.art?.hero ?? app?.art?.cover
-        let hasArt = !isDesktop && (heroMeta != nil || app?.hasArt == true)
-        let request: AppArtworkRequest? = hasArt
-            ? AppArtworkRequest(
-                pcId: pcId,
-                appId: appId,
-                kind: app?.art?.hero != nil ? .hero : .cover,
-                etag: heroMeta?.etag ?? app?.artEtag,
-                maxPixelSize: 1280
-            )
-            : nil
+        let request = heroArtworkRequest(app: app, isDesktop: isDesktop)
         return ZStack(alignment: .bottomLeading) {
             DishArtworkView(request: request, contentMode: .fill, fetch: makeArtworkFetcher()) {
                 DishArtworkFallbackTile(

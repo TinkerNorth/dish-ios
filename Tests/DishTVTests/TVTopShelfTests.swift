@@ -68,7 +68,7 @@ final class TVTopShelfTests: XCTestCase {
         XCTAssertNil(parseTVDishURL(invalidURL))
     }
 
-    func testSnapshotPreservesArtFilenamesWithinFourKilobyteBudget() throws {
+    func testSnapshotPreservesValidArtFilenamesRejectsTraversalAndFiltersHiddenApps() throws {
         let suiteName = "dish.tv.tests.topshelf.art.\(UUID().uuidString)"
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
         defer { defaults.removePersistentDomain(forName: suiteName) }
@@ -80,15 +80,23 @@ final class TVTopShelfTests: XCTestCase {
             kind: .satellite,
             state: .online(latencyMs: 3, controllers: 1)
         )
+        var screenState = ScreenStateResponse()
+        screenState.apps = [
+            ScreenAppDto(id: "hades2", kind: "game", name: "Hades II", hasArt: true, hidden: false),
+            ScreenAppDto(id: "secret", kind: "game", name: "Hidden", hasArt: true, hidden: true),
+            ScreenAppDto(id: "badart", kind: "game", name: "Bad Art", hasArt: true, hidden: false)
+        ]
         let screen = PcScreenFact(
             id: "mid:living-room",
             pcName: "Living Room PC",
             linkState: .connected,
-            rememberedApps: [
-                RememberedScreenApp(id: "hades2", kind: "game", name: "Hades II", hasArt: true)
-            ]
+            state: screenState
         )
-        let artFiles = [TVTopShelfStore.artLookupKey(pcId: "mid:living-room", appId: "hades2"): "abc123.jpg"]
+        let validHexFile = "0123456789abcdef0123456789abcdef.jpg"
+        let artFiles = [
+            TVTopShelfStore.artLookupKey(pcId: "mid:living-room", appId: "hades2"): validHexFile,
+            TVTopShelfStore.artLookupKey(pcId: "mid:living-room", appId: "badart"): "../escape.jpg"
+        ]
         let snapshot = TVTopShelfStore.makeSnapshot(
             paired: [pc],
             screenPcs: [screen],
@@ -97,6 +105,44 @@ final class TVTopShelfTests: XCTestCase {
         )
         XCTAssertTrue(TVTopShelfStore.save(snapshot, to: defaults))
         let loaded = TVTopShelfStore.load(from: defaults)
-        XCTAssertEqual(loaded?.pcs.first?.apps.first?.artFile, "abc123.jpg")
+        XCTAssertEqual(loaded?.pcs.first?.apps.map(\.id), ["hades2", "badart"])
+        XCTAssertEqual(loaded?.pcs.first?.apps[0].artFile, validHexFile)
+        XCTAssertNil(loaded?.pcs.first?.apps[1].artFile, "Traversal or non-hex artFile must be rejected")
+    }
+
+    func testSnapshotSaveDropsOptionalArtFilesToStayWithin4096Bytes() throws {
+        let suiteName = "dish.tv.tests.topshelf.budget.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let longHexFile = String(repeating: "a", count: 64) + ".jpg"
+        let pcs: [TVTopShelfPC] = (1 ... 6).map { pcIndex in
+            let apps: [TVTopShelfApp] = (1 ... 4).map { appIndex in
+                TVTopShelfApp(
+                    id: "steam_app_\(pcIndex)_\(appIndex)_identifier",
+                    name: String(repeating: "GameTitle", count: 6) + " \(pcIndex)-\(appIndex)",
+                    kind: "game",
+                    artFile: longHexFile
+                )
+            }
+            return TVTopShelfPC(
+                id: "mid:workstation-pc-\(pcIndex)",
+                name: "Living Room Gaming Workstation \(pcIndex)",
+                apps: apps
+            )
+        }
+        let oversized = TVTopShelfSnapshot(pcs: pcs)
+        let rawEncoded = try JSONEncoder().encode(oversized)
+        XCTAssertGreaterThan(rawEncoded.count, TVTopShelfSnapshot.maxEncodedBytes)
+
+        XCTAssertTrue(TVTopShelfStore.save(oversized, to: defaults))
+        let persistedData = try XCTUnwrap(defaults.data(forKey: TVTopShelfSnapshot.defaultsKey))
+        XCTAssertLessThanOrEqual(persistedData.count, TVTopShelfSnapshot.maxEncodedBytes)
+        let loaded = try XCTUnwrap(TVTopShelfStore.load(from: defaults))
+        XCTAssertEqual(loaded.pcs.count, 6)
+        XCTAssertTrue(
+            loaded.pcs.flatMap(\.apps).contains(where: { $0.artFile == nil }),
+            "Optional artFile fields must be dropped progressively to fit within 4096 B"
+        )
     }
 }

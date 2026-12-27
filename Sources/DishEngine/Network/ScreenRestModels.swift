@@ -85,7 +85,8 @@ package struct ScreenAudioLocationDto: Decodable, Equatable, Sendable {
     }
 }
 
-/// Video format inside `stream.video` (with additive D-95 HDR10 & display mode fields).
+/// Video format inside `stream.video` (with additive D-95 HDR10 & display mode
+/// fields and D-103 `chroma` subsampling).
 package struct ScreenStreamVideoDto: Decodable, Equatable, Sendable {
     package var codec: String
     package var width: Int
@@ -94,12 +95,17 @@ package struct ScreenStreamVideoDto: Decodable, Equatable, Sendable {
     package var hdr: String?
     package var bitDepth: Int?
     package var colorSpace: String?
+    package var chroma: String?
     package var displayMode: String?
     package var virtualRefreshHz: Int
     package var cursorChannel: Bool
 
     package var isHdr10: Bool {
         hdr == "hdr10" || bitDepth == 10 || colorSpace == "bt2020pq"
+    }
+
+    package var isChroma444: Bool {
+        chroma == "444"
     }
 
     package init(
@@ -110,6 +116,7 @@ package struct ScreenStreamVideoDto: Decodable, Equatable, Sendable {
         hdr: String? = nil,
         bitDepth: Int? = nil,
         colorSpace: String? = nil,
+        chroma: String? = nil,
         displayMode: String? = nil,
         virtualRefreshHz: Int = 0,
         cursorChannel: Bool = false
@@ -121,13 +128,14 @@ package struct ScreenStreamVideoDto: Decodable, Equatable, Sendable {
         self.hdr = hdr
         self.bitDepth = bitDepth
         self.colorSpace = colorSpace
+        self.chroma = chroma
         self.displayMode = displayMode
         self.virtualRefreshHz = virtualRefreshHz
         self.cursorChannel = cursorChannel
     }
 
     private enum CodingKeys: String, CodingKey {
-        case codec, width, height, fps, hdr, bitDepth, colorSpace, displayMode, virtualRefreshHz, cursorChannel
+        case codec, width, height, fps, hdr, bitDepth, colorSpace, chroma, displayMode, virtualRefreshHz, cursorChannel
     }
 
     package init(from decoder: Decoder) throws {
@@ -139,6 +147,7 @@ package struct ScreenStreamVideoDto: Decodable, Equatable, Sendable {
         hdr = try nonEmpty(container.decodeIfPresent(String.self, forKey: .hdr))
         bitDepth = try container.decodeIfPresent(Int.self, forKey: .bitDepth)
         colorSpace = try nonEmpty(container.decodeIfPresent(String.self, forKey: .colorSpace))
+        chroma = try nonEmpty(container.decodeIfPresent(String.self, forKey: .chroma))
         displayMode = try nonEmpty(container.decodeIfPresent(String.self, forKey: .displayMode))
         virtualRefreshHz = try container.decodeIfPresent(Int.self, forKey: .virtualRefreshHz) ?? 0
         cursorChannel = try container.decodeIfPresent(Bool.self, forKey: .cursorChannel) ?? false
@@ -330,8 +339,9 @@ package struct ScreenStateResponse: Decodable, Equatable, Sendable, RestStamped 
 
 /// Sparse delta write for `POST /api/screen` (contract M1, `play-states.md`, `D-103`):
 /// nil properties are strictly omitted from JSON so stale state is never written back.
-/// `quickSettingsWire` encodes Satellite Protocol 7's exact wire schema (including
-/// `maxBitrateKbps: 0` when resetting bitrate back to `Auto`).
+/// When `includeAutoResets` is `true` (live mid-stream updates / resets), ALWAYS emits
+/// top-level `sessionMode` (`"auto" | "game" | "desktop"`) and explicit reset sentinels
+/// inside `quickSettings`, even when resolved settings equal `.defaults`.
 package struct ScreenWriteRequest: Encodable, Equatable, Sendable {
     package var app: String?
     package var video: String?
@@ -347,24 +357,30 @@ package struct ScreenWriteRequest: Encodable, Equatable, Sendable {
         audio: String? = nil,
         keep: UInt32? = nil,
         viewer: ScreenViewerDescription? = nil,
-        sessionMode: SessionInputMode? = nil,
+        sessionMode: StreamSessionModePreset? = nil,
         quickSettings: StreamQuickSettings? = nil,
         displayWidth: Int = 0,
         displayHeight: Int = 0,
-        includeZeroBitrateForAuto: Bool = false
+        includeAutoResets: Bool = false
     ) {
         self.app = app
         self.video = video
         self.audio = audio
         self.keep = keep
         self.viewer = viewer
-        self.sessionMode = sessionMode?.wireName
-        if let quickSettings, quickSettings != .defaults || includeZeroBitrateForAuto {
+        if includeAutoResets {
+            self.sessionMode = (sessionMode ?? quickSettings?.sessionMode ?? .auto).rawValue
+        } else if let mode = sessionMode ?? quickSettings?.sessionMode, mode != .auto {
+            self.sessionMode = mode.rawValue
+        } else {
+            self.sessionMode = nil
+        }
+        if let quickSettings, quickSettings != .defaults || includeAutoResets {
             quickSettingsWire = ScreenQuickSettingsWireDto(
                 resolved: quickSettings,
                 displayWidth: displayWidth,
                 displayHeight: displayHeight,
-                includeZeroBitrateForAuto: includeZeroBitrateForAuto
+                includeAutoResets: includeAutoResets
             )
         } else {
             quickSettingsWire = nil
@@ -378,7 +394,7 @@ package struct ScreenWriteRequest: Encodable, Equatable, Sendable {
         quickSettings: StreamQuickSettings? = nil,
         displayWidth: Int = 0,
         displayHeight: Int = 0,
-        includeZeroBitrateForAuto: Bool = false
+        includeAutoResets: Bool = false
     ) {
         self.init(
             app: intent.app,
@@ -386,11 +402,11 @@ package struct ScreenWriteRequest: Encodable, Equatable, Sendable {
             audio: intent.audio,
             keep: keep,
             viewer: viewer,
-            sessionMode: quickSettings?.sessionMode.sessionInputMode,
+            sessionMode: quickSettings?.sessionMode,
             quickSettings: quickSettings,
             displayWidth: displayWidth,
             displayHeight: displayHeight,
-            includeZeroBitrateForAuto: includeZeroBitrateForAuto
+            includeAutoResets: includeAutoResets
         )
     }
 

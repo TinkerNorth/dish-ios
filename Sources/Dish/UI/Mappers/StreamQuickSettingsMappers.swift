@@ -70,6 +70,7 @@ struct StreamQuickSettingsState: Equatable {
 func streamQuickSettingsState(
     current: StreamQuickSettings,
     display: ScreenDisplayMetrics = ScreenDisplayMetrics(),
+    capabilities: StreamCapabilityGate? = nil,
     sparseOverrides: SparseStreamSettings? = nil,
     inherited: StreamQuickSettings? = nil,
     isLiveSession: Bool = false,
@@ -78,6 +79,7 @@ func streamQuickSettingsState(
     titleOverride: String? = nil,
     words: L10n = .app
 ) -> StreamQuickSettingsState {
+    let gate = capabilities ?? StreamCapabilityGate.resolve(display: display)
     let canReset = quickSettingsCanReset(current: current, sparse: sparseOverrides, isLiveSession: isLiveSession, hasLive: hasLiveOverrides)
     let resetTitle = (sparseOverrides != nil || isLiveSession) ? words.resetToDefault : words.resetToAuto
     return StreamQuickSettingsState(
@@ -103,12 +105,12 @@ func streamQuickSettingsState(
         virtualDisplayLabel: words.virtualDisplay,
         protocolLabel: words.protocolKey,
         resolutions: quickResolutionOptions(words: words),
-        frameRates: quickFrameRateOptions(words: words),
-        hdrModes: quickHdrOptions(words: words),
+        frameRates: quickFrameRateOptions(allowed: gate.allowedFrameRates, words: words),
+        hdrModes: quickHdrOptions(allowed: gate.allowedHdrModes, words: words),
         bitrates: quickBitrateOptions(words: words),
         pacingModes: quickPacingOptions(words: words),
-        codecs: quickCodecOptions(words: words),
-        colorModes: quickColorOptions(),
+        codecs: quickCodecOptions(allowed: gate.allowedCodecs, words: words),
+        colorModes: quickColorOptions(allowed: gate.allowedColorModes),
         audioModes: quickAudioOptions(words: words),
         displayStrategies: quickDisplayStrategyOptions(words: words),
         sessionModes: quickSessionModeOptions(words: words),
@@ -170,14 +172,20 @@ private func quickResolutionOptions(words: L10n) -> [QuickSettingOption<StreamRe
     }
 }
 
-private func quickFrameRateOptions(words: L10n) -> [QuickSettingOption<StreamFrameRatePreset>] {
-    StreamFrameRatePreset.allCases.map {
+private func quickFrameRateOptions(
+    allowed: [StreamFrameRatePreset],
+    words: L10n
+) -> [QuickSettingOption<StreamFrameRatePreset>] {
+    allowed.map {
         QuickSettingOption(value: $0, title: StreamSettingsFormatting.frameRateLabel($0, words: words))
     }
 }
 
-private func quickHdrOptions(words: L10n) -> [QuickSettingOption<StreamHdrPreset>] {
-    StreamHdrPreset.allCases.map {
+private func quickHdrOptions(
+    allowed: [StreamHdrPreset],
+    words: L10n
+) -> [QuickSettingOption<StreamHdrPreset>] {
+    allowed.map {
         QuickSettingOption(value: $0, title: StreamSettingsFormatting.hdrLabel($0, words: words))
     }
 }
@@ -194,14 +202,17 @@ private func quickPacingOptions(words: L10n) -> [QuickSettingOption<StreamPacing
     }
 }
 
-private func quickCodecOptions(words: L10n) -> [QuickSettingOption<StreamCodecPreset>] {
-    StreamCodecPreset.allCases.map {
+private func quickCodecOptions(
+    allowed: [StreamCodecPreset],
+    words: L10n
+) -> [QuickSettingOption<StreamCodecPreset>] {
+    allowed.map {
         QuickSettingOption(value: $0, title: StreamSettingsFormatting.codecLabel($0, words: words))
     }
 }
 
-private func quickColorOptions() -> [QuickSettingOption<StreamColorPreset>] {
-    StreamColorPreset.allCases.map {
+private func quickColorOptions(allowed: [StreamColorPreset]) -> [QuickSettingOption<StreamColorPreset>] {
+    allowed.map {
         QuickSettingOption(value: $0, title: StreamSettingsFormatting.colorLabel($0))
     }
 }

@@ -189,8 +189,11 @@ package enum ScreenHardwareCaps {
         return Data(bytes)
     }
 
-    /// Builds the `viewer` block for `POST /api/screen`, honoring resolved
-    /// `StreamQuickSettings` without artificially capping native display modes.
+    /// Builds the `viewer` block for `POST /api/screen`, advertising the client
+    /// device's TRUE hardware/display/audio ceilings (NEVER clamped by launch-time
+    /// `quickSettings`, because Satellite stores `viewer` as `baseViewer` and
+    /// applies `quickSettings` on top!). Also advertises `liveCodecSwitch: true`
+    /// so Protocol 7 codec/chroma swaps execute in-place without stream teardown.
     package static func viewerDescription(
         port: UInt16,
         viewerSalt: Data,
@@ -201,61 +204,42 @@ package enum ScreenHardwareCaps {
         hevcHardwareDecode: Bool? = nil,
         av1HardwareDecode: Bool? = nil,
         hevc444HardwareDecode: Bool? = nil,
-        quickSettings: StreamQuickSettings = .defaults
+        quickSettings _: StreamQuickSettings = .defaults
     ) -> ScreenViewerDescription {
         let hasAv1 = av1HardwareDecode ?? supportsHardwareAv1()
         let hasHevc = hevcHardwareDecode ?? VTIsHardwareDecodeSupported(kCMVideoCodecType_HEVC)
-        let targetDim = quickSettings.resolution.dimensions ?? (display.widthPx, display.heightPx)
-        let targetFps = quickSettings.frameRate.fps ?? display.maxFps
-        let allowHdr10 = quickSettings.hdr != .off && (hasHevc || hasAv1) && display.supportsHdr10Display
+        let allowHdr10 = (hasHevc || hasAv1) && display.supportsHdr10Display
         let videoCaps = buildVideoCapabilities(
             display: display,
-            targetWidth: targetDim.0,
-            targetHeight: targetDim.1,
-            targetFps: targetFps,
             hasAv1: hasAv1,
             hasHevc: hasHevc,
-            hevc444HardwareDecode: hevc444HardwareDecode,
-            quickSettings: quickSettings
+            hevc444HardwareDecode: hevc444HardwareDecode
         )
-        let hwAudio = maxAudioChannels ?? maxAudioOutputChannels()
-        let audioChannels = resolveViewerAudioChannels(requested: quickSettings.audio, hardwareMax: hwAudio)
+        let hwAudio = max(maxAudioChannels ?? maxAudioOutputChannels(), 2)
         return ScreenViewerDescription(
             port: Int(port),
             salt: hexEncodeLower(viewerSalt),
             video: videoCaps,
             display: ScreenViewerDisplay(
-                width: targetDim.0,
-                height: targetDim.1,
-                refreshHz: targetFps,
+                width: display.widthPx,
+                height: display.heightPx,
+                refreshHz: display.maxFps,
                 hdr10: allowHdr10,
                 maxLuminanceNits: allowHdr10 ? estimatedMaxLuminanceNits(for: display) : nil
             ),
-            audio: ScreenViewerAudioCapability(codecs: ["opus"], maxChannels: audioChannels),
+            audio: ScreenViewerAudioCapability(codecs: ["opus"], maxChannels: hwAudio),
             aead: supportedAeads(),
             link: link.wireName,
-            cursor: cursor
+            cursor: cursor,
+            liveCodecSwitch: true
         )
-    }
-
-    private static func resolveViewerAudioChannels(requested: StreamAudioPreset, hardwareMax: Int) -> Int {
-        switch requested {
-        case .auto, .mute: max(hardwareMax, 2)
-        case .stereo: 2
-        case .surround51: min(6, max(hardwareMax, 6))
-        case .surround71: min(8, max(hardwareMax, 8))
-        }
     }
 
     private static func buildVideoCapabilities(
         display: ScreenDisplayMetrics,
-        targetWidth: Int,
-        targetHeight: Int,
-        targetFps: Int,
         hasAv1: Bool,
         hasHevc: Bool,
-        hevc444HardwareDecode: Bool?,
-        quickSettings: StreamQuickSettings
+        hevc444HardwareDecode: Bool?
     ) -> [ScreenViewerVideoCapability] {
         var codecs: [ScreenVideoCodec] = []
         if hasAv1 {
@@ -265,48 +249,33 @@ package enum ScreenHardwareCaps {
             codecs.append(.hevc)
         }
         codecs.append(.h264)
-        codecs = prioritizeCodecs(codecs, preferred: quickSettings.codec)
+        // VideoToolbox hardware decoders handle at least 4K @ 240 fps; keep the
+        // codec ceiling >= 4K240 so virtual-display supersampling or mid-stream
+        // upgrades work freely while `display.{width,height,refreshHz}` governs Auto.
+        let codecMaxWidth = max(display.widthPx, 3840)
+        let codecMaxHeight = max(display.heightPx, 2160)
+        let codecMaxFps = max(display.maxFps, 240)
         return codecs.map { codec in
             let supports444 = supportsHardwareChroma444(
                 for: codec,
                 hevc444HardwareDecode: hevc444HardwareDecode ?? (hasHevc && hasAv1)
             )
-            let hdrAllowed = quickSettings.hdr != .off && shouldAdvertiseHdr10(
+            let hdrAllowed = shouldAdvertiseHdr10(
                 for: codec,
                 display: display,
                 hevcHardwareDecode: hasHevc,
                 av1HardwareDecode: hasAv1
             )
-            let chromaList: [String] = if supports444, quickSettings.color == .yuv444 {
-                ["444", "420"]
-            } else if supports444 {
-                ["420", "444"]
-            } else {
-                ["420"]
-            }
+            let chromaList: [String] = supports444 ? ["420", "444"] : ["420"]
             return ScreenViewerVideoCapability(
                 codec: codec.rawValue,
-                maxWidth: targetWidth,
-                maxHeight: targetHeight,
-                maxFps: targetFps,
+                maxWidth: codecMaxWidth,
+                maxHeight: codecMaxHeight,
+                maxFps: codecMaxFps,
                 hdr10: hdrAllowed,
                 chroma: chromaList
             )
         }
-    }
-
-    private static func prioritizeCodecs(
-        _ codecs: [ScreenVideoCodec],
-        preferred: StreamCodecPreset
-    ) -> [ScreenVideoCodec] {
-        let wanted: ScreenVideoCodec? = switch preferred {
-        case .av1: .av1
-        case .hevc: .hevc
-        case .h264: .h264
-        case .auto, .pyrowave: nil
-        }
-        guard let wanted, codecs.contains(wanted) else { return codecs }
-        return [wanted] + codecs.filter { $0 != wanted }
     }
 
     private static func sysctlBool(_ name: String) -> Bool {

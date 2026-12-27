@@ -174,6 +174,7 @@ package struct ScreenViewerDescription: Encodable, Equatable, Sendable {
     package let aead: [String]
     package let link: String
     package let cursor: Bool?
+    package let liveCodecSwitch: Bool
 
     package init(
         port: Int,
@@ -183,7 +184,8 @@ package struct ScreenViewerDescription: Encodable, Equatable, Sendable {
         audio: ScreenViewerAudioCapability = ScreenViewerAudioCapability(),
         aead: [String],
         link: String = "wifi",
-        cursor: Bool? = nil
+        cursor: Bool? = nil,
+        liveCodecSwitch: Bool = true
     ) {
         self.port = port
         self.salt = salt
@@ -193,10 +195,11 @@ package struct ScreenViewerDescription: Encodable, Equatable, Sendable {
         self.aead = aead
         self.link = link
         self.cursor = cursor
+        self.liveCodecSwitch = liveCodecSwitch
     }
 
     private enum CodingKeys: String, CodingKey {
-        case port, salt, video, display, audio, aead, link, cursor
+        case port, salt, video, display, audio, aead, link, cursor, liveCodecSwitch
     }
 
     package func encode(to encoder: Encoder) throws {
@@ -211,5 +214,6 @@ package struct ScreenViewerDescription: Encodable, Equatable, Sendable {
         if let cursor {
             try container.encode(cursor, forKey: .cursor)
         }
+        try container.encode(liveCodecSwitch, forKey: .liveCodecSwitch)
     }
 }

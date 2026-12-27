@@ -25,6 +25,7 @@ package struct TVHomeView: View {
         let lanes = tvPlayLanes(
             paired: paired,
             screenPcs: screenPlay.pcs,
+            moonlightAppsByPc: screenPlay.moonlightAppsByPc,
             wakingPcIds: model.wakingPcIds,
             macResolver: model.pcHasLearnedMac,
             words: words

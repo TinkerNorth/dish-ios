@@ -248,6 +248,7 @@ private func pictureQuickSettingsState(_ screenPlay: ScreenPlayFacts, words: L10
     streamQuickSettingsState(
         current: screenPlay.pictureQuickSettings,
         display: screenPlay.displayMetrics,
+        capabilities: screenPlay.pictureCapabilityGate,
         isLiveSession: true,
         hasLiveOverrides: screenPlay.pictureHasLiveSessionOverrides,
         canSaveForGame: !screenPlay.pictureAppIsDesktop && screenPlay.pictureAppId != nil,

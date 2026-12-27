@@ -10,12 +10,13 @@ import Foundation
 package extension ScreenSessionManager {
 
     /// Applies resolved D-103 stream settings live mid-stream over Satellite
-    /// Protocol 7 (`POST /api/screen { keep, quickSettings }`).
+    /// Protocol 7 (`POST /api/screen { keep, sessionMode, quickSettings }`),
+    /// always emitting explicit reset sentinels so reverting any knob to Auto
+    /// or `Reset to default` clears Satellite's live overrides cleanly.
     @discardableResult
     func applyLiveQuickSettings(
         _ resolved: StreamQuickSettings,
         fastPath: StreamReconfigureFastPath,
-        resetBitrateToAuto: Bool,
         on pcId: String
     ) async -> ScreenStateResponse {
         guard fastPath != .none,
@@ -43,11 +44,11 @@ package extension ScreenSessionManager {
             audio: state.audio.location == .selfDevice ? "self" : nil,
             keep: activeStreamIds[pcId],
             viewer: nil,
-            sessionMode: resolved.sessionMode.sessionInputMode,
+            sessionMode: resolved.sessionMode,
             quickSettings: resolved,
             displayWidth: displayMetrics.widthPx,
             displayHeight: displayMetrics.heightPx,
-            includeZeroBitrateForAuto: resetBitrateToAuto
+            includeAutoResets: true
         )
         let response = await wifi.writeScreen(for: pcId, request: request, acceptLanguage: acceptLanguage)
         if response.httpStatus == 200 {
