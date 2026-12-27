@@ -17,41 +17,59 @@ extension MediaReceiveRunner {
         var urgentReport = false
         var statsChanged = false
         client.decodedRing.drain { event in
-            if event.failed {
-                videoDecoder?.reset()
-                frameStore.resetDecoder()
-                decoderLoad.reset()
-                urgentReport = true
-                return
-            }
-            frameStore.markPictureDecoded(frame: event.frame, isKeyframe: event.isKeyframe)
-            if decoderLoad.pictureLeft(at: nowUs) || decoderLoad.isBehind {
+            if applyDecodedEvent(event, nowUs: nowUs, statsChanged: &statsChanged) {
                 urgentReport = true
             }
-            if nowUs >= event.arrivalUs {
-                lastPipelineUs = saturateU16(nowUs - event.arrivalUs)
-            }
-            if let e2e = streamClock.captureToDisplayUs(
-                sendTimeUs: event.sendTimeUs,
-                captureAgeUs: event.captureAgeUs,
-                displayClientUs: nowUs
-            ) {
-                lastCaptureToDisplayUs = e2e
-            }
-            if event.width > 0, event.height > 0,
-               event.width != currentWidth || event.height != currentHeight || !hasPicture
-            {
-                currentWidth = event.width
-                currentHeight = event.height
-                hasPicture = true
-                statsChanged = true
-            }
-            noteRenderedFrame(nowUs: nowUs)
         }
         if statsChanged {
             maybePublishStats(nowUs: nowUs, force: true)
         }
         return urgentReport
+    }
+
+    private func applyDecodedEvent(_ event: DecodedVideoEvent, nowUs: UInt64, statsChanged: inout Bool) -> Bool {
+        if event.failed {
+            framesDropped &+= 1
+            videoDecoder?.reset()
+            frameStore.resetDecoder()
+            decoderLoad.reset()
+            publishTelemetryHotValues()
+            return true
+        }
+        frameStore.markPictureDecoded(frame: event.frame, isKeyframe: event.isKeyframe)
+        let urgent = decoderLoad.pictureLeft(at: nowUs) || decoderLoad.isBehind
+        if event.decodeUs > 0 {
+            lastClientDecodeUs = Int(min(event.decodeUs, UInt64(Int.max)))
+        }
+        if event.captureUs > 0 || event.encodeUs > 0 || event.isHdr10 != lastFrameHdr10 {
+            noteHostFrameTimings(
+                captureUs: event.captureUs,
+                encodeUs: event.encodeUs,
+                captureAgeUs: event.captureAgeUs,
+                isHdr10: event.isHdr10
+            )
+        }
+        if nowUs >= event.arrivalUs {
+            lastPipelineUs = saturateU16(nowUs - event.arrivalUs)
+        }
+        if let e2e = streamClock.captureToDisplayUs(
+            sendTimeUs: event.sendTimeUs,
+            captureAgeUs: event.captureAgeUs,
+            displayClientUs: nowUs
+        ) {
+            lastCaptureToDisplayUs = e2e
+        }
+        if event.width > 0, event.height > 0,
+           event.width != currentWidth || event.height != currentHeight || !hasPicture || event.isHdr10 != lastFrameHdr10
+        {
+            currentWidth = event.width
+            currentHeight = event.height
+            hasPicture = true
+            statsChanged = true
+        }
+        noteRenderedFrame(nowUs: nowUs)
+        publishTelemetryHotValues()
+        return urgent
     }
 
     func noteRenderedFrame(nowUs: UInt64) {
@@ -80,7 +98,9 @@ extension MediaReceiveRunner {
             } else if decoderLoad.tick(nowUs: nowUs) {
                 wantReport = true
             }
-            if let gap = frameStore.lateGap(nowUs: nowUs), gap.frame != lastGapReportedFrame {
+            if let gapFrame = frameStore.writeLateGap(nowUs: nowUs, neededBuffer: &gapNeededScratch),
+               gapFrame != lastGapReportedFrame
+            {
                 wantReport = true
             }
         }
@@ -127,10 +147,10 @@ extension MediaReceiveRunner {
         if behind {
             flags |= MediaFlags.reportBehind
         }
-        let gap = videoEnabled ? frameStore.lateGap(nowUs: nowUs) : nil
-        if let gap {
+        let gapFrame = videoEnabled ? frameStore.writeLateGap(nowUs: nowUs, neededBuffer: &gapNeededScratch) : nil
+        if let gapFrame {
             flags |= MediaFlags.reportGap
-            lastGapReportedFrame = gap.frame
+            lastGapReportedFrame = gapFrame
         } else {
             lastGapReportedFrame = 0
         }
@@ -148,8 +168,8 @@ extension MediaReceiveRunner {
             pipelineUs: videoEnabled ? lastPipelineUs : 0,
             decode10us: videoEnabled ? decoderLoad.decode10us(nowUs: nowUs) : 0,
             timing: videoEnabled ? frameStore.recentTimings : [],
-            gapFrame: gap?.frame ?? 0,
-            needed: gap?.needed ?? []
+            gapFrame: gapFrame ?? 0,
+            needed: gapFrame != nil ? gapNeededScratch : []
         )
         sendInner { buf in
             ScreenWire.writeReport(report, into: buf)
@@ -190,9 +210,83 @@ extension MediaReceiveRunner {
         }
     }
 
+    func noteReceivedDatagram(bytes: Int, packetNumber: UInt64, nowUs: UInt64) {
+        if !rateWindowHasBaseline {
+            rateWindowHasBaseline = true
+            rateWindowStartUs = nowUs
+            rateWindowBytes = UInt64(max(0, bytes))
+            rateWindowReceivedStart = frameStore.receivedPackets
+            rateWindowHighestStart = packetNumber
+            return
+        }
+        rateWindowBytes &+= UInt64(max(0, bytes))
+        let elapsed = nowUs > rateWindowStartUs ? (nowUs - rateWindowStartUs) : 0
+        guard elapsed >= 1_000_000 else { return }
+        let bits = rateWindowBytes &* 8
+        measuredBitrateBps = Int(min((bits * 1_000_000) / elapsed, UInt64(Int.max)))
+        let expected = packetNumber > rateWindowHighestStart ? (packetNumber - rateWindowHighestStart) : 0
+        let received = frameStore.receivedPackets >= rateWindowReceivedStart
+            ? (frameStore.receivedPackets - rateWindowReceivedStart)
+            : 0
+        if expected > 0 {
+            let lost = expected > received ? (expected - received) : 0
+            measuredLossPerMillion = Int(min((lost * 1_000_000) / expected, 1_000_000))
+        }
+        rateWindowStartUs = nowUs
+        rateWindowBytes = 0
+        rateWindowReceivedStart = frameStore.receivedPackets
+        rateWindowHighestStart = packetNumber
+        publishTelemetryHotValues()
+    }
+
+    func notePongRtt(_ rttUs: UInt64) {
+        if let prev = prevRttUs {
+            let delta = rttUs >= prev ? (rttUs - prev) : (prev - rttUs)
+            let deltaInt = Int(min(delta, UInt64(Int.max)))
+            lastJitterUs += (deltaInt - lastJitterUs) / 16
+        }
+        prevRttUs = rttUs
+        publishTelemetryHotValues()
+    }
+
+    func noteHostFrameTimings(captureUs: UInt32, encodeUs: UInt32, captureAgeUs: UInt32, isHdr10: Bool) {
+        if captureUs > 0 {
+            lastCaptureUs = Int(captureUs)
+        }
+        if encodeUs > 0 {
+            lastEncodeUs = Int(encodeUs)
+        }
+        let hostWork = lastCaptureUs + lastEncodeUs
+        if captureAgeUs > 0 {
+            lastHostQueueUs = max(0, Int(captureAgeUs) - hostWork)
+        }
+        lastFrameHdr10 = isHdr10 || streamHdr10
+        publishTelemetryHotValues()
+    }
+
+    func publishTelemetryHotValues() {
+        let rttUs = Int(min(streamClock.bestRttUs ?? 0, UInt64(Int.max)))
+        client.telemetrySeqlock.write(ScreenTelemetryHotValues(
+            captureUs: lastCaptureUs,
+            encodeUs: lastEncodeUs,
+            hostQueueUs: lastHostQueueUs,
+            networkRttUs: rttUs,
+            networkOneWayUs: rttUs / 2,
+            jitterUs: lastJitterUs,
+            clientDecodeUs: lastClientDecodeUs,
+            clientPipelineUs: Int(lastPipelineUs),
+            fps: measuredFps,
+            bitrateBps: measuredBitrateBps,
+            lossPerMillion: measuredLossPerMillion,
+            framesDropped: framesDropped,
+            hdr10Active: lastFrameHdr10
+        ))
+    }
+
     func maybePublishStats(nowUs: UInt64, force: Bool) {
         guard force || nowUs >= lastStatsPublishUs + Self.statsPublishIntervalUs else { return }
         lastStatsPublishUs = nowUs
+        publishTelemetryHotValues()
         let latencyMs: Int? = if let e2e = lastCaptureToDisplayUs {
             Int((e2e + 500) / 1000)
         } else if let rtt = streamClock.bestRttUs {
@@ -207,7 +301,8 @@ extension MediaReceiveRunner {
             latencyMs: latencyMs,
             stalled: stalled,
             videoBlocked: videoBlocked,
-            hasPicture: hasPicture
+            hasPicture: hasPicture,
+            hdr10: lastFrameHdr10
         )
         client.statsMailbox.post(ScreenStreamStatsBox(stats))
         client.callbacks.onStatsUpdated()

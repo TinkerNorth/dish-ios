@@ -36,6 +36,23 @@ package struct ScannedAnnexBFrame: Equatable, Sendable {
     package var sliceRanges: [Range<Int>] = []
     package var sampleByteCount = 0
     package var isKeyframe = false
+
+    package init() {}
+
+    package mutating func resetKeepingCapacity() {
+        if !vps.isEmpty {
+            vps.removeAll(keepingCapacity: true)
+        }
+        if !sps.isEmpty {
+            sps.removeAll(keepingCapacity: true)
+        }
+        if !pps.isEmpty {
+            pps.removeAll(keepingCapacity: true)
+        }
+        sliceRanges.removeAll(keepingCapacity: true)
+        sampleByteCount = 0
+        isKeyframe = false
+    }
 }
 
 /// Pure Annex B (`00 00 01` / `00 00 00 01`) NAL parser for H.264 and HEVC.
@@ -54,21 +71,28 @@ package enum AnnexBParser {
         }
     }
 
+    /// Zero-allocation in-place scan over a raw Annex B buffer reusing `scanned`'s
+    /// preallocated `sliceRanges` storage across steady-state video frames.
+    package static func inspect(_ raw: UnsafeRawBufferPointer, codec: ScreenVideoCodec, into scanned: inout ScannedAnnexBFrame) {
+        scanned.resetKeepingCapacity()
+        forEachNALRange(in: raw) { range in
+            guard !range.isEmpty else { return }
+            switch codec {
+            case .h264:
+                classifyH264(range: range, raw: raw, into: &scanned)
+            case .hevc:
+                classifyHEVC(range: range, raw: raw, into: &scanned)
+            }
+        }
+    }
+
     /// Scans an Annex B access unit in one pass without copying slice payloads.
     package static func inspect(_ data: Data, codec: ScreenVideoCodec) -> ScannedAnnexBFrame {
+        var scanned = ScannedAnnexBFrame()
         data.withUnsafeBytes { raw in
-            var scanned = ScannedAnnexBFrame()
-            forEachNALRange(in: raw) { range in
-                guard !range.isEmpty else { return }
-                switch codec {
-                case .h264:
-                    classifyH264(range: range, raw: raw, into: &scanned)
-                case .hevc:
-                    classifyHEVC(range: range, raw: raw, into: &scanned)
-                }
-            }
-            return scanned
+            inspect(raw, codec: codec, into: &scanned)
         }
+        return scanned
     }
 
     /// Parses one Annex B access unit into parameter sets and AVCC/HVCC sample data.
@@ -91,28 +115,41 @@ package enum AnnexBParser {
     }
 
     /// Copies each NAL slice range preceded by its 4-byte big-endian length
-    /// directly into caller-provided storage (`destination` must hold at least
-    /// `scanned.sampleByteCount` bytes).
+    /// directly from a raw Annex B buffer into caller-provided storage with zero
+    /// allocations.
+    package static func writeLengthPrefixedSlices(
+        from raw: UnsafeRawBufferPointer,
+        ranges: [Range<Int>],
+        into destination: UnsafeMutableRawPointer
+    ) {
+        guard let srcBase = raw.baseAddress else { return }
+        var offset = 0
+        var idx = 0
+        let total = ranges.count
+        while idx < total {
+            let range = ranges[idx]
+            let count = range.count
+            var lengthBE = UInt32(count).bigEndian
+            withUnsafeBytes(of: &lengthBE) { lenBytes in
+                if let lenBase = lenBytes.baseAddress {
+                    destination.advanced(by: offset).copyMemory(from: lenBase, byteCount: 4)
+                }
+            }
+            offset += 4
+            destination.advanced(by: offset).copyMemory(from: srcBase.advanced(by: range.lowerBound), byteCount: count)
+            offset += count
+            idx += 1
+        }
+    }
+
+    /// Convenience overload reading from `Data`.
     package static func writeLengthPrefixedSlices(
         from data: Data,
         ranges: [Range<Int>],
         into destination: UnsafeMutableRawPointer
     ) {
         data.withUnsafeBytes { raw in
-            guard let srcBase = raw.baseAddress else { return }
-            var offset = 0
-            for range in ranges {
-                let count = range.count
-                var lengthBE = UInt32(count).bigEndian
-                withUnsafeBytes(of: &lengthBE) { lenBytes in
-                    if let lenBase = lenBytes.baseAddress {
-                        destination.advanced(by: offset).copyMemory(from: lenBase, byteCount: 4)
-                    }
-                }
-                offset += 4
-                destination.advanced(by: offset).copyMemory(from: srcBase.advanced(by: range.lowerBound), byteCount: count)
-                offset += count
-            }
+            writeLengthPrefixedSlices(from: raw, ranges: ranges, into: destination)
         }
     }
 

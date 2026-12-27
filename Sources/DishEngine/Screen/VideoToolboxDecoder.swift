@@ -4,96 +4,47 @@
 import CoreMedia
 import CoreVideo
 import Foundation
-import Synchronization
 import VideoToolbox
 
-/// Completion reported asynchronously by `VideoToolboxDecoder` when a submitted
-/// access unit finishes decoding (or fails).
-package struct DecodedVideoEvent: Sendable {
-    package let frame: UInt32
-    package let isKeyframe: Bool
-    package let sendTimeUs: UInt32
-    package let captureAgeUs: UInt32
-    package let arrivalUs: UInt64
-    package let decodeUs: UInt64
-    package let width: Int
-    package let height: Int
-    package let failed: Bool
-
-    package init(
-        frame: UInt32,
-        isKeyframe: Bool,
-        sendTimeUs: UInt32 = 0,
-        captureAgeUs: UInt32 = 0,
-        arrivalUs: UInt64,
-        decodeUs: UInt64,
-        width: Int,
-        height: Int,
-        failed: Bool
-    ) {
-        self.frame = frame
-        self.isKeyframe = isKeyframe
-        self.sendTimeUs = sendTimeUs
-        self.captureAgeUs = captureAgeUs
-        self.arrivalUs = arrivalUs
-        self.decodeUs = decodeUs
-        self.width = width
-        self.height = height
-        self.failed = failed
-    }
-}
-
-/// Atomic generation token gating asynchronous VideoToolbox callbacks so stale
-/// completions from a reset, replaced, or invalidated session are discarded.
-private final class DecoderGeneration: Sendable {
-    private let counter = Atomic<UInt64>(0)
-
-    var current: UInt64 {
-        counter.load(ordering: .acquiring)
-    }
-
-    func advance() {
-        counter.wrappingAdd(1, ordering: .acquiringAndReleasing)
-    }
-}
-
 /// Hardware-accelerated (with automatic software fallback on Simulator)
-/// VideoToolbox H.264 / HEVC decoder producing zero-copy Metal-compatible NV12
-/// `CVPixelBuffer`s directly into `PictureFrameMailbox`.
+/// VideoToolbox H.264 / HEVC (8-bit SDR NV12 and 10-bit HDR10 P010) decoder
+/// producing zero-copy Metal-compatible `CVPixelBuffer`s directly into
+/// `PictureFrameMailbox` via a zero-allocation C output callback.
 ///
 /// Single-threaded ownership: `submit`, `reset`, and `invalidate` run on the
-/// media receive thread; only the async VT output closure runs on VT's decode
-/// thread, posting to lock-free `PictureFrameMailbox` and `onDecoded`.
-/// Every teardown advances `generation` and drains in-flight async frames via
-/// `VTDecompressionSessionWaitForAsynchronousFrames` before invalidating so
-/// `DecodeCompletionRing` stays strictly SPSC and no late callback can post
-/// after `reset()` or `invalidate()`.
+/// media receive thread; only `videoToolboxStaticOutputCallback` runs on VT's
+/// decode thread (`ThreadRole.videoDecode`), posting to lock-free
+/// `PictureFrameMailbox` and `onDecoded`.
 package final class VideoToolboxDecoder {
 
     private let codec: ScreenVideoCodec
-    private let mailbox: PictureFrameMailbox
-    private let onDecoded: @Sendable (DecodedVideoEvent) -> Void
+    private let streamHdr10: Bool
+    private let callbackContext: VideoDecodeCallbackContext
     private let onFatalError: @Sendable () -> Void
-    private let generation = DecoderGeneration()
 
     private var formatDescription: CMVideoFormatDescription?
+    private var formatIndicatesHdr10 = false
     private var session: VTDecompressionSession?
+    private var sessionIsHdr10 = false
     private var lastVPS: [Data] = []
     private var lastSPS: [Data] = []
     private var lastPPS: [Data] = []
+    private var scannedScratch = ScannedAnnexBFrame()
     private var awaitingKeyframe = true
     private var fatalNotified = false
 
     package init(
         codec: ScreenVideoCodec,
+        streamHdr10: Bool = false,
         mailbox: PictureFrameMailbox,
         onDecoded: @escaping @Sendable (DecodedVideoEvent) -> Void,
         onFatalError: @escaping @Sendable () -> Void
     ) {
         self.codec = codec
-        self.mailbox = mailbox
-        self.onDecoded = onDecoded
+        self.streamHdr10 = streamHdr10
+        callbackContext = VideoDecodeCallbackContext(mailbox: mailbox, onDecoded: onDecoded)
         self.onFatalError = onFatalError
+        scannedScratch.sliceRanges.reserveCapacity(16)
     }
 
     deinit {
@@ -105,6 +56,7 @@ package final class VideoToolboxDecoder {
     package func reset() {
         teardownSession()
         formatDescription = nil
+        formatIndicatesHdr10 = false
         lastVPS = []
         lastSPS = []
         lastPPS = []
@@ -115,62 +67,127 @@ package final class VideoToolboxDecoder {
     package func invalidate() {
         teardownSession()
         formatDescription = nil
+        formatIndicatesHdr10 = false
     }
 
-    /// Submits one complete Annex B frame for asynchronous decode.
-    /// Returns `true` if the frame was accepted into VideoToolbox (and will
-    /// eventually invoke `onDecoded`), or `false` if skipped/failed before submit.
+    /// Submits one complete Annex B frame from a `Data` buffer for async decode.
     @discardableResult
     package func submit(
         frame: UInt32,
         annexB: Data,
         isKeyframe: Bool,
+        isHdr10: Bool = false,
+        captureUs: UInt32 = 0,
+        encodeUs: UInt32 = 0,
         sendTimeUs: UInt32 = 0,
         captureAgeUs: UInt32 = 0,
         arrivalUs: UInt64,
         submitUs: UInt64
     ) -> Bool {
-        let scanned = AnnexBParser.inspect(annexB, codec: codec)
-        let keyframe = isKeyframe || scanned.isKeyframe
-        if !updateFormatIfNeeded(scanned: scanned) {
-            return false
+        annexB.withUnsafeBytes { raw in
+            submit(
+                frame: frame,
+                annexB: raw,
+                isKeyframe: isKeyframe,
+                isHdr10: isHdr10,
+                captureUs: captureUs,
+                encodeUs: encodeUs,
+                sendTimeUs: sendTimeUs,
+                captureAgeUs: captureAgeUs,
+                arrivalUs: arrivalUs,
+                submitUs: submitUs
+            )
         }
-        guard scanned.sampleByteCount > 0, let formatDescription else { return false }
-        if awaitingKeyframe, !keyframe {
-            return false
+    }
+
+    /// Zero-copy submit directly from a `FrameSlab` byte view, reusing
+    /// `scannedScratch` and cached `formatIndicatesHdr10` so steady-state
+    /// frames incur zero intermediate `Data` copies and zero per-frame CF bridging.
+    @discardableResult
+    package func submit(
+        frame: UInt32,
+        annexB: UnsafeRawBufferPointer,
+        isKeyframe: Bool,
+        isHdr10: Bool = false,
+        captureUs: UInt32 = 0,
+        encodeUs: UInt32 = 0,
+        sendTimeUs: UInt32 = 0,
+        captureAgeUs: UInt32 = 0,
+        arrivalUs: UInt64,
+        submitUs: UInt64
+    ) -> Bool {
+        AnnexBParser.inspect(annexB, codec: codec, into: &scannedScratch)
+        let keyframe = isKeyframe || scannedScratch.isKeyframe
+        guard updateFormatIfNeeded(scanned: scannedScratch),
+              scannedScratch.sampleByteCount > 0,
+              let formatDescription,
+              !awaitingKeyframe || keyframe else { return false }
+        let wantsHdr10 = isHdr10 || streamHdr10 || formatIndicatesHdr10
+        guard ensureSession(formatDescription: formatDescription, isHdr10: wantsHdr10),
+              let session,
+              let sampleBuffer = makeSampleBuffer(from: annexB, scanned: scannedScratch, format: formatDescription, frame: frame),
+              let frameRef = callbackContext.storeMeta(
+                  frame: frame,
+                  isKeyframe: keyframe,
+                  isHdr10: wantsHdr10,
+                  captureUs: captureUs,
+                  encodeUs: encodeUs,
+                  sendTimeUs: sendTimeUs,
+                  captureAgeUs: captureAgeUs,
+                  arrivalUs: arrivalUs,
+                  submitUs: submitUs
+              ) else { return false }
+        return dispatchDecode(sampleBuffer: sampleBuffer, on: session, frameRef: frameRef)
+    }
+
+    // MARK: - Format & Session
+
+    private func ensureSession(formatDescription: CMVideoFormatDescription, isHdr10: Bool) -> Bool {
+        if session != nil, isHdr10 != sessionIsHdr10 {
+            teardownSession()
         }
-        if session == nil, !createSession(formatDescription: formatDescription) {
+        if session == nil, !createSession(formatDescription: formatDescription, isHdr10: isHdr10) {
             notifyFatalOnce()
             return false
         }
-        guard let session,
-              let sampleBuffer = makeSampleBuffer(from: annexB, scanned: scanned, format: formatDescription, frame: frame) else
-        {
-            return false
-        }
-        let meta = DecodeMeta(
-            frame: frame,
-            isKeyframe: keyframe,
-            sendTimeUs: sendTimeUs,
-            captureAgeUs: captureAgeUs,
-            arrivalUs: arrivalUs,
-            submitUs: submitUs
+        return true
+    }
+
+    private func dispatchDecode(
+        sampleBuffer: CMSampleBuffer,
+        on session: VTDecompressionSession,
+        frameRef: UnsafeMutableRawPointer
+    ) -> Bool {
+        var infoFlags = VTDecodeInfoFlags()
+        let status = VTDecompressionSessionDecodeFrame(
+            session,
+            sampleBuffer: sampleBuffer,
+            flags: [._EnableAsynchronousDecompression],
+            frameRefcon: frameRef,
+            infoFlagsOut: &infoFlags
         )
-        let accepted = decode(sampleBuffer: sampleBuffer, on: session, meta: meta)
+        if status != noErr {
+            callbackContext.releaseMeta(frameRef)
+        }
+        if status == kVTInvalidSessionErr {
+            reset()
+        }
+        let accepted = status == noErr
         if accepted {
             awaitingKeyframe = false
         }
         return accepted
     }
 
-    // MARK: - Format & Session
-
     private func teardownSession() {
-        generation.advance()
-        guard let existing = session else { return }
-        session = nil
-        VTDecompressionSessionWaitForAsynchronousFrames(existing)
-        VTDecompressionSessionInvalidate(existing)
+        callbackContext.advanceGeneration()
+        if let existing = session {
+            session = nil
+            sessionIsHdr10 = false
+            VTDecompressionSessionWaitForAsynchronousFrames(existing)
+            VTDecompressionSessionInvalidate(existing)
+        }
+        callbackContext.clearInFlightAfterDrain()
     }
 
     private func updateFormatIfNeeded(scanned: ScannedAnnexBFrame) -> Bool {
@@ -191,6 +208,7 @@ package final class VideoToolboxDecoder {
         lastSPS = sps
         lastPPS = pps
         formatDescription = nextFormat
+        formatIndicatesHdr10 = Self.formatDescriptionIndicatesHdr10(nextFormat)
 
         if let existing = session, !VTDecompressionSessionCanAcceptFormatDescription(existing, formatDescription: nextFormat) {
             teardownSession()
@@ -226,9 +244,10 @@ package final class VideoToolboxDecoder {
         return status == noErr ? format : nil
     }
 
-    private func createSession(formatDescription: CMVideoFormatDescription) -> Bool {
+    private func createSession(formatDescription: CMVideoFormatDescription, isHdr10: Bool) -> Bool {
+        let pixelFormat = Self.preferredPixelFormat(isHdr10: isHdr10)
         let pixelAttributes: [CFString: Any] = [
-            kCVPixelBufferPixelFormatTypeKey: Int(kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange),
+            kCVPixelBufferPixelFormatTypeKey: Int(pixelFormat),
             kCVPixelBufferMetalCompatibilityKey: true
         ]
         // Prefer hardware decode; VideoToolbox automatically falls back to
@@ -236,23 +255,69 @@ package final class VideoToolboxDecoder {
         let decoderSpec: [CFString: Any] = [
             kVTVideoDecoderSpecification_EnableHardwareAcceleratedVideoDecoder: true
         ]
+        var callbackRecord = VTDecompressionOutputCallbackRecord(
+            decompressionOutputCallback: videoToolboxStaticOutputCallback,
+            decompressionOutputRefCon: Unmanaged.passUnretained(callbackContext).toOpaque()
+        )
         var created: VTDecompressionSession?
         let status = VTDecompressionSessionCreate(
             allocator: kCFAllocatorDefault,
             formatDescription: formatDescription,
             decoderSpecification: decoderSpec as CFDictionary,
             imageBufferAttributes: pixelAttributes as CFDictionary,
-            outputCallback: nil,
+            outputCallback: &callbackRecord,
             decompressionSessionOut: &created
         )
         guard status == noErr, let created else { return false }
         VTSessionSetProperty(created, key: kVTDecompressionPropertyKey_RealTime, value: kCFBooleanTrue)
         session = created
+        sessionIsHdr10 = isHdr10
         return true
     }
 
-    private func makeSampleBuffer(
-        from annexB: Data,
+    private func notifyFatalOnce() {
+        guard !fatalNotified else { return }
+        fatalNotified = true
+        onFatalError()
+    }
+}
+
+package extension VideoToolboxDecoder {
+
+    /// Selects 10-bit bi-planar P010 (`420YpCbCr10BiPlanarVideoRange`) for HDR10
+    /// frames/streams and 8-bit bi-planar NV12 (`420YpCbCr8BiPlanarVideoRange`) for SDR.
+    static func preferredPixelFormat(
+        isHdr10: Bool,
+        formatDescription: CMVideoFormatDescription? = nil
+    ) -> OSType {
+        if isHdr10 || formatDescriptionIndicatesHdr10(formatDescription) {
+            return kCVPixelFormatType_420YpCbCr10BiPlanarVideoRange
+        }
+        return kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
+    }
+
+    static func formatDescriptionIndicatesHdr10(_ formatDescription: CMVideoFormatDescription?) -> Bool {
+        guard let formatDescription else { return false }
+        if let bits = CMFormatDescriptionGetExtension(
+            formatDescription,
+            extensionKey: kCMFormatDescriptionExtension_BitsPerComponent
+        ) as? NSNumber, bits.intValue >= 10 {
+            return true
+        }
+        if let transfer = CMFormatDescriptionGetExtension(
+            formatDescription,
+            extensionKey: kCMFormatDescriptionExtension_TransferFunction
+        ) as? String, transfer == (kCMFormatDescriptionTransferFunction_SMPTE_ST_2084_PQ as String) {
+            return true
+        }
+        return false
+    }
+}
+
+extension VideoToolboxDecoder {
+
+    func makeSampleBuffer(
+        from annexB: UnsafeRawBufferPointer,
         scanned: ScannedAnnexBFrame,
         format: CMVideoFormatDescription,
         frame: UInt32
@@ -279,7 +344,7 @@ package final class VideoToolboxDecoder {
         return status == noErr ? sampleBuffer : nil
     }
 
-    private func makeBlockBuffer(from annexB: Data, scanned: ScannedAnnexBFrame) -> CMBlockBuffer? {
+    private func makeBlockBuffer(from annexB: UnsafeRawBufferPointer, scanned: ScannedAnnexBFrame) -> CMBlockBuffer? {
         var blockBuffer: CMBlockBuffer?
         let length = scanned.sampleByteCount
         var status = CMBlockBufferCreateWithMemoryBlock(
@@ -312,91 +377,6 @@ package final class VideoToolboxDecoder {
             into: UnsafeMutableRawPointer(dataPointer)
         )
         return blockBuffer
-    }
-
-    private struct DecodeMeta: Sendable {
-        let frame: UInt32
-        let isKeyframe: Bool
-        let sendTimeUs: UInt32
-        let captureAgeUs: UInt32
-        let arrivalUs: UInt64
-        let submitUs: UInt64
-    }
-
-    private func decode(
-        sampleBuffer: CMSampleBuffer,
-        on session: VTDecompressionSession,
-        meta: DecodeMeta
-    ) -> Bool {
-        let mailbox = mailbox
-        let onDecoded = onDecoded
-        let generation = generation
-        let expectedGeneration = generation.current
-        var infoFlags = VTDecodeInfoFlags()
-        let status = VTDecompressionSessionDecodeFrame(
-            session,
-            sampleBuffer: sampleBuffer,
-            flags: [._EnableAsynchronousDecompression],
-            infoFlagsOut: &infoFlags
-        ) { decodeStatus, _, imageBuffer, _, _ in
-            guard generation.current == expectedGeneration else { return }
-            Self.deliverDecodedFrame(
-                decodeStatus: decodeStatus,
-                imageBuffer: imageBuffer,
-                meta: meta,
-                mailbox: mailbox,
-                onDecoded: onDecoded
-            )
-        }
-        if status == kVTInvalidSessionErr {
-            reset()
-        }
-        return status == noErr
-    }
-
-    private static func deliverDecodedFrame(
-        decodeStatus: OSStatus,
-        imageBuffer: CVImageBuffer?,
-        meta: DecodeMeta,
-        mailbox: PictureFrameMailbox,
-        onDecoded: @Sendable (DecodedVideoEvent) -> Void
-    ) {
-        let doneUs = monotonicMicrosNow()
-        let decodeUs = doneUs > meta.submitUs ? (doneUs - meta.submitUs) : 0
-        guard decodeStatus == noErr, let pixelBuffer = imageBuffer else {
-            onDecoded(DecodedVideoEvent(
-                frame: meta.frame,
-                isKeyframe: meta.isKeyframe,
-                sendTimeUs: meta.sendTimeUs,
-                captureAgeUs: meta.captureAgeUs,
-                arrivalUs: meta.arrivalUs,
-                decodeUs: decodeUs,
-                width: 0,
-                height: 0,
-                failed: true
-            ))
-            return
-        }
-        let width = CVPixelBufferGetWidth(pixelBuffer)
-        let height = CVPixelBufferGetHeight(pixelBuffer)
-        mailbox.post(pixelBuffer)
-        onDecoded(DecodedVideoEvent(
-            frame: meta.frame,
-            isKeyframe: meta.isKeyframe,
-            sendTimeUs: meta.sendTimeUs,
-            captureAgeUs: meta.captureAgeUs,
-            arrivalUs: meta.arrivalUs,
-            decodeUs: decodeUs,
-            width: width,
-            height: height,
-            failed: false
-        ))
-    }
-
-    private func notifyFatalOnce() {
-        guard !fatalNotified else { return }
-        fatalNotified = true
-        onFatalError()
     }
 }
 

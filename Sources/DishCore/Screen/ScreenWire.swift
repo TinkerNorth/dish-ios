@@ -11,6 +11,7 @@ package enum MediaMessageKind {
     package static let pong: UInt8 = 0x04
     package static let idle: UInt8 = 0x05
     package static let end: UInt8 = 0x06
+    package static let cursor: UInt8 = 0x07
     package static let ping: UInt8 = 0x81
     package static let report: UInt8 = 0x82
     package static let probeAck: UInt8 = 0x83
@@ -20,7 +21,12 @@ package enum MediaMessageKind {
 package enum MediaFlags {
     package static let videoKeyframe: UInt8 = 0x01
     package static let videoRepair: UInt8 = 0x02
+    package static let videoHdr10: UInt8 = 0x04
     package static let audioRedundant: UInt8 = 0x01
+    package static let cursorVisible: UInt8 = 0x01
+    package static let cursorHasShape: UInt8 = 0x02
+    package static let cursorHeaderBytes = 12
+    package static let cursorShapeHeaderBytes = 6
     package static let reportGap: UInt8 = 0x01
     package static let reportNeedKeyframe: UInt8 = 0x02
     package static let reportBehind: UInt8 = 0x04
@@ -93,14 +99,19 @@ package enum ScreenEndReason: UInt8, Equatable, Sendable, CaseIterable {
 }
 
 /// Parsed 32-byte VIDEO header plus its shard bytes.
+/// Bytes `2..3` (`capture10us`, u16 BE) and `22..23` (`encode10us`, u16 BE) plus
+/// flag bit `0x04` (`HDR10` / BT.2020 PQ Main10) are additive Protocol 6 fields
+/// (D-95); older Satellites write 0 and clear bit 2.
 package struct MediaVideoPacket: Equatable, Sendable {
     package let flags: UInt8
+    package let capture10us: UInt16
     package let frame: UInt32
     package let refFrame: UInt32
     package let frameBytes: UInt32
     package let dataShards: UInt16
     package let parityShards: UInt16
     package let shard: UInt16
+    package let encode10us: UInt16
     package let sendTimeUs: UInt32
     package let captureAgeUs: UInt32
     package let payload: Data
@@ -113,25 +124,41 @@ package struct MediaVideoPacket: Equatable, Sendable {
         (flags & MediaFlags.videoRepair) != 0
     }
 
+    package var isHdr10: Bool {
+        (flags & MediaFlags.videoHdr10) != 0
+    }
+
+    package var captureUs: UInt32 {
+        UInt32(capture10us) * 10
+    }
+
+    package var encodeUs: UInt32 {
+        UInt32(encode10us) * 10
+    }
+
     package init(
         flags: UInt8,
+        capture10us: UInt16 = 0,
         frame: UInt32,
         refFrame: UInt32,
         frameBytes: UInt32,
         dataShards: UInt16,
         parityShards: UInt16,
         shard: UInt16,
+        encode10us: UInt16 = 0,
         sendTimeUs: UInt32,
         captureAgeUs: UInt32,
         payload: Data
     ) {
         self.flags = flags
+        self.capture10us = capture10us
         self.frame = frame
         self.refFrame = refFrame
         self.frameBytes = frameBytes
         self.dataShards = dataShards
         self.parityShards = parityShards
         self.shard = shard
+        self.encode10us = encode10us
         self.sendTimeUs = sendTimeUs
         self.captureAgeUs = captureAgeUs
         self.payload = payload
@@ -294,6 +321,61 @@ package struct MediaReportPacket: Equatable, Sendable {
     }
 }
 
+/// Optional cursor bitmap chunk attached to a `CURSOR` (`0x07`) packet.
+package struct MediaCursorShapeChunk: Equatable, Sendable {
+    package let width: UInt16
+    package let height: UInt16
+    package let chunkIndex: UInt8
+    package let chunkTotal: UInt8
+    package let bytes: Data
+
+    package init(width: UInt16, height: UInt16, chunkIndex: UInt8, chunkTotal: UInt8, bytes: Data) {
+        self.width = width
+        self.height = height
+        self.chunkIndex = chunkIndex
+        self.chunkTotal = chunkTotal
+        self.bytes = bytes
+    }
+}
+
+/// Optional additive `CURSOR` (`0x07`) downlink message (D-95), sent only when
+/// the viewer explicitly opts in via `viewer.cursor: true`.
+package struct MediaCursorPacket: Equatable, Sendable {
+    package let flags: UInt8
+    package let shapeGen: UInt16
+    package let x: Int16
+    package let y: Int16
+    package let hotspotX: UInt16
+    package let hotspotY: UInt16
+    package let shapeChunk: MediaCursorShapeChunk?
+
+    package var isVisible: Bool {
+        (flags & MediaFlags.cursorVisible) != 0
+    }
+
+    package var hasShape: Bool {
+        (flags & MediaFlags.cursorHasShape) != 0 && shapeChunk != nil
+    }
+
+    package init(
+        flags: UInt8,
+        shapeGen: UInt16,
+        x: Int16,
+        y: Int16,
+        hotspotX: UInt16,
+        hotspotY: UInt16,
+        shapeChunk: MediaCursorShapeChunk? = nil
+    ) {
+        self.flags = flags
+        self.shapeGen = shapeGen
+        self.x = x
+        self.y = y
+        self.hotspotX = hotspotX
+        self.hotspotY = hotspotY
+        self.shapeChunk = shapeChunk
+    }
+}
+
 /// Any decoded downlink media message. Unknown kinds are ignored cleanly.
 package enum MediaDownlinkMessage: Equatable, Sendable {
     case video(MediaVideoPacket)
@@ -302,5 +384,93 @@ package enum MediaDownlinkMessage: Equatable, Sendable {
     case pong(MediaPongPacket)
     case idle(MediaIdlePacket)
     case end(MediaEndPacket)
+    case cursor(MediaCursorPacket)
     case unknown(UInt8)
+}
+
+package extension ScreenWire {
+
+    /// Zero-allocation VIDEO header parsed for hot-path `MediaReceiveRunner`
+    /// ingestion; payload remains a slice of `buf[ShardPlan.videoHeaderBytes...]`.
+    struct VideoHeader: Equatable, Sendable {
+        package let flags: UInt8
+        package let capture10us: UInt16
+        package let frame: UInt32
+        package let refFrame: UInt32
+        package let frameBytes: UInt32
+        package let dataShards: UInt16
+        package let parityShards: UInt16
+        package let shard: UInt16
+        package let encode10us: UInt16
+        package let sendTimeUs: UInt32
+        package let captureAgeUs: UInt32
+
+        package var isKeyframe: Bool {
+            (flags & MediaFlags.videoKeyframe) != 0
+        }
+
+        package var isHdr10: Bool {
+            (flags & MediaFlags.videoHdr10) != 0
+        }
+
+        package var captureUs: UInt32 {
+            UInt32(capture10us) * 10
+        }
+
+        package var encodeUs: UInt32 {
+            UInt32(encode10us) * 10
+        }
+
+        package init(
+            flags: UInt8,
+            capture10us: UInt16 = 0,
+            frame: UInt32,
+            refFrame: UInt32,
+            frameBytes: UInt32,
+            dataShards: UInt16,
+            parityShards: UInt16,
+            shard: UInt16,
+            encode10us: UInt16 = 0,
+            sendTimeUs: UInt32,
+            captureAgeUs: UInt32
+        ) {
+            self.flags = flags
+            self.capture10us = capture10us
+            self.frame = frame
+            self.refFrame = refFrame
+            self.frameBytes = frameBytes
+            self.dataShards = dataShards
+            self.parityShards = parityShards
+            self.shard = shard
+            self.encode10us = encode10us
+            self.sendTimeUs = sendTimeUs
+            self.captureAgeUs = captureAgeUs
+        }
+    }
+
+    /// Zero-allocation AUDIO header + slice ranges for hot-path `Opus5msDecoder`.
+    struct AudioSpan: Equatable, Sendable {
+        package let flags: UInt8
+        package let seq: UInt32
+        package let sendTimeUs: UInt32
+        package let captureAgeUs: UInt32
+        package let primaryRange: Range<Int>
+        package let previousRange: Range<Int>?
+
+        package init(
+            flags: UInt8,
+            seq: UInt32,
+            sendTimeUs: UInt32,
+            captureAgeUs: UInt32,
+            primaryRange: Range<Int>,
+            previousRange: Range<Int>?
+        ) {
+            self.flags = flags
+            self.seq = seq
+            self.sendTimeUs = sendTimeUs
+            self.captureAgeUs = captureAgeUs
+            self.primaryRange = primaryRange
+            self.previousRange = previousRange
+        }
+    }
 }

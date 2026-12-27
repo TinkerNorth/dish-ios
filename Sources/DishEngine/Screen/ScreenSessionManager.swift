@@ -90,6 +90,10 @@ package final class ScreenSessionManager {
     /// Latest unconsumed one-shot UI event for `ShellObserversLayer`.
     package internal(set) var pendingUiEvent: ScreenEventEnvelope?
 
+    /// Dedicated narrow 2 Hz telemetry store observed only by leaf HUD/debug
+    /// consumers so `PlayCover` and 120 Hz touch surfaces never invalidate.
+    @ObservationIgnored package let telemetry = ScreenTelemetryStore()
+    @ObservationIgnored var telemetryTimerTask: Task<Void, Never>?
     @ObservationIgnored let wifi: WifiConnectionManager
     @ObservationIgnored let nowPlaying: any NowPlayingControlling
     @ObservationIgnored let now: @MainActor () -> Date
@@ -104,6 +108,9 @@ package final class ScreenSessionManager {
 
     @ObservationIgnored var mediaClients: [String: ScreenMediaClient] = [:]
     @ObservationIgnored var activeStreamIds: [String: UInt32] = [:]
+    @ObservationIgnored var statsPullPending: [String: AtomicBool] = [:]
+    @ObservationIgnored var stateGeneration: [String: UInt64] = [:]
+    @ObservationIgnored var refreshTasks: [String: Task<Void, Never>] = [:]
     @ObservationIgnored var targetPollTasks: [String: Task<Void, Never>] = [:]
     @ObservationIgnored var closeWatchTasks: [String: Task<Void, Never>] = [:]
     @ObservationIgnored var stillPictureTask: Task<Void, Never>?
@@ -153,23 +160,73 @@ package final class ScreenSessionManager {
         snapshots[pcId] ?? PcScreenSnapshot()
     }
 
+    /// Bumps the per-PC state generation and cancels any in-flight `GET /api/screen`
+    /// so a stale refresh started before a write or reconnect can never overwrite
+    /// newer state or tear down a freshly started stream.
+    @discardableResult
+    func bumpStateGeneration(for pcId: String) -> UInt64 {
+        refreshTasks.removeValue(forKey: pcId)?.cancel()
+        let next = (stateGeneration[pcId] ?? 0) &+ 1
+        stateGeneration[pcId] = next
+        return next
+    }
+
+    func scheduleRefresh(for pcId: String) {
+        refreshTasks[pcId]?.cancel()
+        refreshTasks[pcId] = Task { [weak self] in
+            await self?.refreshScreenState(for: pcId)
+        }
+    }
+
     /// Lock-free pull of the latest decoded `CVPixelBuffer` for the active
     /// picture surface, safe to call directly from `PictureSurfaceView`'s
     /// `CADisplayLink` on the main thread.
     package func takeLatestPictureFrame() -> CVPixelBuffer? {
-        guard let pcId = activePicturePcId, let client = mediaClients[pcId] else { return nil }
-        let frame = client.frameMailbox.takeLatest()
-        if frame != nil {
-            let posted = client.frameMailbox.framesPosted
-            if posted != lastPictureFrameCount {
-                lastPictureFrameCount = posted
-                lastPictureFrameTime = now()
-                if !pictureHoldingScreenAwake {
-                    pictureHoldingScreenAwake = true
-                }
+        takeLatestPictureFrameWithHdr()?.buffer
+    }
+
+    /// Lock-free pull of the latest decoded `CVPixelBuffer` together with its
+    /// HDR10 (`0x04` / 10-bit PQ) flag.
+    package func takeLatestPictureFrameWithHdr() -> (buffer: CVPixelBuffer, isHdr10: Bool)? {
+        guard let pcId = activePicturePcId,
+              let client = mediaClients[pcId],
+              let frame = client.frameMailbox.takeLatestFrame() else { return nil }
+        let posted = client.frameMailbox.framesPosted
+        if posted != lastPictureFrameCount {
+            lastPictureFrameCount = posted
+            lastPictureFrameTime = now()
+            if !pictureHoldingScreenAwake {
+                pictureHoldingScreenAwake = true
             }
         }
         return frame
+    }
+
+    /// Lock-free snapshot of the active (or specified) PC's 14-field D-95
+    /// per-stage telemetry combining `ScreenTelemetrySeqlock` with cached host
+    /// capabilities and stream metadata.
+    package func telemetrySnapshot(for pcId: String? = nil) -> ScreenTelemetrySnapshot {
+        let targetId = pcId ?? activePicturePcId ?? activeSoundPcId
+        guard let targetId else { return ScreenTelemetrySnapshot() }
+        let conn = wifi.get(targetId)
+        let stream = snapshots[targetId]?.state?.stream
+        let encoderName = stream?.telemetry?.encoderName ?? conn?.hostScreenCapabilities.encoderName
+        if let client = mediaClients[targetId] {
+            return client.telemetrySnapshot(encoderName: encoderName)
+        }
+        let meta = ScreenTelemetryMetadata(
+            codec: stream?.video?.codec ?? stream?.telemetry?.codec ?? "",
+            displayMode: stream?.video?.displayMode ?? stream?.telemetry?.displayMode
+                ?? conn?.hostScreenCapabilities.strategyActive ?? "",
+            strategyActive: stream?.telemetry?.strategyActive ?? conn?.hostScreenCapabilities.strategyActive ?? "",
+            soundStrategyActive: stream?.audio?.soundStrategy ?? stream?.telemetry?.soundStrategyActive
+                ?? conn?.hostSoundCapabilities.strategyActive ?? "",
+            virtualRefreshHz: stream?.video?.virtualRefreshHz ?? 0,
+            encoderName: encoderName,
+            softwareEncoder: stream?.telemetry?.softwareEncoder ?? conn?.hostScreenCapabilities.softwareEncoder ?? false,
+            streamHdr10: (stream?.video?.isHdr10 ?? false) || (stream?.telemetry?.hdr == "hdr10")
+        )
+        return ScreenTelemetrySnapshot(metadata: meta)
     }
 
     /// True if this device is currently holding sound ALONE on `pcId`
@@ -216,9 +273,7 @@ package final class ScreenSessionManager {
     /// every live session that holds the screen grant.
     package func enteredForeground() {
         for (pcId, conn) in wifi.connections where conn.hasLiveSession && conn.screenGranted {
-            Task { [weak self] in
-                await self?.refreshScreenState(for: pcId)
-            }
+            scheduleRefresh(for: pcId)
         }
     }
 
@@ -226,12 +281,20 @@ package final class ScreenSessionManager {
 
     package func handleGrantChanged(pcId: String, granted: Bool, denyReason _: String?) {
         if granted {
-            Task { [weak self] in
+            refreshTasks[pcId]?.cancel()
+            refreshTasks[pcId] = Task { [weak self] in
                 await self?.refreshScreenState(for: pcId)
-                await self?.fulfillPendingTileIfReady(for: pcId)
-                await self?.fulfillPendingSoundResumeIfReady(for: pcId)
+                guard !Task.isCancelled, let self else { return }
+                // Detach from `refreshTasks` before fulfilling pending actions so
+                // their own `performWrite` -> `bumpStateGeneration` never cancels
+                // the fulfillment task itself.
+                refreshTasks.removeValue(forKey: pcId)
+                await fulfillPendingTileIfReady(for: pcId)
+                await fulfillPendingSoundResumeIfReady(for: pcId)
             }
         } else {
+            bumpStateGeneration(for: pcId)
+            updateSnapshot(for: pcId) { $0.state = nil }
             checkedStaleViewer.remove(pcId)
             clearPendingTile(for: pcId)
             if pendingSoundResumePcId == pcId {
@@ -257,12 +320,12 @@ package final class ScreenSessionManager {
     package func handleEpochNoticed(pcId: String, epoch: UInt32) {
         let current = snapshots[pcId]?.state?.epoch ?? 0
         guard epoch == 0 || epoch != current else { return }
-        Task { [weak self] in
-            await self?.refreshScreenState(for: pcId)
-        }
+        scheduleRefresh(for: pcId)
     }
 
     package func handleConnectionDropped(pcId: String, explicit: Bool = false) {
+        bumpStateGeneration(for: pcId)
+        updateSnapshot(for: pcId) { $0.state = nil }
         checkedStaleViewer.remove(pcId)
         clearPendingTile(for: pcId)
         cancelTargetPolling(for: pcId)
@@ -329,13 +392,17 @@ package final class ScreenSessionManager {
             nowPlaying.clear()
         }
     }
+}
 
-    // MARK: - Still-picture 10-min wake-lock watcher
+extension ScreenSessionManager {
+
+    // MARK: - Still-picture 10-min wake-lock watcher & 2 Hz telemetry timer
 
     func startStillPictureWatch() {
         stillPictureTask?.cancel()
         lastPictureFrameTime = now()
         pictureHoldingScreenAwake = true
+        startTelemetryTimerIfNeeded()
         stillPictureTask = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 15_000_000_000)
@@ -365,5 +432,30 @@ package final class ScreenSessionManager {
         stillPictureTask = nil
         pictureHoldingScreenAwake = false
         cancelPillAutoHide()
+        stopTelemetryTimerIfIdle()
+    }
+
+    func startTelemetryTimerIfNeeded() {
+        guard telemetryTimerTask == nil else { return }
+        telemetry.update(telemetrySnapshot())
+        telemetryTimerTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 500_000_000)
+                guard !Task.isCancelled, let self else { return }
+                guard activePicturePcId != nil || activeSoundPcId != nil else {
+                    telemetry.reset()
+                    telemetryTimerTask = nil
+                    return
+                }
+                telemetry.update(telemetrySnapshot())
+            }
+        }
+    }
+
+    func stopTelemetryTimerIfIdle() {
+        guard activePicturePcId == nil, activeSoundPcId == nil else { return }
+        telemetryTimerTask?.cancel()
+        telemetryTimerTask = nil
+        telemetry.reset()
     }
 }

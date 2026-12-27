@@ -157,16 +157,45 @@ package enum ScreenWire {
         out.withUnsafeMutableBytes { buf in
             buf[0] = MediaMessageKind.video
             buf[1] = packet.flags
+            storeU16BE(packet.capture10us, into: buf, at: 2)
             storeU32BE(packet.frame, into: buf, at: 4)
             storeU32BE(packet.refFrame, into: buf, at: 8)
             storeU32BE(packet.frameBytes, into: buf, at: 12)
             storeU16BE(packet.dataShards, into: buf, at: 16)
             storeU16BE(packet.parityShards, into: buf, at: 18)
             storeU16BE(packet.shard, into: buf, at: 20)
+            storeU16BE(packet.encode10us, into: buf, at: 22)
             storeU32BE(packet.sendTimeUs, into: buf, at: 24)
             storeU32BE(packet.captureAgeUs, into: buf, at: 28)
             if !packet.payload.isEmpty {
                 _ = packet.payload.copyBytes(to: UnsafeMutableRawBufferPointer(rebasing: buf[ShardPlan.videoHeaderBytes...]))
+            }
+        }
+        return out
+    }
+
+    package static func encodeCursor(_ packet: MediaCursorPacket) -> Data {
+        let hasShape = packet.shapeChunk != nil
+        let flags: UInt8 = hasShape ? (packet.flags | MediaFlags.cursorHasShape) : (packet.flags & ~MediaFlags.cursorHasShape)
+        let shapeExtra = packet.shapeChunk.map { MediaFlags.cursorShapeHeaderBytes + $0.bytes.count } ?? 0
+        var out = Data(count: MediaFlags.cursorHeaderBytes + shapeExtra)
+        out.withUnsafeMutableBytes { buf in
+            buf[0] = MediaMessageKind.cursor
+            buf[1] = flags
+            storeU16BE(packet.shapeGen, into: buf, at: 2)
+            storeU16BE(UInt16(bitPattern: packet.x), into: buf, at: 4)
+            storeU16BE(UInt16(bitPattern: packet.y), into: buf, at: 6)
+            storeU16BE(packet.hotspotX, into: buf, at: 8)
+            storeU16BE(packet.hotspotY, into: buf, at: 10)
+            if let chunk = packet.shapeChunk {
+                storeU16BE(chunk.width, into: buf, at: 12)
+                storeU16BE(chunk.height, into: buf, at: 14)
+                buf[16] = chunk.chunkIndex
+                buf[17] = chunk.chunkTotal
+                if !chunk.bytes.isEmpty {
+                    let start = MediaFlags.cursorHeaderBytes + MediaFlags.cursorShapeHeaderBytes
+                    _ = chunk.bytes.copyBytes(to: UnsafeMutableRawBufferPointer(rebasing: buf[start...]))
+                }
             }
         }
         return out
@@ -227,11 +256,13 @@ package extension ScreenWire {
         case MediaMessageKind.pong: return parsePong(buf).map(MediaDownlinkMessage.pong)
         case MediaMessageKind.idle: return parseIdle(buf).map(MediaDownlinkMessage.idle)
         case MediaMessageKind.end: return parseEnd(buf).map(MediaDownlinkMessage.end)
+        case MediaMessageKind.cursor: return parseCursor(buf).map(MediaDownlinkMessage.cursor)
         default: return .unknown(kind)
         }
     }
 
-    static func parseVideo(_ buf: UnsafeRawBufferPointer) -> MediaVideoPacket? {
+    @inlinable
+    static func parseVideoHeader(_ buf: UnsafeRawBufferPointer) -> VideoHeader? {
         guard buf.count > ShardPlan.videoHeaderBytes, buf[0] == MediaMessageKind.video else { return nil }
         let frameBytes = loadU32BE(buf, at: 12)
         let dataShards = loadU16BE(buf, at: 16)
@@ -239,36 +270,94 @@ package extension ScreenWire {
         guard let plan = ShardPlan(frameBytes: Int(frameBytes), dataShards: Int(dataShards)),
               let expectedLen = plan.expectedShardLength(for: Int(shard)),
               buf.count - ShardPlan.videoHeaderBytes == expectedLen else { return nil }
-        return MediaVideoPacket(
+        return VideoHeader(
             flags: buf[1],
+            capture10us: loadU16BE(buf, at: 2),
             frame: loadU32BE(buf, at: 4),
             refFrame: loadU32BE(buf, at: 8),
             frameBytes: frameBytes,
             dataShards: dataShards,
             parityShards: loadU16BE(buf, at: 18),
             shard: shard,
+            encode10us: loadU16BE(buf, at: 22),
             sendTimeUs: loadU32BE(buf, at: 24),
-            captureAgeUs: loadU32BE(buf, at: 28),
+            captureAgeUs: loadU32BE(buf, at: 28)
+        )
+    }
+
+    static func parseVideo(_ buf: UnsafeRawBufferPointer) -> MediaVideoPacket? {
+        guard let header = parseVideoHeader(buf) else { return nil }
+        return MediaVideoPacket(
+            flags: header.flags,
+            capture10us: header.capture10us,
+            frame: header.frame,
+            refFrame: header.refFrame,
+            frameBytes: header.frameBytes,
+            dataShards: header.dataShards,
+            parityShards: header.parityShards,
+            shard: header.shard,
+            encode10us: header.encode10us,
+            sendTimeUs: header.sendTimeUs,
+            captureAgeUs: header.captureAgeUs,
             payload: Data(UnsafeRawBufferPointer(rebasing: buf[ShardPlan.videoHeaderBytes...]))
         )
     }
 
-    static func parseAudio(_ buf: UnsafeRawBufferPointer) -> MediaAudioPacket? {
+    static func parseCursor(_ buf: UnsafeRawBufferPointer) -> MediaCursorPacket? {
+        guard buf.count >= MediaFlags.cursorHeaderBytes, buf[0] == MediaMessageKind.cursor else { return nil }
+        let flags = buf[1]
+        let hasShape = (flags & MediaFlags.cursorHasShape) != 0
+        var shapeChunk: MediaCursorShapeChunk?
+        if hasShape {
+            let headerEnd = MediaFlags.cursorHeaderBytes + MediaFlags.cursorShapeHeaderBytes
+            guard buf.count >= headerEnd else { return nil }
+            shapeChunk = MediaCursorShapeChunk(
+                width: loadU16BE(buf, at: 12),
+                height: loadU16BE(buf, at: 14),
+                chunkIndex: buf[16],
+                chunkTotal: buf[17],
+                bytes: buf.count > headerEnd ? Data(UnsafeRawBufferPointer(rebasing: buf[headerEnd...])) : Data()
+            )
+        }
+        return MediaCursorPacket(
+            flags: flags,
+            shapeGen: loadU16BE(buf, at: 2),
+            x: Int16(bitPattern: loadU16BE(buf, at: 4)),
+            y: Int16(bitPattern: loadU16BE(buf, at: 6)),
+            hotspotX: loadU16BE(buf, at: 8),
+            hotspotY: loadU16BE(buf, at: 10),
+            shapeChunk: shapeChunk
+        )
+    }
+
+    @inlinable
+    static func parseAudioSpan(_ buf: UnsafeRawBufferPointer) -> AudioSpan? {
         guard buf.count >= 16, buf[0] == MediaMessageKind.audio else { return nil }
         let flags = buf[1]
         let primaryLen = Int(loadU16BE(buf, at: 2))
         guard primaryLen > 0, 16 + primaryLen <= buf.count else { return nil }
-        let primary = Data(UnsafeRawBufferPointer(rebasing: buf[16 ..< (16 + primaryLen)]))
+        let primaryEnd = 16 + primaryLen
         let redundant = (flags & MediaFlags.audioRedundant) != 0
-        let remaining = buf.count - (16 + primaryLen)
-        let previous: Data? = (redundant && remaining > 0)
-            ? Data(UnsafeRawBufferPointer(rebasing: buf[(16 + primaryLen)...]))
-            : nil
-        return MediaAudioPacket(
+        let previousRange: Range<Int>? = (redundant && buf.count > primaryEnd) ? (primaryEnd ..< buf.count) : nil
+        return AudioSpan(
             flags: flags,
             seq: loadU32BE(buf, at: 4),
             sendTimeUs: loadU32BE(buf, at: 8),
             captureAgeUs: loadU32BE(buf, at: 12),
+            primaryRange: 16 ..< primaryEnd,
+            previousRange: previousRange
+        )
+    }
+
+    static func parseAudio(_ buf: UnsafeRawBufferPointer) -> MediaAudioPacket? {
+        guard let span = parseAudioSpan(buf) else { return nil }
+        let primary = Data(UnsafeRawBufferPointer(rebasing: buf[span.primaryRange]))
+        let previous: Data? = span.previousRange.map { Data(UnsafeRawBufferPointer(rebasing: buf[$0])) }
+        return MediaAudioPacket(
+            flags: span.flags,
+            seq: span.seq,
+            sendTimeUs: span.sendTimeUs,
+            captureAgeUs: span.captureAgeUs,
             primary: primary,
             previous: previous
         )

@@ -145,7 +145,13 @@ package extension ScreenSessionManager {
         }
 
         if activeStreamIds[pcId] == stream.id, let client = mediaClients[pcId] {
-            if !client.updateMedia(
+            let conn = wifi.get(pcId)
+            client.publishDescriptorMetadata(
+                from: stream,
+                hostScreen: conn?.hostScreenCapabilities,
+                hostSound: conn?.hostSoundCapabilities
+            )
+            if !client.updateMediaAsync(
                 stream: stream,
                 videoEnabled: videoHere,
                 audioEnabled: audioHere,
@@ -159,11 +165,12 @@ package extension ScreenSessionManager {
     }
 
     private func openMediaLane(stream: ScreenStreamDto, videoHere: Bool, audioHere: Bool, for pcId: String) {
-        guard let hostIP = wifi.get(pcId)?.server.ip else { return }
+        guard let conn = wifi.get(pcId) else { return }
+        let hostIP = conn.server.ip
         let client = mediaClients[pcId] ?? prepareMediaClient(for: pcId)
         guard let client else { return }
         mediaClients[pcId] = client
-        let opened = client.openStream(
+        let opened = client.openStreamAsync(
             hostIP: hostIP,
             stream: stream,
             videoEnabled: videoHere,
@@ -171,7 +178,13 @@ package extension ScreenSessionManager {
             enableAudioHardware: enableAudioHardware
         )
         if opened {
+            client.publishDescriptorMetadata(
+                from: stream,
+                hostScreen: conn.hostScreenCapabilities,
+                hostSound: conn.hostSoundCapabilities
+            )
             activeStreamIds[pcId] = stream.id
+            startTelemetryTimerIfNeeded()
         } else {
             teardownMediaClient(for: pcId)
         }
@@ -179,20 +192,27 @@ package extension ScreenSessionManager {
 
     internal func prepareMediaClient(for pcId: String) -> ScreenMediaClient? {
         guard let key = wifi.pairingKeyData(for: pcId) else { return nil }
+        let pending = statsPullPending[pcId] ?? {
+            let flag = AtomicBool(false)
+            statsPullPending[pcId] = flag
+            return flag
+        }()
         let callbacks = ScreenMediaCallbacks(
             onStreamEnded: { [weak self] _ in
                 Task { @MainActor [weak self] in
-                    await self?.refreshScreenState(for: pcId)
+                    self?.scheduleRefresh(for: pcId)
                 }
             },
             onStatsUpdated: { [weak self] in
+                guard !pending.getAndSet(true) else { return }
                 Task { @MainActor [weak self] in
+                    pending.set(false)
                     self?.pullMediaStats(for: pcId)
                 }
             },
             onPollScreenState: { [weak self] in
                 Task { @MainActor [weak self] in
-                    await self?.refreshScreenState(for: pcId)
+                    self?.scheduleRefresh(for: pcId)
                 }
             },
             onDecoderFatalError: { [weak self] in
@@ -231,10 +251,12 @@ package extension ScreenSessionManager {
 
     internal func teardownMediaClient(for pcId: String) {
         activeStreamIds.removeValue(forKey: pcId)
+        statsPullPending.removeValue(forKey: pcId)
         if let existing = mediaClients.removeValue(forKey: pcId) {
-            existing.stop()
+            existing.stopAsync()
         }
         updateSnapshot(for: pcId) { $0.stats = ScreenStreamStats() }
+        stopTelemetryTimerIfIdle()
     }
 
     internal func closeActivePicture(pcId: String) {

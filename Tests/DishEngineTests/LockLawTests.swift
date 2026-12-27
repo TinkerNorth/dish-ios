@@ -116,8 +116,9 @@ final class LockLawTests: XCTestCase {
 
     /// The protocol 6 screen & sound media lane: `ThreadRole.mediaReceive`
     /// decrypts, FEC-reassembles, dispatches frames, decodes 5 ms Opus, and
-    /// sends `REPORT`s while `ThreadRole.audioRender` pulls PCM from the SPSC
-    /// ring — both with ZERO tracked locks and ZERO blocking-under-lock edges.
+    /// sends `REPORT`s, `ThreadRole.videoDecode` delivers decoded VideoToolbox
+    /// frames into the mailbox, and `ThreadRole.audioRender` pulls PCM from the
+    /// SPSC ring — all three with ZERO tracked locks and ZERO blocking-under-lock edges.
     func testTheScreenMediaLaneTakesNoLock() throws {
         let run = try LockLawScreenRun.run()
         XCTAssertGreaterThan(run.videoFramesDecoded, 0, "video frames decoded through VideoToolbox into the mailbox")
@@ -129,6 +130,7 @@ final class LockLawTests: XCTestCase {
             "the run exercised a tracked lock on main, so an empty list on hot roles means something"
         )
         expectExactly("MediaReceive may acquire", observed: snapshot.acquired(by: .mediaReceive), listed: [])
+        expectExactly("VideoDecode may acquire", observed: snapshot.acquired(by: .videoDecode), listed: [])
         expectExactly("AudioRender may acquire", observed: snapshot.acquired(by: .audioRender), listed: [])
         expectExactly("held across a blocking call on the screen media lane", observed: Set(snapshot.blocking.keys.map(label)), listed: [])
         expectExactly("taken inside another on the screen media lane", observed: Set(snapshot.edges.keys.map(label)), listed: [])

@@ -108,6 +108,10 @@ package final class WifiConnection: Identifiable, FeedbackRouteTarget {
     package var hostScreenSupported = false
     /// True when `host.sound.supported` was reported true.
     package var hostSoundSupported = false
+    /// Full D-95 additive `capabilities.host.screen` snapshot for this host.
+    package var hostScreenCapabilities = ServerHostScreenCapabilities()
+    /// Full D-95 additive `capabilities.host.sound` snapshot for this host.
+    package var hostSoundCapabilities = ServerHostSoundCapabilities()
     /// Latest `GET /api/screen` epoch read for this PC; rides protocol 6 HEARTBEATs.
     @ObservationIgnored package var lastScreenEpoch: UInt32 = 0 {
         didSet {
@@ -346,6 +350,8 @@ package final class WifiConnection: Identifiable, FeedbackRouteTarget {
         mouseControlGranted = false
         screenGranted = false
         screenDenyReason = nil
+        hostScreenCapabilities = ServerHostScreenCapabilities()
+        hostSoundCapabilities = ServerHostSoundCapabilities()
         lastScreenEpoch = 0
         lastAppliedEpoch = -1
         reconcileInFlight = false

@@ -60,7 +60,8 @@ struct LockLawScreenRun {
         let deadline = Date().addingTimeInterval(30)
         while group.wait(timeout: .now()) == .timedOut, Date() < deadline {
             _ = fixture.client.takeLatestStats()
-            _ = fixture.client.frameMailbox.takeLatest()
+            _ = fixture.client.telemetrySnapshot()
+            _ = fixture.client.frameMailbox.takeLatestFrame()
             RunLoop.main.run(until: Date().addingTimeInterval(0.02))
         }
         XCTAssertEqual(group.wait(timeout: .now()), .success, "screen lock-law traffic finished")
@@ -171,14 +172,16 @@ struct LockLawScreenRun {
         for (shardIdx, shard) in shards.enumerated() {
             let pkt = MediaVideoPacket(
                 flags: isKeyframe ? MediaFlags.videoKeyframe : 0,
+                capture10us: 55,
                 frame: step,
                 refFrame: isKeyframe ? 0 : step - 1,
                 frameBytes: UInt32(frameBytes.count),
                 dataShards: UInt16(plan.dataShards),
                 parityShards: 1,
                 shard: UInt16(shardIdx),
+                encode10us: 95,
                 sendTimeUs: step * 16000,
-                captureAgeUs: 1000,
+                captureAgeUs: 1800,
                 payload: Data(shard)
             )
             if let dg = try? MediaCrypto.seal(
@@ -192,6 +195,7 @@ struct LockLawScreenRun {
                 _ = DataPlaneTestHelpers.send(dg, from: ctx.fd, to: ctx.clientAddr)
             }
         }
+        sendCursorPacket(step: step, ctx: ctx, downNumber: &downNumber)
         let audio = MediaAudioPacket(flags: 0, seq: step, sendTimeUs: step * 5000, captureAgeUs: 500, primary: opus, previous: nil)
         if let dg = try? MediaCrypto.seal(
             aead: .chacha20Poly1305,
@@ -199,6 +203,27 @@ struct LockLawScreenRun {
             streamId: ctx.streamId,
             packetNumber: downNumber,
             plaintext: ScreenWire.encodeAudio(audio)
+        ) {
+            downNumber += 1
+            _ = DataPlaneTestHelpers.send(dg, from: ctx.fd, to: ctx.clientAddr)
+        }
+    }
+
+    private nonisolated static func sendCursorPacket(step: UInt32, ctx: HostSendContext, downNumber: inout UInt64) {
+        let cursor = MediaCursorPacket(
+            flags: MediaFlags.cursorVisible,
+            shapeGen: 1,
+            x: Int16(step),
+            y: Int16(step),
+            hotspotX: 0,
+            hotspotY: 0
+        )
+        if let dg = try? MediaCrypto.seal(
+            aead: .chacha20Poly1305,
+            key: ctx.downKey,
+            streamId: ctx.streamId,
+            packetNumber: downNumber,
+            plaintext: ScreenWire.encodeCursor(cursor)
         ) {
             downNumber += 1
             _ = DataPlaneTestHelpers.send(dg, from: ctx.fd, to: ctx.clientAddr)

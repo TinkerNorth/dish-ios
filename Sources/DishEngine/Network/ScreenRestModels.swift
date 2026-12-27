@@ -113,21 +113,50 @@ package struct ScreenAudioLocationDto: Decodable, Equatable, Sendable {
     }
 }
 
-/// Video format inside `stream.video`.
+/// Video format inside `stream.video` (with additive D-95 HDR10 & display mode fields).
 package struct ScreenStreamVideoDto: Decodable, Equatable, Sendable {
     package var codec: String
     package var width: Int
     package var height: Int
     package var fps: Int
+    package var hdr: String?
+    package var bitDepth: Int?
+    package var colorSpace: String?
+    package var displayMode: String?
+    package var virtualRefreshHz: Int
+    package var cursorChannel: Bool
 
-    package init(codec: String = "", width: Int = 0, height: Int = 0, fps: Int = 0) {
+    package var isHdr10: Bool {
+        hdr == "hdr10" || bitDepth == 10 || colorSpace == "bt2020pq"
+    }
+
+    package init(
+        codec: String = "",
+        width: Int = 0,
+        height: Int = 0,
+        fps: Int = 0,
+        hdr: String? = nil,
+        bitDepth: Int? = nil,
+        colorSpace: String? = nil,
+        displayMode: String? = nil,
+        virtualRefreshHz: Int = 0,
+        cursorChannel: Bool = false
+    ) {
         self.codec = codec
         self.width = width
         self.height = height
         self.fps = fps
+        self.hdr = hdr
+        self.bitDepth = bitDepth
+        self.colorSpace = colorSpace
+        self.displayMode = displayMode
+        self.virtualRefreshHz = virtualRefreshHz
+        self.cursorChannel = cursorChannel
     }
 
-    private enum CodingKeys: String, CodingKey { case codec, width, height, fps }
+    private enum CodingKeys: String, CodingKey {
+        case codec, width, height, fps, hdr, bitDepth, colorSpace, displayMode, virtualRefreshHz, cursorChannel
+    }
 
     package init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -135,24 +164,38 @@ package struct ScreenStreamVideoDto: Decodable, Equatable, Sendable {
         width = try container.decodeIfPresent(Int.self, forKey: .width) ?? 0
         height = try container.decodeIfPresent(Int.self, forKey: .height) ?? 0
         fps = try container.decodeIfPresent(Int.self, forKey: .fps) ?? 0
+        hdr = try nonEmpty(container.decodeIfPresent(String.self, forKey: .hdr))
+        bitDepth = try container.decodeIfPresent(Int.self, forKey: .bitDepth)
+        colorSpace = try nonEmpty(container.decodeIfPresent(String.self, forKey: .colorSpace))
+        displayMode = try nonEmpty(container.decodeIfPresent(String.self, forKey: .displayMode))
+        virtualRefreshHz = try container.decodeIfPresent(Int.self, forKey: .virtualRefreshHz) ?? 0
+        cursorChannel = try container.decodeIfPresent(Bool.self, forKey: .cursorChannel) ?? false
     }
 }
 
-/// Audio format inside `stream.audio`.
+/// Audio format inside `stream.audio` (with additive D-95 `soundStrategy`).
 package struct ScreenStreamAudioDto: Decodable, Equatable, Sendable {
     package var codec: String
     package var channels: Int
     package var sampleRate: Int
     package var frameUs: Int
+    package var soundStrategy: String?
 
-    package init(codec: String = "opus", channels: Int = 2, sampleRate: Int = 48000, frameUs: Int = 5000) {
+    package init(
+        codec: String = "opus",
+        channels: Int = 2,
+        sampleRate: Int = 48000,
+        frameUs: Int = 5000,
+        soundStrategy: String? = nil
+    ) {
         self.codec = codec
         self.channels = channels
         self.sampleRate = sampleRate
         self.frameUs = frameUs
+        self.soundStrategy = soundStrategy
     }
 
-    private enum CodingKeys: String, CodingKey { case codec, channels, sampleRate, frameUs }
+    private enum CodingKeys: String, CodingKey { case codec, channels, sampleRate, frameUs, soundStrategy }
 
     package init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -160,6 +203,7 @@ package struct ScreenStreamAudioDto: Decodable, Equatable, Sendable {
         channels = try container.decodeIfPresent(Int.self, forKey: .channels) ?? 2
         sampleRate = try container.decodeIfPresent(Int.self, forKey: .sampleRate) ?? 48000
         frameUs = try container.decodeIfPresent(Int.self, forKey: .frameUs) ?? 5000
+        soundStrategy = try nonEmpty(container.decodeIfPresent(String.self, forKey: .soundStrategy))
     }
 }
 
@@ -174,6 +218,7 @@ package struct ScreenStreamDto: Decodable, Equatable, Sendable {
     package var audio: ScreenStreamAudioDto?
     package var reportEveryFrames: Int
     package var maxFrameBytes: Int
+    package var telemetry: ScreenStreamTelemetryDto?
 
     package var parsedAead: MediaAead? {
         MediaAead(rawValue: aead)
@@ -188,7 +233,8 @@ package struct ScreenStreamDto: Decodable, Equatable, Sendable {
         video: ScreenStreamVideoDto? = nil,
         audio: ScreenStreamAudioDto? = nil,
         reportEveryFrames: Int = 1,
-        maxFrameBytes: Int = ShardPlan.maxFrameBytes
+        maxFrameBytes: Int = ShardPlan.maxFrameBytes,
+        telemetry: ScreenStreamTelemetryDto? = nil
     ) {
         self.id = id
         self.port = port
@@ -199,10 +245,11 @@ package struct ScreenStreamDto: Decodable, Equatable, Sendable {
         self.audio = audio
         self.reportEveryFrames = reportEveryFrames
         self.maxFrameBytes = maxFrameBytes
+        self.telemetry = telemetry
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, port, salt, viewerTag, aead, video, audio, reportEveryFrames, maxFrameBytes
+        case id, port, salt, viewerTag, aead, video, audio, reportEveryFrames, maxFrameBytes, telemetry
     }
 
     package init(from decoder: Decoder) throws {
@@ -216,6 +263,7 @@ package struct ScreenStreamDto: Decodable, Equatable, Sendable {
         audio = try container.decodeIfPresent(ScreenStreamAudioDto.self, forKey: .audio)
         reportEveryFrames = try max(1, container.decodeIfPresent(Int.self, forKey: .reportEveryFrames) ?? 1)
         maxFrameBytes = try container.decodeIfPresent(Int.self, forKey: .maxFrameBytes) ?? ShardPlan.maxFrameBytes
+        telemetry = try container.decodeIfPresent(ScreenStreamTelemetryDto.self, forKey: .telemetry)
     }
 }
 
@@ -294,71 +342,7 @@ package struct ScreenStateResponse: Decodable, Equatable, Sendable, RestStamped 
     }
 }
 
-// MARK: - Viewer & sparse delta write request (`POST /api/screen`)
-
-package struct ScreenViewerVideoCapability: Encodable, Equatable, Sendable {
-    package let codec: String
-    package let maxWidth: Int
-    package let maxHeight: Int
-    package let maxFps: Int
-
-    package init(codec: String, maxWidth: Int, maxHeight: Int, maxFps: Int) {
-        self.codec = codec
-        self.maxWidth = maxWidth
-        self.maxHeight = maxHeight
-        self.maxFps = maxFps
-    }
-}
-
-package struct ScreenViewerDisplay: Encodable, Equatable, Sendable {
-    package let width: Int
-    package let height: Int
-    package let refreshHz: Int
-
-    package init(width: Int, height: Int, refreshHz: Int) {
-        self.width = width
-        self.height = height
-        self.refreshHz = refreshHz
-    }
-}
-
-package struct ScreenViewerAudioCapability: Encodable, Equatable, Sendable {
-    package let codecs: [String]
-    package let maxChannels: Int
-
-    package init(codecs: [String] = ["opus"], maxChannels: Int = 2) {
-        self.codecs = codecs
-        self.maxChannels = maxChannels
-    }
-}
-
-package struct ScreenViewerDescription: Encodable, Equatable, Sendable {
-    package let port: Int
-    package let salt: String
-    package let video: [ScreenViewerVideoCapability]
-    package let display: ScreenViewerDisplay
-    package let audio: ScreenViewerAudioCapability
-    package let aead: [String]
-    package let link: String
-
-    package init(
-        port: Int,
-        salt: String,
-        video: [ScreenViewerVideoCapability],
-        display: ScreenViewerDisplay,
-        audio: ScreenViewerAudioCapability = ScreenViewerAudioCapability(),
-        aead: [String],
-        link: String = "wifi"
-    ) {
-        self.port = port
-        self.salt = salt
-        self.video = video
-        self.display = display
-        self.audio = audio
-        self.aead = aead
-        self.link = link
-    }
-}
+// MARK: - Sparse delta write request (`POST /api/screen`)
 
 /// Sparse delta write for `POST /api/screen` (contract M1 & `play-states.md`):
 /// nil properties are strictly omitted from JSON so stale state is never written back.

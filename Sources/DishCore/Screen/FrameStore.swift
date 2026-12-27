@@ -3,20 +3,78 @@
 
 import Foundation
 
-/// A reassembled video frame ready for the decoder.
-package struct AssembledFrame: Equatable, Sendable {
+/// Metadata for a zero-copy reassembled video frame borrowed directly from
+/// `FrameStore`'s preallocated slab without allocating `Data`.
+package struct AssembledFrameHeader: Equatable, Sendable {
     package let frame: UInt32
     package let refFrame: UInt32
     package let isKeyframe: Bool
+    package let isHdr10: Bool
+    package let capture10us: UInt16
+    package let encode10us: UInt16
     package let sendTimeUs: UInt32
     package let captureAgeUs: UInt32
     package let completedAtUs: UInt64
-    package let bytes: Data
+
+    package var captureUs: UInt32 {
+        UInt32(capture10us) * 10
+    }
+
+    package var encodeUs: UInt32 {
+        UInt32(encode10us) * 10
+    }
 
     package init(
         frame: UInt32,
         refFrame: UInt32,
         isKeyframe: Bool,
+        isHdr10: Bool = false,
+        capture10us: UInt16 = 0,
+        encode10us: UInt16 = 0,
+        sendTimeUs: UInt32,
+        captureAgeUs: UInt32,
+        completedAtUs: UInt64
+    ) {
+        self.frame = frame
+        self.refFrame = refFrame
+        self.isKeyframe = isKeyframe
+        self.isHdr10 = isHdr10
+        self.capture10us = capture10us
+        self.encode10us = encode10us
+        self.sendTimeUs = sendTimeUs
+        self.captureAgeUs = captureAgeUs
+        self.completedAtUs = completedAtUs
+    }
+}
+
+/// A reassembled video frame ready for the decoder.
+package struct AssembledFrame: Equatable, Sendable {
+    package let frame: UInt32
+    package let refFrame: UInt32
+    package let isKeyframe: Bool
+    package let isHdr10: Bool
+    package let capture10us: UInt16
+    package let encode10us: UInt16
+    package let sendTimeUs: UInt32
+    package let captureAgeUs: UInt32
+    package let completedAtUs: UInt64
+    package let bytes: Data
+
+    package var captureUs: UInt32 {
+        UInt32(capture10us) * 10
+    }
+
+    package var encodeUs: UInt32 {
+        UInt32(encode10us) * 10
+    }
+
+    package init(
+        frame: UInt32,
+        refFrame: UInt32,
+        isKeyframe: Bool,
+        isHdr10: Bool = false,
+        capture10us: UInt16 = 0,
+        encode10us: UInt16 = 0,
         sendTimeUs: UInt32,
         captureAgeUs: UInt32,
         completedAtUs: UInt64,
@@ -25,6 +83,9 @@ package struct AssembledFrame: Equatable, Sendable {
         self.frame = frame
         self.refFrame = refFrame
         self.isKeyframe = isKeyframe
+        self.isHdr10 = isHdr10
+        self.capture10us = capture10us
+        self.encode10us = encode10us
         self.sendTimeUs = sendTimeUs
         self.captureAgeUs = captureAgeUs
         self.completedAtUs = completedAtUs
@@ -44,50 +105,75 @@ package struct FrameGap: Equatable, Sendable {
     }
 }
 
-/// Reassembles VIDEO shards per block with Cauchy Reed-Solomon recovery,
-/// schedules decodable frames in frame order, tracks late frames for GAP
-/// reports, maintains `ackFrame`/`ackMask` and the 4-frame `timing` ring
-/// (`satellite/docs/contract.md`, "What a viewer does with frames").
+/// Reassembles VIDEO shards per block with Cauchy Reed-Solomon recovery using
+/// a fixed 16-slot preallocated slab pool (zero CoW cloning, zero per-shard
+/// heap allocations on steady-state ingest), schedules decodable frames in
+/// frame order, tracks late frames for GAP reports, maintains `ackFrame` /
+/// `ackMask`, and records the 4-frame `timing` ring.
 package struct FrameStore: Sendable {
     package static let lateThresholdUs: UInt64 = 1000
     package static let lossWindowUs: UInt64 = 1_000_000
     package static let maxBufferedFrames = 16
     package static let maxBufferedBytes = 16 * 1024 * 1024
-    private static let maxUnseenTracked: UInt32 = 64
-    private static let submittedRetentionWindow: UInt32 = 64
+    static let maxUnseenTracked: UInt32 = 64
+    static let submittedRetentionWindow: UInt32 = 64
+    static let maxLossSamples = 128
 
-    private struct LossSample {
-        let arrivalUs: UInt64
-        let runLength: UInt16
+    struct LossSample: Sendable {
+        var arrivalUs: UInt64 = 0
+        var runLength: UInt16 = 0
     }
 
-    private var frames: [UInt32: FrameEntry] = [:]
-    private var bufferedBytes = 0
-    private var submittedFrames: Set<UInt32> = []
-    private var droppedBelow: UInt32 = 0
-    private var unseenDeadlines: [UInt32: UInt64] = [:]
-    private var lossSamples: [LossSample] = []
-    private var highestPacketSeen: UInt64 = 0
-    private var hasSeenPacket = false
+    struct UnseenDeadline: Sendable {
+        var frame: UInt32 = 0
+        var seenAtUs: UInt64 = 0
+    }
 
-    package private(set) var maxFrameBytes: Int
-    package private(set) var ackFrame: UInt32 = 0
-    package private(set) var ackMask: UInt32 = 0
-    package private(set) var highestFrame: UInt32 = 0
-    package private(set) var completedFramesCount: UInt64 = 0
-    package private(set) var needKeyframe = true
-    package private(set) var recentTimings: [MediaReportTiming] = []
-    package private(set) var hasEcho = false
-    package private(set) var echoSendTimeUs: UInt32 = 0
-    package private(set) var echoArrivalUs: UInt64 = 0
-    package private(set) var receivedPackets: UInt64 = 0
+    /// Fixed 16-slot preallocated frame slab pool mutated in place.
+    var slots: [FrameSlab]
+    var activeSlotCount = 0
+    var bufferedBytes = 0
+    /// Preallocated sorted slot-index scratch buffer (capacity 16).
+    var orderScratch: [Int]
+    /// Fixed preallocated sliding ring of submitted frame ids (`<= 65` entries).
+    var submittedList: [UInt32]
+    var droppedBelow: UInt32 = 0
+    /// Fixed preallocated array of unseen frame deadlines (`<= 64` entries).
+    var unseenDeadlines: [UnseenDeadline]
+    /// Fixed preallocated circular buffer of packet-loss runs.
+    var lossRing: [LossSample]
+    var lossHead = 0
+    var lossCount = 0
+    var highestPacketSeen: UInt64 = 0
+    var hasSeenPacket = false
+
+    package var maxFrameBytes: Int
+    package var ackFrame: UInt32 = 0
+    package var ackMask: UInt32 = 0
+    package var highestFrame: UInt32 = 0
+    package var completedFramesCount: UInt64 = 0
+    package var needKeyframe = true
+    package var recentTimings: [MediaReportTiming] = []
+    package var hasEcho = false
+    package var echoSendTimeUs: UInt32 = 0
+    package var echoArrivalUs: UInt64 = 0
+    package var receivedPackets: UInt64 = 0
 
     package init(maxFrameBytes: Int = ShardPlan.maxFrameBytes) {
         self.maxFrameBytes = Self.clampedMaxFrameBytes(maxFrameBytes)
+        slots = (0 ..< Self.maxBufferedFrames).map { _ in FrameSlab() }
+        orderScratch = []
+        orderScratch.reserveCapacity(Self.maxBufferedFrames)
+        submittedList = []
+        submittedList.reserveCapacity(Int(Self.submittedRetentionWindow) + 16)
+        unseenDeadlines = []
+        unseenDeadlines.reserveCapacity(Int(Self.maxUnseenTracked) + 4)
+        lossRing = [LossSample](repeating: LossSample(), count: Self.maxLossSamples)
+        recentTimings.reserveCapacity(MediaFlags.maxReportTimings + 1)
     }
 
     package var bufferedFrameCount: Int {
-        frames.count
+        activeSlotCount
     }
 
     package var bufferedByteCount: Int {
@@ -95,16 +181,19 @@ package struct FrameStore: Sendable {
     }
 
     package var trackedSubmittedCount: Int {
-        submittedFrames.count
+        submittedList.count
     }
 
-    /// Clears video frame reassembly state (e.g. when video is toggled dynamically
-    /// on an existing stream) while keeping datagram counters and echo state intact.
+    /// Clears video frame reassembly state while preserving preallocated slabs,
+    /// datagram counters, and echo state.
     package mutating func resetVideoState(maxFrameBytes: Int) {
         self.maxFrameBytes = Self.clampedMaxFrameBytes(maxFrameBytes)
-        frames.removeAll(keepingCapacity: true)
+        for idx in 0 ..< slots.count where slots[idx].active {
+            slots[idx].deactivate()
+        }
+        activeSlotCount = 0
         bufferedBytes = 0
-        submittedFrames.removeAll(keepingCapacity: true)
+        submittedList.removeAll(keepingCapacity: true)
         droppedBelow = 0
         unseenDeadlines.removeAll(keepingCapacity: true)
         ackFrame = 0
@@ -125,7 +214,7 @@ package struct FrameStore: Sendable {
         if packetNumber > highestPacketSeen {
             let gap = packetNumber - highestPacketSeen - 1
             if gap > 0 {
-                lossSamples.append(LossSample(arrivalUs: arrivalUs, runLength: saturateU16(gap)))
+                appendLossSample(LossSample(arrivalUs: arrivalUs, runLength: saturateU16(gap)))
             }
             highestPacketSeen = packetNumber
         }
@@ -150,7 +239,15 @@ package struct FrameStore: Sendable {
     /// Longest run of missing packet numbers observed within the last second.
     package mutating func maxLossRun(nowUs: UInt64) -> UInt16 {
         pruneLossSamples(nowUs: nowUs)
-        return lossSamples.map(\.runLength).max() ?? 0
+        var best: UInt16 = 0
+        for offset in 0 ..< lossCount {
+            let idx = (lossHead + offset) % Self.maxLossSamples
+            let run = lossRing[idx].runLength
+            if run > best {
+                best = run
+            }
+        }
+        return best
     }
 
     /// Hold time from most recent echo arrival to `nowUs`, or `0xFFFF` if nothing to echo.
@@ -162,32 +259,89 @@ package struct FrameStore: Sendable {
 
     /// Ingests one validated VIDEO packet and returns any frames newly decodable in order.
     package mutating func ingestVideo(_ packet: MediaVideoPacket, arrivalUs: UInt64) -> [AssembledFrame] {
-        recordEcho(sendTimeUs: packet.sendTimeUs, arrivalUs: arrivalUs)
-        guard let plan = validatedPlan(for: packet) else { return [] }
-        if let existing = frames[packet.frame] {
-            guard existing.matches(packet) else { return [] }
+        var ready: [AssembledFrame] = []
+        let header = ScreenWire.VideoHeader(
+            flags: packet.flags,
+            capture10us: packet.capture10us,
+            frame: packet.frame,
+            refFrame: packet.refFrame,
+            frameBytes: packet.frameBytes,
+            dataShards: packet.dataShards,
+            parityShards: packet.parityShards,
+            shard: packet.shard,
+            encode10us: packet.encode10us,
+            sendTimeUs: packet.sendTimeUs,
+            captureAgeUs: packet.captureAgeUs
+        )
+        packet.payload.withUnsafeBytes { raw in
+            ingestVideo(header, payload: raw, arrivalUs: arrivalUs) { assembled in
+                ready.append(assembled)
+            }
         }
-        if packet.frame > highestFrame {
-            highestFrame = packet.frame
+        return ready
+    }
+
+    /// Zero-copy VIDEO shard ingestion borrowing assembled frame bytes directly
+    /// from `FrameSlab.dataSlab` with ZERO intermediate `Data` allocation.
+    package mutating func ingestVideo(
+        _ header: ScreenWire.VideoHeader,
+        payload: UnsafeRawBufferPointer,
+        arrivalUs: UInt64,
+        onReadyBytes: (AssembledFrameHeader, UnsafeRawBufferPointer) -> Void
+    ) {
+        recordEcho(sendTimeUs: header.sendTimeUs, arrivalUs: arrivalUs)
+        guard let plan = validatedPlan(for: header, payloadCount: payload.count) else { return }
+        let existingIdx = slotIndex(for: header.frame)
+        if let idx = existingIdx {
+            guard slots[idx].matches(header: header, payloadCount: payload.count) else { return }
         }
-        markOlderFramesSeenNewer(below: packet.frame, arrivalUs: arrivalUs)
-        unseenDeadlines.removeValue(forKey: packet.frame)
-        guard packet.frame > droppedBelow, !submittedFrames.contains(packet.frame) else {
-            return []
+        advanceFrameHorizon(to: header.frame, arrivalUs: arrivalUs)
+        guard header.frame > droppedBelow, !isSubmitted(header.frame), let targetIdx = resolveTargetSlot(
+            existingIdx: existingIdx,
+            header: header,
+            plan: plan,
+            arrivalUs: arrivalUs
+        ) else {
+            return
         }
-        if frames[packet.frame] == nil, !prepareSlotForNewFrame(packet.frame) {
-            return []
-        }
-        var entry = frames[packet.frame] ?? FrameEntry(packet: packet, plan: plan, arrivalUs: arrivalUs)
-        let wasComplete = entry.complete
-        bufferedBytes += entry.addShard(packet, arrivalUs: arrivalUs)
-        if !wasComplete, entry.complete {
+        let wasComplete = slots[targetIdx].complete
+        bufferedBytes += slots[targetIdx].addShard(
+            index: Int(header.shard),
+            payload: payload,
+            arrivalUs: arrivalUs,
+            capture10us: header.capture10us,
+            encode10us: header.encode10us
+        )
+        if !wasComplete, slots[targetIdx].complete {
             completedFramesCount += 1
-            recordTiming(for: entry)
+            recordTiming(for: slots[targetIdx])
         }
-        frames[packet.frame] = entry
-        enforceByteBudget(keeping: packet.frame)
-        return drainDecodable()
+        enforceByteBudget(keeping: header.frame)
+        drainDecodableBytes(onReadyBytes: onReadyBytes)
+    }
+
+    /// Convenience wrapper emitting owned `AssembledFrame` values for callers/tests
+    /// that retain frame `Data` beyond the callback scope.
+    package mutating func ingestVideo(
+        _ header: ScreenWire.VideoHeader,
+        payload: UnsafeRawBufferPointer,
+        arrivalUs: UInt64,
+        onReady: (AssembledFrame) -> Void
+    ) {
+        ingestVideo(header, payload: payload, arrivalUs: arrivalUs) { meta, raw in
+            onReady(AssembledFrame(
+                frame: meta.frame,
+                refFrame: meta.refFrame,
+                isKeyframe: meta.isKeyframe,
+                isHdr10: meta.isHdr10,
+                capture10us: meta.capture10us,
+                encode10us: meta.encode10us,
+                sendTimeUs: meta.sendTimeUs,
+                captureAgeUs: meta.captureAgeUs,
+                completedAtUs: meta.completedAtUs,
+                bytes: Data(raw)
+            ))
+        }
     }
 
     /// Ingests an IDLE packet (`newestFrame` proves all datagrams up to it have left the host).
@@ -227,189 +381,45 @@ package struct FrameStore: Sendable {
 
     /// Called on decoder error or reset: decoder holds no reference frames until next keyframe.
     package mutating func resetDecoder() {
-        submittedFrames.removeAll(keepingCapacity: true)
+        submittedList.removeAll(keepingCapacity: true)
         needKeyframe = true
+    }
+
+    /// Zero-allocation late-gap query writing `needed` counts into caller's
+    /// preallocated buffer and returning the late frame id, or `nil` if none.
+    package func writeLateGap(nowUs: UInt64, neededBuffer: inout [UInt8]) -> UInt32? {
+        if !neededBuffer.isEmpty {
+            neededBuffer.removeAll(keepingCapacity: true)
+        }
+        guard let lowerBound = nextExpectedFrame, highestFrame >= lowerBound else { return nil }
+        var bestFrame: UInt32 = 0
+        var bestSlotIdx = -1
+        var bestIsUnseen = false
+        findLateActiveSlot(lowerBound: lowerBound, nowUs: nowUs, bestFrame: &bestFrame, bestSlotIdx: &bestSlotIdx)
+        findLateUnseenFrame(
+            lowerBound: lowerBound,
+            nowUs: nowUs,
+            bestFrame: &bestFrame,
+            bestSlotIdx: &bestSlotIdx,
+            bestIsUnseen: &bestIsUnseen
+        )
+        guard bestFrame != 0 else { return nil }
+        if !bestIsUnseen {
+            slots[bestSlotIdx].writeNeededPerBlock(into: &neededBuffer)
+        }
+        return bestFrame
     }
 
     /// Oldest incomplete (or completely unseen) frame that has been late for >= 1,000 µs.
     package func lateGap(nowUs: UInt64) -> FrameGap? {
-        guard let lowerBound = nextExpectedFrame, highestFrame >= lowerBound else { return nil }
-        var candidates: [UInt32] = []
-        candidates.reserveCapacity(frames.count + unseenDeadlines.count)
-        for key in frames.keys where key >= lowerBound && !submittedFrames.contains(key) {
-            candidates.append(key)
-        }
-        for key in unseenDeadlines.keys where key >= lowerBound && frames[key] == nil && !submittedFrames.contains(key) {
-            candidates.append(key)
-        }
-        candidates.sort()
-        for frameNumber in candidates {
-            if let entry = frames[frameNumber] {
-                guard !entry.complete,
-                      let since = entry.newerSeenAtUs,
-                      Self.elapsed(nowUs, since: since) >= Self.lateThresholdUs else { continue }
-                return FrameGap(frame: frameNumber, needed: entry.neededPerBlock)
-            }
-            if let since = unseenDeadlines[frameNumber], Self.elapsed(nowUs, since: since) >= Self.lateThresholdUs {
-                return FrameGap(frame: frameNumber, needed: [])
-            }
-        }
-        return nil
+        var needed: [UInt8] = []
+        guard let frame = writeLateGap(nowUs: nowUs, neededBuffer: &needed) else { return nil }
+        return FrameGap(frame: frame, needed: needed)
     }
 
-    private var nextExpectedFrame: UInt32? {
+    var nextExpectedFrame: UInt32? {
         let floor = max(droppedBelow, ackFrame)
         guard floor < UInt32.max else { return nil }
         return floor + 1
-    }
-}
-
-private extension FrameStore {
-
-    func validatedPlan(for packet: MediaVideoPacket) -> ShardPlan? {
-        guard packet.frame > 0,
-              Int(packet.frameBytes) <= maxFrameBytes,
-              let plan = ShardPlan(frameBytes: Int(packet.frameBytes), dataShards: Int(packet.dataShards)),
-              let expectedLen = plan.expectedShardLength(for: Int(packet.shard)),
-              packet.payload.count == expectedLen else
-        {
-            return nil
-        }
-        return plan
-    }
-
-    private mutating func prepareSlotForNewFrame(_ incomingFrame: UInt32) -> Bool {
-        while frames.count >= Self.maxBufferedFrames {
-            guard let oldest = frames.keys.min() else { break }
-            if incomingFrame <= oldest {
-                return false
-            }
-            evictFrame(oldest)
-        }
-        return true
-    }
-
-    private mutating func enforceByteBudget(keeping activeFrame: UInt32) {
-        while bufferedBytes > Self.maxBufferedBytes {
-            guard let oldest = frames.keys.filter({ $0 != activeFrame }).min() else { break }
-            evictFrame(oldest)
-        }
-    }
-
-    private mutating func evictFrame(_ key: UInt32) {
-        if let removed = frames.removeValue(forKey: key) {
-            bufferedBytes = max(0, bufferedBytes - removed.storedBytes)
-        }
-        unseenDeadlines.removeValue(forKey: key)
-        droppedBelow = max(droppedBelow, key)
-    }
-
-    private mutating func markOlderFramesSeenNewer(below frame: UInt32, arrivalUs: UInt64) {
-        guard frame > 1 else { return }
-        markOlderFramesSeenNewer(through: frame - 1, arrivalUs: arrivalUs)
-    }
-
-    private mutating func markOlderFramesSeenNewer(through limit: UInt32, arrivalUs: UInt64) {
-        for key in frames.keys where key <= limit {
-            if frames[key]?.complete == false, frames[key]?.newerSeenAtUs == nil {
-                frames[key]?.newerSeenAtUs = arrivalUs
-            }
-        }
-        guard let lowerBound = nextExpectedFrame, limit >= lowerBound else { return }
-        let (upper, overflow) = lowerBound.addingReportingOverflow(Self.maxUnseenTracked - 1)
-        let cap = overflow ? limit : min(limit, upper)
-        for missing in lowerBound ... cap where !submittedFrames.contains(missing) && frames[missing] == nil {
-            if unseenDeadlines[missing] == nil {
-                unseenDeadlines[missing] = arrivalUs
-            }
-        }
-        pruneUnseenDeadlines(below: lowerBound)
-    }
-
-    private mutating func pruneUnseenDeadlines(below lowerBound: UInt32) {
-        for key in Array(unseenDeadlines.keys) where key < lowerBound {
-            unseenDeadlines.removeValue(forKey: key)
-        }
-        while unseenDeadlines.count > Int(Self.maxUnseenTracked) {
-            guard let newest = unseenDeadlines.keys.max() else { break }
-            unseenDeadlines.removeValue(forKey: newest)
-        }
-    }
-
-    private mutating func drainDecodable() -> [AssembledFrame] {
-        var ready: [AssembledFrame] = []
-        let sortedKeys = frames.keys.sorted()
-        for key in sortedKeys {
-            guard let entry = frames[key], entry.complete else { continue }
-            let canDecode = entry.isKeyframe || (entry.refFrame != 0 && submittedFrames.contains(entry.refFrame))
-            guard canDecode else { continue }
-            dropOlderThan(entry.frame)
-            if let removed = frames.removeValue(forKey: entry.frame) {
-                bufferedBytes = max(0, bufferedBytes - removed.storedBytes)
-            }
-            if let bytes = try? entry.assembleBytes() {
-                submittedFrames.insert(entry.frame)
-                ready.append(AssembledFrame(
-                    frame: entry.frame,
-                    refFrame: entry.refFrame,
-                    isKeyframe: entry.isKeyframe,
-                    sendTimeUs: entry.sendTimeUs,
-                    captureAgeUs: entry.captureAgeUs,
-                    completedAtUs: entry.completedAtUs,
-                    bytes: bytes
-                ))
-            }
-        }
-        return ready
-    }
-
-    private mutating func dropOlderThan(_ frame: UInt32) {
-        if frame > 1 {
-            droppedBelow = max(droppedBelow, frame - 1)
-        }
-        for key in Array(frames.keys) where key < frame {
-            if let removed = frames.removeValue(forKey: key) {
-                bufferedBytes = max(0, bufferedBytes - removed.storedBytes)
-            }
-        }
-        for key in Array(unseenDeadlines.keys) where key < frame {
-            unseenDeadlines.removeValue(forKey: key)
-        }
-        pruneSubmittedFrames()
-    }
-
-    private mutating func pruneSubmittedFrames() {
-        let watermark = max(ackFrame, droppedBelow)
-        guard watermark > Self.submittedRetentionWindow else { return }
-        let floor = watermark - Self.submittedRetentionWindow
-        submittedFrames = submittedFrames.filter { $0 >= floor }
-    }
-
-    private mutating func recordTiming(for entry: FrameEntry) {
-        let span = Self.elapsed(entry.completedAtUs, since: entry.firstArrivalUs)
-        let timing = MediaReportTiming(
-            frame: entry.frame,
-            firstArrivalUs: UInt32(truncatingIfNeeded: entry.firstArrivalUs),
-            spanUs: saturateU16(span),
-            packets: saturateU16(entry.packetsReceived)
-        )
-        recentTimings.insert(timing, at: 0)
-        if recentTimings.count > MediaFlags.maxReportTimings {
-            recentTimings.removeLast()
-        }
-    }
-
-    private mutating func pruneLossSamples(nowUs: UInt64) {
-        let cutoff = nowUs >= Self.lossWindowUs ? (nowUs - Self.lossWindowUs) : 0
-        lossSamples.removeAll { $0.arrivalUs < cutoff }
-    }
-
-    private static func clampedMaxFrameBytes(_ limit: Int) -> Int {
-        guard limit > 0 else { return ShardPlan.maxFrameBytes }
-        return min(limit, ShardPlan.maxFrameBytes)
-    }
-
-    private static func elapsed(_ nowUs: UInt64, since startUs: UInt64) -> UInt64 {
-        nowUs >= startUs ? (nowUs - startUs) : 0
     }
 }
