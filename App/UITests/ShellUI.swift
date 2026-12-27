@@ -162,12 +162,83 @@ enum ShellUI {
     /// in down the input step.
     static func scrolled(to element: XCUIElement, in app: XCUIApplication) -> XCUIElement {
         for _ in 0 ..< 4 {
-            if element.exists, element.isHittable {
+            if element.exists, isReachable(element, in: app) {
                 return element
             }
             app.swipeUp()
         }
         return element
+    }
+
+    /// Scrolls until `element` exists with a non-empty frame inside the safe
+    /// vertical band of `app`'s window, without calling `isHittable` (which
+    /// aborts on iOS 26 when a SwiftUI `List` `Toggle` reports an invalid
+    /// activation point during tab or layout transitions).
+    static func scrolledIntoViewport(_ element: XCUIElement, in app: XCUIApplication) -> XCUIElement {
+        _ = element.waitForExistence(timeout: 3)
+        for _ in 0 ..< 6 {
+            if element.exists {
+                waitForNonEmptyFrame(element, timeout: 3)
+                let frame = element.frame
+                let windowFrame = app.windows.firstMatch.frame
+                if !frame.isNull, !frame.isInfinite, frame.width > 1, frame.height > 1, !windowFrame.isEmpty {
+                    let inset = min(110.0, windowFrame.height * 0.16)
+                    let topBound = windowFrame.minY + inset
+                    let bottomBound = windowFrame.maxY - inset
+                    if frame.minY >= topBound, frame.maxY <= bottomBound {
+                        return element
+                    }
+                    if frame.minY < topBound, frame.maxY <= bottomBound {
+                        app.swipeDown()
+                        continue
+                    }
+                }
+            }
+            app.swipeUp()
+        }
+        return element
+    }
+
+    /// Whether `element` has a non-empty frame visibly inside `app`'s window
+    /// and is hittable. Guards `isHittable` against iOS 26 XCUITest failures
+    /// when an element exists with an empty or off-screen frame mid-layout.
+    private static func isReachable(_ element: XCUIElement, in app: XCUIApplication) -> Bool {
+        if !hasVisibleFrame(element, in: app) {
+            guard element.frame.isEmpty else { return false }
+            let settled = XCTNSPredicateExpectation(
+                predicate: NSPredicate { _, _ in hasVisibleFrame(element, in: app) },
+                object: nil
+            )
+            guard XCTWaiter().wait(for: [settled], timeout: 2) == .completed else {
+                return false
+            }
+        }
+        return element.isHittable
+    }
+
+    private static func waitForNonEmptyFrame(_ element: XCUIElement, timeout: TimeInterval) {
+        guard element.frame.isEmpty else { return }
+        let settled = XCTNSPredicateExpectation(
+            predicate: NSPredicate { _, _ in
+                let frame = element.frame
+                return !frame.isNull && !frame.isInfinite && frame.width > 1 && frame.height > 1
+            },
+            object: nil
+        )
+        _ = XCTWaiter().wait(for: [settled], timeout: timeout)
+    }
+
+    static func hasVisibleFrame(_ element: XCUIElement, in app: XCUIApplication) -> Bool {
+        let frame = element.frame
+        guard !frame.isNull, !frame.isInfinite, frame.width > 1, frame.height > 1 else {
+            return false
+        }
+        let windowFrame = app.windows.firstMatch.frame
+        guard !windowFrame.isNull, !windowFrame.isEmpty else {
+            return false
+        }
+        let visible = windowFrame.intersection(frame)
+        return !visible.isNull && visible.width > 1 && visible.height >= min(frame.height * 0.5, 20)
     }
 
     /// Whether the window comes to stand `way` in time, as the system turns

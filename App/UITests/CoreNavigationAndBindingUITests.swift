@@ -95,37 +95,65 @@ final class CoreNavigationAndBindingUITests: XCTestCase {
         XCTAssertTrue(ShellUI.element("Controller settings", in: app).waitForExistence(timeout: ShellUI.patience))
         XCTAssertTrue(ShellUI.element("Emulate as", in: app).exists)
         app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(
+            ShellUI.element("Controller settings", in: app).waitForNonExistence(timeout: ShellUI.patience),
+            "Back should leave Controller settings"
+        )
+        XCTAssertTrue(
+            app.buttons["home.addBinding"].firstMatch.waitForExistence(timeout: ShellUI.patience),
+            "Home should be active after leaving Controller settings"
+        )
     }
 
     private func verifySettingsSwitchPersistsAcrossTabs(in app: XCUIApplication) {
-        selectTab("Settings", in: app)
-        let rumble = ShellUI.scrolled(
-            to: app.switches.matching(NSPredicate(format: "label BEGINSWITH %@", "Rumble")).firstMatch,
+        openSettingsTab(in: app)
+        let rumble = ShellUI.scrolledIntoViewport(
+            app.switches.matching(NSPredicate(format: "label BEGINSWITH %@", "Rumble")).firstMatch,
             in: app
         )
         XCTAssertTrue(rumble.waitForExistence(timeout: ShellUI.patience))
+        XCTAssertTrue(ShellUI.hasVisibleFrame(rumble, in: app), "Rumble switch should have a visible frame in Settings")
         XCTAssertEqual(rumble.value as? String, "1")
         let trailing = rumble.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5))
         trailing.withOffset(CGVector(dx: -40, dy: 0)).press(forDuration: 0.5)
         XCTAssertTrue(ShellUI.settles(rumble, to: "0"))
 
         selectTab("Home", in: app)
-        selectTab("Settings", in: app)
-        let rumbleAgain = ShellUI.scrolled(
-            to: app.switches.matching(NSPredicate(format: "label BEGINSWITH %@", "Rumble")).firstMatch,
+        XCTAssertTrue(
+            app.buttons["home.addBinding"].firstMatch.waitForExistence(timeout: ShellUI.patience),
+            "Home tab should appear before switching back to Settings"
+        )
+        openSettingsTab(in: app)
+        let rumbleAgain = ShellUI.scrolledIntoViewport(
+            app.switches.matching(NSPredicate(format: "label BEGINSWITH %@", "Rumble")).firstMatch,
             in: app
         )
         XCTAssertTrue(rumbleAgain.waitForExistence(timeout: ShellUI.patience))
         XCTAssertEqual(rumbleAgain.value as? String, "0", "Settings change must persist across tab transitions")
     }
 
+    private func openSettingsTab(in app: XCUIApplication) {
+        selectTab("Settings", in: app)
+        XCTAssertTrue(
+            app.navigationBars["Settings"].firstMatch.waitForExistence(timeout: ShellUI.patience),
+            "Settings navigation bar should appear"
+        )
+        XCTAssertTrue(
+            ShellUI.element("Forwarded features", in: app).waitForExistence(timeout: ShellUI.patience),
+            "Forwarded features section should appear in Settings"
+        )
+    }
+
     private func selectTab(_ title: String, in app: XCUIApplication) {
-        if UIDevice.current.userInterfaceIdiom == .pad, ShellUI.sidebarTab(title, in: app).exists {
-            ShellUI.sidebarTab(title, in: app).tap()
-        } else {
-            let tabButton = ShellUI.tab(title, in: app)
-            XCTAssertTrue(tabButton.waitForExistence(timeout: ShellUI.patience))
-            tabButton.tap()
+        if UIDevice.current.userInterfaceIdiom == .pad {
+            let sidebarCell = ShellUI.sidebarTab(title, in: app)
+            if sidebarCell.exists, ShellUI.hasVisibleFrame(sidebarCell, in: app) {
+                sidebarCell.tap()
+                return
+            }
         }
+        let tabButton = ShellUI.tab(title, in: app)
+        XCTAssertTrue(tabButton.waitForExistence(timeout: ShellUI.patience))
+        tabButton.tap()
     }
 }
