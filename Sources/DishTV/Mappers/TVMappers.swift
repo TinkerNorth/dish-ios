@@ -6,7 +6,7 @@ import DishEngine
 import DishSharedUI
 import SwiftUI
 
-/// One widescreen 16:9 app card in an Apple TV Play Lane (`D-97`).
+/// One app card in an Apple TV Play Lane (`16:9`) or Rich Library (`2:3` poster / `16:9` launcher) (`D-97`, `D-104`).
 package struct TVPlayTileItem: Equatable, Identifiable {
     package let id: String
     package let appId: String
@@ -15,9 +15,15 @@ package struct TVPlayTileItem: Equatable, Identifiable {
     package let symbol: String
     package let isBigPicture: Bool
     package let isAllApps: Bool
+    package let isWidescreen: Bool
     package let isRunning: Bool
     package let isSelected: Bool
     package let isEnabled: Bool
+    package let hasCustomSettings: Bool
+    package let hdrSupported: Bool
+    package let sourceBadge: String?
+    package let artworkRequest: AppArtworkRequest?
+    package let heroRequest: AppArtworkRequest?
     package let subtitle: String?
     package let accessibilityLabel: String
 }
@@ -93,6 +99,7 @@ package func tvPlayLanes(
 package func tvAllApps(
     pc: ConnectionFact?,
     screen: PcScreenFact?,
+    customAppIds: Set<String> = [],
     words: L10n = .app
 ) -> [TVPlayTileItem] {
     guard let pcId = pc?.id ?? screen?.id else { return [] }
@@ -101,19 +108,40 @@ package func tvAllApps(
     let online = pc.map { !isConnectionOffline($0.state) && $0.state != .needsPairing } ?? (screen?.linkState == .connected)
     let currentAppId = (screen?.state?.video.placement ?? .none) != .none ? screen?.state?.app?.id : nil
     return entries.map { entry in
-        TVPlayTileItem(
-            id: "\(pcId):\(entry.id)",
-            appId: entry.id,
+        makeTileItem(
+            entry: entry,
             pcId: pcId,
-            title: entry.title,
-            symbol: entry.symbol,
-            isBigPicture: entry.kind == "steamBigPicture",
-            isAllApps: false,
-            isRunning: entry.running,
-            isSelected: currentAppId == entry.id,
-            isEnabled: online,
+            pcName: pcName,
+            currentAppId: currentAppId,
+            enabled: online,
             subtitle: entry.running ? words.appRunning : nil,
-            accessibilityLabel: words.playAppOnPC(entry.title, pcName)
+            hasCustomSettings: customAppIds.contains(entry.id),
+            words: words
+        )
+    }
+}
+
+/// Rich D-104 mapper for `TVAllAppsView` operating over filtered & sorted `ScreenAppDto` items.
+package func tvLibraryTiles(
+    pcId: String,
+    pcName: String,
+    apps: [ScreenAppDto],
+    currentAppId: String?,
+    online: Bool,
+    customAppIds: Set<String>,
+    words: L10n = .app
+) -> [TVPlayTileItem] {
+    apps.map { app in
+        let entry = makeEntry(from: app, words: words)
+        return makeTileItem(
+            entry: entry,
+            pcId: pcId,
+            pcName: pcName,
+            currentAppId: currentAppId,
+            enabled: online,
+            subtitle: entry.running ? words.appRunning : entry.sourceBadge,
+            hasCustomSettings: customAppIds.contains(entry.id),
+            words: words
         )
     }
 }
@@ -193,31 +221,168 @@ private struct TVAppEntry {
     let title: String
     let symbol: String
     let running: Bool
+    let isWidescreen: Bool
+    let hasArt: Bool
+    let coverEtag: String?
+    let heroEtag: String?
+    let hasHero: Bool
+    let sourceBadge: String?
+    let hdrSupported: Bool
+}
+
+private struct TVAppInput {
+    let id: String
+    let kind: String
+    let rawName: String
+    let running: Bool
+    let hasArt: Bool
+    let coverEtag: String?
+    let heroEtag: String?
+    let hasHero: Bool
+    let source: String?
+    let hdrSupported: Bool
 }
 
 private func tvEffectiveApps(screen: PcScreenFact?, words: L10n) -> [TVAppEntry] {
     if let live = screen?.state?.apps, !live.isEmpty {
-        return live.map { makeEntry(id: $0.id, kind: $0.kind, rawName: $0.name, running: $0.running && $0.kind != "desktop", words: words) }
+        return live.map { makeEntry(from: $0, words: words) }
     }
     if let remembered = screen?.rememberedApps, !remembered.isEmpty {
-        return remembered.map { makeEntry(id: $0.id, kind: $0.kind, rawName: $0.name, running: false, words: words) }
+        return remembered.map { app in
+            makeEntry(
+                TVAppInput(
+                    id: app.id,
+                    kind: app.kind,
+                    rawName: app.name,
+                    running: false,
+                    hasArt: app.hasArt,
+                    coverEtag: app.artEtag,
+                    heroEtag: app.artEtag,
+                    hasHero: false,
+                    source: app.source,
+                    hdrSupported: app.hdrSupported
+                ),
+                words: words
+            )
+        }
     }
-    return [makeEntry(id: ScreenDecisions.desktopAppId, kind: "desktop", rawName: words.desktopApp, running: false, words: words)]
+    return [makeEntry(
+        TVAppInput(
+            id: ScreenDecisions.desktopAppId,
+            kind: "desktop",
+            rawName: words.desktopApp,
+            running: false,
+            hasArt: false,
+            coverEtag: nil,
+            heroEtag: nil,
+            hasHero: false,
+            source: nil,
+            hdrSupported: false
+        ),
+        words: words
+    )]
 }
 
-private func makeEntry(id: String, kind: String, rawName: String, running: Bool, words: L10n) -> TVAppEntry {
-    let title: String = switch kind {
+private func makeEntry(from app: ScreenAppDto, words: L10n) -> TVAppEntry {
+    makeEntry(
+        TVAppInput(
+            id: app.id,
+            kind: app.kind,
+            rawName: app.name,
+            running: app.running && app.kind != "desktop",
+            hasArt: app.hasArt || app.art?.cover != nil || app.art?.hero != nil,
+            coverEtag: app.art?.cover?.etag ?? app.artEtag,
+            heroEtag: app.art?.hero?.etag ?? app.art?.cover?.etag ?? app.artEtag,
+            hasHero: app.art?.hero != nil,
+            source: app.source,
+            hdrSupported: app.hdrSupported
+        ),
+        words: words
+    )
+}
+
+private func makeEntry(_ input: TVAppInput, words: L10n) -> TVAppEntry {
+    let title: String = switch input.kind {
     case "desktop": words.desktopApp
     case "steamBigPicture": "Steam Big Picture"
     case "playnite": "Playnite"
-    default: rawName.isEmpty ? id : rawName
+    default: input.rawName.isEmpty ? input.id : input.rawName
     }
-    let symbol: String = switch kind {
+    let symbol: String = switch input.kind {
     case "desktop": DishSymbol.pc
     case "playnite": DishSymbol.appPlaynite
     default: DishSymbol.appGeneric
     }
-    return TVAppEntry(id: id, kind: kind, title: title, symbol: symbol, running: running)
+    let widescreen = input.id == ScreenDecisions.desktopAppId
+        || input.kind == "desktop"
+        || input.kind == "steamBigPicture"
+        || input.kind == "playnite"
+        || input.kind == "launcher"
+    return TVAppEntry(
+        id: input.id,
+        kind: input.kind,
+        title: title,
+        symbol: symbol,
+        running: input.running,
+        isWidescreen: widescreen,
+        hasArt: input.hasArt && input.kind != "desktop",
+        coverEtag: input.coverEtag,
+        heroEtag: input.heroEtag,
+        hasHero: input.hasHero,
+        sourceBadge: GameLibraryFormatting.sourceDisplayName(input.source, words: words),
+        hdrSupported: input.hdrSupported
+    )
+}
+
+private func makeTileItem(
+    entry: TVAppEntry,
+    pcId: String,
+    pcName: String,
+    currentAppId: String?,
+    enabled: Bool,
+    subtitle: String?,
+    hasCustomSettings: Bool,
+    words: L10n
+) -> TVPlayTileItem {
+    let artKind: AppArtKind = entry.isWidescreen ? .hero : .cover
+    let artRequest: AppArtworkRequest? = entry.hasArt
+        ? AppArtworkRequest(
+            pcId: pcId,
+            appId: entry.id,
+            kind: artKind,
+            etag: entry.isWidescreen ? entry.heroEtag : entry.coverEtag,
+            maxPixelSize: entry.isWidescreen ? 760 : 540
+        )
+        : nil
+    let heroRequest: AppArtworkRequest? = entry.hasArt
+        ? AppArtworkRequest(
+            pcId: pcId,
+            appId: entry.id,
+            kind: entry.hasHero ? .hero : .cover,
+            etag: entry.heroEtag ?? entry.coverEtag,
+            maxPixelSize: 1280
+        )
+        : nil
+    return TVPlayTileItem(
+        id: "\(pcId):\(entry.id)",
+        appId: entry.id,
+        pcId: pcId,
+        title: entry.title,
+        symbol: entry.symbol,
+        isBigPicture: entry.kind == "steamBigPicture",
+        isAllApps: false,
+        isWidescreen: entry.isWidescreen,
+        isRunning: entry.running,
+        isSelected: currentAppId == entry.id,
+        isEnabled: enabled,
+        hasCustomSettings: hasCustomSettings,
+        hdrSupported: entry.hdrSupported,
+        sourceBadge: entry.sourceBadge,
+        artworkRequest: artRequest,
+        heroRequest: heroRequest,
+        subtitle: subtitle,
+        accessibilityLabel: words.playAppOnPC(entry.title, pcName)
+    )
 }
 
 private func tvLaneTiles(
@@ -233,19 +398,15 @@ private func tvLaneTiles(
     let enabled = online || canWake
     let capped = all.count > 4 ? Array(all.prefix(3)) : all
     var tiles = capped.map { entry in
-        TVPlayTileItem(
-            id: "\(pc.id):\(entry.id)",
-            appId: entry.id,
+        makeTileItem(
+            entry: entry,
             pcId: pc.id,
-            title: entry.title,
-            symbol: entry.symbol,
-            isBigPicture: entry.kind == "steamBigPicture",
-            isAllApps: false,
-            isRunning: entry.running,
-            isSelected: currentAppId == entry.id,
-            isEnabled: enabled,
+            pcName: pcName,
+            currentAppId: currentAppId,
+            enabled: enabled,
             subtitle: entry.running ? words.appRunning : (canWake ? words.wakePcAction : nil),
-            accessibilityLabel: words.playAppOnPC(entry.title, pcName)
+            hasCustomSettings: false,
+            words: words
         )
     }
     if all.count > 4 {
@@ -257,9 +418,15 @@ private func tvLaneTiles(
             symbol: DishSymbol.allApps,
             isBigPicture: false,
             isAllApps: true,
+            isWidescreen: true,
             isRunning: all.dropFirst(3).contains(where: \.running),
             isSelected: all.dropFirst(3).contains { $0.id == currentAppId },
             isEnabled: true,
+            hasCustomSettings: false,
+            hdrSupported: false,
+            sourceBadge: nil,
+            artworkRequest: nil,
+            heroRequest: nil,
             subtitle: nil,
             accessibilityLabel: words.allApps
         ))

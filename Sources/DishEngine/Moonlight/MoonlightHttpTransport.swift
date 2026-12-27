@@ -17,8 +17,15 @@ import Security
 struct MoonlightHttpReply: Equatable {
     var status: Int
     var body: String
+    var bodyData: Data
 
-    static let unreachable = MoonlightHttpReply(status: 0, body: "")
+    init(status: Int, body: String, bodyData: Data? = nil) {
+        self.status = status
+        self.body = body
+        self.bodyData = bodyData ?? Data(body.utf8)
+    }
+
+    static let unreachable = MoonlightHttpReply(status: 0, body: "", bodyData: Data())
 
     var unreachable: Bool {
         status == 0
@@ -206,7 +213,12 @@ private final class MoonlightHttpExchange: Sendable {
             let body = progress.buffer.dropFirst(head.bodyStart)
             let framed = MoonlightHttpFraming.body(MoonlightHttpFraming.framing(head), from: body, closed: closed)
             guard framed.complete else { return nil }
-            return MoonlightHttpReply(status: head.status, body: String(bytes: framed.body, encoding: .utf8) ?? "")
+            let rawBytes = Data(framed.body)
+            return MoonlightHttpReply(
+                status: head.status,
+                body: String(bytes: rawBytes, encoding: .utf8) ?? "",
+                bodyData: rawBytes
+            )
         }
     }
 

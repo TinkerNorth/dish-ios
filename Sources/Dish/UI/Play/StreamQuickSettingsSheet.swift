@@ -5,42 +5,26 @@ import DishCore
 import DishSharedUI
 import SwiftUI
 
-/// D-101 6-control Stream Quick Settings sheet (`Resolution`, `Frame rate`,
-/// `Bitrate`, `Codec`, `HDR`, `Audio` — all Auto by default) + `Reset to Auto`.
+/// D-103 10-knob Stream Settings sheet supporting Global, Per-PC, Per-Game,
+/// and live mid-stream `This session` editing with optional promotion actions
+/// (`Save for this game` / `Save for this PC`) and `Reset to default`.
 struct StreamQuickSettingsSheet: View {
     let state: StreamQuickSettingsState
     let update: @MainActor (@escaping (inout StreamQuickSettings) -> Void) -> Void
     let reset: @MainActor () -> Void
     let dismiss: @MainActor () -> Void
+    var saveForGame: (@MainActor () -> Void)?
+    var saveForPc: (@MainActor () -> Void)?
 
     var body: some View {
         NavigationStack {
             List {
-                Section {
-                    resolutionPicker
-                    frameRatePicker
-                    bitratePicker
-                    codecPicker
-                    hdrPicker
-                    audioPicker
+                StreamSettingsKnobSections(state: state, update: update)
+                if state.canSaveSession {
+                    saveSessionSection
                 }
-                .listRowBackground(DishTheme.surface)
-
-                Section {
-                    Toggle(state.virtualDisplayLabel, isOn: virtualDisplayBinding)
-                        .tint(DishTheme.primary)
-                }
-                .listRowBackground(DishTheme.surface)
-
                 if state.canReset {
-                    Section {
-                        RowButton(action: reset) {
-                            Text(state.resetTitle)
-                                .font(DishFont.body)
-                                .foregroundStyle(DishTheme.primary)
-                        }
-                    }
-                    .listRowBackground(DishTheme.surface)
+                    resetSection
                 }
             }
             .listStyle(.insetGrouped)
@@ -56,58 +40,139 @@ struct StreamQuickSettingsSheet: View {
         }
     }
 
-    private var resolutionPicker: some View {
-        Picker(state.resolutionLabel, selection: resolutionBinding) {
-            ForEach(state.resolutions) { opt in
-                Text(opt.title).tag(opt.value)
+    private var saveSessionSection: some View {
+        Section {
+            if let title = state.saveForGameTitle, let saveForGame {
+                RowButton(action: saveForGame) {
+                    Text(title)
+                        .font(DishFont.body)
+                        .foregroundStyle(DishTheme.primary)
+                }
+            }
+            if let title = state.saveForPcTitle, let saveForPc {
+                RowButton(action: saveForPc) {
+                    Text(title)
+                        .font(DishFont.body)
+                        .foregroundStyle(DishTheme.primary)
+                }
+            }
+        } footer: {
+            if let footer = state.scopeFooter {
+                SettingsFooter(text: footer)
             }
         }
-        .foregroundStyle(DishTheme.onSurface)
+        .listRowBackground(DishTheme.surface)
     }
 
-    private var frameRatePicker: some View {
-        Picker(state.frameRateLabel, selection: frameRateBinding) {
-            ForEach(state.frameRates) { opt in
-                Text(opt.title).tag(opt.value)
+    private var resetSection: some View {
+        Section {
+            RowButton(action: reset) {
+                Text(state.resetTitle)
+                    .font(DishFont.body)
+                    .foregroundStyle(DishTheme.primary)
             }
         }
-        .foregroundStyle(DishTheme.onSurface)
+        .listRowBackground(DishTheme.surface)
+    }
+}
+
+/// Reusable 10-knob grouped sections shared by `StreamQuickSettingsSheet`,
+/// `GameDetailSheet`, and `SettingsPage` (`D-103`).
+struct StreamSettingsKnobSections: View {
+    let state: StreamQuickSettingsState
+    let update: @MainActor (@escaping (inout StreamQuickSettings) -> Void) -> Void
+
+    var body: some View {
+        Section {
+            knobPicker(
+                title: state.resolutionLabel,
+                knob: .resolution,
+                selection: resolutionBinding,
+                options: state.resolutions
+            )
+            knobPicker(
+                title: state.frameRateLabel,
+                knob: .frameRate,
+                selection: frameRateBinding,
+                options: state.frameRates
+            )
+            knobPicker(
+                title: state.hdrLabel,
+                knob: .hdr,
+                selection: hdrBinding,
+                options: state.hdrModes
+            )
+            knobPicker(
+                title: state.bitrateLabel,
+                knob: .bitrate,
+                selection: bitrateBinding,
+                options: state.bitrates
+            )
+            knobPicker(
+                title: state.pacingLabel,
+                knob: .pacingMode,
+                selection: pacingBinding,
+                options: state.pacingModes
+            )
+        } footer: {
+            SettingsFooter(text: state.autoSummary)
+        }
+        .listRowBackground(DishTheme.surface)
+
+        Section {
+            knobPicker(
+                title: state.codecLabel,
+                knob: .codec,
+                selection: codecBinding,
+                options: state.codecs
+            )
+            knobPicker(
+                title: state.colorLabel,
+                knob: .color,
+                selection: colorBinding,
+                options: state.colorModes
+            )
+            knobPicker(
+                title: state.audioLabel,
+                knob: .audio,
+                selection: audioBinding,
+                options: state.audioModes
+            )
+            knobPicker(
+                title: state.displayStrategyLabel,
+                knob: .displayStrategy,
+                selection: displayStrategyBinding,
+                options: state.displayStrategies
+            )
+            knobPicker(
+                title: state.sessionModeLabel,
+                knob: .sessionMode,
+                selection: sessionModeBinding,
+                options: state.sessionModes
+            )
+        }
+        .listRowBackground(DishTheme.surface)
     }
 
-    private var bitratePicker: some View {
-        Picker(state.bitrateLabel, selection: bitrateBinding) {
-            ForEach(state.bitrates) { opt in
-                Text(opt.title).tag(opt.value)
+    private func knobPicker<Value: Hashable>(
+        title: String,
+        knob: StreamSettingKnob,
+        selection: Binding<Value>,
+        options: [QuickSettingOption<Value>]
+    ) -> some View {
+        VStack(alignment: .leading, spacing: DishSpace.s1) {
+            Picker(title, selection: selection) {
+                ForEach(options) { opt in
+                    Text(opt.title).tag(opt.value)
+                }
+            }
+            .foregroundStyle(DishTheme.onSurface)
+            if let badge = state.badge(for: knob) {
+                Text(badge.text)
+                    .font(DishFont.detail)
+                    .foregroundStyle(badge.tint)
             }
         }
-        .foregroundStyle(DishTheme.onSurface)
-    }
-
-    private var codecPicker: some View {
-        Picker(state.codecLabel, selection: codecBinding) {
-            ForEach(state.codecs) { opt in
-                Text(opt.title).tag(opt.value)
-            }
-        }
-        .foregroundStyle(DishTheme.onSurface)
-    }
-
-    private var hdrPicker: some View {
-        Picker(state.hdrLabel, selection: hdrBinding) {
-            ForEach(state.hdrModes) { opt in
-                Text(opt.title).tag(opt.value)
-            }
-        }
-        .foregroundStyle(DishTheme.onSurface)
-    }
-
-    private var audioPicker: some View {
-        Picker(state.audioLabel, selection: audioBinding) {
-            ForEach(state.audioModes) { opt in
-                Text(opt.title).tag(opt.value)
-            }
-        }
-        .foregroundStyle(DishTheme.onSurface)
     }
 
     private var resolutionBinding: Binding<StreamResolutionPreset> {
@@ -118,23 +183,43 @@ struct StreamQuickSettingsSheet: View {
         Binding(get: { state.current.frameRate }, set: { next in update { $0.frameRate = next } })
     }
 
+    private var hdrBinding: Binding<StreamHdrPreset> {
+        Binding(get: { state.current.hdr }, set: { next in update { $0.hdr = next } })
+    }
+
     private var bitrateBinding: Binding<StreamBitratePreset> {
-        Binding(get: { state.current.bitrate }, set: { next in update { $0.bitrate = next } })
+        Binding(
+            get: { state.current.bitrate },
+            set: { next in
+                update {
+                    $0.bitrate = next
+                    $0.bitrateMbps = next.mbps
+                }
+            }
+        )
+    }
+
+    private var pacingBinding: Binding<StreamPacingMode> {
+        Binding(get: { state.current.pacingMode }, set: { next in update { $0.pacingMode = next } })
     }
 
     private var codecBinding: Binding<StreamCodecPreset> {
         Binding(get: { state.current.codec }, set: { next in update { $0.codec = next } })
     }
 
-    private var hdrBinding: Binding<StreamHdrPreset> {
-        Binding(get: { state.current.hdr }, set: { next in update { $0.hdr = next } })
+    private var colorBinding: Binding<StreamColorPreset> {
+        Binding(get: { state.current.color }, set: { next in update { $0.color = next } })
     }
 
     private var audioBinding: Binding<StreamAudioPreset> {
         Binding(get: { state.current.audio }, set: { next in update { $0.audio = next } })
     }
 
-    private var virtualDisplayBinding: Binding<Bool> {
-        Binding(get: { state.current.virtualDisplay }, set: { next in update { $0.virtualDisplay = next } })
+    private var displayStrategyBinding: Binding<StreamDisplayStrategyPreset> {
+        Binding(get: { state.current.displayStrategy }, set: { next in update { $0.displayStrategy = next } })
+    }
+
+    private var sessionModeBinding: Binding<StreamSessionModePreset> {
+        Binding(get: { state.current.sessionMode }, set: { next in update { $0.sessionMode = next } })
     }
 }

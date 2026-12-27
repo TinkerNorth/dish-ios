@@ -175,7 +175,8 @@ final class PlayCardMappersTests: XCTestCase {
         XCTAssertTrue(card.tiles[2].isAllApps)
         XCTAssertTrue(card.tiles[2].running)
         XCTAssertTrue(card.tiles[2].selected)
-        XCTAssertEqual(card.tiles[2].action, .openPcDetail(id: "den"))
+        XCTAssertEqual(card.tiles[2].action, .openGameLibrary(pcId: "den"))
+        XCTAssertTrue(card.tiles[1].menu.actions.contains { $0.action == .openGameDetail(pcId: "den", appId: "steam") })
     }
 
     func testA9A26A33A14A22ToA28ConnectionAndGrantStates() {

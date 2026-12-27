@@ -15,6 +15,7 @@ struct HomeActions {
     let addBinding: @MainActor () -> Void
     let openSettings: @MainActor (URL) -> Void
     let refresh: @MainActor () async -> Void
+    var fetchArt: DishArtworkFetcher = noOpArtworkFetcher
 }
 
 struct HomePage: View {
@@ -43,7 +44,8 @@ struct HomePage: View {
                 actBinding: actBinding,
                 addBinding: addBinding,
                 openSettings: { openURL($0) },
-                refresh: refresh
+                refresh: refresh,
+                fetchArt: makeArtworkFetcher()
             )
         )
         .onAppear { model.pageAppeared(.home) }
@@ -63,6 +65,12 @@ struct HomePage: View {
         switch action {
         case let .openPcDetail(id):
             navigation.send(.push(.pcDetail(id: id)))
+        case let .openGameLibrary(pcId):
+            navigation.send(.push(.gameLibrary(pcId: pcId)))
+        case let .openGameDetail(pcId, appId):
+            navigation.send(.openSheet(.gameDetail(pcId: pcId, appId: appId)))
+        case let .closeApp(pcId, appId):
+            model.closeScreenApp(appId, on: pcId)
         case let .pressTile(pcId, appId, cardStaysInView):
             model.pressPlayAppTile(appId: appId, on: pcId, cardStaysInView: cardStaysInView)
         case let .showHere(pcId):
@@ -130,6 +138,18 @@ struct HomePage: View {
 
     private func refresh() async {
         await model.refreshConnections()
+    }
+
+    private func makeArtworkFetcher() -> DishArtworkFetcher {
+        let appModel = model
+        return { request, etag in
+            await appModel.fetchAppArtworkBytes(
+                pcId: request.pcId,
+                appId: request.appId,
+                kind: request.kind,
+                ifNoneMatch: etag
+            )
+        }
     }
 }
 
@@ -210,7 +230,7 @@ struct HomePageBody: View {
                 .accessibilityIdentifier("home.playSection")
             grid(twoColumns: twoColumns) {
                 ForEach(state.playCards) { card in
-                    PlayCardView(state: card, act: actions.actPlay)
+                    PlayCardView(state: card, fetchArt: actions.fetchArt, act: actions.actPlay)
                         .equatable()
                 }
             }

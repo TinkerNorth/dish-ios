@@ -29,7 +29,13 @@ package extension AppModel {
             self?.reachability.linkKind ?? .wifi
         }
         screen.quickSettingsForPc = { [weak self] pcId in
-            self?.quickSettings.settings(for: pcId) ?? .defaults
+            self?.resolvedStreamSettings(for: pcId, appId: nil) ?? .defaults
+        }
+        screen.resolvedSettingsForStream = { [weak self] pcId, appId in
+            self?.resolvedStreamSettings(for: pcId, appId: appId) ?? .defaults
+        }
+        screen.onPictureSessionEnded = { [weak self] pcId in
+            self?.clearLiveSessionOverrides(for: pcId)
         }
         screen.autoBindUnboundControllers = { [weak self] pcId in
             self?.autoBindPhysicalControllersIfUnbound(to: pcId) ?? []
@@ -56,7 +62,10 @@ package extension AppModel {
     /// Isolated 2 Hz telemetry readout observed exclusively by leaf HUD /
     /// Picture figures views so `PlayCover` and 120 Hz touch layers stay calm.
     func livePictureTelemetry(for pcId: String) -> ScreenStreamStats {
-        screen.telemetry.stats(for: pcId)
+        if network.moonlight.activeVideoHostId == pcId {
+            return network.moonlight.liveVideoStats()
+        }
+        return screen.telemetry.stats(for: pcId)
     }
 
     /// Narrow slice for Home Play cards, PC detail `Screen and sound`, and PlayCover.
@@ -66,6 +75,9 @@ package extension AppModel {
         let pcs = network.hub.connectionsWithoutLatency
             .filter { $0.kind == .satellite }
             .map { buildPcScreenFact(for: $0, now: now) }
+        if let mlHostId = network.moonlight.activeVideoHostId {
+            return buildMoonlightActiveScreenPlayFacts(pcs: pcs, hostId: mlHostId)
+        }
         let activePcId = screen.activePicturePcId
         let activeFact = activePcId.flatMap { id in pcs.first { $0.id == id } }
         let activeAppId = activeFact?.state?.app?.id
@@ -75,7 +87,8 @@ package extension AppModel {
         let activeInputMode: SessionInputMode = activePcId.flatMap { sessionInputModes.state[$0] }
             ?? activeFact?.state?.sessionMode
             ?? (activeIsDesktop ? .desktop : .game)
-        let activeQuick = activePcId.map { quickSettings.settings(for: $0) } ?? .defaults
+        let activeQuick = activePcId.map { resolvedStreamSettings(for: $0, appId: activeAppId) } ?? .defaults
+        let hasLiveOverrides = activePcId.map(hasActiveLiveSessionOverrides) ?? false
         return ScreenPlayFacts(
             pcs: pcs,
             activePicturePcId: activePcId,
@@ -99,7 +112,54 @@ package extension AppModel {
             pictureDesktopTouchStyle: desktopTouchStyleSource.state,
             pictureApps: activeFact?.state?.apps ?? [],
             pictureQuickSettings: activeQuick,
-            pictureDiagnosticFix: activeFact.flatMap { activeStreamDiagnosticFix(for: $0) }
+            pictureHasLiveSessionOverrides: hasLiveOverrides,
+            pictureDiagnosticFix: activeFact.flatMap { activeStreamDiagnosticFix(for: $0) },
+            displayMetrics: screen.displayMetrics
+        )
+    }
+
+    private func buildMoonlightActiveScreenPlayFacts(pcs: [PcScreenFact], hostId: String) -> ScreenPlayFacts {
+        let hostName = network.moonlight.hostFor(hostId)?.name ?? hostId
+        let appId = network.moonlight.activeVideoAppId
+        let appName = network.moonlight.activeVideoAppName
+        let apps = (network.moonlight.hostApps[hostId] ?? []).map {
+            ScreenAppDto(
+                id: $0.id,
+                kind: "game",
+                name: $0.title,
+                running: $0.id == appId,
+                source: "moonlight",
+                hdrSupported: $0.hdrSupported
+            )
+        }
+        let activeQuick = resolvedStreamSettings(for: hostId, appId: appId)
+        let isDesktop = (appName ?? "").localizedCaseInsensitiveContains("desktop")
+        let inputMode = sessionInputModes.state[hostId] ?? (isDesktop ? .desktop : .game)
+        let status: PicturePillStatus? = network.moonlight.isSwitchingVideoStream ? .switching : nil
+        return ScreenPlayFacts(
+            pcs: pcs,
+            activePicturePcId: hostId,
+            activePicturePcName: hostName,
+            pictureStats: network.moonlight.liveVideoStats(),
+            pictureOverlayVisible: screen.pictureOverlayVisible,
+            pictureTelemetryHudEnabled: streaming.state.playTelemetryHudEnabled,
+            pictureTelemetryHudMode: streaming.state.telemetryHudMode,
+            pictureAppId: appId,
+            pictureAppName: appName,
+            pictureAppIsDesktop: isDesktop,
+            pictureSoundHere: true,
+            pictureSoundSupported: true,
+            pictureAudioState: .soundOn,
+            pictureStatus: status,
+            displayMaxFps: screen.displayMetrics.maxFps,
+            onScreenBoundToPicturePc: network.hub.bindings[onScreenSlotId] == hostId,
+            pictureSessionInputMode: inputMode,
+            pictureDesktopTouchStyle: desktopTouchStyleSource.state,
+            pictureApps: apps,
+            pictureQuickSettings: activeQuick,
+            pictureHasLiveSessionOverrides: hasActiveLiveSessionOverrides(for: hostId),
+            pictureDiagnosticFix: nil,
+            displayMetrics: screen.displayMetrics
         )
     }
 
@@ -127,6 +187,8 @@ package extension AppModel {
             screenGranted: conn?.screenGranted ?? false,
             screenDenyReason: conn?.screenDenyReason,
             rememberedApps: grants.rememberedApps(for: row.id),
+            libraryApps: snap.libraryApps,
+            scanningLibrary: snap.scanningLibrary,
             state: snap.state,
             stats: coarseStats,
             targets: snap.targets,
@@ -146,24 +208,33 @@ package extension AppModel {
     /// Direct lock-free frame & cursor source for `PictureSurfaceView`'s RT
     /// Metal render thread (eliminates 120 Hz `@MainActor` polling).
     func activePictureFrameSource() -> PictureFrameSource? {
-        screen.activePictureFrameSource
+        if let mlSource = network.moonlight.activeVideoFrameSource {
+            return mlSource
+        }
+        return screen.activePictureFrameSource
     }
 
     /// Consumes the latest VideoToolbox `CMVideoFormatDescription` for tvOS
     /// `AVDisplayCriteria` refresh-rate & HDR10 switching.
     func takeActiveVideoFormatDescription() -> CMVideoFormatDescription? {
-        screen.takeActiveVideoFormatDescription()
+        activeVideoFormatDescription()
     }
 
     /// Returns the newest VideoToolbox `CMVideoFormatDescription` for `pcId`
     /// (retained until teardown so tvOS `TVDisplayModeController` stays idempotent).
     func activeVideoFormatDescription(for pcId: String? = nil) -> CMVideoFormatDescription? {
-        screen.activeVideoFormatDescription(for: pcId)
+        if network.moonlight.activeVideoHostId != nil, pcId == nil || pcId == network.moonlight.activeVideoHostId {
+            return network.moonlight.activeVideoFormatDescription()
+        }
+        return screen.activeVideoFormatDescription(for: pcId)
     }
 
     /// Target video refresh rate (Hz) and HDR10 state of the active picture stream
     /// for tvOS `AVDisplayCriteria` matching.
     func activePictureDisplaySignal(for pcId: String? = nil) -> (refreshHz: Int, isHdr10: Bool)? {
+        if let mlHostId = network.moonlight.activeVideoHostId, pcId == nil || pcId == mlHostId {
+            return network.moonlight.activeVideoDisplaySignal()
+        }
         guard let targetId = pcId ?? screen.activePicturePcId else { return nil }
         let snap = screen.snapshot(for: targetId)
         let stats = screen.telemetry.rawStats(for: targetId)
@@ -204,6 +275,10 @@ package extension AppModel {
     }
 
     func pressPlayAppTile(appId: String, on pcId: String, cardStaysInView: Bool) {
+        if ConnectionHub.isMoonlight(pcId) {
+            network.moonlight.startVideoStream(hostId: pcId, appId: appId)
+            return
+        }
         Task { [weak self] in
             await self?.screen.pressAppTile(appId: appId, on: pcId, cardStaysInView: cardStaysInView)
         }
@@ -277,6 +352,11 @@ package extension AppModel {
         pads.source.processor.setGamepadForwardingSuppressed(false)
         hardwareInput.targetBox.store(nil)
         desktopTargetsByPc.removeAll()
+        if let mlHostId = network.moonlight.activeVideoHostId {
+            clearLiveSessionOverrides(for: mlHostId)
+            network.moonlight.stopVideoStream(hostId: mlHostId)
+            return
+        }
         if screen.activePicturePcId != nil {
             closePicturePlay()
         } else {

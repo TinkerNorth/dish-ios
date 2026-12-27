@@ -221,6 +221,8 @@ private struct PageView: View {
         case let .pcDetail(id):
             PcDetailPage(id: id)
                 .modifier(ZoomTransitionDestination(sourceId: Page.pcDetail(id: id), namespace: zoomNamespace))
+        case let .gameLibrary(pcId):
+            GameLibraryPage(pcId: pcId)
         case .help: HelpPage()
         case .licenses: LicensesPage()
         case .support: SupportPage()

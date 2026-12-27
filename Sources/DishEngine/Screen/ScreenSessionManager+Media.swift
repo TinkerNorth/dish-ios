@@ -144,6 +144,9 @@ package extension ScreenSessionManager {
         guard let pcId = activePicturePcId else { return nil }
         let snap = snapshots[pcId] ?? PcScreenSnapshot()
         let currentTime = now()
+        if let reconfig = snap.reconfiguringStatus {
+            return reconfig == .applying ? .applying : .switching
+        }
         if snap.state?.app?.isStarting == true || (!snap.hasPicture && !snap.stalled && !snap.videoBlocked) {
             return .starting
         }
@@ -362,6 +365,7 @@ package extension ScreenSessionManager {
         guard activePicturePcId == pcId else { return }
         activePicturePcId = nil
         stopStillPictureWatch()
+        onPictureSessionEnded?(pcId)
         emitEvent(.closePictureSurface(pcId: pcId))
     }
 

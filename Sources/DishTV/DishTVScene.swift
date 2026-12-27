@@ -54,7 +54,19 @@ public struct DishTVScene: Scene {
             .onChange(of: topShelfSnapshot, initial: true) { _, snapshot in
                 publishTopShelf(snapshot)
             }
+            .task(id: topShelfSnapshot) {
+                await syncTopShelfArtwork(for: topShelfSnapshot)
+            }
+            .task {
+                syncDisplayAndStorageDiagnostics(limitExceeded: shell.displayDiagnostics.storageLimitExceeded)
+            }
             .onOpenURL(perform: handleOpenURL)
+            .onReceive(NotificationCenter.default.publisher(for: UIScreen.modeDidChangeNotification)) { _ in
+                syncDisplayAndStorageDiagnostics(limitExceeded: shell.displayDiagnostics.storageLimitExceeded)
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIWindow.didBecomeKeyNotification)) { _ in
+                syncDisplayAndStorageDiagnostics(limitExceeded: shell.displayDiagnostics.storageLimitExceeded)
+            }
             .onReceive(NotificationCenter.default.publisher(for: UserDefaults.sizeLimitExceededNotification)) { _ in
                 syncDisplayAndStorageDiagnostics(limitExceeded: true)
             }
@@ -76,12 +88,54 @@ public struct DishTVScene: Scene {
         }
     }
 
+    private func syncTopShelfArtwork(for snapshot: TVTopShelfSnapshot) async {
+        guard let artDir = TVTopShelfSnapshot.sharedArtworkDirectory(), !snapshot.pcs.isEmpty else { return }
+        var files: [String: String] = [:]
+        let modelRef = model
+        for pc in snapshot.pcs {
+            for app in pc.apps where app.kind != "desktop" {
+                let kind: AppArtKind = app.kind == "launcher" ? .hero : .cover
+                let maxPx = kind == .hero ? 960 : 540
+                _ = await AppArtworkCache.shared.image(
+                    pcId: pc.id,
+                    appId: app.id,
+                    kind: kind,
+                    etag: nil,
+                    maxPixelSize: maxPx,
+                    fetch: { etag in await modelRef.fetchAppArtworkBytes(pcId: pc.id, appId: app.id, kind: kind, ifNoneMatch: etag) }
+                )
+                if let rawData = await AppArtworkCache.shared.cachedRawBytes(pcId: pc.id, appId: app.id, kind: kind) {
+                    let hash = AppArtworkCache.stableHashKey(pcId: pc.id, appId: app.id, kind: kind)
+                    let fileName = "\(hash).jpg"
+                    if AppArtworkCache.exportTopShelfThumbnail(
+                        from: rawData,
+                        to: artDir,
+                        filename: fileName,
+                        maxPixelSize: maxPx
+                    ) {
+                        files[TVTopShelfStore.artLookupKey(pcId: pc.id, appId: app.id)] = fileName
+                    }
+                }
+            }
+        }
+        guard !files.isEmpty, !Task.isCancelled else { return }
+        let enriched = TVTopShelfStore.makeSnapshot(
+            paired: model.pairedConnectionsWithoutLatency,
+            screenPcs: model.screenPlayFacts.pcs,
+            desktopName: L10n.app.desktopApp,
+            artFiles: files
+        )
+        publishTopShelf(enriched)
+    }
+
     private func handleOpenURL(_ url: URL) {
         guard let route = parseTVDishURL(url) else { return }
         switch route {
         case let .play(pcId, appId):
             shell.selectedTab = .home
             model.pressPlayAppTile(appId: appId, on: pcId, cardStaysInView: false)
+        case let .app(pcId, appId):
+            shell.openGameDetail(pcId: pcId, appId: appId)
         case let .pc(pcId):
             shell.openPcDetail(pcId)
         }
@@ -110,17 +164,20 @@ public struct DishTVScene: Scene {
 
     private func syncDisplayAndStorageDiagnostics(limitExceeded: Bool) {
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-        let screen = scenes.first?.screen
-        let maxFps = max(screen?.maximumFramesPerSecond ?? 60, 60)
+        let activeWindow = scenes.flatMap(\.windows).first(where: \.isKeyWindow) ?? scenes.first?.windows.first
+        let screen = activeWindow?.windowScene?.screen ?? scenes.first?.screen
+        let maxFps = max(screen?.maximumFramesPerSecond ?? 60, 24)
         if let screen {
             let native = screen.nativeBounds
-            let criteriaMatching = scenes.first?.windows.first?.avDisplayManager.isDisplayCriteriaMatchingEnabled ?? false
+            let criteriaMatching = activeWindow?.avDisplayManager.isDisplayCriteriaMatchingEnabled ?? false
             let metrics = ScreenDisplayMetrics(
                 widthPx: Int(max(native.width, native.height).rounded()),
                 heightPx: Int(min(native.width, native.height).rounded()),
                 maxFps: maxFps,
                 maxEdrHeadroom: Double(screen.potentialEDRHeadroom),
-                displayCriteriaMatchingEnabled: criteriaMatching
+                currentEdrHeadroom: Double(screen.currentEDRHeadroom),
+                displayCriteriaMatchingEnabled: criteriaMatching,
+                hdrModes: ScreenHardwareCaps.availableHdrModes()
             )
             model.updateDisplayMetrics(metrics)
         }

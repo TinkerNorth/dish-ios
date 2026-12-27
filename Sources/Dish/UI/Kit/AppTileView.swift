@@ -36,6 +36,7 @@ struct AppGlyphView: View {
 struct AppTileView: View, Equatable {
     let state: AppTileState
     let stacked: Bool
+    var fetchArt: DishArtworkFetcher = noOpArtworkFetcher
     let perform: @MainActor (PlayCardAction) -> Void
 
     @Environment(\.colorSchemeContrast) private var contrast
@@ -62,6 +63,9 @@ struct AppTileView: View, Equatable {
         if !state.enabled {
             return DishTheme.disabled
         }
+        if !stacked, state.artworkRequest != nil {
+            return DishTheme.artOnScrim
+        }
         return state.selected ? DishTheme.onPrimaryFill : DishTheme.onSurface
     }
 
@@ -84,7 +88,8 @@ struct AppTileView: View, Equatable {
                 }
             }
             .frame(maxWidth: .infinity, minHeight: DishSize.appTileHeight, maxHeight: .infinity)
-            .background(RoundedRectangle(cornerRadius: DishSize.rowGlyphCorner, style: .continuous).fill(tileFill))
+            .background { tileBackground }
+            .clipShape(RoundedRectangle(cornerRadius: DishSize.rowGlyphCorner, style: .continuous))
             .overlay {
                 if let stroke = contrastStrokeColor {
                     RoundedRectangle(cornerRadius: DishSize.rowGlyphCorner, style: .continuous)
@@ -109,11 +114,29 @@ struct AppTileView: View, Equatable {
             }
         }
         .buttonStyle(PressStyle(surface: RoundedRectangle(cornerRadius: DishSize.rowGlyphCorner, style: .continuous)))
+        .modifier(CardContextMenu(state: state.menu, perform: perform))
         .disabled(!state.enabled)
         .accessibilityLabel(Text(state.accessibilityLabel))
         .accessibilityValue(Text(state.accessibilityValue ?? ""))
         .accessibilityHint(Text(state.accessibilityHint ?? ""))
         .accessibilityAddTraits(state.selected ? .isSelected : [])
+    }
+
+    @ViewBuilder private var tileBackground: some View {
+        if !stacked, let artworkRequest = state.artworkRequest {
+            ZStack {
+                DishArtworkView(request: artworkRequest, contentMode: .fill, fetch: fetchArt) {
+                    tileFill
+                }
+                LinearGradient(
+                    colors: [.clear, DishTheme.artScrim],
+                    startPoint: .top,
+                    endPoint: .bottom
+                )
+            }
+        } else {
+            tileFill
+        }
     }
 
     private var gridLayout: some View {

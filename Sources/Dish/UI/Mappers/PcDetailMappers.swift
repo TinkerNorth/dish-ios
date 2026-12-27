@@ -197,6 +197,9 @@ func pcDetailPageState(
     hasLearnedMac: Bool = false,
     waking: Bool = false,
     quickSettings: StreamQuickSettings = .defaults,
+    sparseQuickSettings: SparseStreamSettings = .empty,
+    inheritedQuickSettings: StreamQuickSettings = .defaults,
+    displayMetrics: ScreenDisplayMetrics = ScreenDisplayMetrics(),
     id: String,
     words: L10n = .app
 ) -> PcDetailPageState {
@@ -205,7 +208,14 @@ func pcDetailPageState(
     }
     let screenFact = screen.pcs.first { $0.id == id }
     let pairingBanner = pcActivePairingState(activePairing, serverId: id, deviceName: deviceName, words: words)
-    let options = PcDetailOptions(hasLearnedMac: hasLearnedMac, waking: waking, quickSettings: quickSettings)
+    let options = PcDetailOptions(
+        hasLearnedMac: hasLearnedMac,
+        waking: waking,
+        quickSettings: quickSettings,
+        sparseQuickSettings: sparseQuickSettings,
+        inheritedQuickSettings: inheritedQuickSettings,
+        displayMetrics: displayMetrics
+    )
     return PcDetailPageState(
         title: connectionTitle(pc),
         content: .pc(pcDetailState(
@@ -260,7 +270,15 @@ private func pcDetailState(
     let powerState = pcPowerState(pc: pc, hasLearnedMac: options.hasLearnedMac, waking: options.waking, words: words)
     let advancedState = PcAdvancedState(
         title: words.advanced,
-        quickSettings: streamQuickSettingsState(current: options.quickSettings, words: words)
+        libraryTitle: words.libraryTitle,
+        libraryPage: .gameLibrary(pcId: pc.id),
+        quickSettings: streamQuickSettingsState(
+            current: options.quickSettings,
+            display: options.displayMetrics,
+            sparseOverrides: options.sparseQuickSettings,
+            inherited: options.inheritedQuickSettings,
+            words: words
+        )
     )
     return PcDetailState(
         id: pc.id,

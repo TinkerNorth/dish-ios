@@ -105,7 +105,8 @@ extension ScreenMediaClient {
         }
         let effectiveConfig = config.withAudioEnabled(effectiveAudio)
         guard let (readFd, drained) = commitOpenStream(
-            streamId: stream.id,
+            stream: stream,
+            codec: effectiveConfig.codec,
             videoEnabled: videoEnabled,
             audioEnabled: effectiveAudio
         ) else {

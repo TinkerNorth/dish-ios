@@ -6,16 +6,19 @@ import DishEngine
 import Foundation
 
 /// One quick-launch playable app serialized for the tvOS Top Shelf extension.
-/// Contains strictly non-sensitive display names and identifiers (zero secrets).
+/// Contains strictly non-sensitive display names, identifiers, and an optional
+/// App Group cache thumbnail filename (zero secrets).
 package struct TVTopShelfApp: Codable, Equatable, Sendable, Identifiable {
     package let id: String
     package let name: String
     package let kind: String
+    package let artFile: String?
 
-    package init(id: String, name: String, kind: String) {
+    package init(id: String, name: String, kind: String, artFile: String? = nil) {
         self.id = id
         self.name = name
         self.kind = kind
+        self.artFile = artFile
     }
 }
 
@@ -59,12 +62,28 @@ package struct TVTopShelfSnapshot: Codable, Equatable, Sendable {
         return URL(string: "dish://play/\(encodedPc)/\(encodedApp)")
     }
 
+    /// Builds a `dish://app/<pcId>/<appId>` deep-link URL for Top Shelf details.
+    package static func appURL(pcId: String, appId: String) -> URL? {
+        var allowed = CharacterSet.urlPathAllowed
+        allowed.remove(charactersIn: "/")
+        guard let encodedPc = pcId.addingPercentEncoding(withAllowedCharacters: allowed),
+              let encodedApp = appId.addingPercentEncoding(withAllowedCharacters: allowed) else { return nil }
+        return URL(string: "dish://app/\(encodedPc)/\(encodedApp)")
+    }
+
     /// Builds a `dish://pc/<pcId>` deep-link URL for Top Shelf item display.
     package static func displayURL(pcId: String) -> URL? {
         var allowed = CharacterSet.urlPathAllowed
         allowed.remove(charactersIn: "/")
         guard let encodedPc = pcId.addingPercentEncoding(withAllowedCharacters: allowed) else { return nil }
         return URL(string: "dish://pc/\(encodedPc)")
+    }
+
+    /// Shared App Group directory holding downsampled JPEG/PNG thumbnails for Top Shelf.
+    package static func sharedArtworkDirectory(fileManager: FileManager = .default) -> URL? {
+        fileManager
+            .containerURL(forSecurityApplicationGroupIdentifier: appGroupIdentifier)?
+            .appendingPathComponent("Library/Caches/TopShelfArt", isDirectory: true)
     }
 }
 
@@ -76,15 +95,21 @@ package enum TVTopShelfStore {
     package static func makeSnapshot(
         paired: [ConnectionFact],
         screenPcs: [PcScreenFact],
-        desktopName: String
+        desktopName: String,
+        artFiles: [String: String] = [:]
     ) -> TVTopShelfSnapshot {
         let screenById = Dictionary(uniqueKeysWithValues: screenPcs.map { ($0.id, $0) })
         let items: [TVTopShelfPC] = paired.prefix(TVTopShelfSnapshot.maxPcs).map { pc in
             let title = pc.name.isEmpty ? pc.address : pc.name
-            let apps = appsForPc(screenById[pc.id], desktopName: desktopName)
+            let apps = appsForPc(screenById[pc.id], pcId: pc.id, desktopName: desktopName, artFiles: artFiles)
             return TVTopShelfPC(id: pc.id, name: title, apps: apps)
         }
         return TVTopShelfSnapshot(pcs: items)
+    }
+
+    /// Stable lookup key for `artFiles` passed to `makeSnapshot`.
+    package static func artLookupKey(pcId: String, appId: String) -> String {
+        "\(pcId)::\(appId)"
     }
 
     /// Persists the snapshot if it encodes within the 4 KB budget; clears if empty.
@@ -111,15 +136,30 @@ package enum TVTopShelfStore {
         return snapshot
     }
 
-    private static func appsForPc(_ screenPc: PcScreenFact?, desktopName: String) -> [TVTopShelfApp] {
+    private static func appsForPc(
+        _ screenPc: PcScreenFact?,
+        pcId: String,
+        desktopName: String,
+        artFiles: [String: String]
+    ) -> [TVTopShelfApp] {
         if let live = screenPc?.state?.apps, !live.isEmpty {
-            return Array(live.prefix(TVTopShelfSnapshot.maxAppsPerPc)).map {
-                TVTopShelfApp(id: $0.id, name: $0.kind == "desktop" ? desktopName : $0.name, kind: $0.kind)
+            return Array(live.prefix(TVTopShelfSnapshot.maxAppsPerPc)).map { app in
+                TVTopShelfApp(
+                    id: app.id,
+                    name: app.kind == "desktop" ? desktopName : app.name,
+                    kind: app.kind,
+                    artFile: artFiles[artLookupKey(pcId: pcId, appId: app.id)]
+                )
             }
         }
         if let remembered = screenPc?.rememberedApps, !remembered.isEmpty {
-            return Array(remembered.prefix(TVTopShelfSnapshot.maxAppsPerPc)).map {
-                TVTopShelfApp(id: $0.id, name: $0.kind == "desktop" ? desktopName : $0.name, kind: $0.kind)
+            return Array(remembered.prefix(TVTopShelfSnapshot.maxAppsPerPc)).map { app in
+                TVTopShelfApp(
+                    id: app.id,
+                    name: app.kind == "desktop" ? desktopName : app.name,
+                    kind: app.kind,
+                    artFile: artFiles[artLookupKey(pcId: pcId, appId: app.id)]
+                )
             }
         }
         return [TVTopShelfApp(id: ScreenDecisions.desktopAppId, name: desktopName, kind: "desktop")]

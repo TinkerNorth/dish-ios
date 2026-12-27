@@ -119,6 +119,28 @@ package final class MoonlightMediaReceiver: Sendable {
 
     package func setStreamHdr10(_ enabled: Bool) {
         hdr10Enabled.set(enabled)
+        if !enabled {
+            frameMailbox.setHdrMetadata(nil)
+        }
+        signalWake()
+    }
+
+    /// Lock-free handler for Moonlight `0x010E HDR_MODE` control events (`D-103`):
+    /// updates HDR10 flag and mastering luminance metadata atomically with zero
+    /// locks or allocations so HDR10 <-> SDR switches cleanly mid-stream.
+    package func setHdrMode(enabled: Bool, metadata: MoonlightHdrMetadata?) {
+        hdr10Enabled.set(enabled)
+        if enabled, let metadata {
+            frameMailbox.setHdrMetadata(HdrLuminanceMetadata(
+                maxDisplayLuminance: metadata.maxDisplayLuminance,
+                minDisplayLuminance: metadata.minDisplayLuminance,
+                maxContentLightLevel: metadata.maxContentLightLevel,
+                maxFrameAverageLightLevel: metadata.maxFrameAverageLightLevel
+            ))
+        } else {
+            frameMailbox.setHdrMetadata(nil)
+        }
+        signalWake()
     }
 
     @discardableResult
@@ -277,6 +299,10 @@ package final class MoonlightMediaReceiver: Sendable {
     private func stepMediaLoop(context: MoonlightLoopContext, state: inout MoonlightLoopMetrics) {
         let nowNs = DispatchTime.now().uptimeNanoseconds
         sendPingsIfDue(nowNs: nowNs, context: context, state: &state)
+        let desiredHdr = hdr10Enabled.get()
+        if context.decoder.isStreamHdr10Enabled != desiredHdr {
+            context.decoder.setStreamHdr10(desiredHdr)
+        }
         if let fresh = idrRequestedCallback.take() {
             state.idrCallbackHeld = fresh
         }

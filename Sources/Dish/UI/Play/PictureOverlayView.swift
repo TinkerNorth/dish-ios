@@ -163,7 +163,9 @@ struct PictureCommandOverlay: View {
                 state: state.quickSettings,
                 update: actions.updateQuickSettings,
                 reset: actions.resetQuickSettings,
-                dismiss: { quickSettingsOpen = false }
+                dismiss: { quickSettingsOpen = false },
+                saveForGame: actions.saveSessionForGame,
+                saveForPc: actions.saveSessionForPc
             )
         }
         .accessibilityElement(children: .contain)

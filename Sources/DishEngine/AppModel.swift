@@ -74,8 +74,14 @@ package final class AppModel {
     @ObservationIgnored var playGraceTask: Task<Void, Never>?
     /// On-screen PadArrange layouts and skin override (D-73).
     package let padArrange: PadArrangeStore
-    /// Per-PC 6-control Stream Quick Settings & quiet protocol override (D-98/D-101).
+    /// Tier 1 Global Stream Defaults (`D-103`, all knobs default to `Auto`).
+    package let globalStreamSettings: GlobalStreamSettingsStore
+    /// Tier 2 Per-PC sparse Stream Quick Settings & quiet protocol override (`D-98`, `D-101`, `D-103`).
     package let quickSettings: StreamQuickSettingsStore
+    /// Tier 3 Per-Game sparse overrides keyed by `(pcId, appId)` (`D-103`).
+    package let perGameStreamSettings: PerGameStreamSettingsStore
+    /// Tier 4 ephemeral live-session overrides keyed by `pcId` (`This session`, `D-103`).
+    let liveSessionStreamOverrides = StateSource<[String: SparseStreamSettings]>(initial: [:])
     /// Hardware keyboard (`GCKeyboard`) & iPadOS mouse (`GCMouse`) bridge (D-99).
     @ObservationIgnored package let hardwareInput = HardwareKeyboardMouseInput()
     /// Per-PC cached `DesktopInputTarget` preserving Moonlight multi-button state.
@@ -167,7 +173,9 @@ package final class AppModel {
         dimDriftTicker: any Ticker = TimerTicker(),
         reachability: any NetworkReachability = InertNetworkReachability(),
         padArrange: PadArrangeStore = PadArrangeStore(),
+        globalStreamSettings: GlobalStreamSettingsStore? = nil,
         quickSettings: StreamQuickSettingsStore? = nil,
+        perGameStreamSettings: PerGameStreamSettingsStore? = nil,
         deviceBattery: any DeviceBattery = InertDeviceBattery(),
         batteryTicker: any Ticker = TimerTicker(),
         controllerDb: ControllerDbStore,
@@ -205,9 +213,10 @@ package final class AppModel {
         dimDrift = DimDriftWatch(ticker: dimDriftTicker)
         self.reachability = reachability
         self.padArrange = padArrange
-        self
-            .quickSettings = quickSettings ??
-            StreamQuickSettingsStore(defaults: UserDefaults(suiteName: "dish.quicksettings.ephemeral") ?? UserDefaults())
+        let ephemeralDefaults = UserDefaults(suiteName: "dish.streamsettings.ephemeral") ?? UserDefaults()
+        self.globalStreamSettings = globalStreamSettings ?? GlobalStreamSettingsStore(defaults: ephemeralDefaults)
+        self.quickSettings = quickSettings ?? StreamQuickSettingsStore(defaults: ephemeralDefaults)
+        self.perGameStreamSettings = perGameStreamSettings ?? PerGameStreamSettingsStore(defaults: ephemeralDefaults)
         reachability.start()
         let log = DiagnosticsLogStore()
         diagnosticsLog = log
@@ -285,12 +294,6 @@ package final class AppModel {
         }
         let source = controllerSource ?? GameControllerInput(deviceBattery: deviceBattery)
         let steam = Self.makeSteamPads(source: source, radio: steamRadio, clock: steamClock, deviceBattery: deviceBattery)
-        let controllerDb = Self.makeControllerDb(
-            defaults: defaults,
-            cache: controllerDbCache,
-            gateway: controllerDbGateway,
-            ticker: controllerDbTicker
-        )
         self.init(
             onboarding: OnboardingPreferenceStore(defaults: defaults),
             appearance: AppearancePreferenceStore(defaults: defaults),
@@ -310,10 +313,17 @@ package final class AppModel {
             dimDriftTicker: dimDriftTicker,
             reachability: reachability,
             padArrange: PadArrangeStore(defaults: defaults),
+            globalStreamSettings: GlobalStreamSettingsStore(defaults: defaults),
             quickSettings: StreamQuickSettingsStore(defaults: defaults),
+            perGameStreamSettings: PerGameStreamSettingsStore(defaults: defaults),
             deviceBattery: deviceBattery,
             batteryTicker: batteryTicker,
-            controllerDb: controllerDb,
+            controllerDb: Self.makeControllerDb(
+                defaults: defaults,
+                cache: controllerDbCache,
+                gateway: controllerDbGateway,
+                ticker: controllerDbTicker
+            ),
             identity: identity,
             mailer: mailer,
             deviceConditions: deviceConditions,

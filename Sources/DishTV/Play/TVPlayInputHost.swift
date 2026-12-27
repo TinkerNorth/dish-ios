@@ -61,7 +61,7 @@ package final class TVPlayInputHostController: GCEventViewController {
         maxFps: Int,
         callbacks: TVPlayHostCallbacks
     ) {
-        currentMaxFps = max(maxFps, 60)
+        currentMaxFps = max(maxFps, 24)
         metalView = PictureMetalUIView(
             frameSource: frameSource,
             takeLatestPictureFrame: takeLatestFrame,
@@ -144,7 +144,7 @@ package final class TVPlayInputHostController: GCEventViewController {
         callbacks: TVPlayHostCallbacks
     ) {
         self.callbacks = callbacks
-        currentMaxFps = max(maxFps, 60)
+        currentMaxFps = max(maxFps, 24)
         self.overlayVisible = overlayVisible
         self.drawerOrDialogOpen = drawerOrDialogOpen
         if self.inputMode != inputMode {

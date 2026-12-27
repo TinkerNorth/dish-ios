@@ -10,6 +10,7 @@ import SwiftUI
 /// action bar (`Sound here` + `Stop`, or PC fix), and `.contextMenu`.
 struct PlayCardView: View, Equatable {
     let state: PlayCardState
+    var fetchArt: DishArtworkFetcher = noOpArtworkFetcher
     let act: @MainActor (PlayCardAction) -> Void
 
     @Environment(\.cardZoomNamespace) private var zoomNamespace
@@ -118,14 +119,14 @@ struct PlayCardView: View, Equatable {
         if dynamicTypeSize.isAccessibilitySize {
             VStack(spacing: DishSpace.s3) {
                 ForEach(state.tiles) { tile in
-                    AppTileView(state: tile, stacked: true, perform: act)
+                    AppTileView(state: tile, stacked: true, fetchArt: fetchArt, perform: act)
                         .equatable()
                 }
             }
         } else {
             HStack(alignment: .top, spacing: DishSpace.s3) {
                 ForEach(state.tiles) { tile in
-                    AppTileView(state: tile, stacked: false, perform: act)
+                    AppTileView(state: tile, stacked: false, fetchArt: fetchArt, perform: act)
                         .equatable()
                 }
                 if state.tiles.count < 3 {

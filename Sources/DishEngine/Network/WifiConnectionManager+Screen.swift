@@ -139,6 +139,55 @@ extension WifiConnectionManager {
         }
     }
 
+    /// `GET /api/screen/library` — D-104 full offline game library with strong `ETag`
+    /// and `304 Not Modified` conditional caching.
+    func fetchScreenLibrary(
+        for id: String,
+        ifNoneMatch: String? = nil,
+        acceptLanguage: String? = nil
+    ) async -> ScreenLibraryResponse {
+        guard let conn = connections[id], conn.hasLiveSession else {
+            return ScreenLibraryResponse()
+        }
+        let server = conn.server
+        let response = await http.getScreenLibrary(
+            ip: server.ip,
+            port: server.httpPort,
+            deviceId: deviceId,
+            hmacProof: proofFor(id),
+            acceptLanguage: acceptLanguage,
+            ifNoneMatch: ifNoneMatch
+        )
+        if response.verdict == .unauthorized || isTerminalAuthCode(response.code) {
+            handleTerminalAuth(id, loud: false)
+        }
+        return response
+    }
+
+    /// `GET /api/screen/apps/{appId}/art?kind=<kind>` — authenticated TOFU+HMAC+ETag
+    /// offline artwork bytes for `AppArtworkCache`.
+    func fetchScreenAppArt(
+        for id: String,
+        appId: String,
+        kind: AppArtKind = .cover,
+        ifNoneMatch: String? = nil
+    ) async -> AppArtworkFetchResult {
+        guard let server = connections[id]?.server ?? knownServer(id) else {
+            return AppArtworkFetchResult()
+        }
+        let proof = proofFor(id)
+        guard !proof.isEmpty else { return AppArtworkFetchResult() }
+        return await http.getScreenAppArt(
+            ip: server.ip,
+            port: server.httpPort,
+            appId: appId,
+            kind: kind,
+            deviceId: deviceId,
+            hmacProof: proof,
+            ifNoneMatch: ifNoneMatch
+        )
+    }
+
     private func handleScreenResponse(_ response: ScreenStateResponse, for id: String, conn: WifiConnection) {
         if response.unauthorized || response.verdict == .unauthorized {
             handleTerminalAuth(id, loud: false)

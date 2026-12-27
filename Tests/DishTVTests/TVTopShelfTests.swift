@@ -60,7 +60,43 @@ final class TVTopShelfTests: XCTestCase {
         let displayURL = try XCTUnwrap(TVTopShelfSnapshot.displayURL(pcId: "mid:living-room"))
         XCTAssertEqual(parseTVDishURL(displayURL), .pc(pcId: "mid:living-room"))
 
+        let appURL = try XCTUnwrap(TVTopShelfSnapshot.appURL(pcId: "mid:living-room", appId: "hades2"))
+        XCTAssertEqual(appURL.absoluteString, "dish://app/mid:living-room/hades2")
+        XCTAssertEqual(parseTVDishURL(appURL), .app(pcId: "mid:living-room", appId: "hades2"))
+
         let invalidURL = try XCTUnwrap(URL(string: "https://dish.tinkernorth.com"))
         XCTAssertNil(parseTVDishURL(invalidURL))
+    }
+
+    func testSnapshotPreservesArtFilenamesWithinFourKilobyteBudget() throws {
+        let suiteName = "dish.tv.tests.topshelf.art.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let pc = ConnectionFact(
+            id: "mid:living-room",
+            name: "Living Room PC",
+            address: "192.168.1.42",
+            kind: .satellite,
+            state: .online(latencyMs: 3, controllers: 1)
+        )
+        let screen = PcScreenFact(
+            id: "mid:living-room",
+            pcName: "Living Room PC",
+            linkState: .connected,
+            rememberedApps: [
+                RememberedScreenApp(id: "hades2", kind: "game", name: "Hades II", hasArt: true)
+            ]
+        )
+        let artFiles = [TVTopShelfStore.artLookupKey(pcId: "mid:living-room", appId: "hades2"): "abc123.jpg"]
+        let snapshot = TVTopShelfStore.makeSnapshot(
+            paired: [pc],
+            screenPcs: [screen],
+            desktopName: "Desktop",
+            artFiles: artFiles
+        )
+        XCTAssertTrue(TVTopShelfStore.save(snapshot, to: defaults))
+        let loaded = TVTopShelfStore.load(from: defaults)
+        XCTAssertEqual(loaded?.pcs.first?.apps.first?.artFile, "abc123.jpg")
     }
 }

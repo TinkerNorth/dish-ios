@@ -36,6 +36,8 @@ struct PlayActions {
     let sendDesktopPointerRel: @MainActor (Int16, Int16, UInt8, Int16, Int16) -> Void
     let updateQuickSettings: @MainActor (@escaping (inout StreamQuickSettings) -> Void) -> Void
     let resetQuickSettings: @MainActor () -> Void
+    let saveSessionForGame: @MainActor () -> Void
+    let saveSessionForPc: @MainActor () -> Void
     let applyDiagnosticFix: @MainActor (StreamDiagnosticFix) -> Void
 
     init(
@@ -66,6 +68,8 @@ struct PlayActions {
         sendDesktopPointerRel: @escaping @MainActor (Int16, Int16, UInt8, Int16, Int16) -> Void = { _, _, _, _, _ in },
         updateQuickSettings: @escaping @MainActor (@escaping (inout StreamQuickSettings) -> Void) -> Void = { _ in },
         resetQuickSettings: @escaping @MainActor () -> Void = {},
+        saveSessionForGame: @escaping @MainActor () -> Void = {},
+        saveSessionForPc: @escaping @MainActor () -> Void = {},
         applyDiagnosticFix: @escaping @MainActor (StreamDiagnosticFix) -> Void = { _ in }
     ) {
         self.pad = pad
@@ -95,6 +99,8 @@ struct PlayActions {
         self.sendDesktopPointerRel = sendDesktopPointerRel
         self.updateQuickSettings = updateQuickSettings
         self.resetQuickSettings = resetQuickSettings
+        self.saveSessionForGame = saveSessionForGame
+        self.saveSessionForPc = saveSessionForPc
         self.applyDiagnosticFix = applyDiagnosticFix
     }
 }

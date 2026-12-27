@@ -27,6 +27,7 @@ final class DishTopShelfProvider: TVTopShelfContentProvider {
         let id: String
         let name: String
         let kind: String
+        let artFile: String?
     }
 
     override func loadTopShelfContent(completionHandler: @escaping ((any TVTopShelfContent)?) -> Void) {
@@ -61,12 +62,36 @@ final class DishTopShelfProvider: TVTopShelfContentProvider {
         guard let playURL = Self.playURL(pcId: host.id, appId: app.id) else { return nil }
         let item = TVTopShelfSectionedItem(identifier: "\(host.id)::\(app.id)")
         item.title = "\(app.name) · \(host.name)"
-        item.imageShape = .hdtv
+        let isWidescreen = app.kind == "desktop" || app.kind == "launcher"
+        item.imageShape = isWidescreen ? .hdtv : .poster
+        if let artURL = Self.artworkURL(artFile: app.artFile) {
+            item.setImageURL(artURL, for: .screenScale1x)
+            item.setImageURL(artURL, for: .screenScale2x)
+        }
         item.playAction = TVTopShelfAction(url: playURL)
-        if let displayURL = Self.displayURL(pcId: host.id) {
+        if let appURL = Self.appURL(pcId: host.id, appId: app.id) {
+            item.displayAction = TVTopShelfAction(url: appURL)
+        } else if let displayURL = Self.displayURL(pcId: host.id) {
             item.displayAction = TVTopShelfAction(url: displayURL)
         }
         return item
+    }
+
+    private static func artworkURL(artFile: String?) -> URL? {
+        guard let artFile, !artFile.isEmpty, !artFile.contains("/"),
+              let dir = FileManager.default
+                  .containerURL(forSecurityApplicationGroupIdentifier: appGroupIdentifier)?
+                  .appendingPathComponent("Library/Caches/TopShelfArt", isDirectory: true) else { return nil }
+        let fileURL = dir.appendingPathComponent(artFile)
+        return FileManager.default.fileExists(atPath: fileURL.path) ? fileURL : nil
+    }
+
+    private static func appURL(pcId: String, appId: String) -> URL? {
+        var allowed = CharacterSet.urlPathAllowed
+        allowed.remove(charactersIn: "/")
+        guard let encodedPc = pcId.addingPercentEncoding(withAllowedCharacters: allowed),
+              let encodedApp = appId.addingPercentEncoding(withAllowedCharacters: allowed) else { return nil }
+        return URL(string: "dish://app/\(encodedPc)/\(encodedApp)")
     }
 
     private static func playURL(pcId: String, appId: String) -> URL? {

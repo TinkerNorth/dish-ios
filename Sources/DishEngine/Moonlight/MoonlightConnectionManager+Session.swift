@@ -13,6 +13,10 @@ final class MoonlightSessionAttempt {
     var appName = ""
     var rikey = Data()
     var rikeyId: Int32 = 0
+    var streamConfig = MoonlightStreamConfig()
+    var virtualDisplay = false
+    var doubleRefresh = false
+    var wantsVideoMedia = false
     var rtsp: (any MoonlightRtspStepping)?
     var session: (any MoonlightLiveSession)?
     var pinger: MoonlightMediaPinger?
@@ -200,7 +204,8 @@ extension MoonlightConnectionManager {
             // One connection per message: there is nothing to open ahead of the first.
             await run(conn.apply(.rtspReady), on: conn)
         case let .sendRtsp(step):
-            let ok = await attempts[conn.id]?.rtsp?.perform(step, config: MoonlightStreamConfig()) ?? false
+            let cfg = attempts[conn.id]?.streamConfig ?? MoonlightStreamConfig()
+            let ok = await attempts[conn.id]?.rtsp?.perform(step, config: cfg) ?? false
             await run(conn.apply(ok ? .rtspStepOk : .rtspFailed), on: conn)
         case .connectControl:
             let event = await connectControl(conn)
@@ -243,7 +248,7 @@ extension MoonlightConnectionManager {
         if attempt.appId.isEmpty, let refusal = settleApp(attempt, host: host) {
             return refusal
         }
-        let launch = MoonlightLaunchRequest(appId: attempt.appId, rikey: attempt.rikey, rikeyId: attempt.rikeyId)
+        let launch = makeLaunchRequest(for: attempt, host: host)
         let request = conn.machine.resuming
             ? MoonlightUrls.resume(host.endpoint, uniqueId: uniqueId, launch: launch, nonce: nonce())
             : MoonlightUrls.launch(host.endpoint, uniqueId: uniqueId, launch: launch, nonce: nonce())
@@ -322,6 +327,9 @@ extension MoonlightConnectionManager {
         conn.adopt(session: session, pinger: attempt.pinger, appId: attempt.appId, appName: attempt.appName)
         attempt.wentLive = true
         rememberPaired(host, appId: attempt.appId, appName: attempt.appName, paired: true)
+        if attempt.wantsVideoMedia, let ports = attempt.rtsp?.negotiated {
+            attachMediaReceiver(for: conn, attempt: attempt, ports: ports)
+        }
         publishSessionHosts()
     }
 
@@ -333,6 +341,10 @@ extension MoonlightConnectionManager {
     /// the tidying is worth.
     private func teardown(_ conn: MoonlightConnection) async {
         let host = conn.host
+        if activeVideoHostId == host.id {
+            detachMediaReceiver(for: host.id, notifyClose: !isSwitchingVideoStream)
+        }
+        conn.setHdrModeHandler(nil)
         conn.teardown()
         defer { publishSessionHosts() }
         guard let attempt = attempts[host.id] else { return }

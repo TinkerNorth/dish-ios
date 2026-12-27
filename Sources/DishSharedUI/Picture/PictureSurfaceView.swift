@@ -70,6 +70,7 @@ package final class PictureMetalUIView: UIView {
     private var currentMaxFps: Int
     private var isActive: Bool
     package private(set) var currentSurfaceMode: PictureMetalSurfaceMode = .sdr
+    private var currentHdrMetadata: HdrLuminanceMetadata?
     private var hdrDisplayCriteriaActive = false
 
     package var attachedToWindowOverrideForTesting: Bool?
@@ -83,7 +84,7 @@ package final class PictureMetalUIView: UIView {
     ) {
         self.frameSource = frameSource
         self.takeLatestPictureFrame = takeLatestPictureFrame
-        currentMaxFps = max(maxFps, 60)
+        currentMaxFps = max(maxFps, 24)
         isActive = active
         renderer = PictureMetalRenderer()
         super.init(frame: .zero)
@@ -114,7 +115,8 @@ package final class PictureMetalUIView: UIView {
         if let override = edrHeadroomOverrideForTesting {
             return override
         }
-        let screenHeadroom = window?.screen.potentialEDRHeadroom ?? 1.0
+        let screen = window?.windowScene?.screen ?? window?.screen
+        let screenHeadroom = max(screen?.potentialEDRHeadroom ?? 1.0, screen?.currentEDRHeadroom ?? 1.0)
         #if os(tvOS)
         if hdrDisplayCriteriaActive {
             return max(screenHeadroom, 2.0)
@@ -195,7 +197,7 @@ package final class PictureMetalUIView: UIView {
 
     package func updateDisplayRate(maxFps: Int, active: Bool) {
         isActive = active
-        let clamped = max(maxFps, 60)
+        let clamped = max(maxFps, 24)
         if clamped != currentMaxFps {
             currentMaxFps = clamped
             applyPreferredFrameRate()
@@ -222,10 +224,11 @@ package final class PictureMetalUIView: UIView {
     }
 
     private func resetSurfaceModeToSdr() {
-        guard currentSurfaceMode != .sdr else { return }
+        guard currentSurfaceMode != .sdr || currentHdrMetadata != nil else { return }
         currentSurfaceMode = .sdr
+        currentHdrMetadata = nil
         if let metalLayer {
-            renderer?.applySurfaceMode(.sdr, to: metalLayer)
+            renderer?.applySurfaceMode(.sdr, hdrMetadata: nil, to: metalLayer)
         }
     }
 
@@ -254,8 +257,8 @@ package final class PictureMetalUIView: UIView {
                     maxFps: currentMaxFps,
                     edrHeadroom: currentEdrHeadroom,
                     initialMode: currentSurfaceMode,
-                    onRequestSurfaceMode: { [weak self] mode in
-                        self?.applySurfaceModeOnMain(mode)
+                    onRequestSurfaceMode: { [weak self] mode, metadata in
+                        self?.applySurfaceModeOnMain(mode, hdrMetadata: metadata)
                     }
                 )
             }
@@ -268,13 +271,15 @@ package final class PictureMetalUIView: UIView {
         link.add(to: .main, forMode: .common)
     }
 
-    private func applySurfaceModeOnMain(_ mode: PictureMetalSurfaceMode) {
+    private func applySurfaceModeOnMain(_ mode: PictureMetalSurfaceMode, hdrMetadata: HdrLuminanceMetadata?) {
         guard let metalLayer, let renderer else { return }
-        if currentSurfaceMode != mode {
+        let effectiveMeta = mode.wantsExtendedDynamicRange ? hdrMetadata : nil
+        if currentSurfaceMode != mode || currentHdrMetadata != effectiveMeta {
             currentSurfaceMode = mode
-            renderer.applySurfaceMode(mode, to: metalLayer)
+            currentHdrMetadata = effectiveMeta
+            renderer.applySurfaceMode(mode, hdrMetadata: effectiveMeta, to: metalLayer)
         }
-        renderDriver?.noteAppliedSurfaceMode(mode)
+        renderDriver?.noteAppliedSurfaceMode(mode, hdrMetadata: effectiveMeta)
     }
 
     private func stopPresentation() {
@@ -291,7 +296,8 @@ package final class PictureMetalUIView: UIView {
     private func applyPreferredFrameRate() {
         guard let displayLink else { return }
         let high = Float(currentMaxFps)
-        displayLink.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: high, preferred: high)
+        let low = min(Float(24), high)
+        displayLink.preferredFrameRateRange = CAFrameRateRange(minimum: low, maximum: high, preferred: high)
     }
 
     @objc private func handleMainDisplayLink() {
@@ -319,11 +325,13 @@ package final class PictureMetalUIView: UIView {
             edrHeadroom: currentEdrHeadroom,
             preferBgr10a2: renderer?.prefersBgr10a2 ?? PictureMetalSurfaceMode.defaultPreferBgr10a2
         )
-        let modeChanged = mode != currentSurfaceMode
+        let meta = mode.wantsExtendedDynamicRange ? frameSource?.frames.currentHdrMetadata() : nil
+        let modeChanged = mode != currentSurfaceMode || meta != currentHdrMetadata
         currentSurfaceMode = mode
+        currentHdrMetadata = meta
         guard let metalLayer else { return }
         if modeChanged {
-            renderer?.applySurfaceMode(mode, to: metalLayer)
+            renderer?.applySurfaceMode(mode, hdrMetadata: meta, to: metalLayer)
         }
         guard let renderer else { return }
         if lastDrawableSize == .zero {

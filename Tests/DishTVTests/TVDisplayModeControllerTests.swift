@@ -89,6 +89,28 @@ final class TVDisplayModeControllerTests: XCTestCase {
         XCTAssertEqual(driver.clearCount, clearsBeforeReset + 2)
     }
 
+    func testMidStreamHdr10ToSdrRevertClearsCriteriaAndResolutionChangeReapplies() throws {
+        let controller = TVDisplayModeController()
+        let driver = SpyDisplayCriteriaDriver()
+        controller.attach(driver: driver)
+        let format1080 = try makeTestFormatDescription(width: 1920, height: 1080)
+        let format4k = try makeTestFormatDescription(width: 3840, height: 2160)
+
+        XCTAssertTrue(controller.apply(refreshHz: 60, isHdr10: true, formatDescription: format4k))
+        XCTAssertTrue(controller.isHdr10CriteriaActive)
+        let clearsBeforeRevert = driver.clearCount
+
+        // Mid-stream HDR10 -> SDR must clear PQ criteria before applying SDR criteria.
+        XCTAssertTrue(controller.apply(refreshHz: 60, isHdr10: false, formatDescription: format4k))
+        XCTAssertFalse(controller.isHdr10CriteriaActive)
+        XCTAssertEqual(driver.clearCount, clearsBeforeRevert + 1)
+        XCTAssertEqual(driver.applied.count, 2)
+
+        // Mid-stream resolution change (4K -> 1080p) at identical Hz/SDR must re-apply.
+        XCTAssertTrue(controller.apply(refreshHz: 60, isHdr10: false, formatDescription: format1080))
+        XCTAssertEqual(driver.applied.count, 3)
+    }
+
     #if os(tvOS)
     func testResetsCriteriaImmediatelyOnBackgroundNotification() throws {
         let center = NotificationCenter()

@@ -2,17 +2,27 @@
 // Copyright (C) 2026 Dish contributors.
 
 import DishCore
+import DishEngine
 import DishSharedUI
 import SwiftUI
 
-/// Trailing `380 pt` (`DishLayout.tvDrawerWidth`) slide-over Stream Quick Settings
-/// drawer over live video (`D-97`, `D-101`): all 6 Auto-default controls
-/// (`Resolution`, `Frame rate`, `Bitrate`, `Codec`, `HDR`, `Sound`) plus
-/// `Virtual display` and `Reset to Auto` without leaving the stream.
+/// Trailing `380 pt` (`DishLayout.tvDrawerWidth`) slide-over 10-knob Stream
+/// Quick Settings drawer over live video (`D-97`, `D-101`, `D-103`):
+/// - All 10 knobs (`Resolution`, `Frame rate` up to `240 Hz`, `HDR`, `Bitrate`
+///   `5..250 Mbps`, `Frame pacing`, `Codec` incl. `PyroWave`, `Color`, `Sound`,
+///   `Display strategy`, `Session mode`)
+/// - Live resolved display summary (`Auto (3840×2160 · 60 Hz · HDR10)`)
+/// - Transient `This session` scope with one-click `Save for this game` and
+///   `Save for this PC` promotion actions, plus `Reset to default`.
 package struct TVQuickSettingsDrawer: View {
     let current: StreamQuickSettings
+    var display = ScreenDisplayMetrics()
+    var hasLiveOverrides = false
+    var canSaveForGame = false
     let onUpdate: @MainActor (@escaping (inout StreamQuickSettings) -> Void) -> Void
     let onReset: @MainActor () -> Void
+    var onSaveForGame: (@MainActor () -> Void)?
+    var onSaveForPc: (@MainActor () -> Void)?
     let onDismiss: @MainActor () -> Void
 
     private let words = L10n.app
@@ -22,53 +32,8 @@ package struct TVQuickSettingsDrawer: View {
             header
             ScrollView {
                 VStack(alignment: .leading, spacing: DishSpace.s4) {
-                    cycleRow(
-                        id: "tv.quickSettings.resolution",
-                        label: words.resolutionLabel,
-                        value: resolutionLabel(current.resolution),
-                        action: cycleResolution
-                    )
-                    cycleRow(
-                        id: "tv.quickSettings.frameRate",
-                        label: words.frameRateLabel,
-                        value: frameRateLabel(current.frameRate),
-                        action: cycleFrameRate
-                    )
-                    cycleRow(
-                        id: "tv.quickSettings.bitrate",
-                        label: words.bitrateLabel,
-                        value: bitrateLabel(current.bitrate),
-                        action: cycleBitrate
-                    )
-                    cycleRow(
-                        id: "tv.quickSettings.codec",
-                        label: words.codecLabel,
-                        value: codecLabel(current.codec),
-                        action: cycleCodec
-                    )
-                    cycleRow(
-                        id: "tv.quickSettings.hdr",
-                        label: words.hdrLabel,
-                        value: hdrLabel(current.hdr),
-                        action: cycleHdr
-                    )
-                    cycleRow(
-                        id: "tv.quickSettings.audio",
-                        label: words.soundLabel,
-                        value: audioLabel(current.audio),
-                        action: cycleAudio
-                    )
-                    cycleRow(
-                        id: "tv.quickSettings.virtualDisplay",
-                        label: words.virtualDisplay,
-                        value: current.virtualDisplay ? words.capabilityActive : words.off,
-                        action: toggleVirtualDisplay
-                    )
-                    if current != .defaults {
-                        Button(words.resetToAuto, action: onReset)
-                            .buttonStyle(TVActionButtonStyle(emphasis: .tonal, compact: true))
-                            .accessibilityIdentifier("tv.quickSettings.reset")
-                    }
+                    knobRows
+                    sessionActions
                 }
             }
             Button(words.done, action: onDismiss)
@@ -92,9 +57,104 @@ package struct TVQuickSettingsDrawer: View {
     }
 
     private var header: some View {
-        Text(words.streamQualityTitle)
-            .font(DishFont.headline)
-            .foregroundStyle(DishTheme.onSurface)
+        VStack(alignment: .leading, spacing: DishSpace.s1) {
+            Text(words.streamQualityTitle)
+                .font(DishFont.headline)
+                .foregroundStyle(DishTheme.onSurface)
+            Text(StreamSettingsFormatting.resolvedAutoSummary(display: display, words: words))
+                .font(DishFont.caption)
+                .foregroundStyle(DishTheme.muted)
+                .lineLimit(2)
+        }
+    }
+
+    @ViewBuilder private var knobRows: some View {
+        cycleRow(
+            id: "tv.quickSettings.resolution",
+            label: words.resolutionLabel,
+            value: StreamSettingsFormatting.resolutionLabel(current.resolution, words: words),
+            action: cycleResolution
+        )
+        cycleRow(
+            id: "tv.quickSettings.frameRate",
+            label: words.frameRateLabel,
+            value: StreamSettingsFormatting.frameRateLabel(current.frameRate, words: words),
+            action: cycleFrameRate
+        )
+        cycleRow(
+            id: "tv.quickSettings.hdr",
+            label: words.hdrLabel,
+            value: StreamSettingsFormatting.hdrLabel(current.hdr, words: words),
+            action: cycleHdr
+        )
+        cycleRow(
+            id: "tv.quickSettings.bitrate",
+            label: words.bitrateLabel,
+            value: StreamSettingsFormatting.bitrateLabel(current.bitrate, explicitMbps: current.bitrateMbps, words: words),
+            action: cycleBitrate
+        )
+        cycleRow(
+            id: "tv.quickSettings.pacing",
+            label: words.framePacingLabel,
+            value: StreamSettingsFormatting.pacingLabel(current.pacingMode, words: words),
+            action: cyclePacing
+        )
+        cycleRow(
+            id: "tv.quickSettings.codec",
+            label: words.codecLabel,
+            value: StreamSettingsFormatting.codecLabel(current.codec, words: words),
+            action: cycleCodec
+        )
+        cycleRow(
+            id: "tv.quickSettings.color",
+            label: words.colorLabel,
+            value: StreamSettingsFormatting.colorLabel(current.color),
+            action: cycleColor
+        )
+        cycleRow(
+            id: "tv.quickSettings.audio",
+            label: words.soundFormatLabel,
+            value: StreamSettingsFormatting.audioLabel(current.audio, words: words),
+            action: cycleAudio
+        )
+        cycleRow(
+            id: "tv.quickSettings.displayStrategy",
+            label: words.displayStrategyLabel,
+            value: StreamSettingsFormatting.displayStrategyLabel(current.displayStrategy, words: words),
+            action: cycleDisplayStrategy
+        )
+        cycleRow(
+            id: "tv.quickSettings.sessionMode",
+            label: words.sessionModeLabel,
+            value: StreamSettingsFormatting.sessionModeLabel(current.sessionMode, words: words),
+            action: cycleSessionMode
+        )
+    }
+
+    @ViewBuilder private var sessionActions: some View {
+        if hasLiveOverrides {
+            Text(words.thisSessionScope)
+                .font(DishFont.caption)
+                .foregroundStyle(DishTheme.muted)
+                .padding(.top, DishSpace.s2)
+            if canSaveForGame, let onSaveForGame {
+                Button(words.saveForThisGame, action: onSaveForGame)
+                    .buttonStyle(TVActionButtonStyle(emphasis: .tonal, compact: true))
+                    .accessibilityIdentifier("tv.quickSettings.saveForGame")
+            }
+            if let onSaveForPc {
+                Button(words.saveForThisPc, action: onSaveForPc)
+                    .buttonStyle(TVActionButtonStyle(emphasis: .tonal, compact: true))
+                    .accessibilityIdentifier("tv.quickSettings.saveForPc")
+            }
+            Button(words.resetToDefault, action: onReset)
+                .buttonStyle(TVActionButtonStyle(emphasis: .subtle, compact: true))
+                .accessibilityIdentifier("tv.quickSettings.reset")
+        } else if current != .defaults {
+            Button(words.resetToAuto, action: onReset)
+                .buttonStyle(TVActionButtonStyle(emphasis: .tonal, compact: true))
+                .accessibilityIdentifier("tv.quickSettings.reset")
+        }
     }
 
     private func cycleRow(id: String, label: String, value: String, action: @escaping @MainActor () -> Void) -> some View {
@@ -114,8 +174,7 @@ package struct TVQuickSettingsDrawer: View {
     }
 
     private func cycleResolution() {
-        let all = StreamResolutionPreset.allCases
-        let next = nextCase(after: current.resolution, in: all)
+        let next = nextCase(after: current.resolution, in: StreamResolutionPreset.allCases)
         onUpdate { $0.resolution = next }
     }
 
@@ -124,9 +183,22 @@ package struct TVQuickSettingsDrawer: View {
         onUpdate { $0.frameRate = next }
     }
 
+    private func cycleHdr() {
+        let next = nextCase(after: current.hdr, in: StreamHdrPreset.allCases)
+        onUpdate { $0.hdr = next }
+    }
+
     private func cycleBitrate() {
         let next = nextCase(after: current.bitrate, in: StreamBitratePreset.allCases)
-        onUpdate { $0.bitrate = next }
+        onUpdate {
+            $0.bitrate = next
+            $0.bitrateMbps = next.mbps
+        }
+    }
+
+    private func cyclePacing() {
+        let next = nextCase(after: current.pacingMode, in: StreamPacingMode.allCases)
+        onUpdate { $0.pacingMode = next }
     }
 
     private func cycleCodec() {
@@ -134,9 +206,9 @@ package struct TVQuickSettingsDrawer: View {
         onUpdate { $0.codec = next }
     }
 
-    private func cycleHdr() {
-        let next = nextCase(after: current.hdr, in: StreamHdrPreset.allCases)
-        onUpdate { $0.hdr = next }
+    private func cycleColor() {
+        let next = nextCase(after: current.color, in: StreamColorPreset.allCases)
+        onUpdate { $0.color = next }
     }
 
     private func cycleAudio() {
@@ -144,71 +216,18 @@ package struct TVQuickSettingsDrawer: View {
         onUpdate { $0.audio = next }
     }
 
-    private func toggleVirtualDisplay() {
-        onUpdate { $0.virtualDisplay.toggle() }
+    private func cycleDisplayStrategy() {
+        let next = nextCase(after: current.displayStrategy, in: StreamDisplayStrategyPreset.allCases)
+        onUpdate { $0.displayStrategy = next }
+    }
+
+    private func cycleSessionMode() {
+        let next = nextCase(after: current.sessionMode, in: StreamSessionModePreset.allCases)
+        onUpdate { $0.sessionMode = next }
     }
 
     private func nextCase<T: Equatable>(after current: T, in all: [T]) -> T {
         guard let idx = all.firstIndex(of: current), !all.isEmpty else { return current }
         return all[(idx + 1) % all.count]
-    }
-
-    private func resolutionLabel(_ preset: StreamResolutionPreset) -> String {
-        switch preset {
-        case .auto: words.moonlightAuto
-        case .p720: "720p"
-        case .p1080: "1080p"
-        case .p1440: "1440p"
-        case .p4k: "4K"
-        }
-    }
-
-    private func frameRateLabel(_ preset: StreamFrameRatePreset) -> String {
-        switch preset {
-        case .auto: words.moonlightAuto
-        case .fps30: words.framesPerSecond(30)
-        case .fps60: words.framesPerSecond(60)
-        case .fps90: words.framesPerSecond(90)
-        case .fps120: words.framesPerSecond(120)
-        }
-    }
-
-    private func bitrateLabel(_ preset: StreamBitratePreset) -> String {
-        switch preset {
-        case .auto: words.moonlightAuto
-        case .mbps10: words.telemetryMbps("10")
-        case .mbps20: words.telemetryMbps("20")
-        case .mbps35: words.telemetryMbps("35")
-        case .mbps50: words.telemetryMbps("50")
-        case .mbps80: words.telemetryMbps("80")
-        case .mbps120: words.telemetryMbps("120")
-        }
-    }
-
-    private func codecLabel(_ preset: StreamCodecPreset) -> String {
-        switch preset {
-        case .auto: words.moonlightAuto
-        case .av1: "AV1"
-        case .hevc: "HEVC"
-        case .h264: "H.264"
-        }
-    }
-
-    private func hdrLabel(_ preset: StreamHdrPreset) -> String {
-        switch preset {
-        case .auto: words.moonlightAuto
-        case .on: words.hdrLabel
-        case .off: words.off
-        }
-    }
-
-    private func audioLabel(_ preset: StreamAudioPreset) -> String {
-        switch preset {
-        case .auto: words.moonlightAuto
-        case .stereo: words.audioStereo
-        case .surround51: words.audioSurround51
-        case .surround71: words.audioSurround71
-        case .mute: words.muteAction
-        }
     }
 }

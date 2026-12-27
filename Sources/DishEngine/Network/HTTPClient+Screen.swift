@@ -118,13 +118,15 @@ extension HTTPClient {
         return out
     }
 
-    /// Protocol 7 `GET /api/screen/library` — full game & app library with artwork metadata.
+    /// Protocol 7 / D-104 `GET /api/screen/library` — full game & app library with
+    /// artwork metadata and strong `ETag` / `304 Not Modified` support.
     func getScreenLibrary(
         ip: String,
         port: Int,
         deviceId: String,
         hmacProof: String,
-        acceptLanguage: String? = nil
+        acceptLanguage: String? = nil,
+        ifNoneMatch: String? = nil
     ) async -> ScreenLibraryResponse {
         let raw = await perform(
             path: "/api/screen/library",
@@ -134,34 +136,48 @@ extension HTTPClient {
             body: nil,
             deviceId: deviceId,
             hmacProof: hmacProof,
-            acceptLanguage: acceptLanguage
+            acceptLanguage: acceptLanguage,
+            ifNoneMatch: ifNoneMatch
         )
         var out = decode(ScreenLibraryResponse.self, from: raw) ?? ScreenLibraryResponse()
         out.httpStatus = raw.status
         out.reachable = raw.reachable
+        out.etag = raw.etag ?? ifNoneMatch
+        out.notModified = raw.status == 304
         return out
     }
 
-    /// Protocol 7 `GET /api/screen/apps/{id}/art` — fetches PNG/JPEG/WebP box art bytes.
+    /// Protocol 7 / D-104 `GET /api/screen/apps/{id}/art?kind=<kind>` — fetches
+    /// authenticated PNG/JPEG/WebP artwork bytes with `If-None-Match` / `304`.
     func getScreenAppArt(
         ip: String,
         port: Int,
         appId: String,
+        kind: AppArtKind = .cover,
         deviceId: String,
-        hmacProof: String
-    ) async -> Data? {
-        let encodedId = appId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? appId
+        hmacProof: String,
+        ifNoneMatch: String? = nil
+    ) async -> AppArtworkFetchResult {
+        var allowed = CharacterSet.urlPathAllowed
+        allowed.remove(charactersIn: "/")
+        let encodedId = appId.addingPercentEncoding(withAllowedCharacters: allowed) ?? appId
         let raw = await perform(
-            path: "/api/screen/apps/\(encodedId)/art",
+            path: "/api/screen/apps/\(encodedId)/art?kind=\(kind.rawValue)",
             ip: ip,
             port: port,
             method: "GET",
             body: nil,
             deviceId: deviceId,
-            hmacProof: hmacProof
+            hmacProof: hmacProof,
+            ifNoneMatch: ifNoneMatch
         )
-        guard raw.status == 200, !raw.body.isEmpty else { return nil }
-        return raw.body
+        if raw.status == 304 {
+            return AppArtworkFetchResult(data: nil, etag: raw.etag ?? ifNoneMatch, notModified: true)
+        }
+        guard raw.status == 200, !raw.body.isEmpty else {
+            return AppArtworkFetchResult()
+        }
+        return AppArtworkFetchResult(data: raw.body, etag: raw.etag, notModified: false)
     }
 
     /// Protocol 7 `POST /api/host/sleep` — puts the paired PC to sleep (`D-101`).

@@ -9,6 +9,9 @@ import SwiftUI
 /// What a Play card's tiles, buttons, and context menu can trigger (D-91).
 enum PlayCardAction: Hashable, Sendable {
     case openPcDetail(id: String)
+    case openGameLibrary(pcId: String)
+    case openGameDetail(pcId: String, appId: String)
+    case closeApp(pcId: String, appId: String)
     case pressTile(pcId: String, appId: String, cardStaysInView: Bool)
     case showHere(pcId: String)
     case soundHere(pcId: String, enabled: Bool)
@@ -30,6 +33,7 @@ struct AppTileState: Equatable, Identifiable {
     let id: String
     let name: String
     let icon: AppTileIcon
+    let artworkRequest: AppArtworkRequest?
     let isAllApps: Bool
     let isKnownName: Bool
     let running: Bool
@@ -39,6 +43,7 @@ struct AppTileState: Equatable, Identifiable {
     let accessibilityValue: String?
     let accessibilityHint: String?
     let action: PlayCardAction
+    let menu: RowActionsState<PlayCardAction>
 }
 
 /// The Play card's single now-before-then status line (plus optional muted `Sound off`).
@@ -159,6 +164,8 @@ private struct AppEntry {
     let rawName: String
     let running: Bool
     let closing: Bool
+    let hasArt: Bool
+    let artEtag: String?
 }
 
 private func effectiveApps(for pc: PcScreenFact, words: L10n) -> [AppEntry] {
@@ -169,14 +176,34 @@ private func effectiveApps(for pc: PcScreenFact, words: L10n) -> [AppEntry] {
                 kind: app.kind,
                 rawName: app.name,
                 running: app.running && app.kind != "desktop",
-                closing: app.closing || pc.closingAppIds.contains(app.id)
+                closing: app.closing || pc.closingAppIds.contains(app.id),
+                hasArt: app.hasArt || app.art?.cover != nil,
+                artEtag: app.art?.cover?.etag ?? app.artEtag
             )
         }
     }
     if !pc.rememberedApps.isEmpty {
-        return pc.rememberedApps.map { AppEntry(id: $0.id, kind: $0.kind, rawName: $0.name, running: false, closing: false) }
+        return pc.rememberedApps.map {
+            AppEntry(
+                id: $0.id,
+                kind: $0.kind,
+                rawName: $0.name,
+                running: false,
+                closing: false,
+                hasArt: $0.hasArt,
+                artEtag: $0.artEtag
+            )
+        }
     }
-    return [AppEntry(id: ScreenDecisions.desktopAppId, kind: "desktop", rawName: words.desktopApp, running: false, closing: false)]
+    return [AppEntry(
+        id: ScreenDecisions.desktopAppId,
+        kind: "desktop",
+        rawName: words.desktopApp,
+        running: false,
+        closing: false,
+        hasArt: false,
+        artEtag: nil
+    )]
 }
 
 private struct TileContext {
@@ -225,10 +252,17 @@ private func buildAppTiles(
 private func makeAppTile(_ app: AppEntry, context: TileContext) -> AppTileState {
     let display = appDisplayName(kind: app.kind, rawName: app.rawName, words: context.words)
     let value = app.closing ? context.words.appClosing : (app.running ? context.words.appRunning : nil)
+    let artwork: AppArtworkRequest? = if app.kind != "desktop", app.hasArt {
+        AppArtworkRequest(pcId: context.pcId, appId: app.id, kind: .cover, etag: app.artEtag, maxPixelSize: 320)
+    } else {
+        nil
+    }
+    let playAction = PlayCardAction.pressTile(pcId: context.pcId, appId: app.id, cardStaysInView: context.staysInView)
     return AppTileState(
         id: app.id,
         name: display.name,
         icon: appIcon(for: app.kind),
+        artworkRequest: artwork,
         isAllApps: false,
         isKnownName: display.known,
         running: app.running || app.closing,
@@ -242,8 +276,39 @@ private func makeAppTile(_ app: AppEntry, context: TileContext) -> AppTileState 
         ),
         accessibilityValue: value,
         accessibilityHint: context.enabled ? nil : context.statusText,
-        action: .pressTile(pcId: context.pcId, appId: app.id, cardStaysInView: context.staysInView)
+        action: playAction,
+        menu: buildAppTileMenu(app: app, playAction: playAction, context: context)
     )
+}
+
+private func buildAppTileMenu(
+    app: AppEntry,
+    playAction: PlayCardAction,
+    context: TileContext
+) -> RowActionsState<PlayCardAction> {
+    var menuActions = [
+        RowActionItem(
+            action: playAction,
+            title: context.words.playSection,
+            symbol: DishSymbol.resume,
+            destructive: false
+        ),
+        RowActionItem(
+            action: PlayCardAction.openGameDetail(pcId: context.pcId, appId: app.id),
+            title: context.words.gameSettingsTitle,
+            symbol: DishSymbol.quality,
+            destructive: false
+        )
+    ]
+    if app.running, app.kind != "desktop" {
+        menuActions.append(RowActionItem(
+            action: PlayCardAction.closeApp(pcId: context.pcId, appId: app.id),
+            title: context.words.closeAppAction,
+            symbol: DishSymbol.closeApp,
+            destructive: true
+        ))
+    }
+    return RowActionsState(actions: menuActions)
 }
 
 private func makeAllAppsTile(hidden: [AppEntry], pcId: String, currentAppId: String?, words: L10n) -> AppTileState {
@@ -253,6 +318,7 @@ private func makeAllAppsTile(hidden: [AppEntry], pcId: String, currentAppId: Str
         id: "all-apps",
         name: words.allApps,
         icon: .symbol(DishSymbol.allApps),
+        artworkRequest: nil,
         isAllApps: true,
         isKnownName: true,
         running: hiddenRunning,
@@ -261,7 +327,8 @@ private func makeAllAppsTile(hidden: [AppEntry], pcId: String, currentAppId: Str
         accessibilityLabel: words.allApps,
         accessibilityValue: hiddenRunning ? words.appRunning : nil,
         accessibilityHint: nil,
-        action: .openPcDetail(id: pcId)
+        action: .openGameLibrary(pcId: pcId),
+        menu: RowActionsState()
     )
 }
 

@@ -41,6 +41,16 @@ private final class MoonlightFeedbackHandlerBox: Sendable {
     }
 }
 
+/// Immutable reference box for lock-free handover of `0x010E HDR_MODE` events
+/// directly to the active `MoonlightMediaReceiver` on the transport queue.
+private final class MoonlightHdrHandlerBox: Sendable {
+    let handler: @Sendable (Bool, MoonlightHdrMetadata?) -> Void
+
+    init(_ handler: @escaping @Sendable (Bool, MoonlightHdrMetadata?) -> Void) {
+        self.handler = handler
+    }
+}
+
 @MainActor
 @Observable
 final class MoonlightConnection: Identifiable {
@@ -71,6 +81,8 @@ final class MoonlightConnection: Identifiable {
     /// lock-free via `Mailbox` + `ReaderHeld`.
     private nonisolated let feedbackHandlerMail = Mailbox<MoonlightFeedbackHandlerBox>()
     private nonisolated let feedbackHandlerHeld = ReaderHeld<MoonlightFeedbackHandlerBox>()
+    private nonisolated let hdrHandlerMail = Mailbox<MoonlightHdrHandlerBox>()
+    private nonisolated let hdrHandlerHeld = ReaderHeld<MoonlightHdrHandlerBox>()
     /// Runs the effects of an event the link raised itself: the host's
     /// goodbye, a dead link.
     @ObservationIgnored private var effectsRunner: (([MoonlightSessionEffect]) -> Void)?
@@ -117,6 +129,11 @@ final class MoonlightConnection: Identifiable {
 
     func setFeedbackHandler(_ handler: @escaping @Sendable (MoonlightEvent) -> Void) {
         feedbackHandlerMail.post(MoonlightFeedbackHandlerBox(handler))
+    }
+
+    func setHdrModeHandler(_ handler: (@Sendable (Bool, MoonlightHdrMetadata?) -> Void)?) {
+        let box = MoonlightHdrHandlerBox(handler ?? { _, _ in })
+        hdrHandlerMail.post(box)
     }
 
     func setEffectsRunner(_ runner: @escaping ([MoonlightSessionEffect]) -> Void) {
@@ -226,7 +243,12 @@ final class MoonlightConnection: Identifiable {
             link.onMotionRequest(controller: controller, rateHz: rateHz, type: type)
         case .termination:
             Task { @MainActor in self.linkEvent(.hostTerminated) }
-        case .rumble, .rumbleTriggers, .rgbLed, .adaptiveTriggers, .playerLeds, .hdrMode:
+        case let .hdrMode(enabled, metadata):
+            if let freshHdr = hdrHandlerMail.take() {
+                hdrHandlerHeld.replace(with: freshHdr)
+            }
+            hdrHandlerHeld.current?.handler(enabled, metadata)
+        case .rumble, .rumbleTriggers, .rgbLed, .adaptiveTriggers, .playerLeds:
             if let fresh = feedbackHandlerMail.take() {
                 feedbackHandlerHeld.replace(with: fresh)
             }

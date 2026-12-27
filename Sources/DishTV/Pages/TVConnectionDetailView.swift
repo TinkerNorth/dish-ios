@@ -150,6 +150,18 @@ package struct TVConnectionDetailView: View {
         return VStack(alignment: .leading, spacing: DishSpace.s5) {
             TVSectionHeader(title: words.appsSection)
             HStack(spacing: DishSpace.s5) {
+                Button {
+                    if shell.selectedTab == .home {
+                        shell.homePath.append(.allApps(pcId: pcId))
+                    } else {
+                        shell.connectionsPath.append(.allApps(pcId: pcId))
+                    }
+                } label: {
+                    Label(words.libraryTitle, systemImage: DishSymbol.library)
+                }
+                .buttonStyle(TVActionButtonStyle(emphasis: .tonal, compact: true))
+                .accessibilityIdentifier("tv.pcDetail.library")
+
                 ForEach(apps.prefix(4)) { tile in
                     Button(tile.title) {
                         model.pressPlayAppTile(appId: tile.appId, on: pcId, cardStaysInView: false)
@@ -165,40 +177,14 @@ package struct TVConnectionDetailView: View {
     private func streamDefaultsSection(quick: StreamQuickSettings) -> some View {
         VStack(alignment: .leading, spacing: DishSpace.s5) {
             TVSectionHeader(title: words.tvStreamDefaults)
-            HStack(spacing: DishSpace.s5) {
-                Button {
-                    let all = StreamResolutionPreset.allCases
-                    let idx = all.firstIndex(of: quick.resolution) ?? 0
-                    let next = all[(idx + 1) % all.count]
-                    model.updateQuickSettings(for: pcId) { $0.resolution = next }
-                } label: {
-                    Text([words.resolutionLabel, quick.resolution.rawValue].joined(separator: lineSeparator))
-                }
-                .buttonStyle(TVActionButtonStyle(emphasis: .subtle, compact: true))
-
-                Button {
-                    let all = StreamCodecPreset.allCases
-                    let idx = all.firstIndex(of: quick.codec) ?? 0
-                    let next = all[(idx + 1) % all.count]
-                    model.updateQuickSettings(for: pcId) { $0.codec = next }
-                } label: {
-                    Text([words.codecLabel, quick.codec.rawValue].joined(separator: lineSeparator))
-                }
-                .buttonStyle(TVActionButtonStyle(emphasis: .subtle, compact: true))
-
-                Button {
-                    model.updateQuickSettings(for: pcId) { $0.virtualDisplay.toggle() }
-                } label: {
-                    Text([words.virtualDisplay, quick.virtualDisplay ? words.capabilityActive : words.off].joined(separator: lineSeparator))
-                }
-                .buttonStyle(TVActionButtonStyle(emphasis: quick.virtualDisplay ? .tonal : .subtle, compact: true))
-
-                if quick != .defaults {
-                    Button(words.resetToAuto) { model.resetQuickSettings(for: pcId) }
-                        .buttonStyle(TVActionButtonStyle(emphasis: .tonal, compact: true))
-                }
-            }
-            .focusSection()
+            TVStreamSettingsGrid(
+                current: quick,
+                display: model.displayMetrics,
+                sparseOverrides: model.perPcSparseSettings(for: pcId),
+                inherited: model.globalStreamDefaults,
+                onUpdate: { mutate in model.updateQuickSettings(for: pcId, mutate) },
+                onReset: { model.resetQuickSettings(for: pcId) }
+            )
         }
     }
 

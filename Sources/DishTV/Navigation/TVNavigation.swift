@@ -19,6 +19,7 @@ package enum TVTab: String, CaseIterable, Hashable, Sendable {
 package enum TVRoute: Hashable, Sendable {
     case pcDetail(id: String)
     case allApps(pcId: String)
+    case gameDetail(pcId: String, appId: String)
     case controllerDetail(id: String)
     case diagnostics
     case support
@@ -94,11 +95,12 @@ package struct TVDisplayDiagnostics: Equatable, Sendable {
 /// Parsed deep link entering Apple TV from Top Shelf or Companion handoff.
 package enum TVDeepLinkRoute: Equatable, Sendable {
     case play(pcId: String, appId: String)
+    case app(pcId: String, appId: String)
     case pc(pcId: String)
 }
 
-/// Parses `dish://play/<pcId>/<appId>`, `dish://play?pc=<pcId>&app=<appId>`,
-/// and `dish://pc/<pcId>` deep-link URLs cleanly.
+/// Parses `dish://play/<pcId>/<appId>`, `dish://app/<pcId>/<appId>`,
+/// `dish://play?pc=<pcId>&app=<appId>`, and `dish://pc/<pcId>` deep-link URLs cleanly.
 package func parseTVDishURL(_ url: URL) -> TVDeepLinkRoute? {
     guard url.scheme?.lowercased() == "dish",
           let host = url.host?.lowercased() else { return nil }
@@ -116,6 +118,17 @@ package func parseTVDishURL(_ url: URL) -> TVDeepLinkRoute? {
         let pc = queryItems.first(where: { $0.name == "pc" })?.value ?? ""
         let app = queryItems.first(where: { $0.name == "app" })?.value ?? ScreenDecisions.desktopAppId
         return pc.isEmpty ? nil : .play(pcId: pc, appId: app)
+    case "app":
+        if pathParts.count >= 2 {
+            let pcId = pathParts[0]
+            let appId = pathParts[1]
+            if !pcId.isEmpty, !appId.isEmpty {
+                return .app(pcId: pcId, appId: appId)
+            }
+        }
+        let pc = queryItems.first(where: { $0.name == "pc" })?.value ?? ""
+        let app = queryItems.first(where: { $0.name == "app" })?.value ?? ""
+        return (pc.isEmpty || app.isEmpty) ? nil : .app(pcId: pc, appId: app)
     case "pc":
         if let first = pathParts.first, !first.isEmpty {
             return .pc(pcId: first)
@@ -169,5 +182,10 @@ package final class TVShellState {
     package func openPcDetail(_ pcId: String) {
         selectedTab = .connections
         connectionsPath = [.pcDetail(id: pcId)]
+    }
+
+    package func openGameDetail(pcId: String, appId: String) {
+        selectedTab = .home
+        homePath = [.gameDetail(pcId: pcId, appId: appId)]
     }
 }

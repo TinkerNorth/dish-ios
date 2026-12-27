@@ -89,19 +89,39 @@ package struct TVHomeView: View {
     }
 
     private func playLane(_ lane: TVPlayLaneItem) -> some View {
-        VStack(alignment: .leading, spacing: DishSpace.s5) {
+        let fetchArt = makeArtworkFetcher()
+        return VStack(alignment: .leading, spacing: DishSpace.s5) {
             laneHeader(lane)
             LazyVGrid(columns: tileColumns, spacing: DishSpace.s6) {
                 ForEach(lane.tiles) { tile in
-                    TVPlayTileCard(tile: tile) {
-                        handleTilePress(tile, lane: lane)
-                    }
+                    laneTileCard(tile: tile, lane: lane, fetchArt: fetchArt)
                 }
             }
             .focusSection()
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("tv.home.lane.\(lane.id)")
+    }
+
+    private func laneTileCard(
+        tile: TVPlayTileItem,
+        lane: TVPlayLaneItem,
+        fetchArt: @escaping DishArtworkFetcher
+    ) -> some View {
+        let detailAction: (@MainActor () -> Void)? = tile.isAllApps
+            ? nil
+            : { @MainActor in shell.homePath.append(.gameDetail(pcId: lane.id, appId: tile.appId)) }
+        let canClose = tile.isRunning && tile.appId != ScreenDecisions.desktopAppId
+        let closeAction: (@MainActor () -> Void)? = canClose
+            ? { @MainActor in model.closeScreenApp(tile.appId, on: lane.id) }
+            : nil
+        return TVPlayTileCard(
+            tile: tile,
+            fetchArt: fetchArt,
+            onOpenDetail: detailAction,
+            onCloseApp: closeAction,
+            action: { handleTilePress(tile, lane: lane) }
+        )
     }
 
     private func laneHeader(_ lane: TVPlayLaneItem) -> some View {
@@ -234,43 +254,104 @@ package struct TVHomeView: View {
         model.beginPairing(serverId: pcId)
         shell.openPair(serverId: pcId)
     }
+
+    private func makeArtworkFetcher() -> DishArtworkFetcher {
+        let appModel = model
+        return { request, etag in
+            await appModel.fetchAppArtworkBytes(
+                pcId: request.pcId,
+                appId: request.appId,
+                kind: request.kind,
+                ifNoneMatch: etag
+            )
+        }
+    }
 }
 
-/// Widescreen 16:9 10-foot Play card tile (`D-97`).
+/// Widescreen 16:9 (or 2:3 poster) 10-foot Play card tile (`D-97`, `D-104`) with
+/// cached artwork behind `DishTheme.artScrim` / `DishTheme.artOnScrim` and
+/// hold-Select `.contextMenu` (`Play`, `Details and settings`, `Close app`).
 package struct TVPlayTileCard: View {
     let tile: TVPlayTileItem
+    var aspectRatio: CGFloat = 16.0 / 9.0
+    var fetchArt: DishArtworkFetcher = noOpArtworkFetcher
+    var onOpenDetail: (@MainActor () -> Void)?
+    var onCloseApp: (@MainActor () -> Void)?
     let action: @MainActor () -> Void
 
+    private let words = L10n.app
+
     package var body: some View {
+        let hasArt = tile.artworkRequest != nil
         Button(action: action) {
-            VStack(alignment: .leading, spacing: DishSpace.s4) {
-                HStack {
-                    tileGlyph
+            ZStack(alignment: .bottomLeading) {
+                if let artRequest = tile.artworkRequest {
+                    DishArtworkView(request: artRequest, contentMode: .fill, fetch: fetchArt) {
+                        DishArtworkFallbackTile(
+                            title: tile.title,
+                            symbol: tile.symbol,
+                            isBigPicture: tile.isBigPicture,
+                            sourceBadge: tile.sourceBadge
+                        )
+                    }
+                    LinearGradient(
+                        colors: [.clear, DishTheme.artScrim],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                }
+                VStack(alignment: .leading, spacing: DishSpace.s4) {
+                    HStack {
+                        if !hasArt {
+                            tileGlyph
+                        }
+                        Spacer(minLength: 0)
+                        if tile.isRunning {
+                            StatusDot(color: DishTheme.success)
+                        }
+                    }
                     Spacer(minLength: 0)
-                    if tile.isRunning {
-                        StatusDot(color: DishTheme.success)
+                    Text(tile.title)
+                        .font(DishFont.headline)
+                        .foregroundStyle(titleColor(hasArt: hasArt))
+                        .lineLimit(2)
+                    if let subtitle = tile.subtitle {
+                        Text(subtitle)
+                            .font(DishFont.caption)
+                            .foregroundStyle(hasArt ? DishTheme.artOnScrim : DishTheme.primary)
+                            .lineLimit(1)
                     }
                 }
-                Spacer(minLength: 0)
-                Text(tile.title)
-                    .font(DishFont.headline)
-                    .foregroundStyle(tile.isEnabled ? DishTheme.onSurface : DishTheme.disabled)
-                    .lineLimit(2)
-                if let subtitle = tile.subtitle {
-                    Text(subtitle)
-                        .font(DishFont.caption)
-                        .foregroundStyle(DishTheme.primary)
-                        .lineLimit(1)
-                }
+                .padding(DishSpace.s6)
             }
-            .padding(DishSpace.s6)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .aspectRatio(16.0 / 9.0, contentMode: .fit)
+            .aspectRatio(aspectRatio, contentMode: .fit)
+            .clipShape(RoundedRectangle(cornerRadius: TVMetrics.tileRadius, style: .continuous))
         }
         .buttonStyle(TVTileButtonStyle(selected: tile.isSelected))
+        .contextMenu { tileContextMenu }
         .disabled(!tile.isEnabled)
         .accessibilityLabel(Text(tile.accessibilityLabel))
         .accessibilityIdentifier("tv.playTile.\(tile.pcId).\(tile.appId)")
+    }
+
+    @ViewBuilder private var tileContextMenu: some View {
+        if !tile.isAllApps {
+            Button(words.playSection, systemImage: DishSymbol.resume, action: action)
+            if let onOpenDetail {
+                Button(words.detailsAndSettingsAction, systemImage: DishSymbol.quality, action: onOpenDetail)
+            }
+            if let onCloseApp {
+                Button(words.closeAppAction, systemImage: DishSymbol.closeApp, role: .destructive, action: onCloseApp)
+            }
+        }
+    }
+
+    private func titleColor(hasArt: Bool) -> Color {
+        if !tile.isEnabled {
+            return DishTheme.disabled
+        }
+        return hasArt ? DishTheme.artOnScrim : DishTheme.onSurface
     }
 
     @ViewBuilder

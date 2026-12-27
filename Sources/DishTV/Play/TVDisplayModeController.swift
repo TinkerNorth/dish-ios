@@ -76,6 +76,7 @@ package final class TVDisplayModeController {
     }
 
     private var driver: (any TVDisplayCriteriaDriver)?
+    private var lastDimensions: CMVideoDimensions?
     private let center: NotificationCenter
     private var switchObservers: [NSObjectProtocol] = []
 
@@ -136,13 +137,22 @@ package final class TVDisplayModeController {
         #endif
     }
 
-    /// Applies display criteria if `(refreshHz, isHdr10)` changed since the last apply.
+    /// Applies display criteria if `(refreshHz, isHdr10)` or resolution changed
+    /// since the last apply. Explicitly clears HDR10 criteria when reverting
+    /// mid-stream from HDR10 back to SDR so HDMI exits PQ cleanly (`D-103`).
     @discardableResult
     package func apply(refreshHz: Int, isHdr10: Bool, formatDescription: CMVideoFormatDescription) -> Bool {
         let clampedHz = max(refreshHz, 24)
         let key = TVDisplayModeKey(refreshHz: clampedHz, isHdr10: isHdr10)
-        guard key != currentKey, let driver else { return false }
+        let dims = CMVideoFormatDescriptionGetDimensions(formatDescription)
+        let dimsChanged = lastDimensions.map { $0.width != dims.width || $0.height != dims.height } ?? false
+        guard key != currentKey || dimsChanged, let driver else { return false }
+        let revertingFromHdr10 = currentKey?.isHdr10 == true && !isHdr10
         currentKey = key
+        lastDimensions = dims
+        if revertingFromHdr10 {
+            driver.clearCriteria()
+        }
         driver.applyCriteria(refreshRate: Float(clampedHz), formatDescription: formatDescription)
         onCriteriaChanged?(key)
         return true
@@ -159,6 +169,7 @@ package final class TVDisplayModeController {
     package func resetToDefault() {
         let hadKey = currentKey != nil
         currentKey = nil
+        lastDimensions = nil
         driver?.clearCriteria()
         if hadKey {
             onCriteriaChanged?(nil)

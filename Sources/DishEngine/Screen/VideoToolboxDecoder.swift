@@ -18,8 +18,9 @@ import VideoToolbox
 package final class VideoToolboxDecoder {
 
     private let codec: ScreenVideoCodec
-    private let streamHdr10: Bool
-    private let streamChroma444: Bool
+    private let streamHdr10Flag: AtomicBool
+    private let streamChroma444Flag: AtomicBool
+    private let explicitSdrFlag = AtomicBool(false)
     private let callbackContext: VideoDecodeCallbackContext
     private let onFormatChanged: (@Sendable (CMVideoFormatDescription) -> Void)?
     private let onFatalError: @Sendable () -> Void
@@ -27,7 +28,7 @@ package final class VideoToolboxDecoder {
     var formatDescription: CMVideoFormatDescription?
     private var formatIndicatesHdr10 = false
     private var session: VTDecompressionSession?
-    private var sessionIsHdr10 = false
+    package private(set) var sessionIsHdr10 = false
     private var sessionIsChroma444 = false
     private var lastVPS: [Data] = []
     private var lastSPS: [Data] = []
@@ -47,12 +48,29 @@ package final class VideoToolboxDecoder {
         onFatalError: @escaping @Sendable () -> Void
     ) {
         self.codec = codec
-        self.streamHdr10 = streamHdr10
-        self.streamChroma444 = streamChroma444
+        streamHdr10Flag = AtomicBool(streamHdr10)
+        streamChroma444Flag = AtomicBool(streamChroma444)
         callbackContext = VideoDecodeCallbackContext(mailbox: mailbox, onDecoded: onDecoded)
         self.onFormatChanged = onFormatChanged
         self.onFatalError = onFatalError
         scannedScratch.sliceRanges.reserveCapacity(16)
+    }
+
+    /// Lock-free runtime HDR10 state update (`D-103` zero one-way HDR10 latch):
+    /// flipping `true -> false` cleanly tears down P010 surfaces on the next
+    /// decoded frame and reverts to 8-bit NV12 BT.709 SDR.
+    package func setStreamHdr10(_ enabled: Bool) {
+        streamHdr10Flag.set(enabled)
+        explicitSdrFlag.set(!enabled)
+    }
+
+    /// Lock-free runtime YUV 4:4:4 toggle.
+    package func setStreamChroma444(_ enabled: Bool) {
+        streamChroma444Flag.set(enabled)
+    }
+
+    package var isStreamHdr10Enabled: Bool {
+        streamHdr10Flag.get()
     }
 
     deinit {
@@ -134,8 +152,17 @@ package final class VideoToolboxDecoder {
               scannedScratch.sampleByteCount > 0,
               let formatDescription,
               !awaitingKeyframe || keyframe else { return false }
-        let wantsHdr10 = isHdr10 || streamHdr10 || formatIndicatesHdr10
-        let wants444 = isChroma444 || streamChroma444
+        if isHdr10 {
+            explicitSdrFlag.set(false)
+        } else if keyframe, !formatIndicatesHdr10, !scannedScratch.sps.isEmpty || codec == .av1 {
+            streamHdr10Flag.set(false)
+        }
+        let wantsHdr10: Bool = if explicitSdrFlag.get(), !isHdr10 {
+            false
+        } else {
+            isHdr10 || streamHdr10Flag.get() || formatIndicatesHdr10
+        }
+        let wants444 = isChroma444 || streamChroma444Flag.get()
         guard ensureSession(formatDescription: formatDescription, isHdr10: wantsHdr10, isChroma444: wants444),
               let session,
               let sampleBuffer = makeSampleBuffer(from: annexB, scanned: scannedScratch, format: formatDescription, frame: frame),

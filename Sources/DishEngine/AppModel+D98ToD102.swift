@@ -150,14 +150,14 @@ package extension AppModel {
         return network.moonlight.attempts[pcId]?.session as? MoonlightControlSession
     }
 
-    // MARK: - 6-Control Stream Quick Settings (`D-101`)
+    // MARK: - Stream Quick Settings (`D-101`, `D-103`)
 
     func quickSettings(for pcId: String) -> StreamQuickSettings {
-        quickSettings.settings(for: pcId)
+        quickSettings.settings(for: pcId, inheriting: globalStreamSettings.settings)
     }
 
     func updateQuickSettings(for pcId: String, _ mutate: (inout StreamQuickSettings) -> Void) {
-        quickSettings.update(for: pcId, mutate)
+        quickSettings.update(for: pcId, inheriting: globalStreamSettings.settings, mutate)
     }
 
     func resetQuickSettings(for pcId: String) {
@@ -165,22 +165,16 @@ package extension AppModel {
     }
 
     func switchActivePictureApp(_ appId: String) {
+        if let mlHostId = network.moonlight.activeVideoHostId {
+            network.moonlight.startVideoStream(hostId: mlHostId, appId: appId)
+            return
+        }
         guard let pcId = screen.activePicturePcId else { return }
         pressPlayAppTile(appId: appId, on: pcId, cardStaysInView: false)
     }
 
-    func updateActivePictureQuickSettings(_ mutate: @escaping (inout StreamQuickSettings) -> Void) {
-        guard let pcId = screen.activePicturePcId else { return }
-        updateQuickSettings(for: pcId, mutate)
-    }
-
-    func resetActivePictureQuickSettings() {
-        guard let pcId = screen.activePicturePcId else { return }
-        resetQuickSettings(for: pcId)
-    }
-
     func applyActivePictureDiagnosticFix(_ fix: StreamDiagnosticFix) {
-        guard let pcId = screen.activePicturePcId else { return }
+        guard let pcId = activePictureStreamPcId else { return }
         applyStreamDiagnosticFix(fix, for: pcId)
     }
 

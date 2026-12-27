@@ -391,6 +391,8 @@ package extension ScreenSessionManager {
     internal func performWrite(intent: ScreenWriteIntent, on pcId: String) async -> ScreenStateResponse {
         guard !intent.isEmpty else { return ScreenStateResponse() }
         bumpStateGeneration(for: pcId)
+        let targetAppId = intent.app ?? snapshots[pcId]?.state?.app?.id
+        let quick = resolvedSettingsForStream?(pcId, targetAppId) ?? quickSettingsForPc(pcId)
         var viewerDesc: ScreenViewerDescription?
         var keepStreamId: UInt32?
         var preparedClient: ScreenMediaClient?
@@ -400,16 +402,22 @@ package extension ScreenSessionManager {
             let alreadySelf = (state?.video.placement == .selfDevice) || (state?.audio.location == .selfDevice)
             if let existing = mediaClients[pcId], let activeId = activeStreamIds[pcId], alreadySelf {
                 keepStreamId = activeId
-                viewerDesc = existing.makeViewerDescription(display: displayMetrics, link: link)
+                viewerDesc = existing.makeViewerDescription(display: displayMetrics, link: link, quickSettings: quick)
             } else {
                 teardownMediaClient(for: pcId)
                 preparedClient = prepareMediaClient(for: pcId)
-                viewerDesc = preparedClient?.makeViewerDescription(display: displayMetrics, link: link)
+                viewerDesc = preparedClient?.makeViewerDescription(display: displayMetrics, link: link, quickSettings: quick)
             }
         }
 
-        let quick = quickSettingsForPc(pcId)
-        let request = ScreenWriteRequest(intent: intent, keep: keepStreamId, viewer: viewerDesc, quickSettings: quick)
+        let request = ScreenWriteRequest(
+            intent: intent,
+            keep: keepStreamId,
+            viewer: viewerDesc,
+            quickSettings: quick,
+            displayWidth: displayMetrics.widthPx,
+            displayHeight: displayMetrics.heightPx
+        )
         let response = await wifi.writeScreen(for: pcId, request: request, acceptLanguage: acceptLanguage)
         if response.httpStatus == 200 {
             if let preparedClient {

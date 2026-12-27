@@ -146,14 +146,26 @@ struct AboutSectionState: Equatable {
     let supportSymbol: String
 }
 
-/// The canonical 9-section Settings tab (D-72):
-/// 1. This device, 2. Appearance, 3. Forwarded features, 4. Power and screen,
-/// 5. Platform and input, 6. Updates and controller database, 7. Setup and help,
-/// 8. Diagnostics and support, 9. About and Support Dish (Support Dish LAST).
+/// Section: STREAM DEFAULTS (`D-103` Tier 1 Global defaults + Telemetry HUD).
+struct StreamDefaultsSectionState: Equatable {
+    let title: String
+    let qualityTitle: String
+    let autoSummary: String
+    let telemetryTitle: String
+    let telemetryMode: TelemetryHudMode
+    let telemetryOptions: [QuickSettingOption<TelemetryHudMode>]
+    let quickSettings: StreamQuickSettingsState
+}
+
+/// The canonical Settings tab (`D-72`, `D-103`):
+/// 1. This device, 2. Appearance, 3. Stream defaults, 4. Forwarded features,
+/// 5. Power and screen, 6. Platform and input, 7. Updates and controller database,
+/// 8. Setup and help, 9. Diagnostics and support, 10. About and Support Dish (LAST).
 struct SettingsPageState: Equatable {
     let title: String
     let device: DeviceSectionState
     let appearance: AppearanceSectionState
+    let streamDefaults: StreamDefaultsSectionState
     let features: ForwardedFeaturesSectionState
     let streaming: StreamingSectionState
     let steamControllers: SteamControllersSectionState
@@ -168,6 +180,9 @@ func settingsPageState(
     forwarding: ForwardingFlags = ForwardingFlags(),
     steamBluetooth: SteamBluetoothStatus = .off,
     controllerDb: ControllerDbStatus = ControllerDbFacts.none.status,
+    globalStream: StreamQuickSettings = .defaults,
+    displayMetrics: ScreenDisplayMetrics = ScreenDisplayMetrics(),
+    telemetryMode: TelemetryHudMode = .off,
     settingsURL: URL? = nil,
     appVersion: String,
     words: L10n = .app
@@ -184,6 +199,12 @@ func settingsPageState(
             title: words.appearance,
             selected: preferences.appearance,
             options: Appearance.allCases.map { AppearanceOptionState(appearance: $0, title: appearanceText($0, words: words)) }
+        ),
+        streamDefaults: streamDefaultsSection(
+            globalStream: globalStream,
+            displayMetrics: displayMetrics,
+            telemetryMode: telemetryMode,
+            words: words
         ),
         features: forwardedFeatures(forwarding, words: words),
         streaming: streamingSection(preferences, words: words),
@@ -205,6 +226,33 @@ func settingsPageState(
             crashReportsDisclosure: words.crashReportsDisclosure
         ),
         about: aboutSection(appVersion: appVersion, words: words)
+    )
+}
+
+private func streamDefaultsSection(
+    globalStream: StreamQuickSettings,
+    displayMetrics: ScreenDisplayMetrics,
+    telemetryMode: TelemetryHudMode,
+    words: L10n
+) -> StreamDefaultsSectionState {
+    let quick = streamQuickSettingsState(
+        current: globalStream,
+        display: displayMetrics,
+        titleOverride: words.tvStreamDefaults,
+        words: words
+    )
+    return StreamDefaultsSectionState(
+        title: words.tvStreamDefaults,
+        qualityTitle: words.streamQualityTitle,
+        autoSummary: quick.autoSummary,
+        telemetryTitle: words.telemetry,
+        telemetryMode: telemetryMode,
+        telemetryOptions: [
+            QuickSettingOption(value: .off, title: words.off),
+            QuickSettingOption(value: .compact, title: words.telemetryCompact),
+            QuickSettingOption(value: .full, title: words.telemetryFull)
+        ],
+        quickSettings: quick
     )
 }
 

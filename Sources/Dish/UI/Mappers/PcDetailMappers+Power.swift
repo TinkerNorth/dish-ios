@@ -11,22 +11,33 @@ struct PcDetailOptions: Equatable {
     let hasLearnedMac: Bool
     let waking: Bool
     let quickSettings: StreamQuickSettings
+    let sparseQuickSettings: SparseStreamSettings
+    let inheritedQuickSettings: StreamQuickSettings
+    let displayMetrics: ScreenDisplayMetrics
 
     init(
         hasLearnedMac: Bool = false,
         waking: Bool = false,
-        quickSettings: StreamQuickSettings = .defaults
+        quickSettings: StreamQuickSettings = .defaults,
+        sparseQuickSettings: SparseStreamSettings = .empty,
+        inheritedQuickSettings: StreamQuickSettings = .defaults,
+        displayMetrics: ScreenDisplayMetrics = ScreenDisplayMetrics()
     ) {
         self.hasLearnedMac = hasLearnedMac
         self.waking = waking
         self.quickSettings = quickSettings
+        self.sparseQuickSettings = sparseQuickSettings
+        self.inheritedQuickSettings = inheritedQuickSettings
+        self.displayMetrics = displayMetrics
     }
 }
 
 /// Collapsed `Advanced` controls on `PcDetailPage`: quiet per-PC protocol picker
-/// (`D-98`) and 6-control Stream Quick Settings (`D-101`).
+/// (`D-98`), `Library` entry (`D-104`), and 10-knob Stream Settings (`D-103`).
 struct PcAdvancedState: Equatable {
     let title: String
+    let libraryTitle: String
+    let libraryPage: Page
     let quickSettings: StreamQuickSettingsState
 }
 

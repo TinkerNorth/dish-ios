@@ -12,6 +12,7 @@ package enum TVMetrics {
     package static let safeX: CGFloat = DishLayout.tvSafeXApple
     package static let safeY: CGFloat = DishLayout.tvSafeYApple
     package static let drawerWidth: CGFloat = DishLayout.tvDrawerWidth
+    package static let posterCardMinWidth: CGFloat = DishLayout.posterCardMinWidth
     package static let focusRing: CGFloat = DishSize.tvFocusRing
     package static let focusScale: CGFloat = DishMotion.tvFocusScale
     package static let pressScale: CGFloat = DishMotion.pressScale

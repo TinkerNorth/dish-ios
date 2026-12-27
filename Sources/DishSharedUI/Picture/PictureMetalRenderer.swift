@@ -130,8 +130,14 @@ final class PictureMetalRenderer {
 
     /// Must be invoked strictly on `@MainActor` so `CAMetalLayer` property
     /// updates never race CoreAnimation commits or deadlock teardown.
+    /// Applies real mastering luminance `CAEDRMetadata` when HDR10 is active
+    /// and cleanly reverts every EDR/PQ property back to 8-bit BT.709 sRGB on SDR.
     @MainActor
-    func applySurfaceMode(_ mode: PictureMetalSurfaceMode, to layer: CAMetalLayer) {
+    func applySurfaceMode(
+        _ mode: PictureMetalSurfaceMode,
+        hdrMetadata: HdrLuminanceMetadata? = nil,
+        to layer: CAMetalLayer
+    ) {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         defer { CATransaction.commit() }
@@ -141,9 +147,22 @@ final class PictureMetalRenderer {
         layer.toneMapMode = mode.usesPqColorSpace ? .never : .ifSupported
         #if !os(tvOS)
         layer.wantsExtendedDynamicRangeContent = mode.wantsExtendedDynamicRange
-        layer.edrMetadata = mode.wantsExtendedDynamicRange ? hdr10EdrMetadata : nil
+        if mode.wantsExtendedDynamicRange {
+            layer.edrMetadata = makeEdrMetadata(for: hdrMetadata)
+        } else {
+            layer.edrMetadata = nil
+        }
         #endif
     }
+
+    #if !os(tvOS)
+    private func makeEdrMetadata(for metadata: HdrLuminanceMetadata?) -> CAEDRMetadata {
+        guard let metadata else { return hdr10EdrMetadata }
+        let minLum = max(metadata.minLuminanceNits, 0.0001)
+        let maxLum = max(metadata.maxLuminanceNits, minLum + 1.0)
+        return CAEDRMetadata.hdr10(minLuminance: minLum, maxLuminance: maxLum, opticalOutputScale: 10000.0)
+    }
+    #endif
 
     func uploadCustomCursorIfNeeded(_ bitmap: CursorShapeBitmap?, into state: PictureMetalRenderState? = nil) {
         let target = state ?? mainState

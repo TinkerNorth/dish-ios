@@ -147,8 +147,26 @@ package final class MoonlightConnectionManager {
     /// The apps each host listed the last time a probe read them: what the
     /// app picker offers.
     package internal(set) var hostApps: [String: [MoonlightApp]] = [:]
+    /// Active Moonlight video+audio stream host id (`nil` when no Moonlight video is playing).
+    package internal(set) var activeVideoHostId: String?
+    /// Active Moonlight video app id & name.
+    package internal(set) var activeVideoAppId: String?
+    package internal(set) var activeVideoAppName: String?
+    /// True while a Fast Path 3 live Moonlight stream reconnect (`Switching…`) is in flight.
+    package internal(set) var isSwitchingVideoStream = false
+    /// Active lock-free Moonlight RTP video+audio receiver (nil when controller-only).
+    @ObservationIgnored var activeMediaReceiver: MoonlightMediaReceiver?
+    @ObservationIgnored var activeVideoConfig: MoonlightStreamConfig?
+    @ObservationIgnored var cachedVideoFormatDescription: VideoFormatDescriptionBox?
+    @ObservationIgnored var enableVideoAudioHardware = true
+    /// Resolves effective Moonlight launch/RTSP parameters from D-103 3-tier settings + display probe.
+    @ObservationIgnored package var resolveStreamConfig: (
+        @MainActor (_ hostId: String, _ appId: String) -> (config: MoonlightStreamConfig, virtualDisplay: Bool, doubleRefresh: Bool)
+    )?
     /// What the hosts had to say; the app's to word.
     @ObservationIgnored package var onEvent: (@MainActor (MoonlightConnectionEvent) -> Void)?
+    /// Notifies `AppModel` when a Moonlight video stream opens or closes its picture surface.
+    @ObservationIgnored package var onVideoSurfaceEvent: (@MainActor (_ opened: Bool, _ hostId: String) -> Void)?
     /// A host joined or left the pool, or the records moved: the pads'
     /// routes and the desire follow.
     @ObservationIgnored package var onPoolChanged: (@MainActor () -> Void)?
@@ -458,29 +476,5 @@ package final class MoonlightConnectionManager {
 
     func noteFacts(_ hostId: String, _ info: MoonlightServerInfo) {
         hostFacts[hostId] = info
-    }
-}
-
-private struct MoonlightDiffKey: Equatable {
-    let id: String
-    let name: String
-    let address: String
-    let httpPort: UInt16
-    let httpsPort: UInt16
-    let uniqueId: String
-    let manual: Bool
-}
-
-private func moonlightDiffKeys(_ hosts: [MoonlightHost]) -> [MoonlightDiffKey] {
-    hosts.map {
-        MoonlightDiffKey(
-            id: $0.id,
-            name: $0.name,
-            address: $0.address,
-            httpPort: $0.httpPort,
-            httpsPort: $0.httpsPort,
-            uniqueId: $0.uniqueId,
-            manual: $0.manual
-        )
     }
 }

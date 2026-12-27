@@ -77,6 +77,19 @@ package extension AppModel {
     internal func wireMoonlight() {
         network.moonlight.onEvent = { [weak self] event in self?.handleMoonlight(event) }
         network.moonlight.onPoolChanged = { [weak self] in self?.moonlightChanged() }
+        network.moonlight.resolveStreamConfig = { [weak self] hostId, appId in
+            guard let self else { return (MoonlightStreamConfig(), false, false) }
+            return resolveMoonlightLaunchParameters(hostId: hostId, appId: appId)
+        }
+        network.moonlight.onVideoSurfaceEvent = { [weak self] opened, hostId in
+            guard let self else { return }
+            if opened {
+                screen.emitEvent(.openPictureSurface(pcId: hostId))
+            } else {
+                clearLiveSessionOverrides(for: hostId)
+                screen.emitEvent(.closePictureSurface(pcId: hostId))
+            }
+        }
     }
 
     /// The Moonlight hosts page's facts.
@@ -232,6 +245,9 @@ package extension AppModel {
     /// record, the pin and a live session's app go with it.
     func forgetMoonlightHost(_ hostId: String) {
         forgetApply(on: hostId)
+        quickSettings.remove(for: hostId)
+        perGameStreamSettings.removeAll(forPcId: hostId)
+        clearLiveSessionOverrides(for: hostId)
         network.hub.forgetBindings(of: hostId)
         network.moonlight.forget(hostId: hostId)
         refreshRouting()

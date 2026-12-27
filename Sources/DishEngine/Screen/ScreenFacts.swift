@@ -15,15 +15,23 @@ package struct ScreenEventEnvelope: Equatable, Identifiable {
     }
 }
 
-/// Priority-ordered transient non-blocking banner status over a live PC picture (D-96).
+/// Priority-ordered transient non-blocking banner status over a live PC picture (D-96, D-103).
 package enum PicturePillStatus: Equatable {
     case starting
+    case applying
+    case switching
     case stoppedResponding
     case screenNotAvailable
     case closing
     case stillRunning
     case couldntPlaySound
     case soundOff
+}
+
+/// Active live mid-stream reconfiguration status pill (`D-103`).
+package enum PictureReconfigureStatus: Equatable, Sendable {
+    case applying
+    case switching
 }
 
 /// Live audio state reported in line 4 of the D-96 Telemetry HUD.
@@ -50,6 +58,8 @@ package struct PcScreenFact: Equatable, Identifiable {
     package var screenGranted: Bool
     package var screenDenyReason: String?
     package var rememberedApps: [RememberedScreenApp]
+    package var libraryApps: [ScreenAppDto]
+    package var scanningLibrary: Bool
     package var state: ScreenStateResponse?
     package var stats: ScreenStreamStats
     package var targets: ScreenTargetsResponse
@@ -104,6 +114,8 @@ package struct PcScreenFact: Equatable, Identifiable {
         screenGranted: Bool = false,
         screenDenyReason: String? = nil,
         rememberedApps: [RememberedScreenApp] = [],
+        libraryApps: [ScreenAppDto] = [],
+        scanningLibrary: Bool = false,
         state: ScreenStateResponse? = nil,
         stats: ScreenStreamStats = ScreenStreamStats(),
         targets: ScreenTargetsResponse = ScreenTargetsResponse(),
@@ -130,6 +142,8 @@ package struct PcScreenFact: Equatable, Identifiable {
         self.screenGranted = screenGranted
         self.screenDenyReason = screenDenyReason
         self.rememberedApps = rememberedApps
+        self.libraryApps = libraryApps
+        self.scanningLibrary = scanningLibrary
         self.state = state
         self.stats = stats
         self.targets = targets
@@ -171,7 +185,9 @@ package struct ScreenPlayFacts: Equatable {
     package var pictureDesktopTouchStyle: DesktopTouchStyle
     package var pictureApps: [ScreenAppDto]
     package var pictureQuickSettings: StreamQuickSettings
+    package var pictureHasLiveSessionOverrides: Bool
     package var pictureDiagnosticFix: StreamDiagnosticFix?
+    package var displayMetrics: ScreenDisplayMetrics
 
     /// Convenience alias for tests/callers inspecting visibility.
     package var picturePillHidden: Bool {
@@ -202,7 +218,9 @@ package struct ScreenPlayFacts: Equatable {
         pictureDesktopTouchStyle: DesktopTouchStyle = .trackpad,
         pictureApps: [ScreenAppDto] = [],
         pictureQuickSettings: StreamQuickSettings = .defaults,
-        pictureDiagnosticFix: StreamDiagnosticFix? = nil
+        pictureHasLiveSessionOverrides: Bool = false,
+        pictureDiagnosticFix: StreamDiagnosticFix? = nil,
+        displayMetrics: ScreenDisplayMetrics = ScreenDisplayMetrics()
     ) {
         self.pcs = pcs
         self.activePicturePcId = activePicturePcId
@@ -227,6 +245,8 @@ package struct ScreenPlayFacts: Equatable {
         self.pictureDesktopTouchStyle = pictureDesktopTouchStyle
         self.pictureApps = pictureApps
         self.pictureQuickSettings = pictureQuickSettings
+        self.pictureHasLiveSessionOverrides = pictureHasLiveSessionOverrides
         self.pictureDiagnosticFix = pictureDiagnosticFix
+        self.displayMetrics = displayMetrics
     }
 }
