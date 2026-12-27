@@ -6,9 +6,10 @@ import DishCore
 import DishEngine
 import SwiftUI
 
-/// The play cover: live PC picture ground (D-91) plus optional touch layer
-/// (none, gamepad with 5 skins + PadArrange, touchpad, or Protocol v5 mouse),
-/// with auto-hiding Play pill over a picture and link-loss guard overlay.
+/// The play cover: D-96 zero-chrome-at-rest live PC picture ground plus optional
+/// touch layer (none, gamepad with 5 skins + PadArrange, touchpad, or Protocol v5
+/// mouse), on-demand translucent Command Overlay, opt-in 2 Hz Live Telemetry HUD,
+/// transient non-blocking status banner, and link-loss guard overlay.
 struct PlayCover: View {
     let screen: PlayScreen
 
@@ -33,18 +34,14 @@ struct PlayCover: View {
             actions: actions(skin: state.arrange.skin, orientation: state.arrange.orientation),
             takePictureFrame: { model.takeLatestPictureFrameWithHdr() },
             onMeasure: { playSize = $0 },
-            livePill: { PlayLivePillObserver(buttonSize: $0) }
+            livePill: { PlayLivePillObserver(buttonSize: $0) },
+            liveTelemetryHud: { picture in PlayTelemetryHudObserver(picture: picture) }
         )
         .dimLayer()
         .onAppear { model.pageAppeared(.play) }
         .onDisappear { model.pageDisappeared(.play) }
         .onChange(of: voiceOverEnabled, initial: true) { _, active in
             model.setPictureVoiceOverActive(active)
-        }
-        .onChange(of: screen) { _, next in
-            if next == .picture {
-                model.notePictureSurfaceTouched()
-            }
         }
         .statusBarHidden()
         .persistentSystemOverlays(.hidden)
@@ -74,9 +71,14 @@ struct PlayCover: View {
             reconnect: model.reconnectPlayTarget,
             selectScreen: selectScreen,
             togglePictureSound: model.togglePicturePlaySound,
+            toggleTelemetryHud: model.togglePictureTelemetryHud,
             closePictureApp: model.closeActivePictureApp,
-            surfaceTouched: model.notePictureSurfaceTouched,
-            setPicturePillMenuOpen: model.setPicturePillMenuOpen
+            forceClosePictureApp: model.forceCloseActivePictureApp,
+            dismissStillRunning: model.dismissActiveStillRunningNotice,
+            toggleOverlay: model.togglePictureOverlay,
+            summonOverlay: model.summonPictureOverlay,
+            dismissOverlay: model.dismissPictureOverlay,
+            setOverlayPaused: model.setPictureOverlayPaused
         )
     }
 
@@ -89,8 +91,8 @@ struct PlayCover: View {
     }
 }
 
-/// Leaf observer isolating 1 Hz RTT, low-power countdown, and picture pill
-/// status ticks strictly to `PlayPill` so 120 Hz play controls never re-evaluate.
+/// Leaf observer isolating 1 Hz RTT and low-power countdown ticks strictly to
+/// controller-only `PlayPill` so 120 Hz play controls never re-evaluate.
 private struct PlayLivePillObserver: View {
     let buttonSize: CGFloat
 
@@ -109,12 +111,32 @@ private struct PlayLivePillObserver: View {
     }
 }
 
-struct PlayCoverBody<LivePill: View>: View {
+/// Leaf observer isolating 2 Hz numeric telemetry ticks strictly to the opt-in
+/// D-96 Live Telemetry HUD so `PlayCover` and 120 Hz touch layers stay completely calm.
+private struct PlayTelemetryHudObserver: View {
+    let picture: PictureCoverState
+
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let hud = telemetryHudState(
+            stats: model.livePictureTelemetry(for: picture.pcId),
+            audioState: picture.telemetryAudioState,
+            condensed: picture.telemetryCondensed
+        )
+        if let hud {
+            PictureTelemetryHudView(state: hud, topOffset: picture.telemetryTopOffset)
+        }
+    }
+}
+
+struct PlayCoverBody<LivePill: View, LiveTelemetryHud: View>: View {
     let state: PlayCoverState
     let actions: PlayActions
     var takePictureFrame: @MainActor () -> (buffer: CVPixelBuffer, isHdr10: Bool)? = { nil }
     var onMeasure: @MainActor (CGSize) -> Void = { _ in }
     @ViewBuilder let livePill: (CGFloat) -> LivePill
+    @ViewBuilder let liveTelemetryHud: (PictureCoverState) -> LiveTelemetryHud
 
     @State private var arranging = false
 
@@ -124,6 +146,9 @@ struct PlayCoverBody<LivePill: View>: View {
             screen
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .onGeometryChange(for: CGSize.self, of: \.size) { onMeasure($0) }
+            if let picture = state.picture {
+                pictureChromeLayer(picture)
+            }
             if arranging {
                 PadArrangeView(
                     state: state.arrange,
@@ -137,6 +162,9 @@ struct PlayCoverBody<LivePill: View>: View {
                 PlayLinkLostOverlay(state: guardState, reconnect: actions.reconnect, leave: actions.stop)
             }
         }
+        .focusable(state.picture != nil)
+        .onKeyPress(.escape) { handleEscapeKey() }
+        .onKeyPress(characters: CharacterSet(charactersIn: "mM")) { _ in handleMenuKey() }
         .onChange(of: state.screen) { _, newScreen in
             if newScreen != .gamepad {
                 arranging = false
@@ -156,7 +184,10 @@ struct PlayCoverBody<LivePill: View>: View {
                 .ignoresSafeArea()
             }
             .contentShape(Rectangle())
-            .onTapGesture(perform: actions.surfaceTouched)
+            .onTapGesture(perform: handlePictureTap)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(picture.overlay.title))
+            .accessibilityIdentifier("play.pictureSurface")
         } else {
             state.ground.ignoresSafeArea()
         }
@@ -165,19 +196,7 @@ struct PlayCoverBody<LivePill: View>: View {
     @ViewBuilder private var screen: some View {
         switch state.screen {
         case .picture:
-            VStack {
-                PlayTopBar(
-                    state: state,
-                    actions: actions,
-                    buttonSize: state.pad.metrics.roundButton,
-                    pill: { livePill(state.pad.metrics.roundButton) },
-                    leading: { EmptyView() },
-                    trailing: { EmptyView() }
-                )
-                .padding(.horizontal, DishSpace.page)
-                .padding(.top, DishSpace.s6)
-                Spacer()
-            }
+            EmptyView()
         case .gamepad:
             GamepadCover(state: state, actions: actions, openArrange: { arranging = true }, livePill: livePill)
                 .frame(maxHeight: state.pad.band)
@@ -190,9 +209,69 @@ struct PlayCoverBody<LivePill: View>: View {
                 .padding(.horizontal, DishSpace.page)
         }
     }
+
+    private func pictureChromeLayer(_ picture: PictureCoverState) -> some View {
+        ZStack {
+            if picture.telemetryHudEnabled {
+                liveTelemetryHud(picture)
+                    .padding(.top, DishSpace.s4)
+                    .padding(.leading, DishSpace.page)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            }
+            if let banner = picture.banner {
+                PictureBannerView(
+                    state: banner,
+                    forceClose: actions.forceClosePictureApp,
+                    dismiss: actions.dismissStillRunning,
+                    setDialogOpen: actions.setOverlayPaused
+                )
+                .padding(.top, DishSpace.s4)
+                .padding(.horizontal, DishSpace.page)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            }
+            if picture.showsSummonHandle {
+                PictureSummonHandle(label: picture.summonHandleLabel, summon: actions.summonOverlay)
+                    .padding(.top, DishSpace.s2)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            }
+            if picture.overlayVisible {
+                PictureCommandOverlay(
+                    state: picture.overlay,
+                    actions: actions,
+                    openArrange: { arranging = true }
+                )
+                .transition(.opacity)
+            }
+        }
+        .animation(DishMotion.pressOut, value: picture.overlayVisible)
+    }
+
+    private func handlePictureTap() {
+        if state.screen == .picture {
+            actions.toggleOverlay()
+        } else {
+            actions.summonOverlay()
+        }
+    }
+
+    private func handleEscapeKey() -> KeyPress.Result {
+        guard let picture = state.picture else { return .ignored }
+        if picture.overlayVisible {
+            actions.dismissOverlay()
+        } else {
+            actions.summonOverlay()
+        }
+        return .handled
+    }
+
+    private func handleMenuKey() -> KeyPress.Result {
+        guard state.picture != nil else { return .ignored }
+        actions.toggleOverlay()
+        return .handled
+    }
 }
 
-extension PlayCoverBody where LivePill == StaticPlayPill {
+extension PlayCoverBody where LivePill == StaticPlayPill, LiveTelemetryHud == EmptyView {
     init(state: PlayCoverState, actions: PlayActions, onMeasure: @escaping @MainActor (CGSize) -> Void = { _ in }) {
         self.init(
             state: state,
@@ -201,7 +280,8 @@ extension PlayCoverBody where LivePill == StaticPlayPill {
             onMeasure: onMeasure,
             livePill: { buttonSize in
                 StaticPlayPill(pill: state.pill, buttonSize: buttonSize)
-            }
+            },
+            liveTelemetryHud: { _ in EmptyView() }
         )
     }
 }

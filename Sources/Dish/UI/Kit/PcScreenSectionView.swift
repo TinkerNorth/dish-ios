@@ -3,12 +3,14 @@
 
 import SwiftUI
 
-/// D-91 `Screen and sound` grouped section rendered inside `PcDetailPage`.
-struct PcScreenSectionView: View {
+/// D-91 / D-96 `Screen and sound` grouped section rendered inside `PcDetailPage`.
+struct PcScreenSectionView<LivePictureValue: View>: View {
     let state: PcScreenSectionState
     let act: @MainActor (PcScreenAction) -> Void
+    @ViewBuilder let livePictureValue: (PcScreenPictureRowState) -> LivePictureValue
 
     @State private var closingApp: CloseAppConfirmState?
+    @State private var forceClosingApp: CloseAppConfirmState?
 
     var body: some View {
         Section {
@@ -34,6 +36,9 @@ struct PcScreenSectionView: View {
         .listRowBackground(DishTheme.surface)
         .modifier(CloseAppDialog(state: $closingApp) { appId in
             act(.closeApp(appId: appId))
+        })
+        .modifier(CloseAppDialog(state: $forceClosingApp) { appId in
+            act(.forceCloseApp(appId: appId))
         })
     }
 
@@ -79,7 +84,8 @@ struct PcScreenSectionView: View {
             PcScreenAppRow(
                 state: app,
                 play: { act(.playApp(appId: app.id, cardStaysInView: app.cardStaysInView)) },
-                askClose: { closingApp = app.closeConfirm }
+                askClose: { closingApp = app.closeConfirm },
+                askForceClose: { forceClosingApp = app.forceCloseConfirm }
             )
         }
     }
@@ -170,9 +176,7 @@ struct PcScreenSectionView: View {
                 .font(DishFont.body)
                 .foregroundStyle(DishTheme.onSurface)
             Spacer()
-            Text(picture.value)
-                .font(DishFont.numeric)
-                .foregroundStyle(DishTheme.muted)
+            livePictureValue(picture)
         }
     }
 
@@ -209,10 +213,21 @@ struct PcScreenSectionView: View {
     }
 }
 
+extension PcScreenSectionView where LivePictureValue == Text {
+    init(state: PcScreenSectionState, act: @escaping @MainActor (PcScreenAction) -> Void) {
+        self.init(state: state, act: act) { picture in
+            Text(picture.value)
+                .font(DishFont.numeric)
+                .foregroundStyle(DishTheme.muted)
+        }
+    }
+}
+
 private struct PcScreenAppRow: View {
     let state: PcScreenAppRowState
     let play: @MainActor () -> Void
     let askClose: @MainActor () -> Void
+    let askForceClose: @MainActor () -> Void
 
     private var textColor: Color {
         state.selected ? DishTheme.onPrimaryFill : DishTheme.onSurface
@@ -241,7 +256,10 @@ private struct PcScreenAppRow: View {
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            if let closeConfirm = state.closeConfirm {
+            if let forceClose = state.forceCloseConfirm {
+                Button(forceClose.buttonTitle, action: askForceClose)
+                    .buttonStyle(DishFixButtonStyle(tint: DishTheme.error))
+            } else if let closeConfirm = state.closeConfirm {
                 Button(closeConfirm.buttonTitle, action: askClose)
                     .buttonStyle(DishFixButtonStyle(tint: DishTheme.error))
             }

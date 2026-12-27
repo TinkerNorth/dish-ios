@@ -49,6 +49,16 @@ package extension AppModel {
         network.wifi.pairingAttempts.state
     }
 
+    /// Active pairing attempt for a specific satellite, whether or not the
+    /// sheet is currently raised, so `PcDetailPage` (including iPad split view)
+    /// can always surface the live 4-digit code and countdown inline.
+    func activePairing(for serverId: String) -> OpenPairing? {
+        guard !ConnectionHub.isMoonlight(serverId),
+              let attempt = pairingAttempts[serverId],
+              let server = resolvePairingServer(serverId) else { return nil }
+        return OpenPairing(server: server, attempt: attempt, requestTimeoutMs: network.wifi.approvalPolling.timeoutMs)
+    }
+
     /// The card to draw, or nil when none is open or its attempt ended (a
     /// session took over, or it was cancelled).
     var openPairing: OpenPairing? {
@@ -74,6 +84,8 @@ package extension AppModel {
     }
 
     /// A row's Pair: the card opens and an operator request (or Moonlight PIN exchange) is filed.
+    /// If an awaiting Path B request is already active for `serverId`, reopening the card keeps
+    /// the live code and countdown intact instead of discarding it.
     func beginPairing(serverId: String) {
         if ConnectionHub.isMoonlight(serverId) {
             closeCard(otherThan: serverId)
@@ -82,35 +94,43 @@ package extension AppModel {
             pairMoonlight(serverId)
             return
         }
-        guard let server = network.wifi.knownServer(serverId) else { return }
+        guard let server = resolvePairingServer(serverId) else { return }
+        if let existing = pairingAttempts[server.id], existing.phase == .awaiting, !existing.clientPin.isEmpty {
+            closeCard(otherThan: server.id)
+            pairingTarget = server
+            return
+        }
         beginPairing(server)
     }
 
-    internal func beginPairing(_ server: DiscoveredServer) {
+    internal func beginPairing(_ server: DiscoveredServer, excludingPin previousPin: String? = nil) {
         if pendingCustomSatelliteId == server.id {
             pendingCustomSatelliteId = nil
             customSatelliteCompleted = false
         }
         closeCard(otherThan: server.id)
-        network.wifi.pairWithClientPin(server, clientPin: PairingClient.generateClientPin())
+        network.wifi.pairWithClientPin(server, clientPin: PairingClient.generateClientPin(excluding: previousPin))
         pairingTarget = server
     }
 
     /// The PIN the satellite shows, typed into the card.
     func submitPin(_ serverId: String, pin: String) {
-        guard !ConnectionHub.isMoonlight(serverId), let server = network.wifi.knownServer(serverId) else { return }
+        guard !ConnectionHub.isMoonlight(serverId), let server = resolvePairingServer(serverId) else { return }
         network.wifi.pairWithPin(server, pin: pin)
     }
 
-    /// After a decline or an expiry: the old request stops and a new code is filed.
+    /// After a decline or an expiry: the old request stops and a strictly fresh code is filed.
     func newCode(_ serverId: String) {
         if ConnectionHub.isMoonlight(serverId) {
             moonlightPairingFailure = nil
             newMoonlightCode(serverId)
             return
         }
+        let previousPin = pairingAttempts[serverId]?.clientPin
+        let cachedServer = resolvePairingServer(serverId)
         network.wifi.cancelApproval(serverId)
-        beginPairing(serverId: serverId)
+        guard let server = cachedServer ?? network.wifi.knownServer(serverId) else { return }
+        beginPairing(server, excludingPin: previousPin)
     }
 
     /// The card closed: no poll and no typed PIN outlive it.
@@ -138,6 +158,13 @@ package extension AppModel {
         setDeviceName(name)
         guard !ConnectionHub.isMoonlight(serverId), pairingAttempts[serverId]?.phase == .awaiting else { return }
         newCode(serverId)
+    }
+
+    private func resolvePairingServer(_ serverId: String) -> DiscoveredServer? {
+        if let target = pairingTarget, target.id == serverId {
+            return target
+        }
+        return network.wifi.knownServer(serverId)
     }
 
     private func closeCard(otherThan id: String) {

@@ -41,6 +41,7 @@ struct MediaLoopConfig: Sendable {
     let downKey: SymmetricKey
     let destination: sockaddr_in
     let codec: ScreenVideoCodec?
+    let captureStrategy: String?
     let videoFps: Int
     let streamHdr10: Bool
     let maxFrameBytes: Int
@@ -57,6 +58,7 @@ struct MediaLoopConfig: Sendable {
             downKey: downKey,
             destination: destination,
             codec: codec,
+            captureStrategy: captureStrategy,
             videoFps: videoFps,
             streamHdr10: streamHdr10,
             maxFrameBytes: maxFrameBytes,

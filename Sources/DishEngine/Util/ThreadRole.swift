@@ -9,6 +9,8 @@ import Foundation
 package enum ThreadRole: Int, CaseIterable {
     /// GameController's handler queue.
     case input
+    /// The satellite's dedicated UDP sender thread.
+    case send
     /// The satellite's receive loop.
     case receive
     /// The satellite's heartbeat and the Moonlight session's tick.
@@ -31,6 +33,7 @@ package enum ThreadRole: Int, CaseIterable {
     package var name: String {
         switch self {
         case .input: "Input"
+        case .send: "Send"
         case .receive: "Receive"
         case .heartbeat: "Heartbeat"
         case .feedback: "Feedback"

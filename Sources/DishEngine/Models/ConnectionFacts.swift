@@ -71,6 +71,8 @@ package struct ConnectionFact: Equatable, Identifiable {
     /// True while a Moonlight host was taken over by another device (P28).
     package let takenOver: Bool
     package let ready: Bool
+    /// Active Path B pairing code while waiting for operator approval on this PC.
+    package let activePairingPin: String?
 
     package init(
         id: String,
@@ -92,7 +94,8 @@ package struct ConnectionFact: Equatable, Identifiable {
         backendName: String? = nil,
         backendUnavailable: Bool = false,
         takenOver: Bool = false,
-        ready: Bool = false
+        ready: Bool = false,
+        activePairingPin: String? = nil
     ) {
         self.id = id
         self.name = name
@@ -115,6 +118,7 @@ package struct ConnectionFact: Equatable, Identifiable {
         self.backendUnavailable = backendUnavailable
         self.takenOver = takenOver
         self.ready = ready
+        self.activePairingPin = activePairingPin
     }
 
     /// True when Open mouse is available on this connection: Satellite online,

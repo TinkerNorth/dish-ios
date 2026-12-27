@@ -15,17 +15,37 @@ final class SteamLink {
     var reader: SteamPadReader?
     var rumble = TritonRumble()
     var resending = false
-    /// For each write given to the radio and not yet answered, in order: the
-    /// number of the rumble write it was, or 0 for any other. One small
-    /// array, appended and dropped from on the links' queue.
+    /// Fixed O(1) ring queue of unanswered radio writes (0 for non-rumble,
+    /// positive rumble write number otherwise), avoiding O(n) `removeFirst()`.
     var unanswered: [Int] = []
+    var unansweredHead = 0
     var rumbleWrites = 0
     var lastRumbleWrite: SteamRumbleWrite?
 
     init(pad: UUID, serial: Int) {
         self.pad = pad
         self.serial = serial
-        unanswered.reserveCapacity(8)
+        unanswered.reserveCapacity(16)
+    }
+
+    var hasUnanswered: Bool {
+        unansweredHead < unanswered.count
+    }
+
+    func popUnanswered() -> Int? {
+        guard unansweredHead < unanswered.count else { return nil }
+        let value = unanswered[unansweredHead]
+        unansweredHead += 1
+        if unansweredHead == unanswered.count {
+            unanswered.removeAll(keepingCapacity: true)
+            unansweredHead = 0
+        }
+        return value
+    }
+
+    func clearUnanswered() {
+        unanswered.removeAll(keepingCapacity: true)
+        unansweredHead = 0
     }
 
     /// Writes down that a write went to the radio: a rumble write is kept
@@ -290,7 +310,7 @@ package actor SteamLinks: SteamRadioEvents, FeedbackActuators {
         link.reader?.release()
         link.reader = nil
         link.rumble = TritonRumble()
-        link.unanswered.removeAll(keepingCapacity: true) // a gone pad answers nothing
+        link.clearUnanswered() // a gone pad answers nothing
         let pad = link.pad
         tellOwner { $0.ended(pad) }
     }
@@ -307,9 +327,7 @@ package actor SteamLinks: SteamRadioEvents, FeedbackActuators {
     /// A write was answered; the answers come in the order the writes went,
     /// and only the last rumble write's is kept.
     private func answered(_ pad: UUID, error: String?) {
-        guard let link = links[pad], !link.unanswered.isEmpty else { return }
-        let number = link.unanswered.removeFirst()
-        guard number != 0, number == link.lastRumbleWrite?.number else { return }
+        guard let link = links[pad], let number = link.popUnanswered(), number != 0, number == link.lastRumbleWrite?.number else { return }
         link.lastRumbleWrite?.answer = error.map(SteamWriteAnswer.failed) ?? .succeeded
     }
 

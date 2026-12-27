@@ -172,9 +172,122 @@ final class ScreenSessionRegressionTests: XCTestCase {
         XCTAssertEqual(fixture.satellite.screenPosts.count, postsBefore + 1, "closePlay must send exactly one video:none stop")
     }
 
-    // MARK: - Helpers
+    func testD96ZeroChromeAtRestOverlayAutoDismissAndPause() async throws {
+        let live = await fixture.connectPaired()
+        XCTAssertTrue(live)
+        fixture.model.screen.overlayAutoHideDuration = 0.12
+        fixture.satellite.screenPostHandler = Self.makeSteamPictureHandler(hostSalt: String(repeating: "66", count: 16), streamId: 61)
 
-    private func connectSecondSatellite() async throws -> String {
+        await fixture.model.screen.pressAppTile(appId: "steamBigPicture", on: fixture.serverId, cardStaysInView: false)
+        XCTAssertFalse(fixture.model.screen.pictureOverlayVisible, "D-96: zero chrome at rest on open")
+
+        fixture.model.togglePictureOverlay()
+        XCTAssertTrue(fixture.model.screen.pictureOverlayVisible)
+        let dismissed = await fixture.waitUntil(timeout: 3) { !self.fixture.model.screen.pictureOverlayVisible }
+        XCTAssertTrue(dismissed, "overlay must auto-dismiss after inactivity")
+
+        fixture.model.summonPictureOverlay()
+        fixture.model.setPictureOverlayPaused(true)
+        try await Task.sleep(nanoseconds: 220_000_000)
+        XCTAssertTrue(fixture.model.screen.pictureOverlayVisible, "overlay must stay open while dialog is active")
+        fixture.model.setPictureOverlayPaused(false)
+        let dismissedAfterResume = await fixture.waitUntil(timeout: 3) { !self.fixture.model.screen.pictureOverlayVisible }
+        XCTAssertTrue(dismissedAfterResume)
+    }
+
+    func testD96TwoStageCloseAppTimeoutForceCloseAndDesktopRefusal() async {
+        let live = await fixture.connectPaired()
+        XCTAssertTrue(live)
+        let hostSalt = String(repeating: "66", count: 16)
+        fixture.model.screen.closeAppWatchDuration = 0.15
+        fixture.satellite.screenPostHandler = Self.makeSteamPictureHandler(hostSalt: hostSalt, streamId: 61)
+        fixture.satellite.screenDeleteAppForceHandler = Self.makeTwoStageDeleteHandler(hostSalt: hostSalt, streamId: 61)
+
+        await fixture.model.screen.pressAppTile(appId: "steamBigPicture", on: fixture.serverId, cardStaysInView: false)
+        await fixture.model.screen.closeApp("desktop", on: fixture.serverId)
+        await fixture.model.screen.forceCloseApp("desktop", on: fixture.serverId)
+        XCTAssertTrue(fixture.satellite.screenDeletes.isEmpty, "Desktop must never emit DELETE /api/screen/apps/desktop")
+
+        await fixture.model.screen.closeApp("steamBigPicture", on: fixture.serverId)
+        XCTAssertEqual(fixture.satellite.screenDeletes, ["steamBigPicture"])
+        XCTAssertTrue(fixture.satellite.screenForceDeletes.isEmpty)
+        let timedOut = await fixture.waitUntil(timeout: 3) {
+            self.fixture.model.screen.snapshot(for: self.fixture.serverId).stillRunningAppId == "steamBigPicture"
+        }
+        XCTAssertTrue(timedOut, "app still running after grace window must surface Force close")
+        await fixture.model.screen.forceCloseApp("steamBigPicture", on: fixture.serverId)
+        XCTAssertEqual(fixture.satellite.screenForceDeletes, ["steamBigPicture"])
+    }
+
+    private nonisolated static func makeTwoStageDeleteHandler(
+        hostSalt: String,
+        streamId: UInt32
+    ) -> @Sendable (String, Bool) -> (status: Int, body: String) {
+        { appId, force in
+            if appId == "desktop" {
+                return (400, #"{"error":"cannotCloseDesktop"}"#)
+            }
+            if force {
+                return (200, FakeSatelliteRest.defaultScreenJSON(epoch: 9))
+            }
+            let stillClosing = """
+            {"epoch":7,"apps":[{"id":"desktop","kind":"desktop","name":"Desktop","running":true},
+              {"id":"steamBigPicture","kind":"steamBigPicture","name":"Steam Big Picture","running":true,"closing":true}],
+             "app":{"id":"steamBigPicture","state":"running"},"video":{"on":"self"},"audio":{"on":"self","route":"picture"},
+             "stream":{"id":\(streamId),"port":9880,"salt":"\(hostSalt)","viewerTag":"","aead":"chacha20poly1305",
+                       "video":{"codec":"hevc","width":1920,"height":1080,"fps":60},"reportEveryFrames":1},"ended":null}
+            """
+            return (200, stillClosing)
+        }
+    }
+
+    func testReconnectAndImmediatePressAppTileIsDeterministicAcrossRepeatedCycles() async {
+        let live = await fixture.connectPaired()
+        XCTAssertTrue(live)
+        let hostSalt = String(repeating: "77", count: 16)
+        fixture.satellite.screenPostHandler = Self.makePictureHandler(hostSalt: hostSalt, streamId: 71)
+        for _ in 0 ..< 5 {
+            fixture.network.wifi.handleClose(fixture.serverId, reasonByte: CloseReason.kicked.rawValue)
+            XCTAssertNil(fixture.model.screen.activePicturePcId)
+            fixture.model.connect(fixture.serverId)
+            let back = await fixture.waitUntil(timeout: 5) {
+                self.fixture.network.wifi.get(self.fixture.serverId)?.state == .live
+            }
+            XCTAssertTrue(back)
+            await fixture.model.screen.pressAppTile(appId: "desktop", on: fixture.serverId, cardStaysInView: false)
+            XCTAssertEqual(fixture.model.screen.activePicturePcId, fixture.serverId)
+        }
+    }
+}
+
+private extension ScreenSessionRegressionTests {
+
+    nonisolated static func makeSteamPictureHandler(
+        hostSalt: String,
+        streamId: UInt32
+    ) -> @Sendable ([String: Any]) -> (status: Int, body: String) {
+        { body in
+            let video = body["video"] as? String ?? "self"
+            let viewer = body["viewer"] as? [String: Any]
+            let viewerSaltHex = viewer?["salt"] as? String ?? ""
+            let tag = hexToBytes(viewerSaltHex).map { MediaCrypto.viewerTagHex(viewerSalt: $0) } ?? ""
+            if video == "self" {
+                let json = """
+                {"epoch":5,"apps":[{"id":"desktop","kind":"desktop","name":"Desktop","running":true},
+                  {"id":"steamBigPicture","kind":"steamBigPicture","name":"Steam Big Picture","running":true}],
+                 "app":{"id":"steamBigPicture","state":"running"},
+                 "video":{"on":"self"},"audio":{"on":"self","route":"picture"},
+                 "stream":{"id":\(streamId),"port":9880,"salt":"\(hostSalt)","viewerTag":"\(tag)","aead":"chacha20poly1305",
+                           "video":{"codec":"hevc","width":1920,"height":1080,"fps":60},"reportEveryFrames":1},
+                 "ended":null}
+                """
+                return (200, json)
+            }
+            return (200, FakeSatelliteRest.defaultScreenJSON(epoch: 6))
+        }
+    }
+
+    func connectSecondSatellite() async throws -> String {
         let sat = try FakeSatellite(machineId: "fake-pc-second", identity: fixture.satellite.identity)
         sat.screenSupported = true
         sat.soundSupported = true
@@ -206,7 +319,7 @@ final class ScreenSessionRegressionTests: XCTestCase {
         return id
     }
 
-    private nonisolated static func makePictureHandler(
+    nonisolated static func makePictureHandler(
         hostSalt: String,
         streamId: UInt32,
         muted: Bool = false
@@ -233,7 +346,7 @@ final class ScreenSessionRegressionTests: XCTestCase {
         }
     }
 
-    private nonisolated static func makeSoundAloneHandler(
+    nonisolated static func makeSoundAloneHandler(
         hostSalt: String,
         streamId: UInt32
     ) -> @Sendable ([String: Any]) -> (status: Int, body: String) {

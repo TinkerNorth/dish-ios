@@ -54,6 +54,7 @@ final class LockLawTests: XCTestCase {
         let snapshot = run.snapshot
         XCTAssertTrue(snapshot.acquired(by: .main).contains("satellite.latency"), "the main actor read the window under its lock")
         expectExactly("Input may acquire", observed: snapshot.acquired(by: .input), listed: [])
+        expectExactly("Send may acquire", observed: snapshot.acquired(by: .send), listed: [])
         expectExactly("Receive may acquire", observed: snapshot.acquired(by: .receive), listed: [])
         expectExactly("Feedback may acquire", observed: snapshot.acquired(by: .feedback), listed: [])
         expectExactly("Heartbeat may acquire", observed: snapshot.acquired(by: .heartbeat), listed: ["satellite.latency"])
@@ -78,21 +79,10 @@ final class LockLawTests: XCTestCase {
             snapshot.acquired(by: .main).contains("routing.table"),
             "the run exercised a tracked lock on main, so an empty list means something"
         )
-        expectExactly(
-            "Input may acquire on the Moonlight path",
-            observed: snapshot.acquired(by: .input),
-            listed: MoonlightLockLaws.inputMayAcquire
-        )
-        expectExactly(
-            "MoonlightUdp may acquire",
-            observed: snapshot.acquired(by: .moonlightUdp),
-            listed: MoonlightLockLaws.moonlightUdpMayAcquire
-        )
-        expectExactly(
-            "Heartbeat may acquire on the Moonlight path",
-            observed: snapshot.acquired(by: .heartbeat),
-            listed: MoonlightLockLaws.heartbeatMayAcquire
-        )
+        expectExactly("Input may acquire on the Moonlight path", observed: snapshot.acquired(by: .input), listed: [])
+        expectExactly("Send may acquire on the Moonlight path", observed: snapshot.acquired(by: .send), listed: [])
+        expectExactly("MoonlightUdp may acquire", observed: snapshot.acquired(by: .moonlightUdp), listed: [])
+        expectExactly("Heartbeat may acquire on the Moonlight path", observed: snapshot.acquired(by: .heartbeat), listed: [])
         expectExactly("Feedback may acquire on the Moonlight path", observed: snapshot.acquired(by: .feedback), listed: [])
         expectExactly("held across a blocking call on the Moonlight path", observed: Set(snapshot.blocking.keys.map(label)), listed: [])
         expectExactly("taken inside another on the Moonlight path", observed: Set(snapshot.edges.keys.map(label)), listed: [])
@@ -245,22 +235,6 @@ final class LockLawTests: XCTestCase {
 }
 
 #if LOCK_STATS
-/// Today's locks on the Moonlight path, exactly, from its own run.
-private enum MoonlightLockLaws {
-    /// The link's table under its lock, then the session's ENet bookkeeping:
-    /// the report is sealed before it and only framed and tracked under it.
-    static let inputMayAcquire: Set = ["moonlight.padLink", "moonlight.session"]
-    /// The acknowledgements and the payloads come out under the session's
-    /// lock and the open is after it; the link's is slot lookup and motion
-    /// requests. The feedback handler, routes, and rumble mixes are lock-free.
-    static let moonlightUdpMayAcquire: Set = [
-        "moonlight.padLink",
-        "moonlight.session"
-    ]
-    /// The clock retransmits and keeps alive under the session's lock.
-    static let heartbeatMayAcquire: Set = ["moonlight.session"]
-}
-
 /// The run's shape: long enough for many main-actor republishes to land
 /// while the pad and the receive thread are busy.
 private enum LockLawRun {

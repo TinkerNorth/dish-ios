@@ -19,6 +19,7 @@ struct CloseAppConfirmState: Equatable, Identifiable {
 enum PcScreenAction: Equatable {
     case playApp(appId: String, cardStaysInView: Bool)
     case closeApp(appId: String)
+    case forceCloseApp(appId: String)
     case setVideoTarget(String)
     case setSoundWithScreen
     case setSoundHere
@@ -36,6 +37,7 @@ struct PcScreenAppRowState: Equatable, Identifiable {
     let playEnabled: Bool
     let cardStaysInView: Bool
     let closeConfirm: CloseAppConfirmState?
+    let forceCloseConfirm: CloseAppConfirmState?
 }
 
 /// One choice in `PcDetailPage`'s `Show on` subsection.
@@ -70,7 +72,30 @@ struct PcScreenPictureRowState: Equatable {
     let value: String
 }
 
-/// Complete pure UI state for `PcDetailPage`'s D-91/D-95 `Screen and sound` section.
+/// Formats live 2 Hz picture figures for `PcDetailPage`'s isolated leaf observer.
+func pcLivePictureStatsText(stats: ScreenStreamStats, fallback: String = "", words: L10n = .app) -> String {
+    guard stats.hasPicture, stats.width > 0, stats.height > 0 else { return fallback }
+    return words.pictureStats(width: stats.width, height: stats.height, fps: stats.fps, latencyMs: stats.latencyMs)
+}
+
+/// Builds a D-96 second-stage `Force close` confirmation dialog state when an
+/// app is still running after the 8 s graceful close wait.
+func forceCloseAppConfirmState(
+    appId: String,
+    appName: String,
+    words: L10n = .app
+) -> CloseAppConfirmState {
+    CloseAppConfirmState(
+        id: appId,
+        buttonTitle: words.forceCloseAction,
+        title: words.forceCloseConfirmTitle(appName),
+        message: words.unsavedProgressWillBeLost(appName),
+        confirm: words.forceCloseAction,
+        cancel: words.cancel
+    )
+}
+
+/// Complete pure UI state for `PcDetailPage`'s D-91/D-95/D-96 `Screen and sound` section.
 struct PcScreenSectionState: Equatable {
     let title: String
     let screenLabel: String
@@ -227,7 +252,14 @@ private func resolveDetailApps(_ fact: PcScreenFact, words: L10n) -> [PcScreenAp
         case .none, .selfDevice: false
         }
         return liveApps.map {
-            liveDetailAppRow($0, closingIds: fact.closingAppIds, currentAppId: currentAppId, staysInView: staysInView, words: words)
+            liveDetailAppRow(
+                $0,
+                closingIds: fact.closingAppIds,
+                stillRunningAppId: fact.stillRunningAppId,
+                currentAppId: currentAppId,
+                staysInView: staysInView,
+                words: words
+            )
         }
     }
     guard fact.linkState == .ready || fact.linkState == .connecting else { return [] }
@@ -237,18 +269,23 @@ private func resolveDetailApps(_ fact: PcScreenFact, words: L10n) -> [PcScreenAp
 private func liveDetailAppRow(
     _ app: ScreenAppDto,
     closingIds: Set<String>,
+    stillRunningAppId: String?,
     currentAppId: String?,
     staysInView: Bool,
     words: L10n
 ) -> PcScreenAppRowState {
     let display = appDisplayName(kind: app.kind, rawName: app.name, words: words)
     let isDesktop = app.kind == "desktop"
-    let closing = !isDesktop && (app.closing || closingIds.contains(app.id))
+    let stillRunning = !isDesktop && (app.isStillRunning || stillRunningAppId == app.id)
+    let closing = !isDesktop && !stillRunning && (app.closing || closingIds.contains(app.id))
     let running = !isDesktop && app.running
     let selected = currentAppId == app.id
-    let statusText = closing ? words.appClosing : (running ? words.appRunning : nil)
-    let closeConfirm = (running && !closing)
+    let statusText = stillRunning ? words.appStillRunning : (closing ? words.appClosing : (running ? words.appRunning : nil))
+    let closeConfirm = (running && !closing && !stillRunning)
         ? closeAppConfirmState(appId: app.id, appName: display.name, pictureFollowsApp: selected, words: words)
+        : nil
+    let forceCloseConfirm = stillRunning
+        ? forceCloseAppConfirmState(appId: app.id, appName: display.name, words: words)
         : nil
     return PcScreenAppRowState(
         id: app.id,
@@ -259,7 +296,8 @@ private func liveDetailAppRow(
         playTitle: words.playSection,
         playEnabled: true,
         cardStaysInView: staysInView,
-        closeConfirm: closeConfirm
+        closeConfirm: closeConfirm,
+        forceCloseConfirm: forceCloseConfirm
     )
 }
 
@@ -274,7 +312,8 @@ private func rememberedDetailAppRow(_ app: RememberedScreenApp, words: L10n) -> 
         playTitle: words.playSection,
         playEnabled: true,
         cardStaysInView: false,
-        closeConfirm: nil
+        closeConfirm: nil,
+        forceCloseConfirm: nil
     )
 }
 
@@ -414,8 +453,8 @@ private func hostSoundPipelineWord(_ raw: String?, words: L10n) -> String? {
 
 private func resolvePictureRow(_ fact: PcScreenFact, words: L10n) -> PcScreenPictureRowState? {
     guard fact.state?.video.placement == .selfDevice, fact.stats.hasPicture else { return nil }
-    return PcScreenPictureRowState(
-        label: words.pictureLabel,
-        value: words.pictureStats(width: fact.stats.width, height: fact.stats.height, fps: fact.stats.fps, latencyMs: fact.stats.latencyMs)
-    )
+    let value = fact.stats.width > 0 && fact.stats.height > 0
+        ? words.pictureStats(width: fact.stats.width, height: fact.stats.height, fps: fact.stats.fps, latencyMs: fact.stats.latencyMs)
+        : ""
+    return PcScreenPictureRowState(label: words.pictureLabel, value: value)
 }

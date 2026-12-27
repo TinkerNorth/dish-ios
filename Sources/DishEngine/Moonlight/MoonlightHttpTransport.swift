@@ -13,7 +13,6 @@ import DishCore
 import Foundation
 import Network
 import Security
-import Synchronization
 
 struct MoonlightHttpReply: Equatable {
     var status: Int
@@ -69,19 +68,19 @@ final class MoonlightHttpTransport: Sendable {
 /// One request over one connection, finished exactly once: by the reply, the
 /// close, the deadline, cancellation or a failure.
 private final class MoonlightHttpExchange: Sendable {
-    private struct Progress {
+    private struct Progress: Sendable {
         var finished = false
         var buffer = Data()
         var head: MoonlightHttpFraming.Head?
         var finish: (@Sendable (MoonlightHttpReply) -> Void)?
-        var deadlineWorkItem: DispatchWorkItem?
+        var deadlineTimer: (any DispatchSourceTimer)?
     }
 
     private let request: MoonlightHttpRequest
     private let timeout: TimeInterval
     private let queue: DispatchQueue
     private let connection: NWConnection
-    private let progress = Mutex(Progress())
+    private let progress = TrackedLock(Progress(), "moonlight.httpExchange")
 
     init(
         request: MoonlightHttpRequest,
@@ -110,9 +109,11 @@ private final class MoonlightHttpExchange: Sendable {
                 return true
             }
             progress.finish = finish
-            let work = DispatchWorkItem { [weak self] in self?.complete(.unreachable) }
-            progress.deadlineWorkItem = work
-            queue.asyncAfter(deadline: .now() + timeout, execute: work)
+            let timer = DispatchSource.makeTimerSource(queue: queue)
+            timer.schedule(deadline: .now() + timeout)
+            timer.setEventHandler { [weak self] in self?.complete(.unreachable) }
+            progress.deadlineTimer = timer
+            timer.resume()
             return false
         }
         guard !alreadyFinished else {
@@ -210,21 +211,21 @@ private final class MoonlightHttpExchange: Sendable {
     }
 
     private func complete(_ reply: MoonlightHttpReply) {
-        let pending = progress.withLock { progress -> (@Sendable (MoonlightHttpReply) -> Void, DispatchWorkItem?)? in
+        let pending = progress.withLock { progress -> (@Sendable (MoonlightHttpReply) -> Void, (any DispatchSourceTimer)?)? in
             guard !progress.finished else { return nil }
             progress.finished = true
             let callback = progress.finish
             progress.finish = nil
-            let work = progress.deadlineWorkItem
-            progress.deadlineWorkItem = nil
-            return callback.map { ($0, work) }
+            let timer = progress.deadlineTimer
+            progress.deadlineTimer = nil
+            return callback.map { ($0, timer) }
         }
         connection.cancel()
         queue.async { [connection] in
             connection.stateUpdateHandler = nil
         }
-        guard let (finish, work) = pending else { return }
-        work?.cancel()
+        guard let (finish, timer) = pending else { return }
+        timer?.cancel()
         finish(reply)
     }
 }

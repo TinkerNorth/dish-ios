@@ -294,11 +294,30 @@ extension MediaReceiveRunner {
         } else {
             nil
         }
+        let rttMs = streamClock.bestRttUs.map { Int(($0 + 500) / 1000) }
+        let decodeMs: Int? = lastClientDecodeUs > 0 ? (lastClientDecodeUs + 500) / 1000 : nil
+        let codecName: String? = switch codec {
+        case .hevc: "HEVC"
+        case .h264: "H.264"
+        case nil: nil
+        }
+        let strategyName: String? = switch config.captureStrategy?.lowercased() {
+        case "virtual", "virtual_driver_encode", "virtual_capture": "Virtual"
+        case "mirror", "physical_mirror": "Mirror"
+        default: nil
+        }
+        let lossPercent = measuredLossPerMillion.map { min(max(Double($0) / 10000.0, 0.0), 100.0) } ?? 0.0
         let stats = ScreenStreamStats(
             width: currentWidth,
             height: currentHeight,
             fps: measuredFps,
             latencyMs: latencyMs,
+            rttMs: rttMs,
+            decodeMs: decodeMs,
+            bitsPerSecond: UInt64(max(0, measuredBitrateBps)),
+            lossPercent: lossPercent,
+            codec: codecName,
+            captureStrategy: strategyName,
             stalled: stalled,
             videoBlocked: videoBlocked,
             hasPicture: hasPicture,

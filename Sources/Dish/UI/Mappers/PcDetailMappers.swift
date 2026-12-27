@@ -80,11 +80,24 @@ struct PcMouseActionState: Equatable {
     let accessibilityHint: String
 }
 
+/// Active Path B pairing code banner rendered inline on `PcDetailPage`
+/// (including iPad split view) while pairing is in flight for this PC.
+struct PcActivePairingState: Equatable {
+    let title: String
+    let code: String
+    let status: String
+    let statusColor: Color
+    let waiting: Bool
+    let showCodeTitle: String
+    let cancelTitle: String
+}
+
 /// The page's actions besides Forget.
 enum PcAction: Equatable {
     case editAddress
     case copyAddress
     case repair
+    case cancelPairing
     case connect
     /// A PC that stopped responding: its session closes and opens again.
     case reconnect
@@ -117,6 +130,8 @@ struct PcDetailState: Equatable {
     let id: String
     let backendName: String?
     let status: PcStatusState
+    /// Inline 4-digit Path B code banner while pairing is active for this PC.
+    let activePairing: PcActivePairingState?
     /// True when online with no failure notice so `PcStatusCard` reads 1 Hz RTT directly.
     let showsLiveLatency: Bool
     /// D-91 `Screen and sound` section (Satellite PCs only).
@@ -172,6 +187,8 @@ func pcDetailPageState(
     now: Date,
     controllers: [ControllerFact],
     screen: ScreenPlayFacts = ScreenPlayFacts(),
+    activePairing: OpenPairing? = nil,
+    deviceName: String = "",
     id: String,
     words: L10n = .app
 ) -> PcDetailPageState {
@@ -179,9 +196,35 @@ func pcDetailPageState(
         return PcDetailPageState(title: pageTitle(.pcDetail(id: id), words: words), content: .gone(message: words.pcNoLongerRemembered))
     }
     let screenFact = screen.pcs.first { $0.id == id }
+    let pairingBanner = pcActivePairingState(activePairing, serverId: id, deviceName: deviceName, words: words)
     return PcDetailPageState(
         title: connectionTitle(pc),
-        content: .pc(pcDetailState(pc, controllers: controllers, screen: screenFact, now: now, words: words))
+        content: .pc(pcDetailState(pc, controllers: controllers, screen: screenFact, activePairing: pairingBanner, now: now, words: words))
+    )
+}
+
+private func pcActivePairingState(
+    _ pairing: OpenPairing?,
+    serverId: String,
+    deviceName: String,
+    words: L10n
+) -> PcActivePairingState? {
+    guard let pairing, pairing.server.id == serverId,
+          let request = pairRequestState(
+              pairing.attempt,
+              name: serverTitle(pairing.server),
+              deviceName: deviceName,
+              timeoutMs: pairing.requestTimeoutMs,
+              words: words
+          ) else { return nil }
+    return PcActivePairingState(
+        title: request.title,
+        code: request.code,
+        status: request.status,
+        statusColor: request.statusColor,
+        waiting: request.waiting,
+        showCodeTitle: words.showCode,
+        cancelTitle: words.cancel
     )
 }
 
@@ -189,6 +232,7 @@ private func pcDetailState(
     _ pc: ConnectionFact,
     controllers: [ControllerFact],
     screen: PcScreenFact?,
+    activePairing: PcActivePairingState?,
     now: Date,
     words: L10n
 ) -> PcDetailState {
@@ -205,6 +249,7 @@ private func pcDetailState(
             mark: connectionMark(pc),
             detail: statusDetail(pc, words: words)
         ),
+        activePairing: activePairing,
         showsLiveLatency: pcShowsLiveLatency(pc),
         screenAndSound: pcScreenSectionState(pc: pc, screen: screen, words: words),
         mouseAction: pcMouseAction(pc, words: words),

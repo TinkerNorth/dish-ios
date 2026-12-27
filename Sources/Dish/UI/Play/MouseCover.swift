@@ -20,14 +20,16 @@ struct MouseCover<LivePill: View>: View {
 
     var body: some View {
         VStack(spacing: DishSpace.s6) {
-            PlayTopBar(
-                state: state,
-                actions: actions,
-                buttonSize: state.pad.metrics.roundButton,
-                pill: { livePill(state.pad.metrics.roundButton) },
-                leading: { PlayEyebrow(symbol: words.symbol, title: words.eyebrow) },
-                trailing: { EmptyView() }
-            )
+            if state.picture == nil {
+                PlayTopBar(
+                    state: state,
+                    actions: actions,
+                    buttonSize: state.pad.metrics.roundButton,
+                    pill: { livePill(state.pad.metrics.roundButton) },
+                    leading: { PlayEyebrow(symbol: words.symbol, title: words.eyebrow) },
+                    trailing: { EmptyView() }
+                )
+            }
             if let refusedTitle = words.pointerRefusedTitle {
                 ErrorBanner(tone: .warning, title: refusedTitle, detail: words.pointerRefusedDetail)
             }

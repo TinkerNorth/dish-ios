@@ -12,7 +12,6 @@
 import DishCore
 import Foundation
 import Network
-import Synchronization
 
 /// What the handshake negotiated: the control port the ENet link dials with
 /// the connect token, the media ports the pings keep open (a host may name
@@ -39,7 +38,7 @@ final class MoonlightRtspClient: Sendable {
     private let address: String
     private let port: UInt16
     private let queue: DispatchQueue
-    private let negotiation = Mutex(Negotiation())
+    private let negotiation = TrackedLock(Negotiation(), "moonlight.rtspNegotiation")
 
     init(address: String, port: UInt16, queue: DispatchQueue = DispatchQueue(label: "dish.moonlight.rtsp")) {
         self.address = address
@@ -144,7 +143,7 @@ private final class MoonlightRtspExchange: Sendable {
     private let queue: DispatchQueue
     private let connection: NWConnection
     private let finish: @Sendable (MoonlightRtspResponse?) -> Void
-    private let progress = Mutex(Progress())
+    private let progress = TrackedLock(Progress(), "moonlight.rtspExchange")
 
     init(
         host: String,

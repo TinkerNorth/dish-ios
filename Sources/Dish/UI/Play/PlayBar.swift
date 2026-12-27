@@ -18,9 +18,14 @@ struct PlayActions {
     let reconnect: @MainActor () -> Void
     let selectScreen: @MainActor (PlayScreen) -> Void
     let togglePictureSound: @MainActor () -> Void
+    let toggleTelemetryHud: @MainActor () -> Void
     let closePictureApp: @MainActor (String) -> Void
-    let surfaceTouched: @MainActor () -> Void
-    let setPicturePillMenuOpen: @MainActor (Bool) -> Void
+    let forceClosePictureApp: @MainActor (String) -> Void
+    let dismissStillRunning: @MainActor () -> Void
+    let toggleOverlay: @MainActor () -> Void
+    let summonOverlay: @MainActor () -> Void
+    let dismissOverlay: @MainActor () -> Void
+    let setOverlayPaused: @MainActor (Bool) -> Void
 
     init(
         pad: @escaping @MainActor (OnScreenPadEvent) -> Void,
@@ -33,9 +38,14 @@ struct PlayActions {
         reconnect: @escaping @MainActor () -> Void = {},
         selectScreen: @escaping @MainActor (PlayScreen) -> Void = { _ in },
         togglePictureSound: @escaping @MainActor () -> Void = {},
+        toggleTelemetryHud: @escaping @MainActor () -> Void = {},
         closePictureApp: @escaping @MainActor (String) -> Void = { _ in },
-        surfaceTouched: @escaping @MainActor () -> Void = {},
-        setPicturePillMenuOpen: @escaping @MainActor (Bool) -> Void = { _ in }
+        forceClosePictureApp: @escaping @MainActor (String) -> Void = { _ in },
+        dismissStillRunning: @escaping @MainActor () -> Void = {},
+        toggleOverlay: @escaping @MainActor () -> Void = {},
+        summonOverlay: @escaping @MainActor () -> Void = {},
+        dismissOverlay: @escaping @MainActor () -> Void = {},
+        setOverlayPaused: @escaping @MainActor (Bool) -> Void = { _ in }
     ) {
         self.pad = pad
         self.touch = touch
@@ -47,13 +57,18 @@ struct PlayActions {
         self.reconnect = reconnect
         self.selectScreen = selectScreen
         self.togglePictureSound = togglePictureSound
+        self.toggleTelemetryHud = toggleTelemetryHud
         self.closePictureApp = closePictureApp
-        self.surfaceTouched = surfaceTouched
-        self.setPicturePillMenuOpen = setPicturePillMenuOpen
+        self.forceClosePictureApp = forceClosePictureApp
+        self.dismissStillRunning = dismissStillRunning
+        self.toggleOverlay = toggleOverlay
+        self.summonOverlay = summonOverlay
+        self.dismissOverlay = dismissOverlay
+        self.setOverlayPaused = setOverlayPaused
     }
 }
 
-/// C3: the way out of every play screen, a back chevron beside the PC pill.
+/// C3: the way out of controller-only play screens, a back chevron beside the PC pill.
 /// It closes the screen and keeps the on-screen controller's binding.
 struct PlayBackButton: View {
     let title: String
@@ -89,89 +104,5 @@ struct PlayEyebrow: View {
                 .minimumScaleFactor(0.8)
         }
         .accessibilityElement(children: .combine)
-    }
-}
-
-/// D-91 Play pill overflow menu over a live PC picture: Controls layer picker,
-/// Sound here toggle/disabled reason, mono tabular Picture figures, and Close app.
-struct PicturePillMenuButton: View {
-    let state: PlayPillMenuState
-    var size: CGFloat = DishSize.padRound
-    let selectScreen: @MainActor (PlayScreen) -> Void
-    let toggleSound: @MainActor () -> Void
-    let closeApp: @MainActor (String) -> Void
-    var setMenuOpen: @MainActor (Bool) -> Void = { _ in }
-
-    @State private var closingApp: CloseAppConfirmState?
-
-    var body: some View {
-        Menu {
-            Menu(state.controlsTitle) {
-                ForEach(state.controls) { option in
-                    Button {
-                        setMenuOpen(false)
-                        selectScreen(option.screen)
-                    } label: {
-                        controlLabel(option)
-                    }
-                }
-            }
-            soundMenuItem
-            if let statsTitle = state.pictureStatsTitle {
-                Text(statsTitle)
-                    .font(DishFont.numeric)
-            }
-            if let closeConfirm = state.closeAppConfirm {
-                Divider()
-                Button(closeConfirm.confirm, role: .destructive) {
-                    closingApp = closeConfirm
-                }
-            }
-        } label: {
-            Image(systemName: DishSymbol.pillMenu)
-                .font(DishFont.headline)
-                .foregroundStyle(DishTheme.onSurface)
-                .frame(width: size, height: size)
-                .background(Circle().fill(DishTheme.surface))
-                .overlay(Circle().stroke(DishTheme.outline, lineWidth: DishSize.padStroke))
-        }
-        .simultaneousGesture(TapGesture().onEnded { setMenuOpen(true) })
-        .accessibilityLabel(Text(state.menuLabel))
-        .onChange(of: closingApp != nil) { _, open in
-            setMenuOpen(open)
-        }
-        .onDisappear {
-            setMenuOpen(false)
-        }
-        .modifier(CloseAppDialog(state: $closingApp, confirm: closeApp))
-    }
-
-    @ViewBuilder
-    private func controlLabel(_ option: PlayPillControlOption) -> some View {
-        if option.selected {
-            Label(option.title, systemImage: DishSymbol.check)
-        } else {
-            Label(option.title, systemImage: option.symbol)
-        }
-    }
-
-    @ViewBuilder private var soundMenuItem: some View {
-        if let disabledDetail = state.soundDisabledDetail {
-            Button {
-                setMenuOpen(false)
-                toggleSound()
-            } label: {
-                Label(disabledDetail, systemImage: state.soundSymbol)
-            }
-            .disabled(true)
-        } else {
-            Button {
-                setMenuOpen(false)
-                toggleSound()
-            } label: {
-                Label(state.soundTitle, systemImage: state.soundSymbol)
-            }
-            .disabled(state.soundDisabled)
-        }
     }
 }

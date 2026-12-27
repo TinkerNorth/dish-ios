@@ -23,6 +23,7 @@ extension WifiConnectionManager {
     /// request supersedes the prior poll so two polls cannot race to open
     /// one session.
     func pairWithClientPin(_ server: DiscoveredServer, clientPin: String) {
+        cacheServer(server)
         let conn = pooledConnection(for: server)
         conn.updateServer(server)
         conn.markConnecting()
@@ -131,14 +132,17 @@ extension WifiConnectionManager {
     }
 
     /// Poll `/api/pair/status` until the reducer says the request is over. A
-    /// PIN pairing that wins first cancels this poll.
+    /// PIN pairing that wins first cancels this poll or advances `sessionRevision`;
+    /// an already-live session during Re-pair must not abort the poll on tick 1.
     private func pollApproval(conn: WifiConnection, server: DiscoveredServer) async {
+        let startingRevision = conn.sessionRevision
         var elapsedMs = 0
         while await waitOneInterval() {
             elapsedMs += approvalPolling.intervalMs
             pairingAttempts.advance(conn.id, elapsedMs: elapsedMs)
             let status = await pairing.pairStatus(ip: server.ip, port: server.httpPort, deviceId: deviceId)
-            let superseded = Task.isCancelled || conn.state == .live
+            let newSessionOpened = conn.state == .live && conn.sessionRevision != startingRevision
+            let superseded = Task.isCancelled || newSessionOpened
             if superseded {
                 return
             }

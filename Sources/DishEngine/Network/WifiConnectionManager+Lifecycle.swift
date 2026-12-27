@@ -345,7 +345,7 @@ extension WifiConnectionManager {
         guard let endpoint = rememberedEndpoint(id), !proof.isEmpty else { return }
         let did = deviceId
         let http = http
-        Task.detached(priority: .utility) {
+        Task.detached(priority: .userInitiated) {
             await http.unpair(ip: endpoint.ip, port: endpoint.httpPort, deviceId: did, hmacProof: proof)
         }
     }

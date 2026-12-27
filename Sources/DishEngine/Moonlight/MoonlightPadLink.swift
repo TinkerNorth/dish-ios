@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // Copyright (C) 2026 Dish contributors.
 //
-// The hot path of one Moonlight session: the pad table and the live sender
-// under one lock. Input arrives on the controller callback threads, the
-// host's motion requests on the transport's queue, and the table's changes
-// on the main actor; all three read and write the same table. What to send
-// is decided under the lock and sent outside it, so a sender that takes its
-// own lock never nests inside this one.
+// The hot path of one Moonlight session: ZERO locks on input, touch, motion,
+// battery, and UDP feedback/motion-request callbacks. Topology mutations
+// (`acquire`, `release`, `reannounce`, `install`, `clear`) run cold on the
+// main actor and publish immutable snapshots into a wait-free `WaitFreeBox`;
+// per-pad hot state (`lastReport`, `click`, touch differ, motion rates, sent
+// counts) lives in fixed preallocated lock-free per-slot atomics.
 
 import DishCore
 import Foundation
@@ -24,85 +24,87 @@ protocol MoonlightPadSending: AnyObject, Sendable {
 extension MoonlightControlSession: MoonlightPadSending {}
 
 final class MoonlightPadLink: Sendable {
-    /// What the lock guards: the table, the live sender, the frames sent per number.
-    private struct Held {
+    /// Cold topology state mutated ONLY on `@MainActor` (never read by hot threads).
+    private struct ColdState: Sendable {
         var table = MoonlightPadTable()
         var sender: (any MoonlightPadSending)?
-        var sentByNumber = [Int](repeating: 0, count: MoonlightProtocol.maxPads)
     }
 
-    /// A pad to announce on a live sender, decided under the lock.
     private struct Announcement {
         let pad: MoonlightPadTable.Pad
         let mask: UInt16
         let live: any MoonlightPadSending
     }
 
-    /// One frame for a live sender, decided under the lock.
     private struct FrameOut {
         let live: any MoonlightPadSending
         let frame: MoonlightInput.PadFrame
     }
 
-    private let held = TrackedLock(Held(), "moonlight.padLink")
+    private let cold = TrackedLock(ColdState(), "moonlight.padLink")
+    private let snapshotBox = WaitFreeBox(MoonlightLinkSnapshot(), name: "moonlight.padSnapshot")
+    private let padSlots: [LockFreePadSlot] = (0 ..< MoonlightProtocol.maxPads).map(LockFreePadSlot.init)
     private let nowNs: @Sendable () -> Int64
 
     init(nowNs: @escaping @Sendable () -> Int64 = { Int64(DispatchTime.now().uptimeNanoseconds) }) {
         self.nowNs = nowNs
     }
 
-    // MARK: - The table
+    // MARK: - Cold topology API (`@MainActor`)
 
     var pads: [MoonlightPadTable.Pad] {
-        held.withLock { $0.table.pads }
+        cold.withLock { $0.table.pads }
     }
 
     var activeMask: UInt16 {
-        held.withLock { $0.table.activeMask }
+        snapshotBox.withValue { $0?.activeMask ?? 0 }
     }
 
     var count: Int {
-        held.withLock { $0.table.count }
+        cold.withLock { $0.table.count }
     }
 
     var isFull: Bool {
-        held.withLock { $0.table.isFull }
+        cold.withLock { $0.table.isFull }
     }
 
     var isLive: Bool {
-        held.withLock { $0.sender != nil }
+        snapshotBox.withValue { $0?.sender != nil }
     }
 
     func pad(for slotId: String) -> MoonlightPadTable.Pad? {
-        held.withLock { $0.table.pad(for: slotId) }
+        cold.withLock { $0.table.pad(for: slotId) }
     }
 
-    /// The slot behind the number a host event names; a number no session
-    /// can carry names none.
+    /// Wait-free slot lookup used on `ThreadRole.moonlightUdp` for host feedback.
     func slot(forController controller: UInt16) -> String? {
         guard controller < UInt16(MoonlightProtocol.maxPads) else { return nil }
-        return held.withLock { $0.table.slot(for: UInt8(controller)) }
+        return snapshotBox.withValue { $0?.slotId(for: UInt8(controller)) }
     }
 
     func motionWanted(_ slotId: String) -> Bool {
-        held.withLock { $0.table.motionWanted(slotId) }
+        snapshotBox.withValue { snap in
+            guard let number = snap?.number(for: slotId) else { return false }
+            return padSlots[Int(number)].motionWanted
+        }
     }
 
-    /// Frames sent for the pad at this number since the link came up.
     func reportsSent(for number: UInt8) -> Int {
         guard Int(number) < MoonlightProtocol.maxPads else { return 0 }
-        return held.withLock { $0.sentByNumber[Int(number)] }
+        return padSlots[Int(number)].sentCount.load(ordering: .relaxed)
     }
 
-    /// Take the lowest free number for the slot, announcing the pad at rest
-    /// when the link is live; the pad a slot holds already is kept and not
-    /// announced again. Nil when the session carries its four.
     func acquire(_ slotId: String, as wanted: MoonlightAnnouncedPad) -> MoonlightPadTable.Pad? {
-        let (pad, announcement) = held.withLock { held -> (MoonlightPadTable.Pad?, Announcement?) in
-            let before = held.table.pad(for: slotId)
-            let pad = held.table.acquire(slotId, as: wanted)
-            guard let pad, before == nil, let live = held.sender else { return (pad, nil) }
-            return (pad, Announcement(pad: pad, mask: held.table.activeMask, live: live))
+        let (pad, announcement, nextSnap) = cold.withLock { state -> (MoonlightPadTable.Pad?, Announcement?, MoonlightLinkSnapshot?) in
+            let before = state.table.pad(for: slotId)
+            let pad = state.table.acquire(slotId, as: wanted)
+            guard let pad, before == nil else { return (pad, nil, nil) }
+            let snap = Self.buildSnapshot(state)
+            let announce = state.sender.map { Announcement(pad: pad, mask: state.table.activeMask, live: $0) }
+            return (pad, announce, snap)
+        }
+        if let nextSnap {
+            snapshotBox.store(nextSnap)
         }
         if let announcement {
             announce(announcement)
@@ -110,31 +112,38 @@ final class MoonlightPadLink: Sendable {
         return pad
     }
 
-    /// Drop the slot's pad. The frame that names its number with its bit
-    /// cleared is the unplug (Wolf drops the pad on that frame and on no
-    /// other), and the number is free once it has gone out. Returns how
-    /// many pads remain.
     func release(_ slotId: String) -> Int {
-        let (remaining, unplug) = held.withLock { held -> (Int, FrameOut?) in
-            let number = held.table.release(slotId)
-            let remaining = held.table.count
-            guard let number, let live = held.sender else { return (remaining, nil) }
-            return (remaining, FrameOut(live: live, frame: MoonlightInput.PadFrame(controller: number, activeMask: held.table.activeMask)))
+        let result = cold.withLock { state -> (Int, UInt8?, FrameOut?, MoonlightLinkSnapshot?) in
+            let number = state.table.release(slotId)
+            let remaining = state.table.count
+            guard let number else { return (remaining, nil, nil, nil) }
+            let snap = Self.buildSnapshot(state)
+            let unplug = state.sender.map {
+                FrameOut(live: $0, frame: MoonlightInput.PadFrame(controller: number, activeMask: state.table.activeMask))
+            }
+            return (remaining, number, unplug, snap)
         }
-        if let unplug {
+        if let releasedNumber = result.1 {
+            padSlots[Int(releasedNumber)].resetHostState(resetCount: false)
+        }
+        if let nextSnap = result.3 {
+            snapshotBox.store(nextSnap)
+        }
+        if let unplug = result.2 {
             unplug.live.sendControllerState(unplug.frame)
         }
-        return remaining
+        return result.0
     }
 
-    /// The slot's pad as another pad under its number. On a live link the
-    /// host unplugs the number and plugs the new pad in, then hears it at
-    /// rest; before, only the table changes and the install announces it.
     func reannounce(_ slotId: String, as wanted: MoonlightAnnouncedPad) -> MoonlightPadTable.Pad? {
-        let (pad, replug) = held.withLock { held -> (MoonlightPadTable.Pad?, Announcement?) in
-            let pad = held.table.reannounce(slotId, as: wanted)
-            guard let pad, let live = held.sender else { return (pad, nil) }
-            return (pad, Announcement(pad: pad, mask: held.table.activeMask, live: live))
+        let (pad, replug) = cold.withLock { state -> (MoonlightPadTable.Pad?, Announcement?) in
+            let pad = state.table.reannounce(slotId, as: wanted)
+            guard let pad else { return (nil, nil) }
+            let announce = state.sender.map { Announcement(pad: pad, mask: state.table.activeMask, live: $0) }
+            return (pad, announce)
+        }
+        if let pad {
+            padSlots[Int(pad.number)].resetHostState(resetCount: false)
         }
         if let replug {
             let others = replug.mask & ~(UInt16(1) << UInt16(replug.pad.number))
@@ -146,25 +155,38 @@ final class MoonlightPadLink: Sendable {
 
     // MARK: - The session
 
-    /// Adopt a connected session: every held pad is announced on it, at rest.
     func install(_ live: any MoonlightPadSending) {
-        let (pads, mask) = held.withLock { held -> ([MoonlightPadTable.Pad], UInt16) in
-            held.sender = live
-            return (held.table.pads, held.table.activeMask)
+        let (pads, mask, nextSnap) = cold.withLock { state -> ([MoonlightPadTable.Pad], UInt16, MoonlightLinkSnapshot) in
+            state.sender = live
+            return (state.table.pads, state.table.activeMask, Self.buildSnapshot(state))
         }
+        snapshotBox.store(nextSnap)
         for pad in pads {
             announce(Announcement(pad: pad, mask: mask, live: live))
         }
     }
 
-    /// The session is gone: the pads stay claimed, what the host asked of
-    /// or was told about them is forgotten, the counts start over.
     func clear() {
-        held.withLock { held in
-            held.sender = nil
-            held.table.forgetHostState()
-            held.sentByNumber = [Int](repeating: 0, count: MoonlightProtocol.maxPads)
+        let nextSnap = cold.withLock { state -> MoonlightLinkSnapshot in
+            state.sender = nil
+            state.table.forgetHostState()
+            return Self.buildSnapshot(state)
         }
+        snapshotBox.store(nextSnap)
+        for slot in padSlots {
+            slot.resetHostState(resetCount: true)
+        }
+    }
+
+    private static func buildSnapshot(_ state: ColdState) -> MoonlightLinkSnapshot {
+        var names = [String?](repeating: nil, count: MoonlightProtocol.maxPads)
+        for pad in state.table.pads {
+            let idx = Int(pad.number)
+            if idx >= 0, idx < names.count {
+                names[idx] = pad.slotId
+            }
+        }
+        return MoonlightLinkSnapshot(sender: state.sender, activeMask: state.table.activeMask, slotIds: names)
     }
 
     private func announce(_ announcement: Announcement) {
@@ -172,59 +194,71 @@ final class MoonlightPadLink: Sendable {
         announcement.live.sendControllerState(MoonlightInput.PadFrame(controller: announcement.pad.number, activeMask: announcement.mask))
     }
 
-    // MARK: - HOT PATH (controller callback threads)
+    // MARK: - HOT PATH (ZERO LOCKS — controller callback & UDP transport threads)
 
     func sendReport(_ slotId: String, _ report: GamepadReport) {
-        let out = held.withLock { held -> FrameOut? in
-            guard let live = held.sender, let frame = held.table.frame(slotId, report: report) else { return nil }
-            held.sentByNumber[Int(frame.controller)] += 1
-            return FrameOut(live: live, frame: frame)
+        snapshotBox.withValue { snap in
+            guard let snap, let live = snap.sender, let number = snap.number(for: slotId) else { return }
+            let frame = padSlots[Int(number)].recordReport(report, activeMask: snap.activeMask)
+            live.sendControllerState(frame)
         }
-        guard let out else { return }
-        out.live.sendControllerState(out.frame)
     }
 
     func sendTouchpad(_ slotId: String, sample: TouchpadSample) {
-        let out = held.withLock { held -> (any MoonlightPadSending, MoonlightPadTable.TouchOut)? in
-            guard let live = held.sender, let touch = held.table.touch(slotId, sample: sample) else { return nil }
-            if touch.replay != nil {
-                held.sentByNumber[Int(touch.controller)] += 1
+        snapshotBox.withValue { snap in
+            guard let snap, let live = snap.sender, let number = snap.number(for: slotId) else { return }
+            padSlots[Int(number)].applyTouch(sample, activeMask: snap.activeMask) { replay, emission in
+                if let replay {
+                    live.sendControllerState(replay)
+                }
+                if let emission {
+                    live.sendControllerTouch(controller: number, emission: emission)
+                }
             }
-            return (live, touch)
-        }
-        guard let out else { return }
-        if let replay = out.1.replay {
-            out.0.sendControllerState(replay)
-        }
-        for emission in out.1.emissions {
-            out.0.sendControllerTouch(controller: out.1.controller, emission: emission)
         }
     }
 
     func sendMotion(_ slotId: String, _ sample: MotionSample) {
-        let out = held.withLock { held -> (any MoonlightPadSending, [MoonlightPadTable.MotionOut])? in
-            guard let live = held.sender else { return nil }
-            return (live, held.table.motion(slotId, sample: sample, nowNs: nowNs()))
-        }
-        guard let out else { return }
-        for packet in out.1 {
-            out.0.sendControllerMotion(controller: packet.controller, type: packet.type, x: packet.x, y: packet.y, z: packet.z)
+        snapshotBox.withValue { snap in
+            guard let snap, let live = snap.sender, let number = snap.number(for: slotId) else { return }
+            let slot = padSlots[Int(number)]
+            let time = nowNs()
+            if slot.shouldSendGyro(nowNs: time) {
+                live.sendControllerMotion(
+                    controller: number,
+                    type: MoonlightMotionType.gyro,
+                    x: MoonlightTelemetry.gyroDegreesPerSecond(sample.gyroX),
+                    y: MoonlightTelemetry.gyroDegreesPerSecond(sample.gyroY),
+                    z: MoonlightTelemetry.gyroDegreesPerSecond(sample.gyroZ)
+                )
+            }
+            if slot.shouldSendAccel(nowNs: time) {
+                live.sendControllerMotion(
+                    controller: number,
+                    type: MoonlightMotionType.accelerometer,
+                    x: MoonlightTelemetry.accelMetersPerSecondSquared(sample.accelX),
+                    y: MoonlightTelemetry.accelMetersPerSecondSquared(sample.accelY),
+                    z: MoonlightTelemetry.accelMetersPerSecondSquared(sample.accelZ)
+                )
+            }
         }
     }
 
     func sendBattery(_ slotId: String, level: UInt8, status: BatteryStatus) {
-        let out = held.withLock { held -> (any MoonlightPadSending, MoonlightPadTable.BatteryOut)? in
-            guard let live = held.sender, let battery = held.table.battery(slotId, level: level, status: status) else { return nil }
-            return (live, battery)
+        snapshotBox.withValue { snap in
+            guard let snap, let live = snap.sender, let number = snap.number(for: slotId) else { return }
+            live.sendControllerBattery(
+                controller: number,
+                state: MoonlightTelemetry.batteryState(status),
+                percentage: MoonlightTelemetry.batteryPercentage(Int(level))
+            )
         }
-        guard let out else { return }
-        out.0.sendControllerBattery(controller: out.1.controller, state: out.1.state, percentage: out.1.percentage)
     }
 
-    /// MOTION_EVENT from the host, on the transport's queue.
+    /// Lock-free `MOTION_EVENT` update from `ThreadRole.moonlightUdp`.
     func onMotionRequest(controller: UInt16, rateHz: UInt16, type: UInt8) {
         guard controller < UInt16(MoonlightProtocol.maxPads) else { return }
-        held.withLock { $0.table.onMotionRequest(controller: UInt8(controller), rateHz: rateHz, type: type) }
+        padSlots[Int(controller)].setMotionRequest(rateHz: rateHz, type: type)
     }
 }
 
@@ -244,8 +278,6 @@ final class MoonlightPadSink: PadSink {
         link.sendReport(slotId, report)
     }
 
-    /// The host paces motion itself, per pad and type; the satellite's
-    /// timestamp delta has no field on this wire.
     func send(_ motion: MotionSample, timestampDeltaUs _: UInt32, slot _: SlotIndex) {
         link.sendMotion(slotId, motion)
     }
@@ -254,7 +286,6 @@ final class MoonlightPadSink: PadSink {
         link.sendTouchpad(slotId, sample: touch)
     }
 
-    /// A reading without a level says the percentage is unknown; the state still goes.
     func send(battery: BatteryReading, slot _: SlotIndex) {
         let level = battery.level.map { UInt8(clamping: $0) } ?? MoonlightBatteryState.percentageUnknown
         link.sendBattery(slotId, level: level, status: wireBatteryStatus(battery.state))

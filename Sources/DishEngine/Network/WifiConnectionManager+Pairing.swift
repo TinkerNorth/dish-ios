@@ -12,6 +12,11 @@ extension WifiConnectionManager {
         /// How long the satellite keeps the request; the card words it.
         package let timeoutMs: Int
 
+        package init(intervalMs: Int, timeoutMs: Int) {
+            self.intervalMs = intervalMs
+            self.timeoutMs = timeoutMs
+        }
+
         package static let standard = ApprovalPolling(intervalMs: 2000, timeoutMs: 120_000)
     }
 

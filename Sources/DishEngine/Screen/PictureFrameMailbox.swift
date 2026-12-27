@@ -74,13 +74,19 @@ package final class PictureFrameMailbox: Sendable {
     }
 }
 
-/// Live stream telemetry snapshotted lock-free from the media lane for UI
-/// readouts (`Picture: 1920 × 1080 · 60 fps · 14 ms`) and pill status.
+/// Live stream telemetry snapshotted lock-free at 2 Hz from the media lane for
+/// the opt-in D-96 Telemetry HUD and PC detail `Picture` figures.
 package struct ScreenStreamStats: Equatable, Sendable {
     package var width: Int
     package var height: Int
     package var fps: Int
     package var latencyMs: Int?
+    package var rttMs: Int?
+    package var decodeMs: Int?
+    package var bitsPerSecond: UInt64
+    package var lossPercent: Double
+    package var codec: String?
+    package var captureStrategy: String?
     package var stalled: Bool
     package var videoBlocked: Bool
     package var hasPicture: Bool
@@ -91,6 +97,12 @@ package struct ScreenStreamStats: Equatable, Sendable {
         height: Int = 0,
         fps: Int = 0,
         latencyMs: Int? = nil,
+        rttMs: Int? = nil,
+        decodeMs: Int? = nil,
+        bitsPerSecond: UInt64 = 0,
+        lossPercent: Double = 0,
+        codec: String? = nil,
+        captureStrategy: String? = nil,
         stalled: Bool = false,
         videoBlocked: Bool = false,
         hasPicture: Bool = false,
@@ -100,6 +112,12 @@ package struct ScreenStreamStats: Equatable, Sendable {
         self.height = height
         self.fps = fps
         self.latencyMs = latencyMs
+        self.rttMs = rttMs
+        self.decodeMs = decodeMs
+        self.bitsPerSecond = bitsPerSecond
+        self.lossPercent = lossPercent
+        self.codec = codec
+        self.captureStrategy = captureStrategy
         self.stalled = stalled
         self.videoBlocked = videoBlocked
         self.hasPicture = hasPicture

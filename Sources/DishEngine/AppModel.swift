@@ -236,6 +236,7 @@ package final class AppModel {
         localNetwork: (any LocalNetworkAccess)? = nil,
         keyStore: any KeyStore = KeychainKeyStore(),
         pins: CertPins = CertPins(file: CertPins.defaultFile()),
+        networkOptions: NetworkStack.Options = .live,
         tips: any TipStore = StoreKitTipStore(),
         controllerSource: (any ControllerSource)? = nil,
         motionSensor: any MotionSensor = DeviceMotionSensor(),
@@ -263,7 +264,9 @@ package final class AppModel {
         nowPlaying: any NowPlayingControlling = InertNowPlayingController()
     ) {
         let device = DevicePreferenceStore(defaults: defaults)
-        let network = NetworkStack(defaults: defaults, keyStore: keyStore, pins: pins) { wireDeviceName(device.state, on: deviceKind) }
+        let network = NetworkStack(defaults: defaults, keyStore: keyStore, pins: pins, options: networkOptions) {
+            wireDeviceName(device.state, on: deviceKind)
+        }
         let source = controllerSource ?? GameControllerInput(deviceBattery: deviceBattery)
         let steam = Self.makeSteamPads(source: source, radio: steamRadio, clock: steamClock, deviceBattery: deviceBattery)
         let controllerDb = Self.makeControllerDb(
@@ -334,17 +337,27 @@ package final class AppModel {
         )
     }
 
+    /// Dedicated serial queue for blocking RSA-2048 Keychain identity creation so
+    /// synchronous `SecKeyCreateRandomKey` never blocks Swift Concurrency's
+    /// cooperative thread pool or starves `.utility` / teardown tasks.
+    private static let moonlightIdentityQueue = DispatchQueue(
+        label: "com.tinkernorth.dish.moonlight-identity",
+        qos: .utility
+    )
+
     /// The dish's Moonlight identity, RSA-2048 born in the keychain: minted
-    /// off the main actor, since a first launch generates a key, then
+    /// off the main actor and off the Swift Concurrency cooperative pool, then
     /// adopted by the manager and the gateway it pairs and calls through.
     private static func mintMoonlightIdentity(into network: NetworkStack) {
         guard let gateway = network.moonlightGateway else { return }
         let manager = network.moonlight
-        Task.detached(priority: .utility) {
-            guard let identity = MoonlightIdentityStore.loadOrCreate() else { return }
-            await MainActor.run {
-                manager.adoptIdentity(identity)
-                gateway.adoptIdentity(identity)
+        moonlightIdentityQueue.async { [weak manager, weak gateway] in
+            guard manager != nil, gateway != nil,
+                  let identity = MoonlightIdentityStore.loadOrCreate(),
+                  let liveManager = manager, let liveGateway = gateway else { return }
+            Task { @MainActor in
+                liveManager.adoptIdentity(identity)
+                liveGateway.adoptIdentity(identity)
             }
         }
     }

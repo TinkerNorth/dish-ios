@@ -7,13 +7,20 @@ import Foundation
 import Observation
 
 /// Narrow per-PC screen/sound snapshot observed by Play cards, PC detail, and
-/// Play surface mappers without subscribing to 1 Hz RTT heartbeats.
+/// Play surface mappers without subscribing to 1 Hz RTT heartbeats or 2 Hz
+/// live telemetry ticks.
 package struct PcScreenSnapshot: Equatable {
     package var state: ScreenStateResponse?
-    package var stats: ScreenStreamStats
+    /// Coarse structural stream flags (`hasPicture`, `stalled`, `videoBlocked`)
+    /// only; 2 Hz live metrics live in `ScreenTelemetryStore`.
+    package var hasPicture: Bool
+    package var stalled: Bool
+    package var videoBlocked: Bool
     package var targets: ScreenTargetsResponse
     package var pendingAppId: String?
     package var closingAppIds: Set<String>
+    package var stillRunningAppId: String?
+    package var stillRunningAppName: String?
     package var stillRunningNoticeUntil: Date?
     package var soundErrorNoticeUntil: Date?
     package var soundOffNoticeUntil: Date?
@@ -22,10 +29,14 @@ package struct PcScreenSnapshot: Equatable {
 
     package init(
         state: ScreenStateResponse? = nil,
-        stats: ScreenStreamStats = ScreenStreamStats(),
+        hasPicture: Bool = false,
+        stalled: Bool = false,
+        videoBlocked: Bool = false,
         targets: ScreenTargetsResponse = ScreenTargetsResponse(),
         pendingAppId: String? = nil,
         closingAppIds: Set<String> = [],
+        stillRunningAppId: String? = nil,
+        stillRunningAppName: String? = nil,
         stillRunningNoticeUntil: Date? = nil,
         soundErrorNoticeUntil: Date? = nil,
         soundOffNoticeUntil: Date? = nil,
@@ -33,10 +44,14 @@ package struct PcScreenSnapshot: Equatable {
         pictureFailedNotice: Bool = false
     ) {
         self.state = state
-        self.stats = stats
+        self.hasPicture = hasPicture
+        self.stalled = stalled
+        self.videoBlocked = videoBlocked
         self.targets = targets
         self.pendingAppId = pendingAppId
         self.closingAppIds = closingAppIds
+        self.stillRunningAppId = stillRunningAppId
+        self.stillRunningAppName = stillRunningAppName
         self.stillRunningNoticeUntil = stillRunningNoticeUntil
         self.soundErrorNoticeUntil = soundErrorNoticeUntil
         self.soundOffNoticeUntil = soundOffNoticeUntil
@@ -60,19 +75,22 @@ package enum ScreenUiEvent: Equatable {
 
 /// Coordinates Protocol 6 `/api/screen` control-plane state, live UDP 9880
 /// `ScreenMediaClient`s, background sound-alone survival, Now Playing controls,
-/// 2 s Cast target polling, and 10-minute still-picture wake-lock lapsing.
+/// 2 s Cast target polling, D-96 zero-chrome-at-rest command overlay, 2 Hz
+/// leaf telemetry publishing, and 10-minute still-picture wake-lock lapsing.
 @MainActor
 @Observable
 package final class ScreenSessionManager {
 
     /// 10-minute still-picture wake-lock lapse (D-91).
     static let stillPictureLapseSeconds: TimeInterval = 600
-    /// 10-second cap keeping picture open while an app is closing (D-91).
-    static let closeAppWatchSeconds: TimeInterval = 10
-    /// 3-second transient pill notice window (`Still running`, `Sound off`, etc.).
+    /// 8-second graceful app-close wait before escalating to `Force close` (D-96).
+    package static let closeAppWatchSeconds: TimeInterval = 8
+    /// 3-second transient banner notice window (`Couldn't play the sound`, `Sound off`).
     static let transientNoticeSeconds: TimeInterval = 3
-    /// 3-second pill auto-hide delay over a live picture without touch (D-91).
-    static let pillAutoHideSeconds: TimeInterval = 3
+    /// 4-second video-player command overlay auto-hide delay (D-96).
+    package static let overlayAutoHideSeconds: TimeInterval = 4
+    /// 500 ms (2 Hz) telemetry publication cadence to leaf HUD observers (D-96).
+    static let telemetryPublishIntervalSeconds: TimeInterval = 0.5
 
     package internal(set) var snapshots: [String: PcScreenSnapshot] = [:]
     /// PC currently showing its picture on this device; nil when none.
@@ -85,14 +103,22 @@ package final class ScreenSessionManager {
     /// True when the last sound pause came from Lock Screen / Control Center
     /// so Now Playing stays visible in `.paused` state while PC stays live.
     package internal(set) var nowPlayingPausedPcId: String?
-    /// True when `PlayPill` has auto-hidden after 3 s over a live picture.
-    package internal(set) var picturePillHidden = false
+    /// D-96 zero-chrome-at-rest: starts `false` when live video plays; summoned
+    /// on demand by tap/handle/Esc and auto-dismisses after 4 s idle.
+    package internal(set) var pictureOverlayVisible = false
     /// Latest unconsumed one-shot UI event for `ShellObserversLayer`.
     package internal(set) var pendingUiEvent: ScreenEventEnvelope?
 
-    /// Dedicated narrow 2 Hz telemetry store observed only by leaf HUD/debug
-    /// consumers so `PlayCover` and 120 Hz touch surfaces never invalidate.
+    /// Backwards-compatible mirror of `!pictureOverlayVisible`.
+    package var picturePillHidden: Bool {
+        !pictureOverlayVisible
+    }
+
+    /// Isolated 2 Hz telemetry leaf store (never observed by `PlayCover` root).
     @ObservationIgnored package let telemetry = ScreenTelemetryStore()
+    @ObservationIgnored var rawTelemetry: [String: ScreenStreamStats] = [:]
+    @ObservationIgnored var lastTelemetryPublishAt: [String: Date] = [:]
+    @ObservationIgnored var statsPullPending: [String: AtomicBool] = [:]
     @ObservationIgnored var telemetryTimerTask: Task<Void, Never>?
     @ObservationIgnored let wifi: WifiConnectionManager
     @ObservationIgnored let nowPlaying: any NowPlayingControlling
@@ -100,7 +126,11 @@ package final class ScreenSessionManager {
     @ObservationIgnored var displayMetrics = ScreenDisplayMetrics()
     @ObservationIgnored var nowPlayingTitle = "PC sound"
     @ObservationIgnored var acceptLanguage: String?
-    @ObservationIgnored var enableAudioHardware = true
+    @ObservationIgnored package var enableAudioHardware = true
+    /// Configurable close-watch grace duration (defaults to D-96 8 s; tests may shrink).
+    @ObservationIgnored package var closeAppWatchDuration: TimeInterval = ScreenSessionManager.closeAppWatchSeconds
+    /// Configurable overlay auto-hide duration (defaults to D-96 4 s; tests may shrink).
+    @ObservationIgnored package var overlayAutoHideDuration: TimeInterval = ScreenSessionManager.overlayAutoHideSeconds
     @ObservationIgnored package var onEvent: (@MainActor (ScreenUiEvent) -> Void)?
     @ObservationIgnored var isSceneActive: @MainActor () -> Bool = { true }
     @ObservationIgnored var autoBindUnboundControllers: @MainActor (String) -> [String] = { _ in [] }
@@ -108,26 +138,21 @@ package final class ScreenSessionManager {
 
     @ObservationIgnored var mediaClients: [String: ScreenMediaClient] = [:]
     @ObservationIgnored var activeStreamIds: [String: UInt32] = [:]
-    @ObservationIgnored var statsPullPending: [String: AtomicBool] = [:]
     @ObservationIgnored var stateGeneration: [String: UInt64] = [:]
     @ObservationIgnored var refreshTasks: [String: Task<Void, Never>] = [:]
     @ObservationIgnored var targetPollTasks: [String: Task<Void, Never>] = [:]
     @ObservationIgnored var closeWatchTasks: [String: Task<Void, Never>] = [:]
     @ObservationIgnored var stillPictureTask: Task<Void, Never>?
-    @ObservationIgnored var pillHideTask: Task<Void, Never>?
-    @ObservationIgnored var pillNoticeTask: Task<Void, Never>?
-    @ObservationIgnored var pillMenuOpen = false
+    @ObservationIgnored var overlayHideTask: Task<Void, Never>?
+    @ObservationIgnored var bannerNoticeTask: Task<Void, Never>?
+    @ObservationIgnored var overlayPaused = false
     @ObservationIgnored var voiceOverActive = false
     @ObservationIgnored var lastPictureFrameCount: Int64 = 0
     @ObservationIgnored var lastPictureFrameTime = Date()
     @ObservationIgnored var checkedStaleViewer: Set<String> = []
     @ObservationIgnored var lastSoundOnlyViewerPcId: String?
     @ObservationIgnored var closingPicturePcIds: Set<String> = []
-    /// PC id waiting to resume live sound after a Lock Screen Play tap while
-    /// the 9876 session had dropped during iOS background suspension.
     @ObservationIgnored var pendingSoundResumePcId: String?
-    /// Last PC paused from Lock Screen / Control Center so a queued Play tap
-    /// can reconnect even if the 9876 session dropped while Dish was suspended.
     @ObservationIgnored var lastPausedSoundPcId: String?
 
     package init(
@@ -160,6 +185,10 @@ package final class ScreenSessionManager {
         snapshots[pcId] ?? PcScreenSnapshot()
     }
 
+    package func rawTelemetrySnapshot(for pcId: String) -> ScreenStreamStats {
+        rawTelemetry[pcId] ?? ScreenStreamStats()
+    }
+
     /// Bumps the per-PC state generation and cancels any in-flight `GET /api/screen`
     /// so a stale refresh started before a write or reconnect can never overwrite
     /// newer state or tear down a freshly started stream.
@@ -169,13 +198,6 @@ package final class ScreenSessionManager {
         let next = (stateGeneration[pcId] ?? 0) &+ 1
         stateGeneration[pcId] = next
         return next
-    }
-
-    func scheduleRefresh(for pcId: String) {
-        refreshTasks[pcId]?.cancel()
-        refreshTasks[pcId] = Task { [weak self] in
-            await self?.refreshScreenState(for: pcId)
-        }
     }
 
     /// Lock-free pull of the latest decoded `CVPixelBuffer` for the active
@@ -245,11 +267,7 @@ package final class ScreenSessionManager {
         return []
     }
 
-    /// Called when Dish enters the background:
-    /// - Stops any picture showing on this device (`POST /api/screen {"video":"none"}`),
-    ///   closing the play surface (and stopping sound that accompanied the picture).
-    /// - Keeps a single sound-alone PC's 9876 session and 9880 media lane alive.
-    /// - Tears down any other media clients and target pollers.
+    /// Called when Dish enters the background.
     package func enteredBackground() -> Set<String> {
         cancelAllTargetPolling()
         clearAllPendingTiles()
@@ -294,9 +312,9 @@ package final class ScreenSessionManager {
             }
         } else {
             bumpStateGeneration(for: pcId)
-            updateSnapshot(for: pcId) { $0.state = nil }
             checkedStaleViewer.remove(pcId)
             clearPendingTile(for: pcId)
+            updateSnapshot(for: pcId) { $0.state = nil }
             if pendingSoundResumePcId == pcId {
                 pendingSoundResumePcId = nil
             }
@@ -325,12 +343,12 @@ package final class ScreenSessionManager {
 
     package func handleConnectionDropped(pcId: String, explicit: Bool = false) {
         bumpStateGeneration(for: pcId)
-        updateSnapshot(for: pcId) { $0.state = nil }
         checkedStaleViewer.remove(pcId)
         clearPendingTile(for: pcId)
         cancelTargetPolling(for: pcId)
         cancelCloseWatch(for: pcId)
         teardownMediaClient(for: pcId)
+        updateSnapshot(for: pcId) { $0.state = nil }
         if activePicturePcId == pcId {
             closeActivePicture(pcId: pcId)
         }
@@ -351,16 +369,15 @@ package final class ScreenSessionManager {
         syncNowPlaying()
     }
 
+    func scheduleRefresh(for pcId: String) {
+        refreshTasks[pcId]?.cancel()
+        refreshTasks[pcId] = Task { [weak self] in
+            await self?.refreshScreenState(for: pcId)
+        }
+    }
+
     // MARK: - Now Playing
 
-    /// Lock Screen / Control Center Play & Pause wiring.
-    ///
-    /// Pausing sends `POST /api/screen {"audio":"none"}` and tears down
-    /// `ScreenAudioPlayer` (which deactivates `AVAudioSession` cleanly rather
-    /// than playing silent audio while paused, complying with iOS background
-    /// execution rules). If iOS suspends Dish during a background pause and the
-    /// 9876 session drops, tapping Play reconnects the PC and automatically
-    /// resumes live sound (`{"audio":"self"}`) once the screen grant returns.
     private func wireNowPlaying() {
         nowPlaying.setHandlers(
             onPlay: { [weak self] in
@@ -375,6 +392,7 @@ package final class ScreenSessionManager {
                 guard let self, let pcId = activeSoundPcId else { return }
                 nowPlayingPausedPcId = pcId
                 lastPausedSoundPcId = pcId
+                nowPlaying.update(title: nowPlayingTitle, playing: false)
                 Task { [weak self] in
                     await self?.pauseSoundFromSystem(on: pcId, keepNowPlayingPaused: true)
                 }
@@ -431,7 +449,7 @@ extension ScreenSessionManager {
         stillPictureTask?.cancel()
         stillPictureTask = nil
         pictureHoldingScreenAwake = false
-        cancelPillAutoHide()
+        resetOverlayState()
         stopTelemetryTimerIfIdle()
     }
 

@@ -46,6 +46,7 @@ final class SatelliteClientCountersTests: XCTestCase {
         defer { client.closeSocket() }
         client.sendReport(controllerIndex: 0, report: GamepadReport())
         client.sendReport(controllerIndex: 0, report: GamepadReport(buttons: 1))
+        client.flushSends()
         XCTAssertEqual(client.counters().sent, 2)
     }
 

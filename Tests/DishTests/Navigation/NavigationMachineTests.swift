@@ -277,6 +277,9 @@ final class NavigationMachineTests: XCTestCase {
         let step = after(.openSheet(.pair(serverId: "den")), .closeSheet)
         XCTAssertNil(step.state.sheet)
         XCTAssertEqual(step.effects, [.beginPairing(serverId: "den"), .cancelPairing(serverId: "den")])
+        let collapsed = after(.openSheet(.pair(serverId: "den")), .collapsePairSheet)
+        XCTAssertNil(collapsed.state.sheet)
+        XCTAssertEqual(collapsed.effects, [.beginPairing(serverId: "den")], "interactive dismissal keeps pairing active")
         XCTAssertEqual(
             after(.openSheet(.addByAddress), .closeSheet).effects,
             [.cancelCustomConnection],
@@ -333,6 +336,9 @@ final class NavigationMachineTests: XCTestCase {
         let overSheet = after(.openSheet(.pair(serverId: "den")), .connectTo(id: "lr"))
         XCTAssertNil(overSheet.state.sheet)
         XCTAssertEqual(overSheet.effects, [.beginPairing(serverId: "den"), .cancelPairing(serverId: "den"), .connect(id: "lr")])
+        let samePcSheet = after(.openSheet(.pair(serverId: "den")), .connectTo(id: "den"))
+        XCTAssertEqual(samePcSheet.state.sheet, .pair(serverId: "den"), "navigating to the same PC keeps its pairing sheet open")
+        XCTAssertEqual(samePcSheet.effects, [.beginPairing(serverId: "den"), .connect(id: "den")])
     }
 
     /// Under play or the setup walk the screen stays as it is; the PC is

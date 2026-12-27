@@ -11,7 +11,6 @@ import XCTest
 private final class SetupLog {
     private(set) var started: [SetupEntry] = []
     private(set) var ended = 0
-
     func start(_ entry: SetupEntry) {
         started.append(entry)
     }
@@ -21,12 +20,10 @@ private final class SetupLog {
     }
 }
 
-/// What the store asked of the model's play screens.
 @MainActor
 private final class PlayLog {
     private(set) var opened: [PlayScreen] = []
     private(set) var closed = 0
-
     func open(_ screen: PlayScreen) {
         opened.append(screen)
     }
@@ -36,12 +33,10 @@ private final class PlayLog {
     }
 }
 
-/// What the store asked of the model's pairing.
 @MainActor
 private final class PairingLog {
     private(set) var begun: [String] = []
     private(set) var cancelled: [String] = []
-
     func begin(_ serverId: String) {
         begun.append(serverId)
     }
@@ -51,12 +46,10 @@ private final class PairingLog {
     }
 }
 
-/// What the store asked of the model's connect and told the hints.
 @MainActor
 private final class ReachLog {
     private(set) var connected: [String] = []
     private(set) var learned: [Hint] = []
-
     func connect(_ id: String) {
         connected.append(id)
     }
@@ -172,8 +165,12 @@ final class NavigationStoreTests: XCTestCase {
         XCTAssertNil(store.setupSheet.wrappedValue)
         XCTAssertEqual(pairing.begun, ["den"])
         store.tabsSheet.wrappedValue = nil
-        XCTAssertNil(store.state.sheet, "a swipe down closes the sheet")
-        XCTAssertEqual(pairing.cancelled, ["den"])
+        XCTAssertNil(store.state.sheet, "a swipe down collapses the pair sheet without killing active pairing")
+        XCTAssertEqual(pairing.cancelled, [])
+        store.send(.openSheet(.pair(serverId: "den")))
+        store.send(.closeSheet)
+        XCTAssertNil(store.state.sheet)
+        XCTAssertEqual(pairing.cancelled, ["den"], "explicit Cancel on PairSheet cancels pairing")
         store.send(.openSetup(.guide))
         store.send(.openSheet(.addByAddress))
         XCTAssertEqual(store.setupSheet.wrappedValue, .addByAddress)

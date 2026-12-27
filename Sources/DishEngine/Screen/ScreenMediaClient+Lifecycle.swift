@@ -9,22 +9,6 @@ import Foundation
 /// Serial off-main queue draining media receive threads, `AVAudioSession` /
 /// RemoteIO startup, and teardown so `@MainActor` never blocks on joins or IPC.
 let screenMediaTeardownQueue = DispatchQueue(label: "com.tinkernorth.dish.screen.teardown", qos: .userInitiated)
-
-/// Non-blocking close-on-exec wake pipe shared by screen media and audio control paths.
-func openNonBlockingWakePipe() -> (readFd: Int32, writeFd: Int32) {
-    var fds: (Int32, Int32) = (-1, -1)
-    let created = withUnsafeMutablePointer(to: &fds) { pair in
-        pair.withMemoryRebound(to: Int32.self, capacity: 2) { Darwin.pipe($0) }
-    }
-    guard created == 0 else { return (-1, -1) }
-    _ = fcntl(fds.0, F_SETFL, O_NONBLOCK)
-    _ = fcntl(fds.1, F_SETFL, O_NONBLOCK)
-    _ = fcntl(fds.0, F_SETFD, FD_CLOEXEC)
-    _ = fcntl(fds.1, F_SETFD, FD_CLOEXEC)
-    _ = fcntl(fds.1, F_SETNOSIGPIPE, 1)
-    return fds
-}
-
 /// Async non-blocking open/toggle handoffs, stream validation, UDP socket
 /// setup, and thread launch for `ScreenMediaClient`.
 extension ScreenMediaClient {
@@ -230,6 +214,7 @@ extension ScreenMediaClient {
             downKey: downKey,
             destination: validated.destination,
             codec: validated.codec,
+            captureStrategy: stream.captureStrategy ?? stream.telemetry?.strategyActive ?? stream.video?.displayMode,
             videoFps: stream.video?.fps ?? 0,
             streamHdr10: stream.video?.isHdr10 ?? false,
             maxFrameBytes: Self.clampedMaxFrameBytes(stream.maxFrameBytes),

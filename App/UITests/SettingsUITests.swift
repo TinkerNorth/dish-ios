@@ -25,7 +25,7 @@ final class SettingsUITests: XCTestCase {
 
     func testForwardedFeaturesStandOnAndRumbleTurnsOffAndBackOn() {
         let app = launchOnSettings()
-        let rumble = ShellUI.scrolled(to: forwardedSwitch("Rumble", in: app), in: app)
+        let rumble = ShellUI.scrolledIntoViewport(forwardedSwitch("Rumble", in: app), in: app)
         XCTAssertTrue(rumble.waitForExistence(timeout: ShellUI.patience))
         XCTAssertEqual(rumble.value as? String, "1", "a fresh install forwards everything")
         flip(rumble)
@@ -51,7 +51,7 @@ final class SettingsUITests: XCTestCase {
     /// Off on a fresh install, so the app never asks for Bluetooth unasked.
     func testSteamControllersOverBluetoothStandOffOnAFreshInstall() {
         let app = launchOnSettings()
-        let steam = ShellUI.scrolled(to: forwardedSwitch("Read over Bluetooth", in: app), in: app)
+        let steam = ShellUI.scrolledIntoViewport(forwardedSwitch("Read over Bluetooth", in: app), in: app)
         XCTAssertTrue(steam.waitForExistence(timeout: ShellUI.patience))
         XCTAssertEqual(steam.value as? String, "0")
     }

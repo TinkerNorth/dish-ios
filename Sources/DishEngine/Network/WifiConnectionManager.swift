@@ -99,6 +99,10 @@ package final class WifiConnectionManager {
 
     @ObservationIgnored private var discoveredIdSet: Set<String> = []
     @ObservationIgnored private var rememberedById: [String: RememberedWifi] = [:]
+    /// Last-seen discovered/pooled server snapshots keyed by both stable `id` and
+    /// `wifi:<ip>:<udpPort>` so mDNS re-resolution or transient churn never drops
+    /// `knownServer(_:)` mid-pairing (preventing the blank `.ended` sheet race).
+    @ObservationIgnored var serverCache: [String: DiscoveredServer] = [:]
     /// Each satellite's pairing as the card shows it.
     package let pairingAttempts = PairingAttempts()
     /// Each bound pad's motion word from its satellite's last apply.
@@ -260,6 +264,7 @@ package final class WifiConnectionManager {
     /// converge over REST, a send counter near exhaustion re-keys the
     /// session, and a client that comes or goes moves the pads' routes.
     func register(_ conn: WifiConnection) {
+        cacheServer(conn.server)
         connections[conn.id] = conn
         conn.onTopologyChanged = { [weak self, weak conn] in
             guard let self, let conn else { return }
@@ -282,6 +287,7 @@ package final class WifiConnectionManager {
 
     /// The pool entry for `server`, created and registered on first use.
     func pooledConnection(for server: DiscoveredServer) -> WifiConnection {
+        cacheServer(server)
         let id = WifiConnection.idFor(server)
         if let existing = connections[id] {
             return existing
@@ -300,15 +306,6 @@ package final class WifiConnectionManager {
         return knownServer(id).map(pooledConnection(for:))
     }
 
-    /// The freshest record of a satellite: the pooled connection's, then the
-    /// scan's, then the remembered one.
-    package func knownServer(_ id: String) -> DiscoveredServer? {
-        let pooled = connections[id]?.server
-        let discovered = discoveredServers.first { $0.id == id }
-        let remembered = rememberedServers.first { $0.id == id }?.toDiscovered()
-        return pooled ?? discovered ?? remembered
-    }
-
     // MARK: - Scan state (written here; the discovery flow lives in its extension)
 
     /// True when a scan may start; a second request while one runs is dropped.
@@ -321,6 +318,9 @@ package final class WifiConnectionManager {
     }
 
     func publishScan(_ servers: [DiscoveredServer], localNetworkDenied denied: Bool) {
+        for server in servers {
+            cacheServer(server)
+        }
         if satelliteDiffKeys(servers) != satelliteDiffKeys(discoveredServers) {
             discoveredServers = servers
         }
@@ -331,6 +331,9 @@ package final class WifiConnectionManager {
     }
 
     func applyDiscoveredDiff(_ servers: [DiscoveredServer], localNetworkDenied denied: Bool) {
+        for server in servers {
+            cacheServer(server)
+        }
         if satelliteDiffKeys(servers) != satelliteDiffKeys(discoveredServers) {
             discoveredServers = servers
         }
@@ -416,7 +419,7 @@ package final class WifiConnectionManager {
         conn.markDisconnected()
         guard let connectionId else { return pendingScreenStop }
         let http = http
-        return Task.detached(priority: .utility) {
+        return Task.detached(priority: .userInitiated) {
             await pendingScreenStop?.value
             await http.deleteSession(ip: server.ip, port: server.httpPort, connectionId: connectionId, deviceId: did, hmacProof: proof)
         }
@@ -426,6 +429,7 @@ package final class WifiConnectionManager {
     /// key is dropped, because the proof needs the key; then the row, the
     /// key, the pin, the catalog and every retry marker go.
     func forget(id: String) {
+        let cached = knownServer(id)
         dropPairing(id)
         selfUnpair(id)
         disconnect(id: id)
@@ -433,6 +437,7 @@ package final class WifiConnectionManager {
         screenGrants.forget(id)
         refreshRemembered()
         connections.removeValue(forKey: id)
+        removeCachedServer(id: id, server: cached)
         motionStatus.clearConnection(id)
         catalogs.removeValue(forKey: id)
         capabilities.removeValue(forKey: id)

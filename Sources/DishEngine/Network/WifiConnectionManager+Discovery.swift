@@ -167,6 +167,31 @@ extension WifiConnectionManager {
             conn.updateServer(server)
         }
     }
+
+    /// Caches the freshest known server record under both its stable id and
+    /// its legacy `wifi:<ip>:<udpPort>` alias so pairing lookups survive mDNS
+    /// churn and `ip:port` -> `mid:` identity upgrades.
+    func cacheServer(_ server: DiscoveredServer) {
+        serverCache[server.id] = server
+        serverCache["wifi:\(server.ip):\(server.udpPort)"] = server
+    }
+
+    func removeCachedServer(id: String, server: DiscoveredServer?) {
+        serverCache.removeValue(forKey: id)
+        if let server {
+            serverCache.removeValue(forKey: server.id)
+            serverCache.removeValue(forKey: "wifi:\(server.ip):\(server.udpPort)")
+        }
+    }
+
+    /// The freshest record of a satellite: the pooled connection's, then the
+    /// scan's, then the remembered one, then the last-seen cache.
+    package func knownServer(_ id: String) -> DiscoveredServer? {
+        let pooled = connections[id]?.server
+        let discovered = discoveredServers.first { $0.id == id }
+        let remembered = rememberedServers.first { $0.id == id }?.toDiscovered()
+        return pooled ?? discovered ?? remembered ?? serverCache[id]
+    }
 }
 
 struct SatelliteDiffKey: Equatable {

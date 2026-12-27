@@ -275,15 +275,21 @@ package final class ScreenTelemetrySeqlock: Sendable {
     }
 }
 
-/// Narrow observable holder refreshed off the hot path at 2 Hz so telemetry
-/// consumers (such as an opt-in HUD) read live stage timings without causing
-/// 120 Hz play controls or `PlayCover` to re-evaluate.
+/// Narrow observable holder refreshed off the hot path at 2 Hz so leaf
+/// telemetry consumers (opt-in D-96 Telemetry HUD, `PcDetailPage` live
+/// picture row, and D-95 per-stage telemetry observers) read live figures
+/// without invalidating `PlayCover`, `HomePage`, or 120 Hz touch layers.
 @MainActor
 @Observable
 package final class ScreenTelemetryStore {
     package private(set) var snapshot = ScreenTelemetrySnapshot()
+    package internal(set) var statsByPc: [String: ScreenStreamStats] = [:]
 
     package init() {}
+
+    package func stats(for pcId: String) -> ScreenStreamStats {
+        statsByPc[pcId] ?? ScreenStreamStats()
+    }
 
     package func update(_ next: ScreenTelemetrySnapshot) {
         if next != snapshot {

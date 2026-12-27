@@ -191,6 +191,10 @@ func pcCardStatus(
     paired: Bool,
     words: L10n = .app
 ) -> PcStatusSummary {
+    if let pin = connection.activePairingPin {
+        let line = [words.pairingInProgress, pin].joined(separator: lineSeparator)
+        return PcStatusSummary(mark: .busy, text: line, color: DishTheme.primary, fix: nil)
+    }
     if connection.notice != nil || connection.backendUnavailable {
         return PcStatusSummary(
             mark: connectionMark(connection),
@@ -294,6 +298,9 @@ private enum PcCardActionId: String {
 }
 
 private func pcCardActions(_ connection: ConnectionFact, paired: Bool, words: L10n) -> [PcCardActionButton] {
+    if connection.activePairingPin != nil {
+        return [makePcAction(.pair, words.showCode, RowActionSymbol.pair, .prominent, .pair(serverId: connection.id))]
+    }
     if connection.notice == .dishUpdateRequired {
         return [makePcAction(.update, words.updateDish, DishSymbol.external, .prominent, .updateDish)]
     }

@@ -111,4 +111,28 @@ final class AppModelPairingTests: XCTestCase {
         let refiled = await fixture.waitUntil { self.fixture.satellite.lastClientPin == fresh }
         XCTAssertTrue(refiled)
     }
+
+    func testUnpairedPCStaysInFoundWithActivePinAndServerCacheSurvivesMdnsChurn() throws {
+        model.beginPairing(serverId: fixture.serverId)
+        let card = try XCTUnwrap(model.openPairing)
+        XCTAssertTrue(model.connectionsFacts.paired.isEmpty, "unpaired PC must never jump into Paired during active pairing")
+        let found = try XCTUnwrap(model.connectionsFacts.found.first { $0.id == fixture.serverId })
+        XCTAssertEqual(found.activePairingPin, card.attempt.clientPin)
+        XCTAssertEqual(model.activePairing(for: fixture.serverId)?.attempt.clientPin, card.attempt.clientPin)
+
+        // Re-entering beginPairing while awaiting preserves the live PIN instead of wiping countdown.
+        model.beginPairing(serverId: fixture.serverId)
+        XCTAssertEqual(model.openPairing?.attempt.clientPin, card.attempt.clientPin)
+
+        // Dropping discoveredServers (simulating mDNS churn) still resolves knownServer via serverCache.
+        let legacyAlias = "wifi:\(fixture.server.ip):\(fixture.server.udpPort)"
+        fixture.network.wifi.discoveredServers = []
+        XCTAssertEqual(fixture.network.wifi.knownServer(fixture.serverId)?.id, fixture.serverId)
+        XCTAssertEqual(fixture.network.wifi.knownServer(legacyAlias)?.id, fixture.serverId)
+
+        // Try again always mints a strictly fresh 4-digit PIN.
+        model.newCode(fixture.serverId)
+        let nextPin = try XCTUnwrap(model.openPairing?.attempt.clientPin)
+        XCTAssertNotEqual(nextPin, card.attempt.clientPin)
+    }
 }

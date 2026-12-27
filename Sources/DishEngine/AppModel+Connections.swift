@@ -97,8 +97,16 @@ package extension AppModel {
             address: server.ip,
             kind: .satellite,
             state: foundState(live),
-            notice: attemptNotice(attemptNotices.state[server.id], live: live)
+            notice: attemptNotice(attemptNotices.state[server.id], live: live),
+            activePairingPin: activeAwaitingPin(for: server.id)
         )
+    }
+
+    private func activeAwaitingPin(for serverId: String) -> String? {
+        guard let attempt = pairingAttempts[serverId],
+              attempt.phase == .awaiting,
+              !attempt.clientPin.isEmpty else { return nil }
+        return attempt.clientPin
     }
 
     private func foundMoonlightFact(_ host: MoonlightHost) -> ConnectionFact {
@@ -162,7 +170,8 @@ package extension AppModel {
             backendUnavailable: row.kind == .satellite && row.live == .connected
                 && (conn?.capabilitiesBackendAvailable == false || conn?.activeBusClosed == true),
             takenOver: takenOver,
-            ready: row.live == .ready
+            ready: row.live == .ready,
+            activePairingPin: activeAwaitingPin(for: row.id)
         )
     }
 

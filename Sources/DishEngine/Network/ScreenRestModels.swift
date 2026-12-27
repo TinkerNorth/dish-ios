@@ -13,16 +13,32 @@ package struct ScreenAppDto: Decodable, Equatable, Sendable, Identifiable {
     package var name: String
     package var running: Bool
     package var closing: Bool
+    package var closeTimedOut: Bool
+    package var closeState: String?
 
-    package init(id: String = "", kind: String = "", name: String = "", running: Bool = false, closing: Bool = false) {
+    package var isStillRunning: Bool {
+        closeTimedOut || closeState == "stillRunning"
+    }
+
+    package init(
+        id: String = "",
+        kind: String = "",
+        name: String = "",
+        running: Bool = false,
+        closing: Bool = false,
+        closeTimedOut: Bool = false,
+        closeState: String? = nil
+    ) {
         self.id = id
         self.kind = kind
         self.name = name
         self.running = running
         self.closing = closing
+        self.closeTimedOut = closeTimedOut
+        self.closeState = closeState
     }
 
-    private enum CodingKeys: String, CodingKey { case id, kind, name, running, closing }
+    private enum CodingKeys: String, CodingKey { case id, kind, name, running, closing, closeTimedOut, closeState }
 
     package init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -31,6 +47,8 @@ package struct ScreenAppDto: Decodable, Equatable, Sendable, Identifiable {
         name = try container.decodeIfPresent(String.self, forKey: .name) ?? ""
         running = try container.decodeIfPresent(Bool.self, forKey: .running) ?? false
         closing = try container.decodeIfPresent(Bool.self, forKey: .closing) ?? false
+        closeTimedOut = try container.decodeIfPresent(Bool.self, forKey: .closeTimedOut) ?? false
+        closeState = try nonEmpty(container.decodeIfPresent(String.self, forKey: .closeState))
     }
 }
 
@@ -216,6 +234,7 @@ package struct ScreenStreamDto: Decodable, Equatable, Sendable {
     package var aead: String
     package var video: ScreenStreamVideoDto?
     package var audio: ScreenStreamAudioDto?
+    package var captureStrategy: String?
     package var reportEveryFrames: Int
     package var maxFrameBytes: Int
     package var telemetry: ScreenStreamTelemetryDto?
@@ -232,6 +251,7 @@ package struct ScreenStreamDto: Decodable, Equatable, Sendable {
         aead: String = MediaAead.chacha20Poly1305.rawValue,
         video: ScreenStreamVideoDto? = nil,
         audio: ScreenStreamAudioDto? = nil,
+        captureStrategy: String? = nil,
         reportEveryFrames: Int = 1,
         maxFrameBytes: Int = ShardPlan.maxFrameBytes,
         telemetry: ScreenStreamTelemetryDto? = nil
@@ -243,13 +263,14 @@ package struct ScreenStreamDto: Decodable, Equatable, Sendable {
         self.aead = aead
         self.video = video
         self.audio = audio
+        self.captureStrategy = captureStrategy
         self.reportEveryFrames = reportEveryFrames
         self.maxFrameBytes = maxFrameBytes
         self.telemetry = telemetry
     }
 
     private enum CodingKeys: String, CodingKey {
-        case id, port, salt, viewerTag, aead, video, audio, reportEveryFrames, maxFrameBytes, telemetry
+        case id, port, salt, viewerTag, aead, video, audio, captureStrategy, reportEveryFrames, maxFrameBytes, telemetry
     }
 
     package init(from decoder: Decoder) throws {
@@ -261,6 +282,7 @@ package struct ScreenStreamDto: Decodable, Equatable, Sendable {
         aead = try container.decodeIfPresent(String.self, forKey: .aead) ?? ""
         video = try container.decodeIfPresent(ScreenStreamVideoDto.self, forKey: .video)
         audio = try container.decodeIfPresent(ScreenStreamAudioDto.self, forKey: .audio)
+        captureStrategy = try nonEmpty(container.decodeIfPresent(String.self, forKey: .captureStrategy))
         reportEveryFrames = try max(1, container.decodeIfPresent(Int.self, forKey: .reportEveryFrames) ?? 1)
         maxFrameBytes = try container.decodeIfPresent(Int.self, forKey: .maxFrameBytes) ?? ShardPlan.maxFrameBytes
         telemetry = try container.decodeIfPresent(ScreenStreamTelemetryDto.self, forKey: .telemetry)

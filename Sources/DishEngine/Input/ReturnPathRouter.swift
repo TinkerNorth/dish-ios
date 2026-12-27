@@ -66,9 +66,13 @@ package struct FeedbackRoutes {
         route.pad.post(lightbarRed: red, green: green, blue: blue)
     }
 
-    package func triggerEffects(controllerIndex: UInt8, left: [UInt8], right: [UInt8]) {
+    package func triggerEffects(controllerIndex: UInt8, left: TriggerEffectBlock, right: TriggerEffectBlock) {
         guard let route = route(controllerIndex), route.flags.triggerEffects else { return }
         route.pad.post(triggerEffectsLeft: left, right: right)
+    }
+
+    package func triggerEffects(controllerIndex: UInt8, left: [UInt8], right: [UInt8]) {
+        triggerEffects(controllerIndex: controllerIndex, left: TriggerEffectBlock(left), right: TriggerEffectBlock(right))
     }
 
     /// The player the LED mask spells, as the framework drives it by index.

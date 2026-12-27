@@ -250,8 +250,6 @@ package final class VideoToolboxDecoder {
             kCVPixelBufferPixelFormatTypeKey: Int(pixelFormat),
             kCVPixelBufferMetalCompatibilityKey: true
         ]
-        // Prefer hardware decode; VideoToolbox automatically falls back to
-        // software decode on iOS Simulator or unsupported hardware.
         let decoderSpec: [CFString: Any] = [
             kVTVideoDecoderSpecification_EnableHardwareAcceleratedVideoDecoder: true
         ]

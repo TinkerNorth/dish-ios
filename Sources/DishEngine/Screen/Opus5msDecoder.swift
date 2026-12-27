@@ -14,8 +14,20 @@ private let opusPacketConsumedStatus: OSStatus = 0x6F70_646E // 'opdn'
 private final class OpusInputState {
     var packetPointer: UnsafeRawPointer?
     var packetByteCount: UInt32 = 0
-    var packetDesc = AudioStreamPacketDescription()
     var supplied = false
+    /// Heap-allocated packet description with a stable address across
+    /// `opusDecoderInputProc` and `AudioConverterFillComplexBuffer`.
+    let packetDescription: UnsafeMutablePointer<AudioStreamPacketDescription>
+
+    init() {
+        packetDescription = .allocate(capacity: 1)
+        packetDescription.initialize(to: AudioStreamPacketDescription())
+    }
+
+    deinit {
+        packetDescription.deinitialize(count: 1)
+        packetDescription.deallocate()
+    }
 }
 
 private func opusDecoderInputProc(
@@ -35,7 +47,7 @@ private func opusDecoderInputProc(
         return opusPacketConsumedStatus
     }
     state.supplied = true
-    state.packetDesc = AudioStreamPacketDescription(
+    state.packetDescription.pointee = AudioStreamPacketDescription(
         mStartOffset: 0,
         mVariableFramesInPacket: UInt32(Opus5msDecoder.framesPerPacket),
         mDataByteSize: state.packetByteCount
@@ -45,7 +57,7 @@ private func opusDecoderInputProc(
     ioData.pointee.mBuffers.mNumberChannels = UInt32(Opus5msDecoder.channels)
     ioData.pointee.mBuffers.mDataByteSize = state.packetByteCount
     ioData.pointee.mBuffers.mData = UnsafeMutableRawPointer(mutating: ptr)
-    outDataPacketDescription?.pointee = withUnsafeMutablePointer(to: &state.packetDesc) { $0 }
+    outDataPacketDescription?.pointee = state.packetDescription
     return noErr
 }
 
