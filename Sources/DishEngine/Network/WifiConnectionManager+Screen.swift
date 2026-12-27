@@ -63,7 +63,7 @@ extension WifiConnectionManager {
         let proof = proofFor(id)
         let http = http
         let previous = pendingBackgroundStops[id]
-        let task = Task.detached(priority: .utility) {
+        let task = Task.detached(priority: .userInitiated) {
             await previous?.value
             _ = await http.postScreen(
                 ip: server.ip,

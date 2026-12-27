@@ -419,7 +419,7 @@ package final class WifiConnectionManager {
         conn.markDisconnected()
         guard let connectionId else { return pendingScreenStop }
         let http = http
-        return Task.detached(priority: .utility) {
+        return Task.detached(priority: .userInitiated) {
             await pendingScreenStop?.value
             await http.deleteSession(ip: server.ip, port: server.httpPort, connectionId: connectionId, deviceId: did, hmacProof: proof)
         }
