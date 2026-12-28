@@ -82,15 +82,27 @@ package struct TVSettingsView: View {
 
     private var streamDefaultsSection: some View {
         let mode = model.telemetryHudMode
-        return VStack(alignment: .leading, spacing: DishSpace.s5) {
+        return VStack(alignment: .leading, spacing: DishSpace.s6) {
             TVSectionHeader(title: words.tvStreamDefaults)
-            HStack(spacing: DishSpace.s4) {
-                telemetryModeButton(title: words.off, value: .off, current: mode)
-                telemetryModeButton(title: words.telemetryCompact, value: .compact, current: mode)
-                telemetryModeButton(title: words.telemetryFull, value: .full, current: mode)
+            TVStreamSettingsGrid(
+                current: model.globalStreamDefaults,
+                display: model.displayMetrics,
+                capabilities: model.streamCapabilityGate(for: nil),
+                onUpdate: model.updateGlobalStreamSettings,
+                onReset: model.resetGlobalStreamSettings
+            )
+            VStack(alignment: .leading, spacing: DishSpace.s3) {
+                Text(words.telemetry)
+                    .font(DishFont.detail)
+                    .foregroundStyle(DishTheme.muted)
+                HStack(spacing: DishSpace.s4) {
+                    telemetryModeButton(title: words.off, value: .off, current: mode)
+                    telemetryModeButton(title: words.telemetryCompact, value: .compact, current: mode)
+                    telemetryModeButton(title: words.telemetryFull, value: .full, current: mode)
+                }
             }
+            .focusSection()
         }
-        .focusSection()
     }
 
     private func telemetryModeButton(title: String, value: TelemetryHudMode, current: TelemetryHudMode) -> some View {

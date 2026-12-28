@@ -95,6 +95,8 @@ package struct TVShellView: View {
             TVConnectionDetailView(pcId: id)
         case let .allApps(pcId):
             TVAllAppsView(pcId: pcId)
+        case let .gameDetail(pcId, appId):
+            TVGameDetailView(pcId: pcId, appId: appId)
         case let .controllerDetail(id):
             TVControllerDetailView(slotId: id)
         case .diagnostics:

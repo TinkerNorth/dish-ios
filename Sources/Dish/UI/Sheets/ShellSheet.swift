@@ -18,6 +18,7 @@ struct ShellSheet: View {
         case .addByAddress: AddByAddressSheet()
         case let .addByAddressPrefilled(prefill): AddByAddressSheet(prefill: prefill)
         case .lightningAdapter: LightningAdapterSheet()
+        case let .gameDetail(pcId, appId): GameDetailSheet(pcId: pcId, appId: appId)
         }
     }
 }

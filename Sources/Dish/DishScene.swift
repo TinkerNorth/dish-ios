@@ -84,6 +84,11 @@ public struct DishScene: Scene {
                 .onChange(of: pairedExportEntries, initial: true) { _, _ in syncPairedExports() }
                 .onOpenURL { handleOpenURL($0) }
                 .onReceive(NotificationCenter.default.publisher(for: .dishQuickAction)) { handleQuickActionNotification($0) }
+                .onReceive(NotificationCenter.default.publisher(for: UIScene.willConnectNotification)) { _ in syncDisplayMetrics() }
+                .onReceive(NotificationCenter.default.publisher(for: UIScene.didDisconnectNotification)) { _ in syncDisplayMetrics() }
+                .onReceive(NotificationCenter.default.publisher(for: UIScene.didActivateNotification)) { _ in syncDisplayMetrics() }
+                .onReceive(NotificationCenter.default.publisher(for: UIScreen.modeDidChangeNotification)) { _ in syncDisplayMetrics() }
+                .onReceive(NotificationCenter.default.publisher(for: UIWindow.didBecomeKeyNotification)) { _ in syncDisplayMetrics() }
         }
         .commands {
             DishCommands(model: model, navigation: navigation)
@@ -225,13 +230,17 @@ public struct DishScene: Scene {
     }
 
     private func syncDisplayMetrics() {
-        guard let screen = windowScenes.first?.screen else { return }
+        let activeScreen = windowScenes.flatMap(\.windows).first(where: \.isKeyWindow)?.windowScene?.screen
+            ?? windowScenes.first?.screen
+        guard let screen = activeScreen else { return }
         let native = screen.nativeBounds
         let metrics = ScreenDisplayMetrics(
             widthPx: Int(max(native.width, native.height).rounded()),
             heightPx: Int(min(native.width, native.height).rounded()),
-            maxFps: max(screen.maximumFramesPerSecond, 60),
-            maxEdrHeadroom: Double(screen.potentialEDRHeadroom)
+            maxFps: max(screen.maximumFramesPerSecond, 24),
+            maxEdrHeadroom: Double(screen.potentialEDRHeadroom),
+            currentEdrHeadroom: Double(screen.currentEDRHeadroom),
+            hdrModes: ScreenHardwareCaps.availableHdrModes()
         )
         model.updateDisplayMetrics(metrics)
     }

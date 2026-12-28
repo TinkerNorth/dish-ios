@@ -266,4 +266,37 @@ final class MoonlightManagerSessionTests: MoonlightManagerTestCase {
         XCTAssertEqual(heard.get(), [.rumble(controller: 0, low: 1, high: 2)])
         XCTAssertEqual(connection()?.link.motionWanted("a"), true)
     }
+
+    func testLiveVideoAppSwitchCancelsPriorAppAndReconfigureFallsBackFromResumeToLaunch() async {
+        gateway.answerSecure("/applist", .init(status: 200, body: Self.twoApps))
+        edges.ports = MoonlightStreamPorts(controlPort: 47999, videoPort: 47998, audioPort: 48000, connectData: 1, pingPayload: "")
+        manager.enableVideoAudioHardware = false
+        defer { manager.stopVideoStream(hostId: host.id) }
+
+        // 1. Start video stream for app 1.
+        manager.startVideoStream(hostId: host.id, appId: "1")
+        await manager.awaitQuiet()
+        XCTAssertEqual(connection()?.phase, .streaming)
+        XCTAssertEqual(manager.activeVideoHostId, host.id)
+        XCTAssertEqual(manager.activeVideoAppId, "1")
+        XCTAssertEqual(launches(), 1)
+
+        // 2. Switch live to app 2 while already `.streaming`: must tear down, /cancel app 1, and /launch app 2.
+        manager.startVideoStream(hostId: host.id, appId: "2")
+        await manager.awaitQuiet()
+        XCTAssertEqual(connection()?.phase, .streaming)
+        XCTAssertEqual(manager.activeVideoAppId, "2")
+        XCTAssertEqual(cancels(), 1)
+        XCTAssertEqual(launches(), 2)
+        XCTAssertTrue(gateway.queries("/launch").last?.contains("appid=2") == true)
+
+        // 3. Reconfigure live when host app exited so optimistic /resume fails: must fall back cleanly to /launch!
+        gateway.answerSecure("/resume", .init(status: 200, body: "<root status_code=\"400\" status_message=\"no session\"/>"))
+        manager.reconfigureLiveVideoStream(hostId: host.id)
+        await manager.awaitQuiet()
+        XCTAssertEqual(resumes(), 1)
+        XCTAssertEqual(launches(), 3, "failed optimistic /resume during reconfigure must fall back to /launch")
+        XCTAssertEqual(connection()?.phase, .streaming)
+        XCTAssertEqual(manager.activeVideoAppId, "2")
+    }
 }

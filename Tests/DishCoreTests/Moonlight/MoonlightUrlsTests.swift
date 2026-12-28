@@ -55,10 +55,35 @@ final class MoonlightUrlsTests: XCTestCase {
         let launch = MoonlightLaunchRequest(appId: "1", rikey: Data(count: 16), rikeyId: 7)
         XCTAssertEqual(
             MoonlightUrls.resume(host, uniqueId: "u", launch: launch, nonce: "n").pathAndQuery,
-            "/resume?uniqueid=u&rikey=00000000000000000000000000000000&rikeyid=7&surroundAudioInfo=196610&uuid=n"
+            "/resume?uniqueid=u&rikey=00000000000000000000000000000000&rikeyid=7&surroundAudioInfo=196610"
+                + "&mode=1280x720x30&hdrMode=0&uuid=n"
         )
         XCTAssertEqual(MoonlightUrls.cancel(host, uniqueId: "u", nonce: "n").pathAndQuery, "/cancel?uniqueid=u&uuid=n")
         XCTAssertEqual(MoonlightUrls.appList(host, uniqueId: "u", nonce: "n").pathAndQuery, "/applist?uniqueid=u&uuid=n")
+    }
+
+    func testResumeAlwaysEmitsExplicitModeAndHdrModeZeroOrOneForLiveTransitions() {
+        let sdr1080 = MoonlightLaunchRequest(
+            appId: "1",
+            rikey: Data(count: 16),
+            rikeyId: 9,
+            mode: "1920x1080x60",
+            hdrMode: false
+        )
+        let sdrQuery = MoonlightUrls.resume(host, uniqueId: "u", launch: sdr1080, nonce: "n").pathAndQuery
+        XCTAssertTrue(sdrQuery.contains("mode=1920x1080x60"))
+        XCTAssertTrue(sdrQuery.contains("hdrMode=0"))
+
+        let hdr4k = MoonlightLaunchRequest(
+            appId: "1",
+            rikey: Data(count: 16),
+            rikeyId: 9,
+            mode: "3840x2160x120",
+            hdrMode: true
+        )
+        let hdrQuery = MoonlightUrls.resume(host, uniqueId: "u", launch: hdr4k, nonce: "n").pathAndQuery
+        XCTAssertTrue(hdrQuery.contains("mode=3840x2160x120"))
+        XCTAssertTrue(hdrQuery.contains("hdrMode=1"))
     }
 
     func testFormEncodingIsTheFormKind() {

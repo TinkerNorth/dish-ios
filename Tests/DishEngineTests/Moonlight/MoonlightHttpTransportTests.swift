@@ -98,4 +98,33 @@ final class MoonlightHttpTransportTests: XCTestCase {
         XCTAssertEqual(refused, .unreachable)
         XCTAssertEqual(server.requests, [], "the handshake was cancelled before any request bytes")
     }
+
+    func testOversizedPayloadsAndInvalidAppAssetMagicBytesAreRejected() async throws {
+        server.answer(
+            "/too-big-cl",
+            .bytes(Data("HTTP/1.1 200 OK\r\nContent-Length: 5000000\r\n\r\nhello".utf8))
+        )
+        server.answer(
+            "/too-big-chunked",
+            .bytes(Data("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n1F400000\r\nabcd".utf8))
+        )
+        server.answer(
+            "/appasset",
+            status: 200,
+            body: "<svg xmlns=\"http://www.w3.org/2000/svg\"/>"
+        )
+        _ = try server.start()
+
+        let oversizedCl = await transport.get(request("/too-big-cl"), tls: nil, timeout: 5)
+        XCTAssertTrue(oversizedCl.isPayloadTooLarge)
+        XCTAssertFalse(oversizedCl.ok)
+
+        let oversizedChunk = await transport.get(request("/too-big-chunked"), tls: nil, timeout: 5)
+        XCTAssertTrue(oversizedChunk.isPayloadTooLarge)
+        XCTAssertFalse(oversizedChunk.ok)
+
+        let badArt = await transport.get(request("/appasset?appid=1"), tls: nil, timeout: 5)
+        XCTAssertFalse(badArt.ok, "SVG returned from /appasset must be rejected by magic-byte guard")
+        XCTAssertTrue(badArt.bodyData.isEmpty)
+    }
 }

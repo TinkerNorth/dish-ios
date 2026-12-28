@@ -13,8 +13,11 @@ final class MediaToggleUpdate: Sendable {
     let audioEnabled: Bool
     let audioChannels: Int
     let codec: ScreenVideoCodec?
+    let videoWidth: Int
+    let videoHeight: Int
     let videoFps: Int
     let streamHdr10: Bool
+    let chroma444: Bool
     let maxFrameBytes: Int
 
     init(
@@ -22,16 +25,22 @@ final class MediaToggleUpdate: Sendable {
         audioEnabled: Bool,
         audioChannels: Int = AudioRingBuffer.channels,
         codec: ScreenVideoCodec?,
+        videoWidth: Int = 0,
+        videoHeight: Int = 0,
         videoFps: Int,
         streamHdr10: Bool = false,
+        chroma444: Bool = false,
         maxFrameBytes: Int
     ) {
         self.videoEnabled = videoEnabled
         self.audioEnabled = audioEnabled
         self.audioChannels = audioChannels
         self.codec = codec
+        self.videoWidth = videoWidth
+        self.videoHeight = videoHeight
         self.videoFps = videoFps
         self.streamHdr10 = streamHdr10
+        self.chroma444 = chroma444
         self.maxFrameBytes = maxFrameBytes
     }
 }
@@ -47,6 +56,7 @@ struct MediaLoopConfig: Sendable {
     let captureStrategy: String?
     let videoFps: Int
     let streamHdr10: Bool
+    let chroma444: Bool
     let maxFrameBytes: Int
     let videoEnabled: Bool
     let audioEnabled: Bool
@@ -65,6 +75,7 @@ struct MediaLoopConfig: Sendable {
             captureStrategy: captureStrategy,
             videoFps: videoFps,
             streamHdr10: streamHdr10,
+            chroma444: chroma444,
             maxFrameBytes: maxFrameBytes,
             videoEnabled: videoEnabled,
             audioEnabled: enabled,

@@ -64,23 +64,40 @@ private enum SurfaceModeMask {
     }
 }
 
+/// Pure render-thread compatibility rule preventing Metal draws with mismatched
+/// input pixel formats (`.r8Unorm` vs `.r16Unorm`, 4:2:0 vs 4:4:4) or drawable
+/// pixel formats while `@MainActor` applies a requested `CAMetalLayer` switch.
+package enum PictureRenderModePolicy {
+    package static func shouldSkipDraw(
+        desired: PictureMetalSurfaceMode,
+        applied: PictureMetalSurfaceMode
+    ) -> Bool {
+        desired.layerPixelFormat != applied.layerPixelFormat
+            || desired.usesTenBitInput != applied.usesTenBitInput
+            || desired.isChroma444 != applied.isChroma444
+    }
+}
+
 /// Shared lock-free control block bridging `@MainActor` `PictureMetalUIView`
 /// lifecycle/configuration updates to the dedicated off-main RT render thread.
-final class PictureRenderControl: Sendable {
+package final class PictureRenderControl: Sendable {
     let running = Atomic<Bool>(true)
     let maxFps = Atomic<Int>(60)
     let edrHeadroomBits = Atomic<UInt64>(Double(1.0).bitPattern)
     let appliedModeMask = Atomic<UInt64>(SurfaceModeMask.encode(.sdr))
     let requestedModeMask = Atomic<UInt64>(SurfaceModeMask.encode(.sdr))
-    let onRequestSurfaceMode: @MainActor @Sendable (PictureMetalSurfaceMode) -> Void
+    let appliedHdrMetadataWord = Atomic<Int64>(0)
+    let requestedHdrMetadataWord = Atomic<Int64>(0)
+    let redrawPending = Atomic<Bool>(false)
+    let onRequestSurfaceMode: @MainActor @Sendable (PictureMetalSurfaceMode, HdrLuminanceMetadata?) -> Void
 
-    init(
+    package init(
         maxFps: Int,
         edrHeadroom: CGFloat,
         initialMode: PictureMetalSurfaceMode,
-        onRequestSurfaceMode: @escaping @MainActor @Sendable (PictureMetalSurfaceMode) -> Void
+        onRequestSurfaceMode: @escaping @MainActor @Sendable (PictureMetalSurfaceMode, HdrLuminanceMetadata?) -> Void
     ) {
-        self.maxFps.store(max(maxFps, 60), ordering: .relaxed)
+        self.maxFps.store(max(maxFps, 24), ordering: .relaxed)
         edrHeadroomBits.store(Double(edrHeadroom).bitPattern, ordering: .relaxed)
         let mask = SurfaceModeMask.encode(initialMode)
         appliedModeMask.store(mask, ordering: .releasing)
@@ -92,12 +109,18 @@ final class PictureRenderControl: Sendable {
         CGFloat(Double(bitPattern: edrHeadroomBits.load(ordering: .relaxed)))
     }
 
-    var appliedMode: PictureMetalSurfaceMode {
+    package var appliedMode: PictureMetalSurfaceMode {
         SurfaceModeMask.decode(appliedModeMask.load(ordering: .acquiring))
     }
 
-    func noteAppliedMode(_ mode: PictureMetalSurfaceMode) {
+    package func noteAppliedMode(_ mode: PictureMetalSurfaceMode, hdrMetadataWord: Int64) {
         appliedModeMask.store(SurfaceModeMask.encode(mode), ordering: .releasing)
+        appliedHdrMetadataWord.store(hdrMetadataWord, ordering: .releasing)
+        redrawPending.store(true, ordering: .releasing)
+    }
+
+    package func consumeRedrawPending() -> Bool {
+        redrawPending.exchange(false, ordering: .acquiringAndReleasing)
     }
 }
 
@@ -119,7 +142,7 @@ final class PictureRenderDriver {
         maxFps: Int,
         edrHeadroom: CGFloat,
         initialMode: PictureMetalSurfaceMode,
-        onRequestSurfaceMode: @escaping @MainActor @Sendable (PictureMetalSurfaceMode) -> Void
+        onRequestSurfaceMode: @escaping @MainActor @Sendable (PictureMetalSurfaceMode, HdrLuminanceMetadata?) -> Void
     ) {
         guard let renderState = renderer.makeRenderState() else { return nil }
         let control = PictureRenderControl(
@@ -153,13 +176,17 @@ final class PictureRenderDriver {
     }
 
     func update(maxFps: Int, edrHeadroom: CGFloat) {
-        control.maxFps.store(max(maxFps, 60), ordering: .relaxed)
-        control.edrHeadroomBits.store(Double(edrHeadroom).bitPattern, ordering: .relaxed)
+        control.maxFps.store(max(maxFps, 24), ordering: .relaxed)
+        let newBits = Double(edrHeadroom).bitPattern
+        let prevBits = control.edrHeadroomBits.exchange(newBits, ordering: .acquiringAndReleasing)
+        if prevBits != newBits {
+            control.redrawPending.store(true, ordering: .releasing)
+        }
         frameSource.frames.signalRenderWake()
     }
 
-    func noteAppliedSurfaceMode(_ mode: PictureMetalSurfaceMode) {
-        control.noteAppliedMode(mode)
+    func noteAppliedSurfaceMode(_ mode: PictureMetalSurfaceMode, hdrMetadata: HdrLuminanceMetadata?) {
+        control.noteAppliedMode(mode, hdrMetadataWord: hdrMetadata?.pack() ?? 0)
         frameSource.frames.signalRenderWake()
     }
 
@@ -215,7 +242,7 @@ private final class PictureRenderThreadContext: NSObject {
 
     func run() {
         ThreadRole.render.enterThread()
-        let fps = max(control.maxFps.load(ordering: .relaxed), 60)
+        let fps = max(control.maxFps.load(ordering: .relaxed), 24)
         let periodUs = UInt32(max(1_000_000 / fps, 4000))
         dish_set_thread_realtime(periodUs, 2000, 4000)
 
@@ -260,10 +287,11 @@ private final class PictureRenderThreadContext: NSObject {
             }
             let cursorSeq = frameSource.cursor.updateSequence
             let cursorChanged = cursorSeq != lastCursorSeq || pendingBitmap != nil
+            let redrawRequested = control.consumeRedrawPending()
             if let newFrame {
                 lastFrame = newFrame
             }
-            guard newFrame != nil || cursorChanged, let frame = lastFrame else { return }
+            guard newFrame != nil || cursorChanged || redrawRequested, let frame = lastFrame else { return }
             lastCursorSeq = cursorSeq
             drawOrRequestModeSwitch(frame: frame, cursorState: frameSource.cursor.readState())
         }
@@ -276,17 +304,21 @@ private final class PictureRenderThreadContext: NSObject {
             edrHeadroom: control.edrHeadroom,
             preferBgr10a2: renderer.prefersBgr10a2
         )
+        let desiredMetaWord: Int64 = desiredMode.wantsExtendedDynamicRange ? frameSource.frames.hdrMetadataRawWord : 0
         let appliedMode = control.appliedMode
+        let appliedMetaWord = control.appliedHdrMetadataWord.load(ordering: .acquiring)
         let desiredMask = SurfaceModeMask.encode(desiredMode)
-        if desiredMode != appliedMode {
-            let prevRequested = control.requestedModeMask.exchange(desiredMask, ordering: .acquiringAndReleasing)
-            if prevRequested != desiredMask {
+        if desiredMode != appliedMode || desiredMetaWord != appliedMetaWord {
+            let prevMask = control.requestedModeMask.exchange(desiredMask, ordering: .acquiringAndReleasing)
+            let prevMeta = control.requestedHdrMetadataWord.exchange(desiredMetaWord, ordering: .acquiringAndReleasing)
+            if prevMask != desiredMask || prevMeta != desiredMetaWord {
                 let callback = control.onRequestSurfaceMode
+                let metadata = HdrLuminanceMetadata.unpack(desiredMetaWord)
                 Task { @MainActor in
-                    callback(desiredMode)
+                    callback(desiredMode, metadata)
                 }
             }
-            if desiredMode.layerPixelFormat != appliedMode.layerPixelFormat {
+            if PictureRenderModePolicy.shouldSkipDraw(desired: desiredMode, applied: appliedMode) {
                 return
             }
         }
@@ -300,18 +332,20 @@ private final class PictureRenderThreadContext: NSObject {
     }
 
     private func syncFrameRateIfChanged() {
-        let target = max(control.maxFps.load(ordering: .relaxed), 60)
+        let target = max(control.maxFps.load(ordering: .relaxed), 24)
         guard target != appliedMaxFps, let displayLink else { return }
         appliedMaxFps = target
         let high = Float(target)
-        displayLink.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: high, preferred: high)
+        let low = min(Float(24), high)
+        displayLink.preferredFrameRateRange = CAFrameRateRange(minimum: low, maximum: high, preferred: high)
     }
 
     private func installDisplayLink(on runLoop: RunLoop, fps: Int) {
         let link = CADisplayLink(target: self, selector: #selector(handleDisplayLink))
         appliedMaxFps = fps
         let high = Float(fps)
-        link.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: high, preferred: high)
+        let low = min(Float(24), high)
+        link.preferredFrameRateRange = CAFrameRateRange(minimum: low, maximum: high, preferred: high)
         link.add(to: runLoop, forMode: .common)
         displayLink = link
     }

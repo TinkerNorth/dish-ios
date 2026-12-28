@@ -76,7 +76,13 @@ final class MoonlightSessionMachineTests: XCTestCase {
     func testLaunchBusyResumesOnceThenFails() {
         let launching = State(phase: .launching)
         let resume = reduce(launching, .launchBusy(resumable: true))
-        XCTAssertEqual(resume, MoonlightSessionReduction(next: State(phase: .launching, resuming: true), effects: [.sendLaunch]))
+        XCTAssertEqual(
+            resume,
+            MoonlightSessionReduction(
+                next: State(phase: .launching, resuming: true, optimisticResume: false, triedResume: true),
+                effects: [.sendLaunch]
+            )
+        )
         XCTAssertEqual(
             reduce(resume.next ?? launching, .launchBusy(resumable: true)).next?.phase,
             .failed(.appAlreadyRunning),
@@ -88,6 +94,51 @@ final class MoonlightSessionMachineTests: XCTestCase {
         XCTAssertEqual(reduce(launching, .noAppsAvailable).next?.phase, .failed(.noApps))
         XCTAssertEqual(reduce(launching, .pickedAppRemoved).next?.phase, .failed(.appRemoved), "the pick is the user's to change")
         XCTAssertEqual(reduce(checkingState(), .pickedAppRemoved), .ignored, "only a launch knows the list")
+    }
+
+    func testOptimisticResumeDuringReconfigurationFallsBackToLaunchOnFailure() {
+        let start = reduce(State(), .resumeRequested)
+        XCTAssertEqual(
+            start,
+            MoonlightSessionReduction(
+                next: State(phase: .checkingInfo, resuming: true, optimisticResume: true),
+                effects: [.fetchServerInfo]
+            )
+        )
+        let launching = reduce(
+            start.next ?? State(),
+            .serverInfoOk(paired: true, remembered: true, identityChanged: false)
+        )
+        XCTAssertEqual(
+            launching,
+            MoonlightSessionReduction(
+                next: State(phase: .launching, resuming: true, optimisticResume: true, triedResume: true),
+                effects: [.sendLaunch]
+            )
+        )
+        let fallback = reduce(launching.next ?? State(), .launchFailed)
+        XCTAssertEqual(
+            fallback,
+            MoonlightSessionReduction(
+                next: State(phase: .launching, resuming: false, optimisticResume: false, triedResume: true),
+                effects: [.sendLaunch]
+            ),
+            "optimistic /resume failure during reconfiguration must fall back to /launch"
+        )
+        XCTAssertEqual(
+            reduce(fallback.next ?? State(), .launchOk).next?.phase,
+            .rtsp(.options)
+        )
+        // If fallback /launch also fails, fail cleanly with .launchRejected (no infinite loop).
+        XCTAssertEqual(
+            reduce(fallback.next ?? State(), .launchFailed).next?.phase,
+            .failed(.launchRejected)
+        )
+        XCTAssertEqual(
+            reduce(fallback.next ?? State(), .launchBusy(resumable: true)).next?.phase,
+            .failed(.appAlreadyRunning),
+            "must not loop back to /resume after already trying /resume"
+        )
     }
 
     func testTheLaterFailuresKeepTheirNames() {

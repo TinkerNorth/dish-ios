@@ -95,6 +95,13 @@ package final class ScreenMediaClient: Sendable {
         var pendingStreamId: UInt32?
         var activeVideoEnabled = false
         var activeAudioEnabled = false
+        var activeCodec: ScreenVideoCodec?
+        var activeVideoWidth = 0
+        var activeVideoHeight = 0
+        var activeVideoFps = 0
+        var activeStreamHdr10 = false
+        var activeChroma: String?
+        var activeAudioChannels = AudioRingBuffer.channels
         var opening = false
         var closed = false
     }
@@ -121,12 +128,14 @@ package final class ScreenMediaClient: Sendable {
     }
 
     /// Builds the `viewer` block for `POST /api/screen` advertising this socket's
-    /// bound port, ephemeral `viewerSalt`, codecs, display ceiling, link type, and AEADs.
+    /// bound port, ephemeral `viewerSalt`, codecs, display ceiling, link type,
+    /// resolved `StreamQuickSettings`, and AEADs.
     package func makeViewerDescription(
         display: ScreenDisplayMetrics,
         link: ViewerLinkKind = .wifi,
         cursor: Bool? = true,
-        maxAudioChannels: Int? = nil
+        maxAudioChannels: Int? = nil,
+        quickSettings: StreamQuickSettings = .defaults
     ) -> ScreenViewerDescription {
         ScreenHardwareCaps.viewerDescription(
             port: localPort,
@@ -134,7 +143,8 @@ package final class ScreenMediaClient: Sendable {
             display: display,
             link: link,
             cursor: cursor,
-            maxAudioChannels: maxAudioChannels
+            maxAudioChannels: maxAudioChannels,
+            quickSettings: quickSettings
         )
     }
 
@@ -176,7 +186,8 @@ package final class ScreenMediaClient: Sendable {
         )
         publishDescriptorMetadata(from: stream)
         guard let (readFd, drained) = commitOpenStream(
-            streamId: stream.id,
+            stream: stream,
+            codec: validated.codec,
             videoEnabled: videoEnabled,
             audioEnabled: effectiveAudio
         ) else {
@@ -218,29 +229,38 @@ package final class ScreenMediaClient: Sendable {
     }
 
     func commitOpenStream(
-        streamId: UInt32,
+        stream: ScreenStreamDto,
+        codec: ScreenVideoCodec?,
         videoEnabled: Bool,
         audioEnabled: Bool
     ) -> (Int32, DispatchGroup)? {
         lifecycle.withLock { state -> (Int32, DispatchGroup)? in
             state.opening = false
-            if state.pendingStreamId == streamId {
+            if state.pendingStreamId == stream.id {
                 state.pendingStreamId = nil
             }
             guard !state.closed else { return nil }
             let (readFd, writeFd) = Self.openMediaWakePipe()
             wakeWriteFd.store(Int64(writeFd))
-            state.openedStreamIds.insert(streamId)
-            state.activeStreamId = streamId
+            state.openedStreamIds.insert(stream.id)
+            state.activeStreamId = stream.id
             state.activeVideoEnabled = videoEnabled
             state.activeAudioEnabled = audioEnabled
+            state.activeCodec = codec
+            state.activeVideoWidth = stream.video?.width ?? 0
+            state.activeVideoHeight = stream.video?.height ?? 0
+            state.activeVideoFps = stream.video?.fps ?? 0
+            state.activeStreamHdr10 = stream.video?.isHdr10 ?? false
+            state.activeChroma = stream.video?.chroma
+            state.activeAudioChannels = stream.audio?.channels ?? AudioRingBuffer.channels
             running.set(true)
             threadDrained.enter()
             return (readFd, threadDrained)
         }
     }
 
-    /// Synchronous dynamic media toggle on the currently active `stream.id`.
+    /// Synchronous dynamic media toggle / in-place format reconfigure on the
+    /// currently active `stream.id` (`D-103` Fast Path 2/3, zero hot-thread locks).
     @discardableResult
     package func updateMedia(
         stream: ScreenStreamDto,
@@ -251,37 +271,96 @@ package final class ScreenMediaClient: Sendable {
         guard let codec = Self.validatedCodec(for: stream, videoEnabled: videoEnabled) else {
             return false
         }
+        let params = MediaUpdateParams(stream: stream, codec: codec, videoEnabled: videoEnabled, audioEnabled: audioEnabled)
         let transition = lifecycle.withLock { state -> (valid: Bool, changed: Bool, prevAudio: Bool) in
             guard !state.closed, !state.opening, state.activeStreamId == stream.id else {
                 return (false, false, false)
             }
-            let changed = (state.activeVideoEnabled != videoEnabled) || (state.activeAudioEnabled != audioEnabled)
-            return (true, changed, state.activeAudioEnabled)
+            return (true, params.differs(from: state), state.activeAudioEnabled)
         }
         guard transition.valid else { return false }
         guard transition.changed else { return true }
-
-        let audioChannels = stream.audio?.channels ?? AudioRingBuffer.channels
         guard let effectiveAudio = reconcileAudioPlayer(
             audioEnabled: audioEnabled,
             prevAudio: transition.prevAudio,
             videoEnabled: videoEnabled,
-            audioChannels: audioChannels,
+            audioChannels: params.audioChannels,
             enableAudioHardware: enableAudioHardware
         ) else { return false }
 
         publishDescriptorMetadata(from: stream)
+        return commitMediaUpdate(params: params, stream: stream, effectiveAudio: effectiveAudio)
+    }
+
+    /// Stops the media thread, drains VideoToolbox callbacks, halts audio
+    /// playback, clears any buffered video frame, and resets telemetry under
+    /// `lifecycle` strictly after the receive thread has exited.
+    package func stop() {
+        beginStop()
+        finishStop()
+    }
+}
+
+extension ScreenMediaClient {
+
+    struct MediaUpdateParams {
+        let codec: ScreenVideoCodec?
+        let videoEnabled: Bool
+        let audioEnabled: Bool
+        let width: Int
+        let height: Int
+        let fps: Int
+        let isHdr10: Bool
+        let chroma: String?
+        let audioChannels: Int
+
+        init(stream: ScreenStreamDto, codec: ScreenVideoCodec?, videoEnabled: Bool, audioEnabled: Bool) {
+            self.codec = codec
+            self.videoEnabled = videoEnabled
+            self.audioEnabled = audioEnabled
+            width = stream.video?.width ?? 0
+            height = stream.video?.height ?? 0
+            fps = stream.video?.fps ?? 0
+            isHdr10 = stream.video?.isHdr10 ?? false
+            chroma = stream.video?.chroma
+            audioChannels = stream.audio?.channels ?? AudioRingBuffer.channels
+        }
+
+        func differs(from state: LifecycleState) -> Bool {
+            state.activeVideoEnabled != videoEnabled
+                || state.activeAudioEnabled != audioEnabled
+                || state.activeCodec != codec
+                || state.activeVideoWidth != width
+                || state.activeVideoHeight != height
+                || state.activeVideoFps != fps
+                || state.activeStreamHdr10 != isHdr10
+                || state.activeChroma != chroma
+                || state.activeAudioChannels != audioChannels
+        }
+    }
+
+    func commitMediaUpdate(params: MediaUpdateParams, stream: ScreenStreamDto, effectiveAudio: Bool) -> Bool {
         let posted = lifecycle.withLock { state -> Bool in
             guard !state.closed, state.activeStreamId == stream.id else { return false }
-            state.activeVideoEnabled = videoEnabled
+            state.activeVideoEnabled = params.videoEnabled
             state.activeAudioEnabled = effectiveAudio
+            state.activeCodec = params.codec
+            state.activeVideoWidth = params.width
+            state.activeVideoHeight = params.height
+            state.activeVideoFps = params.fps
+            state.activeStreamHdr10 = params.isHdr10
+            state.activeChroma = params.chroma
+            state.activeAudioChannels = params.audioChannels
             mediaUpdateMailbox.post(MediaToggleUpdate(
-                videoEnabled: videoEnabled,
+                videoEnabled: params.videoEnabled,
                 audioEnabled: effectiveAudio,
-                audioChannels: audioChannels,
-                codec: codec,
-                videoFps: stream.video?.fps ?? 0,
-                streamHdr10: stream.video?.isHdr10 ?? false,
+                audioChannels: params.audioChannels,
+                codec: params.codec,
+                videoWidth: params.width,
+                videoHeight: params.height,
+                videoFps: params.fps,
+                streamHdr10: params.isHdr10,
+                chroma444: params.chroma == "444",
                 maxFrameBytes: Self.clampedMaxFrameBytes(stream.maxFrameBytes)
             ))
             signalWakeUnchecked()
@@ -293,7 +372,7 @@ package final class ScreenMediaClient: Sendable {
         return posted
     }
 
-    private func reconcileAudioPlayer(
+    func reconcileAudioPlayer(
         audioEnabled: Bool,
         prevAudio: Bool,
         videoEnabled: Bool,
@@ -310,17 +389,6 @@ package final class ScreenMediaClient: Sendable {
         }
         return audioEnabled
     }
-
-    /// Stops the media thread, drains VideoToolbox callbacks, halts audio
-    /// playback, clears any buffered video frame, and resets telemetry under
-    /// `lifecycle` strictly after the receive thread has exited.
-    package func stop() {
-        beginStop()
-        finishStop()
-    }
-}
-
-extension ScreenMediaClient {
 
     /// Non-blocking teardown for `@MainActor`.
     package func stopAsync() {

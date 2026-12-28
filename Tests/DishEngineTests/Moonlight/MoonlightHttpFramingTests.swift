@@ -40,37 +40,55 @@ final class MoonlightHttpFramingTests: XCTestCase {
         XCTAssertTrue(MoonlightHttpFraming.headOverflowed(Data(repeating: 0x41, count: MoonlightHttpFraming.maxHeadBytes)))
     }
 
-    func testFramingPrecedenceAndTheThreeBodies() {
+    func testFramingPrecedenceAndTheThreeBodies() throws {
         let chunkedHead = MoonlightHttpFraming.Head(
             status: 200,
             headers: ["transfer-encoding": "Chunked", "content-length": "99"],
             bodyStart: 0
         )
         XCTAssertEqual(MoonlightHttpFraming.framing(chunkedHead), .chunked, "chunked wins")
+        XCTAssertEqual(MoonlightHttpFraming.maxBodyBytes, 4 * 1024 * 1024)
         XCTAssertEqual(
             MoonlightHttpFraming.framing(.init(status: 200, headers: ["content-length": "12"], bodyStart: 0)),
             .contentLength(12)
         )
+        XCTAssertEqual(
+            MoonlightHttpFraming.framing(.init(status: 200, headers: ["content-length": "4194305"], bodyStart: 0)),
+            .payloadTooLarge,
+            "Content-Length > 4 MiB must reject instead of silently clamping"
+        )
         XCTAssertEqual(MoonlightHttpFraming.framing(.init(status: 200, headers: [:], bodyStart: 0)), .untilClose)
-        let counted = MoonlightHttpFraming.body(.contentLength(5), from: Data("hel".utf8), closed: false)
+        let counted = try MoonlightHttpFraming.body(.contentLength(5), from: Data("hel".utf8), closed: false).get()
         XCTAssertFalse(counted.complete)
-        assertFramed(
-            MoonlightHttpFraming.body(.contentLength(5), from: Data("hello!".utf8), closed: false),
+        try assertFramed(
+            MoonlightHttpFraming.body(.contentLength(5), from: Data("hello!".utf8), closed: false).get(),
             Data("hello".utf8),
             complete: true
         )
-        assertFramed(
-            MoonlightHttpFraming.body(.contentLength(5), from: Data("hel".utf8), closed: true),
+        try assertFramed(
+            MoonlightHttpFraming.body(.contentLength(5), from: Data("hel".utf8), closed: true).get(),
             Data("hel".utf8),
             complete: true,
             "cut short: what arrived"
         )
-        XCTAssertEqual(MoonlightHttpFraming.body(.untilClose, from: Data("abc".utf8), closed: false).complete, false)
-        assertFramed(MoonlightHttpFraming.body(.untilClose, from: Data("abc".utf8), closed: true), Data("abc".utf8), complete: true)
+        try XCTAssertEqual(MoonlightHttpFraming.body(.untilClose, from: Data("abc".utf8), closed: false).get().complete, false)
+        try assertFramed(
+            MoonlightHttpFraming.body(.untilClose, from: Data("abc".utf8), closed: true).get(),
+            Data("abc".utf8),
+            complete: true
+        )
+        XCTAssertEqual(
+            MoonlightHttpFraming.body(.payloadTooLarge, from: Data(), closed: false),
+            .failure(.payloadTooLarge)
+        )
+        XCTAssertEqual(
+            MoonlightHttpFraming.body(.untilClose, from: Data(count: MoonlightHttpFraming.maxBodyBytes + 1), closed: false),
+            .failure(.payloadTooLarge)
+        )
     }
 
     private func assertFramed(
-        _ framed: (body: Data, complete: Bool),
+        _ framed: MoonlightHttpFraming.FramedBody,
         _ body: Data,
         complete: Bool,
         _ message: String = "",
@@ -80,18 +98,36 @@ final class MoonlightHttpFramingTests: XCTestCase {
         XCTAssertEqual(framed.complete, complete, message, line: line)
     }
 
-    func testChunkedBodiesWithExtensionsAndCutsShort() {
+    func testChunkedBodiesWithExtensionsCutsShortAndRejectsOversizedChunks() throws {
         let whole = Data("5;ext=1\r\nhello\r\n6\r\n world\r\n0\r\n\r\n".utf8)
-        assertFramed(MoonlightHttpFraming.decodeChunked(whole, closed: false), Data("hello world".utf8), complete: true)
+        try assertFramed(MoonlightHttpFraming.decodeChunked(whole, closed: false).get(), Data("hello world".utf8), complete: true)
         let partial = Data("5\r\nhel".utf8)
-        assertFramed(MoonlightHttpFraming.decodeChunked(partial, closed: false), Data("hel".utf8), complete: false, "waiting on the rest")
-        XCTAssertEqual(MoonlightHttpFraming.decodeChunked(partial, closed: true).complete, true, "the close ends it with what arrived")
-        assertFramed(
-            MoonlightHttpFraming.decodeChunked(Data("zz\r\n".utf8), closed: false),
+        try assertFramed(
+            MoonlightHttpFraming.decodeChunked(partial, closed: false).get(),
+            Data("hel".utf8),
+            complete: false,
+            "waiting on the rest"
+        )
+        try XCTAssertEqual(
+            MoonlightHttpFraming.decodeChunked(partial, closed: true).get().complete,
+            true,
+            "the close ends it with what arrived"
+        )
+        try assertFramed(
+            MoonlightHttpFraming.decodeChunked(Data("zz\r\n".utf8), closed: false).get(),
             Data(),
             complete: true,
             "a size that is not hex ends the body"
         )
-        XCTAssertEqual(MoonlightHttpFraming.decodeChunked(Data("5".utf8), closed: false).complete, false, "no line yet")
+        try XCTAssertEqual(MoonlightHttpFraming.decodeChunked(Data("5".utf8), closed: false).get().complete, false, "no line yet")
+        XCTAssertEqual(
+            MoonlightHttpFraming.decodeChunked(Data("1F400000\r\n".utf8), closed: false),
+            .failure(.payloadTooLarge),
+            "500 MiB chunk header must fail immediately with payloadTooLarge"
+        )
+        XCTAssertEqual(
+            MoonlightHttpFraming.decodeChunked(Data("FFFFFFFFFFFFFFFFFF\r\n".utf8), closed: false),
+            .failure(.payloadTooLarge)
+        )
     }
 }

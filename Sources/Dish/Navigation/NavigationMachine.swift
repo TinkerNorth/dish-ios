@@ -23,6 +23,8 @@ enum Page: Hashable {
     case editBinding(controllerId: String, preselectedPcId: String? = nil)
     /// Connections › a paired PC's page, by its connection id.
     case pcDetail(id: String)
+    /// Home / PC › a paired PC's rich offline game library (`D-104`).
+    case gameLibrary(pcId: String)
     /// Settings › Setup & help › Help & FAQ.
     case help
     /// Settings › About › Open source licenses.
@@ -73,6 +75,8 @@ enum Sheet: Hashable {
     /// What a wired pad needs on a Lightning iPhone: the adapter, drawn and
     /// explained, from the Lightning note.
     case lightningAdapter
+    /// Rich game details and sparse per-game stream settings (`D-103`, `D-104`).
+    case gameDetail(pcId: String, appId: String)
 }
 
 /// Who presents the sheet: the tabs while no cover is up, the setup cover
@@ -396,7 +400,7 @@ private func sheetOpened(_ state: NavigationState, _ sheet: Sheet) -> Navigation
 private func begun(_ sheet: Sheet) -> [NavigationEffect] {
     switch sheet {
     case let .pair(serverId): [.beginPairing(serverId: serverId)]
-    case .addByAddress, .addByAddressPrefilled, .lightningAdapter: []
+    case .addByAddress, .addByAddressPrefilled, .lightningAdapter, .gameDetail: []
     }
 }
 
@@ -423,7 +427,7 @@ private func addByAddressDismissed(_ state: NavigationState) -> NavigationStep {
         var next = state
         next.sheet = nil
         return NavigationStep(state: next, effects: [])
-    case .pair, .lightningAdapter, nil:
+    case .pair, .lightningAdapter, .gameDetail, nil:
         return NavigationStep(state: state, effects: [])
     }
 }
@@ -432,7 +436,7 @@ private func cancelled(_ sheet: Sheet?) -> [NavigationEffect] {
     switch sheet {
     case let .pair(serverId): [.cancelPairing(serverId: serverId)]
     case .addByAddress, .addByAddressPrefilled: [.cancelCustomConnection]
-    case .lightningAdapter, nil: []
+    case .lightningAdapter, .gameDetail, nil: []
     }
 }
 
@@ -455,7 +459,7 @@ private func pairSheetRaised(_ state: NavigationState, serverId: String) -> Shee
 private func pairSheetLowered(_ sheet: Sheet?) -> Sheet? {
     switch sheet {
     case .pair: nil
-    case .addByAddress, .addByAddressPrefilled, .lightningAdapter, nil: sheet
+    case .addByAddress, .addByAddressPrefilled, .lightningAdapter, .gameDetail, nil: sheet
     }
 }
 

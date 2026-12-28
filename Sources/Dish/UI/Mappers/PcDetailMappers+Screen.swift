@@ -245,22 +245,25 @@ private func resolveLiveScreenHeader(_ fact: PcScreenFact, words: L10n) -> Scree
 }
 
 private func resolveDetailApps(_ fact: PcScreenFact, words: L10n) -> [PcScreenAppRowState] {
-    if fact.linkState == .connected, fact.accessDecision == .allowed, let liveApps = fact.state?.apps, !liveApps.isEmpty {
-        let placement = fact.state?.video.placement ?? .none
-        let currentAppId = placement != .none ? fact.state?.app?.id : nil
-        let staysInView = switch placement {
-        case .otherDevice, .cast: true
-        case .none, .selfDevice: false
-        }
-        return liveApps.map {
-            liveDetailAppRow(
-                $0,
-                closingIds: fact.closingAppIds,
-                stillRunningAppId: fact.stillRunningAppId,
-                currentAppId: currentAppId,
-                staysInView: staysInView,
-                words: words
-            )
+    if fact.linkState == .connected, fact.accessDecision == .allowed, let liveApps = fact.state?.apps {
+        let visible = liveApps.filter { !$0.hidden }
+        if !visible.isEmpty {
+            let placement = fact.state?.video.placement ?? .none
+            let currentAppId = placement != .none ? fact.state?.app?.id : nil
+            let staysInView = switch placement {
+            case .otherDevice, .cast: true
+            case .none, .selfDevice: false
+            }
+            return visible.map {
+                liveDetailAppRow(
+                    $0,
+                    closingIds: fact.closingAppIds,
+                    stillRunningAppId: fact.stillRunningAppId,
+                    currentAppId: currentAppId,
+                    staysInView: staysInView,
+                    words: words
+                )
+            }
         }
     }
     guard fact.linkState == .ready || fact.linkState == .connecting else { return [] }

@@ -21,7 +21,7 @@ import Foundation
 /// aborts the exchange, which surfaces here as unreachable (status 0).
 final class HTTPClient: Sendable {
 
-    private let session: URLSession
+    let session: URLSession
 
     init(pinVerifier: @escaping PinVerifier) {
         let cfg = URLSessionConfiguration.ephemeral
@@ -278,6 +278,7 @@ final class HTTPClient: Sendable {
     struct RawReply {
         var status = 0
         var body = Data()
+        var etag: String?
         /// A transport-level failure with no HTTP status is unreachable; a
         /// body (including a 4xx/5xx error body) means the server answered.
         var reachable: Bool {
@@ -293,7 +294,8 @@ final class HTTPClient: Sendable {
         body: Data?,
         deviceId: String,
         hmacProof: String,
-        acceptLanguage: String? = nil
+        acceptLanguage: String? = nil,
+        ifNoneMatch: String? = nil
     ) async -> RawReply {
         let authority = ip.contains(":") && !ip.hasPrefix("[") ? "[\(ip)]" : ip
         guard let url = URL(string: "https://\(authority):\(port)\(path)") else { return RawReply() }
@@ -302,6 +304,9 @@ final class HTTPClient: Sendable {
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
         if let acceptLanguage, !acceptLanguage.isEmpty {
             req.setValue(acceptLanguage, forHTTPHeaderField: "Accept-Language")
+        }
+        if let ifNoneMatch, !ifNoneMatch.isEmpty {
+            req.setValue(ifNoneMatch, forHTTPHeaderField: "If-None-Match")
         }
         // Every authenticated route carries the device id + a proof of the
         // pairing key (contract §hmacProof). Empty values are omitted — the
@@ -315,7 +320,9 @@ final class HTTPClient: Sendable {
         req.httpBody = body
         do {
             let (data, response) = try await session.data(for: req)
-            return RawReply(status: (response as? HTTPURLResponse)?.statusCode ?? 0, body: data)
+            let httpResponse = response as? HTTPURLResponse
+            let etag = httpResponse?.value(forHTTPHeaderField: "ETag")
+            return RawReply(status: httpResponse?.statusCode ?? 0, body: data, etag: etag)
         } catch {
             // Includes TOFU mismatch aborts — indistinguishable from a
             // dropped connection by design.

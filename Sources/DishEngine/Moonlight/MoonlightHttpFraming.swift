@@ -10,10 +10,15 @@
 import DishCore
 import Foundation
 
+enum MoonlightHttpError: Error, Equatable, Sendable {
+    case payloadTooLarge
+}
+
 enum MoonlightHttpFraming {
     static let userAgent = "Dish/1.0"
     static let maxHeadBytes = 16 * 1024
-    static let maxBodyBytes = 1024 * 1024
+    static let maxBodyBytes = AppArtworkValidation.maxImageBytes
+    static let maxBufferBytes = maxHeadBytes + maxBodyBytes
 
     struct Head: Equatable {
         var status: Int
@@ -26,6 +31,12 @@ enum MoonlightHttpFraming {
         case chunked
         case contentLength(Int)
         case untilClose
+        case payloadTooLarge
+    }
+
+    struct FramedBody: Equatable {
+        var body: Data
+        var complete: Bool
     }
 
     /// `GET`, the host with its port when it is not the scheme default, and
@@ -66,46 +77,78 @@ enum MoonlightHttpFraming {
         if head.headers["transfer-encoding"]?.lowercased().contains("chunked") == true {
             return .chunked
         }
-        if let length = head.headers["content-length"].flatMap(Int.init) {
-            return .contentLength(max(0, min(length, maxBodyBytes)))
+        if let rawLength = head.headers["content-length"]?.trimmingCharacters(in: .whitespaces), !rawLength.isEmpty {
+            if let length = Int(rawLength) {
+                guard length >= 0, length <= maxBodyBytes else { return .payloadTooLarge }
+                return .contentLength(length)
+            }
+            if rawLength.allSatisfy(\.isNumber) {
+                return .payloadTooLarge
+            }
         }
         return .untilClose
     }
 
     /// The body so far and whether it is complete, for the bytes after the head.
-    static func body(_ framing: Framing, from bytes: Data, closed: Bool) -> (body: Data, complete: Bool) {
+    /// Rejects payloads exceeding `maxBodyBytes` (`4 MiB`) with `.payloadTooLarge`.
+    static func body(_ framing: Framing, from bytes: Data, closed: Bool) -> Result<FramedBody, MoonlightHttpError> {
         switch framing {
+        case .payloadTooLarge:
+            return .failure(.payloadTooLarge)
         case let .contentLength(length):
-            (bytes.prefix(length), bytes.count >= length || closed)
+            guard length >= 0, length <= maxBodyBytes else { return .failure(.payloadTooLarge) }
+            return .success(FramedBody(body: Data(bytes.prefix(length)), complete: bytes.count >= length || closed))
         case .untilClose:
-            (bytes.prefix(maxBodyBytes), closed || bytes.count >= maxBodyBytes)
+            guard bytes.count <= maxBodyBytes else { return .failure(.payloadTooLarge) }
+            return .success(FramedBody(body: Data(bytes), complete: closed))
         case .chunked:
-            decodeChunked(bytes, closed: closed)
+            return decodeChunked(bytes, closed: closed)
         }
     }
 
     /// Chunk size lines in hex (an extension after `;` ignored), a chunk,
-    /// its CRLF, down to the zero chunk; a body cut short is what arrived.
-    static func decodeChunked(_ bytes: Data, closed: Bool) -> (body: Data, complete: Bool) {
+    /// its CRLF, down to the zero chunk; rejects oversized chunks/totals with
+    /// `.payloadTooLarge` before buffering unbounded bytes.
+    static func decodeChunked(_ bytes: Data, closed: Bool) -> Result<FramedBody, MoonlightHttpError> {
         var out = Data()
         var cursor = bytes.startIndex
-        while out.count < maxBodyBytes {
-            guard let lineEnd = bytes[cursor...].firstIndex(of: 0x0A) else { return (out, closed) }
+        while true {
+            guard let lineEnd = bytes[cursor...].firstIndex(of: 0x0A) else {
+                if bytes.distance(from: cursor, to: bytes.endIndex) > maxHeadBytes {
+                    return .failure(.payloadTooLarge)
+                }
+                return .success(FramedBody(body: out, complete: closed))
+            }
             let line = String(bytes: bytes[cursor ..< lineEnd], encoding: .utf8) ?? ""
             let sizeText = line.split(separator: ";").first.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) } ?? ""
-            guard let size = Int(sizeText, radix: 16) else { return (out, true) }
+            guard let size = parseChunkSize(sizeText) else {
+                return isOversizedHexToken(sizeText)
+                    ? .failure(.payloadTooLarge)
+                    : .success(FramedBody(body: out, complete: true))
+            }
             if size == 0 {
-                return (out, true)
+                return .success(FramedBody(body: out, complete: true))
+            }
+            guard size <= maxBodyBytes - out.count else {
+                return .failure(.payloadTooLarge)
             }
             let chunkStart = bytes.index(after: lineEnd)
-            guard bytes.distance(from: chunkStart, to: bytes.endIndex) >= size + 2 else { return (
-                out + bytes[chunkStart...].prefix(size),
-                closed
-            ) }
+            guard bytes.distance(from: chunkStart, to: bytes.endIndex) >= size + 2 else {
+                let partial = bytes[chunkStart...].prefix(size)
+                return .success(FramedBody(body: out + partial, complete: closed))
+            }
             out.append(bytes[chunkStart ..< chunkStart + size])
             cursor = chunkStart + size + 2
         }
-        return (out, true)
+    }
+
+    private static func parseChunkSize(_ text: String) -> Int? {
+        guard !text.isEmpty, text.allSatisfy(\.isHexDigit) else { return nil }
+        return Int(text, radix: 16)
+    }
+
+    private static func isOversizedHexToken(_ text: String) -> Bool {
+        !text.isEmpty && text.allSatisfy(\.isHexDigit) && Int(text, radix: 16) == nil
     }
 
     private static func headEnd(_ buffer: Data) -> (headLength: Int, bodyStart: Int)? {

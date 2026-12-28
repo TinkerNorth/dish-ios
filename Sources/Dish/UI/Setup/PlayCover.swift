@@ -92,6 +92,8 @@ struct PlayCover: View {
             },
             updateQuickSettings: model.updateActivePictureQuickSettings,
             resetQuickSettings: model.resetActivePictureQuickSettings,
+            saveSessionForGame: model.saveActiveSessionSettingsForCurrentGame,
+            saveSessionForPc: model.saveActiveSessionSettingsForCurrentPc,
             applyDiagnosticFix: model.applyActivePictureDiagnosticFix
         )
     }

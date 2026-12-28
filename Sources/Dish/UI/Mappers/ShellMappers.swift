@@ -112,6 +112,7 @@ func pageTitle(_ page: Page, words: L10n = .app) -> String {
     case .controller: words.controller
     case .editBinding: words.editBinding
     case .pcDetail: words.pc
+    case .gameLibrary: words.libraryTitle
     case .help: words.helpAndFaq
     case .licenses: words.openSourceLicenses
     case .support: words.supportDish
@@ -475,17 +476,14 @@ private func detailInvitation(_ tab: Tab, controllers: [ControllerFact], paired:
     }
 }
 
-/// The whole, for a test that holds one (M-7 union across all live sessions).
 func idleTimerDisabled(facts: ShellFacts) -> Bool {
     idleTimerDisabled(sessions: facts.sessions, preferences: facts.preferences)
 }
 
-/// M-7 multi-PC wake-lock union + D-91 moving-picture hold (lapses after 10 min still, never for sound alone).
 func idleTimerDisabled(sessions: [SessionFact], preferences: PreferencesFacts, pictureHoldingAwake: Bool = false) -> Bool {
     pictureHoldingAwake || screenHeld(sessions: sessions, keepScreenOn: preferences.keepScreenOn)
 }
 
-/// Single-session convenience wrapper.
 func idleTimerDisabled(session: SessionFact?, preferences: PreferencesFacts) -> Bool {
     screenHeld(session: session, keepScreenOn: preferences.keepScreenOn)
 }

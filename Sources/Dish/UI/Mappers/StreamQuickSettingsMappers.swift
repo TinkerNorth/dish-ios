@@ -6,7 +6,7 @@ import DishEngine
 import DishSharedUI
 import SwiftUI
 
-/// Picker option for a Stream Quick Settings control (`D-101`).
+/// Picker option for a Stream Quick Settings control (`D-101`, `D-103`).
 struct QuickSettingOption<Value: Hashable>: Equatable, Identifiable {
     let value: Value
     let title: String
@@ -16,111 +16,223 @@ struct QuickSettingOption<Value: Hashable>: Equatable, Identifiable {
     }
 }
 
-/// Complete state for the 6-control Stream Quick Settings sheet & PC detail section.
+/// Optional badge describing whether a sparse tier inherits (`Default`) or
+/// overrides (`Custom`) a specific knob (`D-103`).
+struct StreamKnobBadgeState: Equatable {
+    let text: String
+    let isCustom: Bool
+    let tint: Color
+}
+
+/// Complete state for the D-103 10-knob Stream Settings sheet & inline sections
+/// across Global defaults, Per-PC overrides, Per-Game overrides, and Live Session.
 struct StreamQuickSettingsState: Equatable {
     let title: String
     let doneTitle: String
     let resetTitle: String
     let canReset: Bool
+    let autoSummary: String
+    let scopeFooter: String?
+    let saveForGameTitle: String?
+    let saveForPcTitle: String?
+    let canSaveSession: Bool
     let resolutionLabel: String
     let frameRateLabel: String
-    let bitrateLabel: String
-    let codecLabel: String
     let hdrLabel: String
+    let bitrateLabel: String
+    let pacingLabel: String
+    let codecLabel: String
+    let colorLabel: String
     let audioLabel: String
+    let displayStrategyLabel: String
+    let sessionModeLabel: String
     let virtualDisplayLabel: String
     let protocolLabel: String
     let resolutions: [QuickSettingOption<StreamResolutionPreset>]
     let frameRates: [QuickSettingOption<StreamFrameRatePreset>]
-    let bitrates: [QuickSettingOption<StreamBitratePreset>]
-    let codecs: [QuickSettingOption<StreamCodecPreset>]
     let hdrModes: [QuickSettingOption<StreamHdrPreset>]
+    let bitrates: [QuickSettingOption<StreamBitratePreset>]
+    let pacingModes: [QuickSettingOption<StreamPacingMode>]
+    let codecs: [QuickSettingOption<StreamCodecPreset>]
+    let colorModes: [QuickSettingOption<StreamColorPreset>]
     let audioModes: [QuickSettingOption<StreamAudioPreset>]
+    let displayStrategies: [QuickSettingOption<StreamDisplayStrategyPreset>]
+    let sessionModes: [QuickSettingOption<StreamSessionModePreset>]
     let protocols: [QuickSettingOption<HostProtocolKind?>]
+    let badges: [StreamSettingKnob: StreamKnobBadgeState]
     let current: StreamQuickSettings
+
+    func badge(for knob: StreamSettingKnob) -> StreamKnobBadgeState? {
+        badges[knob]
+    }
 }
 
 func streamQuickSettingsState(
     current: StreamQuickSettings,
+    display: ScreenDisplayMetrics = ScreenDisplayMetrics(),
+    capabilities: StreamCapabilityGate? = nil,
+    sparseOverrides: SparseStreamSettings? = nil,
+    inherited: StreamQuickSettings? = nil,
+    isLiveSession: Bool = false,
+    hasLiveOverrides: Bool = false,
+    canSaveForGame: Bool = false,
+    titleOverride: String? = nil,
     words: L10n = .app
 ) -> StreamQuickSettingsState {
-    StreamQuickSettingsState(
-        title: words.streamQualityTitle,
+    let gate = capabilities ?? StreamCapabilityGate.resolve(display: display)
+    let canReset = quickSettingsCanReset(current: current, sparse: sparseOverrides, isLiveSession: isLiveSession, hasLive: hasLiveOverrides)
+    let resetTitle = (sparseOverrides != nil || isLiveSession) ? words.resetToDefault : words.resetToAuto
+    return StreamQuickSettingsState(
+        title: titleOverride ?? words.streamQualityTitle,
         doneTitle: words.done,
-        resetTitle: words.resetToAuto,
-        canReset: current != .defaults,
+        resetTitle: resetTitle,
+        canReset: canReset,
+        autoSummary: StreamSettingsFormatting.resolvedAutoSummary(display: display, words: words),
+        scopeFooter: isLiveSession ? words.thisSessionScope : nil,
+        saveForGameTitle: (isLiveSession && canSaveForGame) ? words.saveForThisGame : nil,
+        saveForPcTitle: isLiveSession ? words.saveForThisPc : nil,
+        canSaveSession: isLiveSession && hasLiveOverrides,
         resolutionLabel: words.resolutionLabel,
         frameRateLabel: words.frameRateLabel,
-        bitrateLabel: words.bitrateLabel,
-        codecLabel: words.codecLabel,
         hdrLabel: words.hdrLabel,
-        audioLabel: words.soundLabel,
+        bitrateLabel: words.bitrateLabel,
+        pacingLabel: words.framePacingLabel,
+        codecLabel: words.codecLabel,
+        colorLabel: words.colorLabel,
+        audioLabel: words.soundFormatLabel,
+        displayStrategyLabel: words.displayStrategyLabel,
+        sessionModeLabel: words.sessionModeLabel,
         virtualDisplayLabel: words.virtualDisplay,
         protocolLabel: words.protocolKey,
         resolutions: quickResolutionOptions(words: words),
-        frameRates: quickFrameRateOptions(words: words),
+        frameRates: quickFrameRateOptions(allowed: gate.allowedFrameRates, words: words),
+        hdrModes: quickHdrOptions(allowed: gate.allowedHdrModes, words: words),
         bitrates: quickBitrateOptions(words: words),
-        codecs: quickCodecOptions(words: words),
-        hdrModes: [
-            QuickSettingOption(value: .auto, title: words.moonlightAuto),
-            QuickSettingOption(value: .on, title: words.hdrLabel),
-            QuickSettingOption(value: .off, title: words.off)
-        ],
-        audioModes: [
-            QuickSettingOption(value: .auto, title: words.moonlightAuto),
-            QuickSettingOption(value: .stereo, title: words.audioStereo),
-            QuickSettingOption(value: .surround51, title: words.audioSurround51),
-            QuickSettingOption(value: .surround71, title: words.audioSurround71),
-            QuickSettingOption(value: .mute, title: words.muteAction)
-        ],
-        protocols: [
-            QuickSettingOption(value: nil, title: words.moonlightAuto),
-            QuickSettingOption(value: .satellite, title: words.setupSatellite),
-            QuickSettingOption(value: .moonlight, title: words.moonlight)
-        ],
+        pacingModes: quickPacingOptions(words: words),
+        codecs: quickCodecOptions(allowed: gate.allowedCodecs, words: words),
+        colorModes: quickColorOptions(allowed: gate.allowedColorModes),
+        audioModes: quickAudioOptions(words: words),
+        displayStrategies: quickDisplayStrategyOptions(words: words),
+        sessionModes: quickSessionModeOptions(words: words),
+        protocols: quickProtocolOptions(words: words),
+        badges: buildKnobBadges(sparse: sparseOverrides, inherited: inherited, words: words),
         current: current
     )
 }
 
-private func quickResolutionOptions(words: L10n) -> [QuickSettingOption<StreamResolutionPreset>] {
+private func quickSettingsCanReset(
+    current: StreamQuickSettings,
+    sparse: SparseStreamSettings?,
+    isLiveSession: Bool,
+    hasLive: Bool
+) -> Bool {
+    if let sparse {
+        return !sparse.isEmpty
+    }
+    if isLiveSession {
+        return hasLive
+    }
+    return current != .defaults
+}
+
+private func quickProtocolOptions(words: L10n) -> [QuickSettingOption<HostProtocolKind?>] {
     [
-        QuickSettingOption(value: .auto, title: words.moonlightAuto),
-        QuickSettingOption(value: .p720, title: "720p"),
-        QuickSettingOption(value: .p1080, title: "1080p"),
-        QuickSettingOption(value: .p1440, title: "1440p"),
-        QuickSettingOption(value: .p4k, title: "4K")
+        QuickSettingOption(value: nil, title: words.moonlightAuto),
+        QuickSettingOption(value: .satellite, title: words.setupSatellite),
+        QuickSettingOption(value: .moonlight, title: words.moonlight)
     ]
 }
 
-private func quickFrameRateOptions(words: L10n) -> [QuickSettingOption<StreamFrameRatePreset>] {
-    [
-        QuickSettingOption(value: .auto, title: words.moonlightAuto),
-        QuickSettingOption(value: .fps30, title: words.framesPerSecond(30)),
-        QuickSettingOption(value: .fps60, title: words.framesPerSecond(60)),
-        QuickSettingOption(value: .fps90, title: words.framesPerSecond(90)),
-        QuickSettingOption(value: .fps120, title: words.framesPerSecond(120))
-    ]
+private func buildKnobBadges(
+    sparse: SparseStreamSettings?,
+    inherited: StreamQuickSettings?,
+    words: L10n
+) -> [StreamSettingKnob: StreamKnobBadgeState] {
+    guard let sparse else { return [:] }
+    var out: [StreamSettingKnob: StreamKnobBadgeState] = [:]
+    let base = inherited ?? .defaults
+    for knob in StreamSettingKnob.allCases {
+        if sparse.isCustomized(knob) {
+            out[knob] = StreamKnobBadgeState(text: words.customBadge, isCustom: true, tint: DishTheme.primary)
+        } else {
+            let inheritedValue = StreamSettingsFormatting.valueLabel(for: knob, in: base, words: words)
+            out[knob] = StreamKnobBadgeState(
+                text: words.defaultWithInherited(inheritedValue),
+                isCustom: false,
+                tint: DishTheme.muted
+            )
+        }
+    }
+    return out
+}
+
+private func quickResolutionOptions(words: L10n) -> [QuickSettingOption<StreamResolutionPreset>] {
+    StreamResolutionPreset.allCases.map {
+        QuickSettingOption(value: $0, title: StreamSettingsFormatting.resolutionLabel($0, words: words))
+    }
+}
+
+private func quickFrameRateOptions(
+    allowed: [StreamFrameRatePreset],
+    words: L10n
+) -> [QuickSettingOption<StreamFrameRatePreset>] {
+    allowed.map {
+        QuickSettingOption(value: $0, title: StreamSettingsFormatting.frameRateLabel($0, words: words))
+    }
+}
+
+private func quickHdrOptions(
+    allowed: [StreamHdrPreset],
+    words: L10n
+) -> [QuickSettingOption<StreamHdrPreset>] {
+    allowed.map {
+        QuickSettingOption(value: $0, title: StreamSettingsFormatting.hdrLabel($0, words: words))
+    }
 }
 
 private func quickBitrateOptions(words: L10n) -> [QuickSettingOption<StreamBitratePreset>] {
-    [
-        QuickSettingOption(value: .auto, title: words.moonlightAuto),
-        QuickSettingOption(value: .mbps10, title: words.telemetryMbps("10")),
-        QuickSettingOption(value: .mbps20, title: words.telemetryMbps("20")),
-        QuickSettingOption(value: .mbps35, title: words.telemetryMbps("35")),
-        QuickSettingOption(value: .mbps50, title: words.telemetryMbps("50")),
-        QuickSettingOption(value: .mbps80, title: words.telemetryMbps("80")),
-        QuickSettingOption(value: .mbps120, title: words.telemetryMbps("120"))
-    ]
+    StreamBitratePreset.allCases.map {
+        QuickSettingOption(value: $0, title: StreamSettingsFormatting.bitrateLabel($0, words: words))
+    }
 }
 
-private func quickCodecOptions(words: L10n) -> [QuickSettingOption<StreamCodecPreset>] {
-    [
-        QuickSettingOption(value: .auto, title: words.moonlightAuto),
-        QuickSettingOption(value: .av1, title: "AV1"),
-        QuickSettingOption(value: .hevc, title: "HEVC"),
-        QuickSettingOption(value: .h264, title: "H.264")
-    ]
+private func quickPacingOptions(words: L10n) -> [QuickSettingOption<StreamPacingMode>] {
+    StreamPacingMode.allCases.map {
+        QuickSettingOption(value: $0, title: StreamSettingsFormatting.pacingLabel($0, words: words))
+    }
+}
+
+private func quickCodecOptions(
+    allowed: [StreamCodecPreset],
+    words: L10n
+) -> [QuickSettingOption<StreamCodecPreset>] {
+    allowed.map {
+        QuickSettingOption(value: $0, title: StreamSettingsFormatting.codecLabel($0, words: words))
+    }
+}
+
+private func quickColorOptions(allowed: [StreamColorPreset]) -> [QuickSettingOption<StreamColorPreset>] {
+    allowed.map {
+        QuickSettingOption(value: $0, title: StreamSettingsFormatting.colorLabel($0))
+    }
+}
+
+private func quickAudioOptions(words: L10n) -> [QuickSettingOption<StreamAudioPreset>] {
+    StreamAudioPreset.allCases.map {
+        QuickSettingOption(value: $0, title: StreamSettingsFormatting.audioLabel($0, words: words))
+    }
+}
+
+private func quickDisplayStrategyOptions(words: L10n) -> [QuickSettingOption<StreamDisplayStrategyPreset>] {
+    StreamDisplayStrategyPreset.allCases.map {
+        QuickSettingOption(value: $0, title: StreamSettingsFormatting.displayStrategyLabel($0, words: words))
+    }
+}
+
+private func quickSessionModeOptions(words: L10n) -> [QuickSettingOption<StreamSessionModePreset>] {
+    StreamSessionModePreset.allCases.map {
+        QuickSettingOption(value: $0, title: StreamSettingsFormatting.sessionModeLabel($0, words: words))
+    }
 }
 
 /// One hardware/modifier key chip in the Desktop Mode keyboard accessory bar.

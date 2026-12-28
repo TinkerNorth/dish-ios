@@ -118,13 +118,15 @@ extension HTTPClient {
         return out
     }
 
-    /// Protocol 7 `GET /api/screen/library` — full game & app library with artwork metadata.
+    /// Protocol 7 / D-104 `GET /api/screen/library` — full game & app library with
+    /// artwork metadata and strong `ETag` / `304 Not Modified` support.
     func getScreenLibrary(
         ip: String,
         port: Int,
         deviceId: String,
         hmacProof: String,
-        acceptLanguage: String? = nil
+        acceptLanguage: String? = nil,
+        ifNoneMatch: String? = nil
     ) async -> ScreenLibraryResponse {
         let raw = await perform(
             path: "/api/screen/library",
@@ -134,34 +136,48 @@ extension HTTPClient {
             body: nil,
             deviceId: deviceId,
             hmacProof: hmacProof,
-            acceptLanguage: acceptLanguage
+            acceptLanguage: acceptLanguage,
+            ifNoneMatch: ifNoneMatch
         )
         var out = decode(ScreenLibraryResponse.self, from: raw) ?? ScreenLibraryResponse()
         out.httpStatus = raw.status
         out.reachable = raw.reachable
+        out.etag = raw.etag ?? ifNoneMatch
+        out.notModified = raw.status == 304
         return out
     }
 
-    /// Protocol 7 `GET /api/screen/apps/{id}/art` — fetches PNG/JPEG/WebP box art bytes.
+    /// Protocol 7 / D-104 `GET /api/screen/apps/{id}/art?kind=<kind>` — fetches
+    /// authenticated PNG/JPEG/WebP artwork bytes bounded to `<= 4 MiB` with
+    /// magic-byte validation and `If-None-Match` / `304`.
     func getScreenAppArt(
         ip: String,
         port: Int,
         appId: String,
+        kind: AppArtKind = .cover,
         deviceId: String,
-        hmacProof: String
-    ) async -> Data? {
-        let encodedId = appId.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? appId
-        let raw = await perform(
-            path: "/api/screen/apps/\(encodedId)/art",
+        hmacProof: String,
+        ifNoneMatch: String? = nil
+    ) async -> AppArtworkFetchResult {
+        var allowed = CharacterSet.urlPathAllowed
+        allowed.remove(charactersIn: "/")
+        let encodedId = appId.addingPercentEncoding(withAllowedCharacters: allowed) ?? appId
+        let raw = await performBoundedGet(
+            path: "/api/screen/apps/\(encodedId)/art?kind=\(kind.rawValue)",
             ip: ip,
             port: port,
-            method: "GET",
-            body: nil,
             deviceId: deviceId,
-            hmacProof: hmacProof
+            hmacProof: hmacProof,
+            ifNoneMatch: ifNoneMatch,
+            maxBytes: AppArtworkValidation.maxImageBytes
         )
-        guard raw.status == 200, !raw.body.isEmpty else { return nil }
-        return raw.body
+        if raw.status == 304 {
+            return AppArtworkFetchResult(data: nil, etag: raw.etag ?? ifNoneMatch, notModified: true)
+        }
+        guard raw.status == 200, AppArtworkValidation.isValidImagePayload(raw.body) else {
+            return AppArtworkFetchResult()
+        }
+        return AppArtworkFetchResult(data: raw.body, etag: raw.etag, notModified: false)
     }
 
     /// Protocol 7 `POST /api/host/sleep` — puts the paired PC to sleep (`D-101`).
@@ -181,6 +197,82 @@ extension HTTPClient {
             hmacProof: hmacProof
         )
         return (200 ... 299).contains(raw.status)
+    }
+
+    private func performBoundedGet(
+        path: String,
+        ip: String,
+        port: Int,
+        deviceId: String,
+        hmacProof: String,
+        ifNoneMatch: String?,
+        maxBytes: Int
+    ) async -> RawReply {
+        guard let req = makeBoundedGetRequest(
+            path: path,
+            ip: ip,
+            port: port,
+            deviceId: deviceId,
+            hmacProof: hmacProof,
+            ifNoneMatch: ifNoneMatch
+        ) else { return RawReply() }
+        do {
+            let (bytes, response) = try await session.bytes(for: req)
+            guard let httpResponse = response as? HTTPURLResponse else { return RawReply() }
+            return try await readBoundedBody(bytes: bytes, response: httpResponse, maxBytes: maxBytes)
+        } catch {
+            return RawReply()
+        }
+    }
+
+    private func makeBoundedGetRequest(
+        path: String,
+        ip: String,
+        port: Int,
+        deviceId: String,
+        hmacProof: String,
+        ifNoneMatch: String?
+    ) -> URLRequest? {
+        let authority = ip.contains(":") && !ip.hasPrefix("[") ? "[\(ip)]" : ip
+        guard let url = URL(string: "https://\(authority):\(port)\(path)") else { return nil }
+        var req = URLRequest(url: url)
+        req.httpMethod = "GET"
+        if let ifNoneMatch, !ifNoneMatch.isEmpty {
+            req.setValue(ifNoneMatch, forHTTPHeaderField: "If-None-Match")
+        }
+        if !deviceId.isEmpty {
+            req.setValue(deviceId, forHTTPHeaderField: "X-Device-Id")
+        }
+        if !hmacProof.isEmpty {
+            req.setValue(hmacProof, forHTTPHeaderField: "X-Hmac-Proof")
+        }
+        return req
+    }
+
+    private func readBoundedBody(
+        bytes: URLSession.AsyncBytes,
+        response: HTTPURLResponse,
+        maxBytes: Int
+    ) async throws -> RawReply {
+        let status = response.statusCode
+        let etag = response.value(forHTTPHeaderField: "ETag")
+        if status == 304 {
+            return RawReply(status: status, body: Data(), etag: etag)
+        }
+        if response.expectedContentLength > Int64(maxBytes) {
+            return RawReply(status: 413, body: Data(), etag: etag)
+        }
+        var body = Data()
+        if response.expectedContentLength > 0 {
+            body.reserveCapacity(min(Int(response.expectedContentLength), maxBytes))
+        }
+        for try await byte in bytes {
+            if body.count == maxBytes {
+                return RawReply(status: 413, body: Data(), etag: etag)
+            }
+            body.append(byte)
+        }
+        return RawReply(status: status, body: body, etag: etag)
     }
 
     private func stampScreen(_ decoded: ScreenStateResponse?, _ raw: RawReply) -> ScreenStateResponse {

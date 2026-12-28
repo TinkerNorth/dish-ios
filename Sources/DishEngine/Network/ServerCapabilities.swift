@@ -246,7 +246,7 @@ package struct HostDisplayDescriptor: Decodable, Equatable, Sendable, Identifiab
     }
 }
 
-/// Additive D-95 `capabilities.host.screen` block. Backward-compatible with
+/// Additive D-95 / D-103 `capabilities.host.screen` block. Backward-compatible with
 /// earlier Protocol 6 Satellites that emit only `{ "supported", "available" }`.
 package struct ServerHostScreenCapabilities: Decodable, Equatable, Sendable {
     package var supported = false
@@ -264,6 +264,19 @@ package struct ServerHostScreenCapabilities: Decodable, Equatable, Sendable {
     package var encoderName: String?
     package var softwareEncoder = false
     package var displays: [HostDisplayDescriptor] = []
+    package var codecs: [String] = []
+    package var encoders: [HostEncoderDescriptor] = []
+    package var chroma444 = false
+    package var pyrowave = false
+    package var virtualDisplayMaxWidth = 0
+    package var virtualDisplayMaxHeight = 0
+    package var virtualDisplayMaxRefreshHz = 0
+    package var physicalMaxRefreshHz = 0
+    package var liveReconfigureSupported = false
+    package var pacingModes: [String] = []
+    package var maxAudioChannels = 0
+    package var librarySupported = false
+    package var forceCloseSupported = false
 
     /// True when the host advertised any D-95 strategy or encoder metadata.
     package var hasStrategyMetadata: Bool {
@@ -290,7 +303,20 @@ package struct ServerHostScreenCapabilities: Decodable, Equatable, Sendable {
         blankPhysicalEnabled: Bool = false,
         encoderName: String? = nil,
         softwareEncoder: Bool = false,
-        displays: [HostDisplayDescriptor] = []
+        displays: [HostDisplayDescriptor] = [],
+        codecs: [String] = [],
+        encoders: [HostEncoderDescriptor] = [],
+        chroma444: Bool = false,
+        pyrowave: Bool = false,
+        virtualDisplayMaxWidth: Int = 0,
+        virtualDisplayMaxHeight: Int = 0,
+        virtualDisplayMaxRefreshHz: Int = 0,
+        physicalMaxRefreshHz: Int = 0,
+        liveReconfigureSupported: Bool = false,
+        pacingModes: [String] = [],
+        maxAudioChannels: Int = 0,
+        librarySupported: Bool = false,
+        forceCloseSupported: Bool = false
     ) {
         self.supported = supported
         self.available = available
@@ -307,12 +333,28 @@ package struct ServerHostScreenCapabilities: Decodable, Equatable, Sendable {
         self.encoderName = encoderName
         self.softwareEncoder = softwareEncoder
         self.displays = displays
+        self.codecs = codecs
+        self.encoders = encoders
+        self.chroma444 = chroma444
+        self.pyrowave = pyrowave
+        self.virtualDisplayMaxWidth = virtualDisplayMaxWidth
+        self.virtualDisplayMaxHeight = virtualDisplayMaxHeight
+        self.virtualDisplayMaxRefreshHz = virtualDisplayMaxRefreshHz
+        self.physicalMaxRefreshHz = physicalMaxRefreshHz
+        self.liveReconfigureSupported = liveReconfigureSupported
+        self.pacingModes = pacingModes
+        self.maxAudioChannels = maxAudioChannels
+        self.librarySupported = librarySupported
+        self.forceCloseSupported = forceCloseSupported
     }
 
     private enum CodingKeys: String, CodingKey {
         case supported, available, strategyConfigured, strategyActive, strategies
         case virtualDisplayDriver, hdrMode, hdr10Supported, matchClientMode, refreshMultiplier
         case blankPhysicalSupported, blankPhysicalEnabled, encoderName, softwareEncoder, displays
+        case codecs, encoders, chroma444, pyrowave
+        case virtualDisplayMaxWidth, virtualDisplayMaxHeight, virtualDisplayMaxRefreshHz, physicalMaxRefreshHz
+        case liveReconfigureSupported, pacingModes, maxAudioChannels, librarySupported, forceCloseSupported
     }
 
     package init(from decoder: Decoder) throws {
@@ -332,6 +374,19 @@ package struct ServerHostScreenCapabilities: Decodable, Equatable, Sendable {
         encoderName = try nonEmpty(container.decodeIfPresent(String.self, forKey: .encoderName))
         softwareEncoder = try container.decodeIfPresent(Bool.self, forKey: .softwareEncoder) ?? false
         displays = (try? container.decodeIfPresent([HostDisplayDescriptor].self, forKey: .displays)) ?? []
+        codecs = (try? container.decodeIfPresent([String].self, forKey: .codecs)) ?? []
+        encoders = (try? container.decodeIfPresent([HostEncoderDescriptor].self, forKey: .encoders)) ?? []
+        chroma444 = try container.decodeIfPresent(Bool.self, forKey: .chroma444) ?? false
+        pyrowave = try container.decodeIfPresent(Bool.self, forKey: .pyrowave) ?? false
+        virtualDisplayMaxWidth = try container.decodeIfPresent(Int.self, forKey: .virtualDisplayMaxWidth) ?? 0
+        virtualDisplayMaxHeight = try container.decodeIfPresent(Int.self, forKey: .virtualDisplayMaxHeight) ?? 0
+        virtualDisplayMaxRefreshHz = try container.decodeIfPresent(Int.self, forKey: .virtualDisplayMaxRefreshHz) ?? 0
+        physicalMaxRefreshHz = try container.decodeIfPresent(Int.self, forKey: .physicalMaxRefreshHz) ?? 0
+        liveReconfigureSupported = try container.decodeIfPresent(Bool.self, forKey: .liveReconfigureSupported) ?? false
+        pacingModes = (try? container.decodeIfPresent([String].self, forKey: .pacingModes)) ?? []
+        maxAudioChannels = try container.decodeIfPresent(Int.self, forKey: .maxAudioChannels) ?? 0
+        librarySupported = try container.decodeIfPresent(Bool.self, forKey: .librarySupported) ?? false
+        forceCloseSupported = try container.decodeIfPresent(Bool.self, forKey: .forceCloseSupported) ?? false
     }
 }
 

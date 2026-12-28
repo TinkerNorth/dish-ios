@@ -58,6 +58,10 @@ package enum DishTheme {
     package static let telemetryHudFill = Color(red: 6.0 / 255.0, green: 8.0 / 255.0, blue: 24.0 / 255.0, opacity: 0.74)
     /// D-96 top-center summon handle over active touch layers (`28%` white).
     package static let summonHandle = Color.white.opacity(0.28)
+    /// D-104 artwork bottom legibility scrim (`#060818` at `80%` alpha in dark and light).
+    package static let artScrim = DishColor.artScrim
+    /// D-104 invariant light ink drawn over `artScrim` (`#E6ECFF`, >= 4.5:1 over white art).
+    package static let artOnScrim = DishColor.artOnScrim
 
     /// The on-screen gamepad's face buttons (play screens are always dark).
     package static let padGreen = DishColor.padFaceGreen
@@ -171,6 +175,10 @@ package enum DishSymbol {
     package static let wake = "power"
     /// D-101 Put PC to sleep action glyph.
     package static let sleep = "moon.fill"
+    /// D-104 Game Library grid & filter glyph.
+    package static let library = "square.grid.2x2"
+    /// D-104 Library sort picker glyph.
+    package static let sort = "arrow.up.arrow.down"
 }
 
 /// The images the views draw from the package's asset catalog.
@@ -396,6 +404,8 @@ package enum DishSize {
     package static let summonHandleHeight: CGFloat = 4
     /// D-96 vertical clearance shifting top-left Telemetry HUD below the command overlay top bar.
     package static let telemetryHudOverlayOffset: CGFloat = 52
+    /// D-104 minimum `2:3` poster card column width (`DishLayout.posterCardMinWidth` = 156 pt).
+    package static let posterCardMinWidth: CGFloat = DishTokens.DishLayout.posterCardMinWidth
 }
 
 /// The spacing scale, backed directly by `DishTokens.DishSpace`.

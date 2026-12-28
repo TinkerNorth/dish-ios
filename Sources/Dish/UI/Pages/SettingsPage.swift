@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // Copyright (C) 2026 Dish contributors.
 
+import DishCore
 import DishEngine
 import DishSharedUI
 import SwiftUI
@@ -23,6 +24,9 @@ struct SettingsActions {
     let setControllerDbChecks: @MainActor (Bool) -> Void
     let checkControllerDbNow: @MainActor () -> Void
     let setCrashReports: @MainActor (Bool) -> Void
+    var updateGlobalStream: @MainActor (@escaping (inout StreamQuickSettings) -> Void) -> Void = { _ in }
+    var resetGlobalStream: @MainActor () -> Void = {}
+    var setTelemetryMode: @MainActor (TelemetryHudMode) -> Void = { _ in }
 }
 
 /// The canonical 9-section Settings tab (D-72).
@@ -41,6 +45,9 @@ struct SettingsPage: View {
                 forwarding: model.forwardingFacts,
                 steamBluetooth: model.steamBluetoothFacts,
                 controllerDb: model.controllerDbFacts.status,
+                globalStream: model.globalStreamDefaults,
+                displayMetrics: model.displayMetrics,
+                telemetryMode: model.telemetryHudMode,
                 settingsURL: settingsURL,
                 appVersion: appVersion
             ),
@@ -62,7 +69,10 @@ struct SettingsPage: View {
                 setSteamControllers: model.setSteamControllersOverBluetooth,
                 setControllerDbChecks: model.setControllerDbChecks,
                 checkControllerDbNow: model.checkControllerDbNow,
-                setCrashReports: model.setCrashReportingEnabled
+                setCrashReports: model.setCrashReportingEnabled,
+                updateGlobalStream: model.updateGlobalStreamSettings,
+                resetGlobalStream: model.resetGlobalStreamSettings,
+                setTelemetryMode: model.setTelemetryHudMode
             )
         )
     }
@@ -111,6 +121,12 @@ struct SettingsPageBody: View {
                 AppearanceSection(state: state.appearance, select: actions.setAppearance)
                 ForwardedFeaturesSection(state: state.features, actions: actions)
                 StreamingSection(state: state.streaming, actions: actions)
+                StreamDefaultsSection(
+                    state: state.streamDefaults,
+                    updateStream: actions.updateGlobalStream,
+                    resetStream: actions.resetGlobalStream,
+                    setTelemetry: actions.setTelemetryMode
+                )
                 SteamControllersSection(state: state.steamControllers, set: actions.setSteamControllers, open: actions.open)
                 ControllerDbSection(state: state.controllerDb, set: actions.setControllerDbChecks, checkNow: actions.checkControllerDbNow)
                 SetupHelpSection(state: state.help, actions: actions)

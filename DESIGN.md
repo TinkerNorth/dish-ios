@@ -71,6 +71,8 @@ Fills derived from the palette, named so no view multiplies an alpha itself
 | `DishTheme.overlayScrim` | `0x000000` @ 68 % | `0x000000` @ 68 % | Top & bottom command overlay edge gradient scrim over live PC video (`D-96`) |
 | `DishTheme.telemetryHudFill` | `0x060818` @ 74 % | `0x060818` @ 74 % | Opt-in Live Telemetry HUD badge background (`D-96`) |
 | `DishTheme.summonHandle` | `0xFFFFFF` @ 28 % | `0xFFFFFF` @ 28 % | Subtle top-center summon capsule over active touch layers (`D-96`) |
+| `DishTheme.artScrim` | `0x060818` @ 80 % | `0x060818` @ 80 % | Artwork legibility scrim over box art and hero banners (`D-104`) |
+| `DishTheme.artOnScrim` | `0xE6ECFF` | `0xE6ECFF` | Invariant light ink drawn over `artScrim` holding >= 4.5:1 contrast (`D-104`) |
 
 The brand glyphs use the brand book's colour, not the accent:
 
@@ -224,6 +226,7 @@ Points. Every size a kit component sets is one of these names.
 | `DishSize.summonHandleWidth` | 36 | Touch-layer top-center summon capsule width (`D-96`) |
 | `DishSize.summonHandleHeight` | 4 | Touch-layer top-center summon capsule height (`D-96`) |
 | `DishSize.telemetryHudOverlayOffset` | 52 | Vertical clearance shifting top-left Telemetry HUD below command overlay top bar (`D-96`) |
+| `DishSize.posterCardMinWidth` | 156 | Minimum `2:3` poster card column width in the Game Library grid (`DishLayout.posterCardMinWidth`, `D-104`) |
 
 The gamepad's measures scale dynamically from `PadLayoutMath` (in `DishCore`)
 against the measured inner play bounds (`PlayCover`'s `onGeometryChange`),
@@ -349,6 +352,8 @@ mapper, and the tab bar's from `tabSymbol` in `ShellMappers.swift`.
 | `DishSymbol.switchApp` | `rectangle.stack` | In-stream `Switch app` strip (`D-99`) |
 | `DishSymbol.wake` | `power` | Wake-on-LAN `Wake PC` action (`D-101`) |
 | `DishSymbol.sleep` | `moon.fill` | `Put PC to sleep` action (`D-101`) |
+| `DishSymbol.library` | `square.grid.2x2` | Game Library grid entry (`D-104`) |
+| `DishSymbol.sort` | `arrow.up.arrow.down` | Game Library sort order picker (`D-104`) |
 
 SF Symbols has no satellite. The antenna, `antenna.radiowaves.left.and.right`
 (`satelliteSymbol` in `ShellMappers.swift`), stands in for it on the

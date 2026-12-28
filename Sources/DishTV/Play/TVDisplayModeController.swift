@@ -76,8 +76,32 @@ package final class TVDisplayModeController {
     }
 
     private var driver: (any TVDisplayCriteriaDriver)?
+    private var lastFormatDescription: CMVideoFormatDescription?
+    private var lastFormatIsHdr10: Bool?
     private let center: NotificationCenter
     private var switchObservers: [NSObjectProtocol] = []
+
+    /// True when `formatDescription` explicitly signals HDR10 PQ / HLG or >= 10-bit
+    /// dynamic range so a stale PQ format description is NEVER applied during SDR mode.
+    package static func isFormatDescriptionHdr10(_ formatDescription: CMVideoFormatDescription) -> Bool {
+        if let transfer = CMFormatDescriptionGetExtension(
+            formatDescription,
+            extensionKey: kCMFormatDescriptionExtension_TransferFunction
+        ) as? String {
+            if transfer == (kCMFormatDescriptionTransferFunction_SMPTE_ST_2084_PQ as String)
+                || transfer == (kCMFormatDescriptionTransferFunction_ITU_R_2100_HLG as String)
+            {
+                return true
+            }
+        }
+        if let bits = CMFormatDescriptionGetExtension(
+            formatDescription,
+            extensionKey: kCMFormatDescriptionExtension_BitsPerComponent
+        ) as? NSNumber, bits.intValue >= 10 {
+            return true
+        }
+        return false
+    }
 
     package init(center: NotificationCenter = .default) {
         self.center = center
@@ -136,13 +160,38 @@ package final class TVDisplayModeController {
         #endif
     }
 
-    /// Applies display criteria if `(refreshHz, isHdr10)` changed since the last apply.
+    /// Applies display criteria if `(refreshHz, isHdr10)` or `formatDescription`
+    /// (dimensions, codec, transfer function / dynamic range) changed since the
+    /// last apply. When `isHdr10 == false` while a stale HDR10 PQ `formatDescription`
+    /// is still cached, clears HDMI criteria immediately and NEVER passes the PQ
+    /// description to `applyCriteria`, waiting cleanly for the first real SDR
+    /// `CMVideoFormatDescription` (`D-103`).
     @discardableResult
     package func apply(refreshHz: Int, isHdr10: Bool, formatDescription: CMVideoFormatDescription) -> Bool {
+        guard let driver else { return false }
+        let formatIsHdr10 = Self.isFormatDescriptionHdr10(formatDescription)
+        if !isHdr10, formatIsHdr10 {
+            let hadCriteria = currentKey != nil || lastFormatDescription != nil
+            guard hadCriteria else { return false }
+            currentKey = nil
+            lastFormatDescription = nil
+            lastFormatIsHdr10 = nil
+            driver.clearCriteria()
+            onCriteriaChanged?(nil)
+            return true
+        }
         let clampedHz = max(refreshHz, 24)
         let key = TVDisplayModeKey(refreshHz: clampedHz, isHdr10: isHdr10)
-        guard key != currentKey, let driver else { return false }
+        let formatChanged = lastFormatDescription.map { !CMFormatDescriptionEqual($0, otherFormatDescription: formatDescription) } ?? true
+        let dynamicRangeChanged = lastFormatIsHdr10 != formatIsHdr10
+        guard key != currentKey || formatChanged || dynamicRangeChanged else { return false }
+        let revertingFromHdr10 = currentKey?.isHdr10 == true && !isHdr10
         currentKey = key
+        lastFormatDescription = formatDescription
+        lastFormatIsHdr10 = formatIsHdr10
+        if revertingFromHdr10 {
+            driver.clearCriteria()
+        }
         driver.applyCriteria(refreshRate: Float(clampedHz), formatDescription: formatDescription)
         onCriteriaChanged?(key)
         return true
@@ -159,6 +208,8 @@ package final class TVDisplayModeController {
     package func resetToDefault() {
         let hadKey = currentKey != nil
         currentKey = nil
+        lastFormatDescription = nil
+        lastFormatIsHdr10 = nil
         driver?.clearCriteria()
         if hadKey {
             onCriteriaChanged?(nil)

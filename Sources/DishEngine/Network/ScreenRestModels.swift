@@ -6,80 +6,6 @@ import Foundation
 
 // MARK: - Protocol 6 `/api/screen` DTOs (contract §Screen, sound and apps)
 
-/// One app listed by `GET /api/screen` (`apps[]`) or `GET /api/screen/library`.
-package struct ScreenAppDto: Decodable, Equatable, Sendable, Identifiable {
-    package var id: String
-    package var kind: String
-    package var name: String
-    package var running: Bool
-    package var closing: Bool
-    package var closeTimedOut: Bool
-    package var closeState: String?
-    /// Protocol 7 additive library & artwork metadata.
-    package var source: String?
-    package var category: String?
-    package var steamAppId: String?
-    package var hasArt: Bool
-    package var artEtag: String?
-    package var closable: Bool
-
-    package var isStillRunning: Bool {
-        closeTimedOut || closeState == "stillRunning"
-    }
-
-    package init(
-        id: String = "",
-        kind: String = "",
-        name: String = "",
-        running: Bool = false,
-        closing: Bool = false,
-        closeTimedOut: Bool = false,
-        closeState: String? = nil,
-        source: String? = nil,
-        category: String? = nil,
-        steamAppId: String? = nil,
-        hasArt: Bool = false,
-        artEtag: String? = nil,
-        closable: Bool = true
-    ) {
-        self.id = id
-        self.kind = kind
-        self.name = name
-        self.running = running
-        self.closing = closing
-        self.closeTimedOut = closeTimedOut
-        self.closeState = closeState
-        self.source = source
-        self.category = category
-        self.steamAppId = steamAppId
-        self.hasArt = hasArt
-        self.artEtag = artEtag
-        self.closable = closable
-    }
-
-    private enum CodingKeys: String, CodingKey {
-        case id, kind, name, running, closing, closeTimedOut, closeState
-        case source, category, steamAppId, hasArt, artEtag, closable
-    }
-
-    package init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        id = try container.decodeIfPresent(String.self, forKey: .id) ?? ""
-        kind = try container.decodeIfPresent(String.self, forKey: .kind) ?? ""
-        name = try container.decodeIfPresent(String.self, forKey: .name) ?? ""
-        running = try container.decodeIfPresent(Bool.self, forKey: .running) ?? false
-        closing = try container.decodeIfPresent(Bool.self, forKey: .closing) ?? false
-        closeTimedOut = try container.decodeIfPresent(Bool.self, forKey: .closeTimedOut) ?? false
-        closeState = try nonEmpty(container.decodeIfPresent(String.self, forKey: .closeState))
-        source = try nonEmpty(container.decodeIfPresent(String.self, forKey: .source))
-        category = try nonEmpty(container.decodeIfPresent(String.self, forKey: .category))
-        steamAppId = try nonEmpty(container.decodeIfPresent(String.self, forKey: .steamAppId))
-        hasArt = try container.decodeIfPresent(Bool.self, forKey: .hasArt) ?? false
-        artEtag = try nonEmpty(container.decodeIfPresent(String.self, forKey: .artEtag))
-        closable = try container.decodeIfPresent(Bool.self, forKey: .closable) ?? (id != ScreenDecisions.desktopAppId)
-    }
-}
-
 /// The PC's current app (`app`: `{ "id", "state": "starting" | "running" }`).
 package struct ScreenCurrentAppDto: Decodable, Equatable, Sendable {
     package var id: String
@@ -159,7 +85,8 @@ package struct ScreenAudioLocationDto: Decodable, Equatable, Sendable {
     }
 }
 
-/// Video format inside `stream.video` (with additive D-95 HDR10 & display mode fields).
+/// Video format inside `stream.video` (with additive D-95 HDR10 & display mode
+/// fields and D-103 `chroma` subsampling).
 package struct ScreenStreamVideoDto: Decodable, Equatable, Sendable {
     package var codec: String
     package var width: Int
@@ -168,12 +95,17 @@ package struct ScreenStreamVideoDto: Decodable, Equatable, Sendable {
     package var hdr: String?
     package var bitDepth: Int?
     package var colorSpace: String?
+    package var chroma: String?
     package var displayMode: String?
     package var virtualRefreshHz: Int
     package var cursorChannel: Bool
 
     package var isHdr10: Bool {
         hdr == "hdr10" || bitDepth == 10 || colorSpace == "bt2020pq"
+    }
+
+    package var isChroma444: Bool {
+        chroma == "444"
     }
 
     package init(
@@ -184,6 +116,7 @@ package struct ScreenStreamVideoDto: Decodable, Equatable, Sendable {
         hdr: String? = nil,
         bitDepth: Int? = nil,
         colorSpace: String? = nil,
+        chroma: String? = nil,
         displayMode: String? = nil,
         virtualRefreshHz: Int = 0,
         cursorChannel: Bool = false
@@ -195,13 +128,14 @@ package struct ScreenStreamVideoDto: Decodable, Equatable, Sendable {
         self.hdr = hdr
         self.bitDepth = bitDepth
         self.colorSpace = colorSpace
+        self.chroma = chroma
         self.displayMode = displayMode
         self.virtualRefreshHz = virtualRefreshHz
         self.cursorChannel = cursorChannel
     }
 
     private enum CodingKeys: String, CodingKey {
-        case codec, width, height, fps, hdr, bitDepth, colorSpace, displayMode, virtualRefreshHz, cursorChannel
+        case codec, width, height, fps, hdr, bitDepth, colorSpace, chroma, displayMode, virtualRefreshHz, cursorChannel
     }
 
     package init(from decoder: Decoder) throws {
@@ -213,6 +147,7 @@ package struct ScreenStreamVideoDto: Decodable, Equatable, Sendable {
         hdr = try nonEmpty(container.decodeIfPresent(String.self, forKey: .hdr))
         bitDepth = try container.decodeIfPresent(Int.self, forKey: .bitDepth)
         colorSpace = try nonEmpty(container.decodeIfPresent(String.self, forKey: .colorSpace))
+        chroma = try nonEmpty(container.decodeIfPresent(String.self, forKey: .chroma))
         displayMode = try nonEmpty(container.decodeIfPresent(String.self, forKey: .displayMode))
         virtualRefreshHz = try container.decodeIfPresent(Int.self, forKey: .virtualRefreshHz) ?? 0
         cursorChannel = try container.decodeIfPresent(Bool.self, forKey: .cursorChannel) ?? false
@@ -402,8 +337,11 @@ package struct ScreenStateResponse: Decodable, Equatable, Sendable, RestStamped 
 
 // MARK: - Sparse delta write request (`POST /api/screen`)
 
-/// Sparse delta write for `POST /api/screen` (contract M1 & `play-states.md`):
+/// Sparse delta write for `POST /api/screen` (contract M1, `play-states.md`, `D-103`):
 /// nil properties are strictly omitted from JSON so stale state is never written back.
+/// When `includeAutoResets` is `true` (live mid-stream updates / resets), ALWAYS emits
+/// top-level `sessionMode` (`"auto" | "game" | "desktop"`) and explicit reset sentinels
+/// inside `quickSettings`, even when resolved settings equal `.defaults`.
 package struct ScreenWriteRequest: Encodable, Equatable, Sendable {
     package var app: String?
     package var video: String?
@@ -411,7 +349,7 @@ package struct ScreenWriteRequest: Encodable, Equatable, Sendable {
     package var keep: UInt32?
     package var viewer: ScreenViewerDescription?
     package var sessionMode: String?
-    package var quickSettings: StreamQuickSettings?
+    package var quickSettingsWire: ScreenQuickSettingsWireDto?
 
     package init(
         app: String? = nil,
@@ -419,31 +357,57 @@ package struct ScreenWriteRequest: Encodable, Equatable, Sendable {
         audio: String? = nil,
         keep: UInt32? = nil,
         viewer: ScreenViewerDescription? = nil,
-        sessionMode: SessionInputMode? = nil,
-        quickSettings: StreamQuickSettings? = nil
+        sessionMode: StreamSessionModePreset? = nil,
+        quickSettings: StreamQuickSettings? = nil,
+        displayWidth: Int = 0,
+        displayHeight: Int = 0,
+        includeAutoResets: Bool = false
     ) {
         self.app = app
         self.video = video
         self.audio = audio
         self.keep = keep
         self.viewer = viewer
-        self.sessionMode = sessionMode?.wireName
-        self.quickSettings = quickSettings
+        if includeAutoResets {
+            self.sessionMode = (sessionMode ?? quickSettings?.sessionMode ?? .auto).rawValue
+        } else if let mode = sessionMode ?? quickSettings?.sessionMode, mode != .auto {
+            self.sessionMode = mode.rawValue
+        } else {
+            self.sessionMode = nil
+        }
+        if let quickSettings, quickSettings != .defaults || includeAutoResets {
+            quickSettingsWire = ScreenQuickSettingsWireDto(
+                resolved: quickSettings,
+                displayWidth: displayWidth,
+                displayHeight: displayHeight,
+                includeAutoResets: includeAutoResets
+            )
+        } else {
+            quickSettingsWire = nil
+        }
     }
 
     package init(
         intent: ScreenWriteIntent,
         keep: UInt32? = nil,
         viewer: ScreenViewerDescription? = nil,
-        quickSettings: StreamQuickSettings? = nil
+        quickSettings: StreamQuickSettings? = nil,
+        displayWidth: Int = 0,
+        displayHeight: Int = 0,
+        includeAutoResets: Bool = false
     ) {
-        app = intent.app
-        video = intent.video
-        audio = intent.audio
-        self.keep = keep
-        self.viewer = viewer
-        sessionMode = nil
-        self.quickSettings = quickSettings
+        self.init(
+            app: intent.app,
+            video: intent.video,
+            audio: intent.audio,
+            keep: keep,
+            viewer: viewer,
+            sessionMode: quickSettings?.sessionMode,
+            quickSettings: quickSettings,
+            displayWidth: displayWidth,
+            displayHeight: displayHeight,
+            includeAutoResets: includeAutoResets
+        )
     }
 
     private enum CodingKeys: String, CodingKey { case app, video, audio, keep, viewer, sessionMode, quickSettings }
@@ -468,8 +432,8 @@ package struct ScreenWriteRequest: Encodable, Equatable, Sendable {
         if let sessionMode {
             try container.encode(sessionMode, forKey: .sessionMode)
         }
-        if let quickSettings, quickSettings != .defaults {
-            try container.encode(quickSettings, forKey: .quickSettings)
+        if let quickSettingsWire {
+            try container.encode(quickSettingsWire, forKey: .quickSettings)
         }
     }
 }

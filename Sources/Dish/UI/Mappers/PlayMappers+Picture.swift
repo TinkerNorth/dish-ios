@@ -150,6 +150,10 @@ func pictureBannerState(screenPlay: ScreenPlayFacts, words: L10n = .app) -> Pict
     switch status {
     case .starting:
         return simpleBanner(words.screenStarting, mark: .busy, color: DishTheme.onSurface)
+    case .applying:
+        return simpleBanner(words.applyingStatus, mark: .busy, color: DishTheme.onSurface)
+    case .switching:
+        return simpleBanner(words.switchingStatus, mark: .busy, color: DishTheme.onSurface)
     case .stoppedResponding:
         return simpleBanner(words.stoppedResponding, mark: .triangle(DishTheme.warning), color: DishTheme.warning)
     case .screenNotAvailable:
@@ -231,12 +235,24 @@ private func pictureOverlayState(
         inputModeInk: isDesktop ? DishTheme.onPrimaryFill : DishTheme.onSurface,
         keyboardTitle: words.keyboardLabel,
         qualityTitle: words.streamQualityTitle,
-        quickSettings: streamQuickSettingsState(current: screenPlay.pictureQuickSettings, words: words),
+        quickSettings: pictureQuickSettingsState(screenPlay, words: words),
         switchAppTitle: words.switchAppAction,
         switchableApps: pictureSwitchableApps(screenPlay),
         controlsTitle: words.controlsLabel,
         controls: pictureOverlayControls(activeScreen: activeScreen, words: words),
         arrangeTitle: activeScreen == .gamepad ? words.arrangeControls : nil
+    )
+}
+
+private func pictureQuickSettingsState(_ screenPlay: ScreenPlayFacts, words: L10n) -> StreamQuickSettingsState {
+    streamQuickSettingsState(
+        current: screenPlay.pictureQuickSettings,
+        display: screenPlay.displayMetrics,
+        capabilities: screenPlay.pictureCapabilityGate,
+        isLiveSession: true,
+        hasLiveOverrides: screenPlay.pictureHasLiveSessionOverrides,
+        canSaveForGame: !screenPlay.pictureAppIsDesktop && screenPlay.pictureAppId != nil,
+        words: words
     )
 }
 
@@ -409,6 +425,10 @@ private func pictureStatusPill(pcName: String, status: PicturePillStatus, words:
     switch status {
     case .starting:
         PlayPillState(pcName: pcName, detail: words.screenStarting, mark: .busy, detailColor: DishTheme.muted)
+    case .applying:
+        PlayPillState(pcName: pcName, detail: words.applyingStatus, mark: .busy, detailColor: DishTheme.muted)
+    case .switching:
+        PlayPillState(pcName: pcName, detail: words.switchingStatus, mark: .busy, detailColor: DishTheme.muted)
     case .stoppedResponding:
         PlayPillState(pcName: pcName, detail: words.stoppedResponding, mark: .triangle(DishTheme.warning), detailColor: DishTheme.warning)
     case .screenNotAvailable:

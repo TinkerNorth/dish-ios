@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // Copyright (C) 2026 Dish contributors.
 
+import DishCore
 import DishEngine
 import DishSharedUI
 import SwiftUI
@@ -21,6 +22,57 @@ struct DeviceSection: View {
             SettingsFooter(text: state.footer)
         }
         .listRowBackground(DishTheme.surface)
+    }
+}
+
+/// STREAM DEFAULTS › Global 10-knob stream defaults + Telemetry HUD (`D-103`).
+struct StreamDefaultsSection: View {
+    let state: StreamDefaultsSectionState
+    let updateStream: @MainActor (@escaping (inout StreamQuickSettings) -> Void) -> Void
+    let resetStream: @MainActor () -> Void
+    let setTelemetry: @MainActor (TelemetryHudMode) -> Void
+
+    @State private var sheetOpen = false
+
+    var body: some View {
+        Section {
+            RowButton(action: openSheet) {
+                HStack(spacing: DishSpace.s6) {
+                    RowGlyph(symbol: DishSymbol.quality)
+                    SettingsLinkRow(title: state.qualityTitle, value: nil)
+                }
+            }
+            Picker(state.telemetryTitle, selection: telemetryBinding) {
+                ForEach(state.telemetryOptions) { Text($0.title).tag($0.value) }
+            }
+            .pickerStyle(.menu)
+            .foregroundStyle(DishTheme.onSurface)
+        } header: {
+            SectionEyebrow(title: state.title, color: DishTheme.muted)
+        } footer: {
+            SettingsFooter(text: state.autoSummary)
+        }
+        .listRowBackground(DishTheme.surface)
+        .sheet(isPresented: $sheetOpen) {
+            StreamQuickSettingsSheet(
+                state: state.quickSettings,
+                update: updateStream,
+                reset: resetStream,
+                dismiss: closeSheet
+            )
+        }
+    }
+
+    private var telemetryBinding: Binding<TelemetryHudMode> {
+        Binding(get: { state.telemetryMode }, set: { setTelemetry($0) })
+    }
+
+    private func openSheet() {
+        sheetOpen = true
+    }
+
+    private func closeSheet() {
+        sheetOpen = false
     }
 }
 

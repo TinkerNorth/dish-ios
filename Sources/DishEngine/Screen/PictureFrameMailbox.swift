@@ -60,12 +60,65 @@ package final class FormatDescriptionMailbox: Sendable {
 /// (closed strictly in `deinit`), so decode callbacks and cursor updates can
 /// ALWAYS wake the off-main RT Metal thread immediately with ZERO fd
 /// use-after-close across render-driver restarts or teardowns.
+/// Lock-free HDR10 static display luminance metadata packed into a
+/// single 64-bit `AtomicWord` (`maxDisplayLuminance`, `minDisplayLuminance`,
+/// `maxContentLightLevel`, `maxFrameAverageLightLevel`) so `ThreadRole.mediaReceive`
+/// and `ThreadRole.render` exchange display luminance with zero locks/allocs.
+package struct HdrLuminanceMetadata: Equatable, Sendable {
+    package let maxDisplayLuminance: UInt16
+    package let minDisplayLuminance: UInt16
+    package let maxContentLightLevel: UInt16
+    package let maxFrameAverageLightLevel: UInt16
+
+    package init(
+        maxDisplayLuminance: UInt16,
+        minDisplayLuminance: UInt16,
+        maxContentLightLevel: UInt16,
+        maxFrameAverageLightLevel: UInt16
+    ) {
+        self.maxDisplayLuminance = maxDisplayLuminance
+        self.minDisplayLuminance = minDisplayLuminance
+        self.maxContentLightLevel = maxContentLightLevel
+        self.maxFrameAverageLightLevel = maxFrameAverageLightLevel
+    }
+
+    /// Peak display luminance in cd/m² (nits), falling back to 1000 when unspecified.
+    package var maxLuminanceNits: Float {
+        maxDisplayLuminance > 0 ? Float(maxDisplayLuminance) : 1000.0
+    }
+
+    /// Minimum display luminance in cd/m² (0.0001 cd/m² wire units), falling back to 0.005.
+    package var minLuminanceNits: Float {
+        minDisplayLuminance > 0 ? Float(minDisplayLuminance) / 10000.0 : 0.005
+    }
+
+    package func pack() -> Int64 {
+        let raw = UInt64(maxDisplayLuminance)
+            | (UInt64(minDisplayLuminance) << 16)
+            | (UInt64(maxContentLightLevel) << 32)
+            | (UInt64(maxFrameAverageLightLevel) << 48)
+        return Int64(bitPattern: raw)
+    }
+
+    package static func unpack(_ word: Int64) -> HdrLuminanceMetadata? {
+        guard word != 0 else { return nil }
+        let raw = UInt64(bitPattern: word)
+        return HdrLuminanceMetadata(
+            maxDisplayLuminance: UInt16(truncatingIfNeeded: raw),
+            minDisplayLuminance: UInt16(truncatingIfNeeded: raw >> 16),
+            maxContentLightLevel: UInt16(truncatingIfNeeded: raw >> 32),
+            maxFrameAverageLightLevel: UInt16(truncatingIfNeeded: raw >> 48)
+        )
+    }
+}
+
 package final class PictureFrameMailbox: Sendable {
     private static let hdr10Bit: Int64 = 1
     private static let pointerMask: Int64 = ~1
 
     private let slot = AtomicWord(0)
     private let publishedCount = AtomicWord(0)
+    private let hdrMetadataWord = AtomicWord(0)
     private let wakeReadFd: Int32
     private let wakeWriteFd: Int32
 
@@ -146,9 +199,26 @@ package final class PictureFrameMailbox: Sendable {
         (slot.loadRelaxed() & Self.hdr10Bit) != 0
     }
 
+    /// Stores HDR10 static mastering luminance metadata atomically (zero locks).
+    package func setHdrMetadata(_ metadata: HdrLuminanceMetadata?) {
+        hdrMetadataWord.store(metadata?.pack() ?? 0)
+        signalRenderWake()
+    }
+
+    /// Lock-free packed mastering luminance word for render-thread change detection.
+    package var hdrMetadataRawWord: Int64 {
+        hdrMetadataWord.load()
+    }
+
+    /// Lock-free read of the current HDR10 mastering luminance metadata.
+    package func currentHdrMetadata() -> HdrLuminanceMetadata? {
+        HdrLuminanceMetadata.unpack(hdrMetadataWord.load())
+    }
+
     /// Drops any pending frame immediately (called on stream teardown).
     package func clear() {
         releaseBuffer(slot.exchange(0))
+        hdrMetadataWord.store(0)
     }
 
     /// Monotonic count of frames posted since creation (diagnostic/test helper).

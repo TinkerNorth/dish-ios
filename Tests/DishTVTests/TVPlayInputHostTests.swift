@@ -121,6 +121,60 @@ final class TVPlayInputHostTests: XCTestCase {
         XCTAssertTrue(lanes[0].canWakeOnPlay)
     }
 
+    func testPlayLanesFilterHiddenAppsAndFallbackUnavailableHeroArt() {
+        let satPc = ConnectionFact(
+            id: "mid:sat",
+            name: "Satellite PC",
+            address: "192.168.1.50",
+            kind: .satellite,
+            state: .online(latencyMs: 2, controllers: 0)
+        )
+        var satState = ScreenStateResponse()
+        satState.apps = [
+            ScreenAppDto(id: "desktop", kind: "desktop", name: "Desktop"),
+            ScreenAppDto(
+                id: "steamBigPicture",
+                kind: "steamBigPicture",
+                name: "Steam Big Picture",
+                hasArt: true,
+                art: ScreenAppArtDto(
+                    cover: ScreenAppArtVariantDto(available: true, etag: "\"c1\""),
+                    hero: ScreenAppArtVariantDto(available: false)
+                )
+            ),
+            ScreenAppDto(id: "hidden-app", kind: "game", name: "Hidden", hidden: true)
+        ]
+        let satScreen = PcScreenFact(id: "mid:sat", pcName: "Satellite PC", linkState: .connected, state: satState)
+        let lanes = tvPlayLanes(paired: [satPc], screenPcs: [satScreen], wakingPcIds: [], macResolver: { _ in false })
+        XCTAssertEqual(lanes[0].tiles.map(\.appId), ["desktop", "steamBigPicture"])
+        XCTAssertEqual(lanes[0].tiles[1].artworkRequest?.kind, .cover)
+        XCTAssertEqual(lanes[0].tiles[1].heroRequest?.kind, .cover)
+    }
+
+    func testPlayLanesIncludeMoonlightHostAppsWithAllAppsOverflow() {
+        let mlPc = ConnectionFact(
+            id: "ml:sunshine",
+            name: "Sunshine PC",
+            address: "192.168.1.60",
+            kind: .moonlight,
+            state: .online(latencyMs: 3, controllers: 0)
+        )
+        let mlApps = (1 ... 5).map { idx in
+            ScreenAppDto(id: "ml-\(idx)", kind: "game", name: "Moonlight Game \(idx)", source: "moonlight", hasArt: true)
+        }
+        let lanes = tvPlayLanes(
+            paired: [mlPc],
+            screenPcs: [],
+            moonlightAppsByPc: ["ml:sunshine": mlApps],
+            wakingPcIds: [],
+            macResolver: { _ in false }
+        )
+        XCTAssertEqual(lanes.count, 1)
+        XCTAssertEqual(lanes[0].tiles.count, 4)
+        XCTAssertEqual(lanes[0].tiles.prefix(3).map(\.appId), ["ml-1", "ml-2", "ml-3"])
+        XCTAssertTrue(lanes[0].tiles[3].isAllApps)
+    }
+
     func testTelemetryHudFormatsOffCompactAndFullModes() {
         let stats = ScreenStreamStats(
             width: 3840,

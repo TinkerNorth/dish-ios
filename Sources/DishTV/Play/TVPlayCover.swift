@@ -157,8 +157,14 @@ package struct TVPlayCover: View {
             Spacer(minLength: 0)
             TVQuickSettingsDrawer(
                 current: screenPlay.pictureQuickSettings,
+                display: screenPlay.displayMetrics,
+                capabilities: screenPlay.pictureCapabilityGate,
+                hasLiveOverrides: screenPlay.pictureHasLiveSessionOverrides,
+                canSaveForGame: !screenPlay.pictureAppIsDesktop && screenPlay.pictureAppId != nil,
                 onUpdate: model.updateActivePictureQuickSettings,
                 onReset: model.resetActivePictureQuickSettings,
+                onSaveForGame: model.saveActiveSessionSettingsForCurrentGame,
+                onSaveForPc: model.saveActiveSessionSettingsForCurrentPc,
                 onDismiss: { quickSettingsOpen = false }
             )
         }

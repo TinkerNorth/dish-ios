@@ -52,6 +52,10 @@ private func bannerForStatus(_ status: PicturePillStatus, screenPlay: ScreenPlay
     switch status {
     case .starting:
         return simpleBanner(words.screenStarting, color: DishTheme.onSurface)
+    case .applying:
+        return simpleBanner(words.applyingStatus, color: DishTheme.onSurface)
+    case .switching:
+        return simpleBanner(words.switchingStatus, color: DishTheme.onSurface)
     case .stoppedResponding:
         return simpleBanner(words.stoppedResponding, color: DishTheme.warning)
     case .screenNotAvailable:

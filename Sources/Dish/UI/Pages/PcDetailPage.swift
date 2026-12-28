@@ -41,6 +41,10 @@ struct PcDetailPage: View {
                 hasLearnedMac: model.pcHasLearnedMac(for: id),
                 waking: model.isWakingPc(id),
                 quickSettings: model.quickSettings(for: id),
+                sparseQuickSettings: model.perPcSparseSettings(for: id),
+                inheritedQuickSettings: model.globalStreamDefaults,
+                displayMetrics: model.displayMetrics,
+                capabilityGate: model.streamCapabilityGate(for: id),
                 id: id
             ),
             actions: PcActions(
@@ -275,6 +279,28 @@ private struct PcSections<LiveStatus: View, LiveTelemetry: View>: View {
             .listRowBackground(EmptyView())
         }
         Section {
+            RowButton { actions.open(state.advanced.libraryPage) } label: {
+                HStack(spacing: DishSpace.s4) {
+                    Label(state.advanced.libraryTitle, systemImage: DishSymbol.library)
+                        .font(DishFont.body)
+                        .foregroundStyle(DishTheme.onSurface)
+                    Spacer()
+                    Image(systemName: DishSymbol.disclosure)
+                        .font(DishFont.detail)
+                        .foregroundStyle(DishTheme.muted)
+                }
+            }
+            RowButton { quickSettingsOpen = true } label: {
+                HStack(spacing: DishSpace.s4) {
+                    Label(state.advanced.quickSettings.title, systemImage: DishSymbol.quality)
+                        .font(DishFont.body)
+                        .foregroundStyle(DishTheme.onSurface)
+                    Spacer()
+                    Image(systemName: DishSymbol.disclosure)
+                        .font(DishFont.detail)
+                        .foregroundStyle(DishTheme.muted)
+                }
+            }
             DisclosureGroup(state.advanced.title, isExpanded: $advancedExpanded) {
                 Picker(state.advanced.quickSettings.protocolLabel, selection: protocolBinding) {
                     ForEach(state.advanced.quickSettings.protocols) { option in
@@ -282,11 +308,6 @@ private struct PcSections<LiveStatus: View, LiveTelemetry: View>: View {
                     }
                 }
                 .foregroundStyle(DishTheme.onSurface)
-                RowButton { quickSettingsOpen = true } label: {
-                    Label(state.advanced.quickSettings.title, systemImage: DishSymbol.quality)
-                        .font(DishFont.body)
-                        .foregroundStyle(DishTheme.primary)
-                }
             }
             .foregroundStyle(DishTheme.onSurface)
         }

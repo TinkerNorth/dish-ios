@@ -51,7 +51,7 @@ final class ImportBoundariesTests: XCTestCase {
             directory: "Sources/DishSharedUI",
             allowed: [
                 "Foundation", "SwiftUI", "UIKit", "Metal", "QuartzCore", "CoreVideo", "CoreFoundation",
-                "Darwin", "Synchronization", "CDishSimd",
+                "CoreGraphics", "ImageIO", "CryptoKit", "Darwin", "Synchronization", "CDishSimd",
                 "DishCore", "DishEngine", "DishKernel", "DishTokens"
             ]
         ),

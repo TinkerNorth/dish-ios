@@ -17,15 +17,29 @@ import Security
 struct MoonlightHttpReply: Equatable {
     var status: Int
     var body: String
+    var bodyData: Data
+    var error: MoonlightHttpError?
 
-    static let unreachable = MoonlightHttpReply(status: 0, body: "")
+    init(status: Int, body: String, bodyData: Data? = nil, error: MoonlightHttpError? = nil) {
+        self.status = status
+        self.body = body
+        self.bodyData = bodyData ?? Data(body.utf8)
+        self.error = error
+    }
+
+    static let unreachable = MoonlightHttpReply(status: 0, body: "", bodyData: Data())
+    static let payloadTooLarge = MoonlightHttpReply(status: 413, body: "", bodyData: Data(), error: .payloadTooLarge)
 
     var unreachable: Bool {
         status == 0
     }
 
+    var isPayloadTooLarge: Bool {
+        error == .payloadTooLarge
+    }
+
     var ok: Bool {
-        (200 ... 299).contains(status)
+        error == nil && (200 ... 299).contains(status)
     }
 }
 
@@ -175,7 +189,17 @@ private final class MoonlightHttpExchange: Sendable {
         connection.receive(minimumIncompleteLength: 1, maximumLength: 64 * 1024) { [weak self] data, _, isComplete, error in
             guard let self else { return }
             if let data {
-                progress.withLock { $0.buffer.append(data) }
+                let overflowed = progress.withLock { state -> Bool in
+                    if state.buffer.count + data.count > MoonlightHttpFraming.maxBufferBytes {
+                        return true
+                    }
+                    state.buffer.append(data)
+                    return false
+                }
+                if overflowed {
+                    complete(.payloadTooLarge)
+                    return
+                }
             }
             if error != nil {
                 complete(.unreachable)
@@ -195,7 +219,8 @@ private final class MoonlightHttpExchange: Sendable {
 
     /// The reply once the head is in and the body is framed complete; nil while more may come.
     private func reply(closed: Bool) -> MoonlightHttpReply? {
-        progress.withLock { progress in
+        let isAppAsset = request.pathAndQuery.hasPrefix("/appasset")
+        return progress.withLock { progress in
             if progress.head == nil {
                 guard let parsed = MoonlightHttpFraming.parseHead(progress.buffer) else {
                     return MoonlightHttpFraming.headOverflowed(progress.buffer) ? .unreachable : nil
@@ -203,10 +228,25 @@ private final class MoonlightHttpExchange: Sendable {
                 progress.head = parsed
             }
             guard let head = progress.head else { return nil }
+            let framing = MoonlightHttpFraming.framing(head)
+            if framing == .payloadTooLarge {
+                return .payloadTooLarge
+            }
             let body = progress.buffer.dropFirst(head.bodyStart)
-            let framed = MoonlightHttpFraming.body(MoonlightHttpFraming.framing(head), from: body, closed: closed)
-            guard framed.complete else { return nil }
-            return MoonlightHttpReply(status: head.status, body: String(bytes: framed.body, encoding: .utf8) ?? "")
+            switch MoonlightHttpFraming.body(framing, from: body, closed: closed) {
+            case .failure(.payloadTooLarge):
+                return .payloadTooLarge
+            case let .success(framed):
+                guard framed.complete else { return nil }
+                if isAppAsset, (200 ... 299).contains(head.status), !AppArtworkValidation.isValidImagePayload(framed.body) {
+                    return MoonlightHttpReply(status: 415, body: "", bodyData: Data())
+                }
+                return MoonlightHttpReply(
+                    status: head.status,
+                    body: String(bytes: framed.body, encoding: .utf8) ?? "",
+                    bodyData: framed.body
+                )
+            }
         }
     }
 

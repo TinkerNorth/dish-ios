@@ -12,6 +12,11 @@ import Observation
 /// live telemetry ticks.
 package struct PcScreenSnapshot: Equatable {
     package var state: ScreenStateResponse?
+    /// Full D-104 offline library apps fetched from `GET /api/screen/library`.
+    package var libraryApps: [ScreenAppDto]
+    package var scanningLibrary: Bool
+    /// Active D-103 live mid-stream reconfiguration status pill (`Applying…` / `Switching…`).
+    package var reconfiguringStatus: PictureReconfigureStatus?
     /// Coarse structural stream flags (`hasPicture`, `stalled`, `videoBlocked`)
     /// only; 2 Hz live metrics live in `ScreenTelemetryStore`.
     package var hasPicture: Bool
@@ -30,6 +35,9 @@ package struct PcScreenSnapshot: Equatable {
 
     package init(
         state: ScreenStateResponse? = nil,
+        libraryApps: [ScreenAppDto] = [],
+        scanningLibrary: Bool = false,
+        reconfiguringStatus: PictureReconfigureStatus? = nil,
         hasPicture: Bool = false,
         stalled: Bool = false,
         videoBlocked: Bool = false,
@@ -45,6 +53,9 @@ package struct PcScreenSnapshot: Equatable {
         pictureFailedNotice: Bool = false
     ) {
         self.state = state
+        self.libraryApps = libraryApps
+        self.scanningLibrary = scanningLibrary
+        self.reconfiguringStatus = reconfiguringStatus
         self.hasPicture = hasPicture
         self.stalled = stalled
         self.videoBlocked = videoBlocked
@@ -109,6 +120,8 @@ package final class ScreenSessionManager {
     package internal(set) var pictureOverlayVisible = false
     /// Latest unconsumed one-shot UI event for `ShellObserversLayer`.
     package internal(set) var pendingUiEvent: ScreenEventEnvelope?
+    /// Live probed display geometry, max refresh rate, EDR headroom, and HDR modes (`D-103`).
+    package internal(set) var displayMetrics = ScreenDisplayMetrics()
 
     /// Backwards-compatible mirror of `!pictureOverlayVisible`.
     package var picturePillHidden: Bool {
@@ -124,7 +137,6 @@ package final class ScreenSessionManager {
     @ObservationIgnored let wifi: WifiConnectionManager
     @ObservationIgnored let nowPlaying: any NowPlayingControlling
     @ObservationIgnored let now: @MainActor () -> Date
-    @ObservationIgnored var displayMetrics = ScreenDisplayMetrics()
     @ObservationIgnored var nowPlayingTitle = "PC sound"
     @ObservationIgnored var acceptLanguage: String?
     @ObservationIgnored package var enableAudioHardware = true
@@ -136,10 +148,13 @@ package final class ScreenSessionManager {
     @ObservationIgnored var isSceneActive: @MainActor () -> Bool = { true }
     @ObservationIgnored var currentLinkKind: @MainActor () -> ViewerLinkKind = { .wifi }
     @ObservationIgnored var quickSettingsForPc: @MainActor (String) -> StreamQuickSettings = { _ in .defaults }
+    @ObservationIgnored var resolvedSettingsForStream: (@MainActor (_ pcId: String, _ appId: String?) -> StreamQuickSettings)?
     @ObservationIgnored var autoBindUnboundControllers: @MainActor (String) -> [String] = { _ in [] }
     @ObservationIgnored var undoAutoBoundControllers: @MainActor ([String]) -> Void = { _ in }
+    @ObservationIgnored var onPictureSessionEnded: (@MainActor (_ pcId: String) -> Void)?
 
     @ObservationIgnored var mediaClients: [String: ScreenMediaClient] = [:]
+    @ObservationIgnored var libraryEtags: [String: String] = [:]
     @ObservationIgnored var cachedFormatDescriptions: [String: VideoFormatDescriptionBox] = [:]
     @ObservationIgnored var activeStreamIds: [String: UInt32] = [:]
     @ObservationIgnored var stateGeneration: [String: UInt64] = [:]
@@ -173,6 +188,7 @@ package final class ScreenSessionManager {
     // MARK: - Scene & Wiring
 
     package func updateDisplayMetrics(_ metrics: ScreenDisplayMetrics) {
+        guard displayMetrics != metrics else { return }
         displayMetrics = metrics
     }
 
@@ -469,29 +485,5 @@ extension ScreenSessionManager {
         pictureHoldingScreenAwake = false
         resetOverlayState()
         stopTelemetryTimerIfIdle()
-    }
-
-    func startTelemetryTimerIfNeeded() {
-        guard telemetryTimerTask == nil else { return }
-        telemetry.update(telemetrySnapshot())
-        telemetryTimerTask = Task { [weak self] in
-            while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 500_000_000)
-                guard !Task.isCancelled, let self else { return }
-                guard activePicturePcId != nil || activeSoundPcId != nil else {
-                    telemetry.reset()
-                    telemetryTimerTask = nil
-                    return
-                }
-                telemetry.update(telemetrySnapshot())
-            }
-        }
-    }
-
-    func stopTelemetryTimerIfIdle() {
-        guard activePicturePcId == nil, activeSoundPcId == nil else { return }
-        telemetryTimerTask?.cancel()
-        telemetryTimerTask = nil
-        telemetry.reset()
     }
 }
