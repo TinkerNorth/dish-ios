@@ -57,6 +57,7 @@ struct GameLibraryCardState: Equatable, Identifiable {
     let sourceBadge: String?
     let artworkRequest: AppArtworkRequest?
     let pills: [LibraryCardPillState]
+    let closeConfirm: CloseAppConfirmState?
     let menu: RowActionsState<GameLibraryCardAction>
     let accessibilityLabel: String
 }
@@ -80,6 +81,7 @@ struct GameLibraryPageState: Equatable {
     let hasPosterGames: Bool
     let showsEmptyState: Bool
     let pageInset: CGFloat
+    let launcherCardWidth: CGFloat
 }
 
 func gameLibraryPageState(
@@ -112,6 +114,8 @@ func gameLibraryPageState(
     }
     let hasActiveFilter = selectedFilter != .all || !searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     let isEmpty = pinnedCards.isEmpty && posterCards.isEmpty
+    let availableLauncherW = max(DishSize.posterCardMinWidth + DishSpace.s12, window.width - window.pageInset * 2 - DishSpace.s8)
+    let launcherCardWidth = min(DishSize.iPadHomeColumn, availableLauncherW)
     return GameLibraryPageState(
         pcId: pcId,
         title: pcName,
@@ -134,7 +138,8 @@ func gameLibraryPageState(
         hasPinnedLaunchers: !pinnedCards.isEmpty,
         hasPosterGames: !posterCards.isEmpty,
         showsEmptyState: isEmpty,
-        pageInset: window.pageInset
+        pageInset: window.pageInset,
+        launcherCardWidth: launcherCardWidth
     )
 }
 
@@ -218,6 +223,9 @@ private func makeLibraryCard(
     case let .symbol(name): name
     case .bigPicture: DishSymbol.appGeneric
     }
+    let closeConfirm: CloseAppConfirmState? = (app.running && !isDesktop)
+        ? closeAppConfirmState(appId: app.id, appName: display.name, pictureFollowsApp: false, words: words)
+        : nil
     return GameLibraryCardState(
         id: app.id,
         title: display.name,
@@ -227,6 +235,7 @@ private func makeLibraryCard(
         sourceBadge: GameLibraryFormatting.sourceDisplayName(app.source, words: words),
         artworkRequest: artwork,
         pills: buildCardPills(app: app, isDesktop: isDesktop, hasCustom: customIds.contains(app.id), words: words),
+        closeConfirm: closeConfirm,
         menu: buildLibraryCardMenu(app: app, isDesktop: isDesktop, words: words),
         accessibilityLabel: display.name
     )

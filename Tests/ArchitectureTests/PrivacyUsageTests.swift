@@ -40,6 +40,22 @@ final class PrivacyUsageTests: XCTestCase {
         }
     }
 
+    func testBonjourServicesDeclareBothSatelliteAndMoonlightOnIosAndTvos() throws {
+        for plistPath in ["App/Info.plist", "AppTV/Info.plist"] {
+            let plistData = try Data(contentsOf: RepoFiles.url(plistPath))
+            let plist = try XCTUnwrap(PropertyListSerialization.propertyList(from: plistData, format: nil) as? [String: Any])
+            let services = try XCTUnwrap(plist["NSBonjourServices"] as? [String], "\(plistPath) lacks NSBonjourServices")
+            XCTAssertTrue(
+                services.contains("_tinkernorth-satellite._tcp"),
+                "\(plistPath) must advertise _tinkernorth-satellite._tcp for Satellite mDNS discovery"
+            )
+            XCTAssertTrue(
+                services.contains("_nvstream._tcp"),
+                "\(plistPath) must advertise _nvstream._tcp for Moonlight discovery"
+            )
+        }
+    }
+
     func testEveryQuestionIsWordedInEveryLanguage() throws {
         for (plistPath, catalogPath) in [
             ("App/Info.plist", "App/Resources/InfoPlist.xcstrings"),

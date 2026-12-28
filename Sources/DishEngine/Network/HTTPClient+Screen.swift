@@ -172,12 +172,24 @@ extension HTTPClient {
             maxBytes: AppArtworkValidation.maxImageBytes
         )
         if raw.status == 304 {
-            return AppArtworkFetchResult(data: nil, etag: raw.etag ?? ifNoneMatch, notModified: true)
+            return AppArtworkFetchResult(
+                data: nil,
+                etag: raw.etag ?? ifNoneMatch,
+                notModified: true,
+                variant: raw.artVariant,
+                aspect: raw.artAspect
+            )
         }
         guard raw.status == 200, AppArtworkValidation.isValidImagePayload(raw.body) else {
             return AppArtworkFetchResult()
         }
-        return AppArtworkFetchResult(data: raw.body, etag: raw.etag, notModified: false)
+        return AppArtworkFetchResult(
+            data: raw.body,
+            etag: raw.etag,
+            notModified: false,
+            variant: raw.artVariant,
+            aspect: raw.artAspect
+        )
     }
 
     /// Protocol 7 `POST /api/host/sleep` — puts the paired PC to sleep (`D-101`).
@@ -256,11 +268,13 @@ extension HTTPClient {
     ) async throws -> RawReply {
         let status = response.statusCode
         let etag = response.value(forHTTPHeaderField: "ETag")
+        let artVariant = nonEmpty(response.value(forHTTPHeaderField: "X-Dish-Art-Variant"))
+        let artAspect = nonEmpty(response.value(forHTTPHeaderField: "X-Dish-Art-Aspect"))
         if status == 304 {
-            return RawReply(status: status, body: Data(), etag: etag)
+            return RawReply(status: status, body: Data(), etag: etag, artVariant: artVariant, artAspect: artAspect)
         }
         if response.expectedContentLength > Int64(maxBytes) {
-            return RawReply(status: 413, body: Data(), etag: etag)
+            return RawReply(status: 413, body: Data(), etag: etag, artVariant: artVariant, artAspect: artAspect)
         }
         var body = Data()
         if response.expectedContentLength > 0 {
@@ -268,14 +282,14 @@ extension HTTPClient {
         }
         for try await byte in bytes {
             if body.count == maxBytes {
-                return RawReply(status: 413, body: Data(), etag: etag)
+                return RawReply(status: 413, body: Data(), etag: etag, artVariant: artVariant, artAspect: artAspect)
             }
             body.append(byte)
         }
-        return RawReply(status: status, body: body, etag: etag)
+        return RawReply(status: status, body: body, etag: etag, artVariant: artVariant, artAspect: artAspect)
     }
 
-    private func stampScreen(_ decoded: ScreenStateResponse?, _ raw: RawReply) -> ScreenStateResponse {
+    func stampScreen(_ decoded: ScreenStateResponse?, _ raw: RawReply) -> ScreenStateResponse {
         var out = decoded ?? ScreenStateResponse()
         out.httpStatus = raw.status
         out.reachable = raw.reachable

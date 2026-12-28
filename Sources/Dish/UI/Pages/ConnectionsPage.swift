@@ -42,8 +42,13 @@ struct ConnectionsPage: View {
 
     var body: some View {
         let layout = tabLayout(.connections, window: window)
+        let dedupIds = Set(model.deduplicatedDiscoveredHosts().map(\.id))
         ConnectionsPageBody(
-            state: connectionsPageState(facts: model.connectionsFacts, settingsURL: settingsURL),
+            state: connectionsPageState(
+                facts: model.connectionsFacts,
+                settingsURL: settingsURL,
+                deduplicatedFoundIds: dedupIds
+            ),
             layout: layout,
             pageInset: tabPageInset(layout: layout, window: window),
             titleDisplayMode: rootTitleDisplayMode(compactHeight: window.isCompactHeight),

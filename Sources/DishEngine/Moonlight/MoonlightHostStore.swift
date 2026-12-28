@@ -55,6 +55,20 @@ package struct MoonlightHost: Equatable, Sendable {
     }
 }
 
+/// Persisted offline Moonlight game entry so offline Moonlight Home cards
+/// keep showing cached games across restarts (`D-104`).
+package struct RememberedMoonlightApp: Equatable, Codable, Sendable {
+    package var id: String
+    package var title: String
+    package var hdrSupported: Bool
+
+    package init(id: String, title: String, hdrSupported: Bool = false) {
+        self.id = id
+        self.title = title
+        self.hdrSupported = hdrSupported
+    }
+}
+
 /// One remembered host. `paired` is whether the host ever accepted this
 /// device, as opposed to a host the user only added by address or bound to;
 /// both belong in the list, only the first is trust.
@@ -73,6 +87,7 @@ package struct RememberedMoonlightHost: Equatable, Codable {
     package var paired = true
     package var macAddress: String?
     package var vendorKind: HostSoftwareKind = .gamestream
+    package var cachedApps: [RememberedMoonlightApp] = []
 
     package var host: MoonlightHost {
         MoonlightHost(
@@ -100,6 +115,7 @@ package struct RememberedMoonlightHost: Equatable, Codable {
         paired = try values.decodeIfPresent(Bool.self, forKey: .paired) ?? true
         macAddress = try normalizeMacAddress(values.decodeIfPresent(String.self, forKey: .macAddress))
         vendorKind = try values.decodeIfPresent(HostSoftwareKind.self, forKey: .vendorKind) ?? .gamestream
+        cachedApps = try values.decodeIfPresent([RememberedMoonlightApp].self, forKey: .cachedApps) ?? []
     }
 
     package init(host: MoonlightHost, paired: Bool) {

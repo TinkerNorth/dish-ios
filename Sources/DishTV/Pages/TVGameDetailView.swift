@@ -13,8 +13,10 @@ package struct TVGameDetailView: View {
     let appId: String
 
     @Environment(AppModel.self) private var model
+    @State private var confirmCloseApp = false
 
     private let words = L10n.app
+    private let metadataColumns = Array(repeating: GridItem(.flexible(), spacing: DishSpace.s6, alignment: .leading), count: 3)
 
     package var body: some View {
         let pc = model.pairedConnectionsWithoutLatency.first { $0.id == pcId }
@@ -50,6 +52,18 @@ package struct TVGameDetailView: View {
         }
         .background(DishTheme.background.ignoresSafeArea())
         .navigationTitle(title)
+        .confirmationDialog(
+            words.closeAppConfirmTitle(title),
+            isPresented: $confirmCloseApp,
+            titleVisibility: .visible
+        ) {
+            Button(words.closeAppAction, role: .destructive) {
+                model.closeScreenApp(appId, on: pcId)
+            }
+            Button(words.cancel, role: .cancel) {}
+        } message: {
+            Text(words.closeAppConfirmBody)
+        }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("tv.gameDetail.\(appId)")
     }
@@ -112,7 +126,7 @@ package struct TVGameDetailView: View {
 
             if isRunning {
                 Button {
-                    model.closeScreenApp(appId, on: pcId)
+                    confirmCloseApp = true
                 } label: {
                     Label(words.closeAppAction, systemImage: DishSymbol.closeApp)
                 }
@@ -127,7 +141,7 @@ package struct TVGameDetailView: View {
     private func metadataSection(app: ScreenAppDto?) -> some View {
         let items = metadataItems(app: app)
         if !items.isEmpty {
-            HStack(spacing: DishSpace.s8) {
+            LazyVGrid(columns: metadataColumns, spacing: DishSpace.s6) {
                 ForEach(items, id: \.0) { label, value in
                     VStack(alignment: .leading, spacing: DishSpace.s1) {
                         Text(label)
@@ -137,6 +151,7 @@ package struct TVGameDetailView: View {
                             .font(DishFont.subheadline)
                             .foregroundStyle(DishTheme.onSurface)
                     }
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
             .padding(DishSpace.s6)

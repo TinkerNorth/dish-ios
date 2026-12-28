@@ -40,6 +40,7 @@ struct AppTileView: View, Equatable {
     let perform: @MainActor (PlayCardAction) -> Void
 
     @Environment(\.colorSchemeContrast) private var contrast
+    @State private var hasLoadedArt = false
 
     nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
         lhs.state == rhs.state && lhs.stacked == rhs.stacked
@@ -63,7 +64,7 @@ struct AppTileView: View, Equatable {
         if !state.enabled {
             return DishTheme.disabled
         }
-        if !stacked, state.artworkRequest != nil {
+        if !stacked, hasLoadedArt {
             return DishTheme.artOnScrim
         }
         return state.selected ? DishTheme.onPrimaryFill : DishTheme.onSurface
@@ -125,14 +126,21 @@ struct AppTileView: View, Equatable {
     @ViewBuilder private var tileBackground: some View {
         if !stacked, let artworkRequest = state.artworkRequest {
             ZStack {
-                DishArtworkView(request: artworkRequest, contentMode: .fill, fetch: fetchArt) {
+                DishArtworkView(
+                    request: artworkRequest,
+                    contentMode: .fill,
+                    fetch: fetchArt,
+                    onArtLoaded: { hasLoadedArt = $0 }
+                ) {
                     tileFill
                 }
-                LinearGradient(
-                    colors: [.clear, DishTheme.artScrim],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
+                if hasLoadedArt {
+                    LinearGradient(
+                        colors: [.clear, DishTheme.artScrim],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                }
             }
         } else {
             tileFill
@@ -161,7 +169,17 @@ struct AppTileView: View, Equatable {
 
     private var stackedLayout: some View {
         HStack(spacing: DishSpace.s4) {
-            AppGlyphView(icon: state.icon, color: glyphColor)
+            if let artworkRequest = state.artworkRequest {
+                DishArtworkView(request: artworkRequest, contentMode: .fill, fetch: fetchArt) {
+                    AppGlyphView(icon: state.icon, color: glyphColor)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        .background(DishTheme.surfaceDim)
+                }
+                .frame(width: DishSize.rowGlyph, height: DishSize.rowGlyph)
+                .clipShape(RoundedRectangle(cornerRadius: DishSize.chipCorner, style: .continuous))
+            } else {
+                AppGlyphView(icon: state.icon, color: glyphColor)
+            }
             tileNameLabel
                 .multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, alignment: .leading)

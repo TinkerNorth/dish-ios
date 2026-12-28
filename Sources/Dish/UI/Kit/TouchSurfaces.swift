@@ -33,14 +33,18 @@ private final class ScrollStripTracker {
 /// SwiftUI diffing), and the hint at the bottom. Reports across `-1...1`, nil on release.
 struct MovePad: View {
     let hint: String
+    var overlay = false
     let onMove: (CGPoint?) -> Void
 
     @State private var tracker = MovePadTracker()
 
     var body: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: DishSize.mouseCorner).fill(DishTheme.surface)
-            RoundedRectangle(cornerRadius: DishSize.mouseCorner).stroke(DishTheme.outline, lineWidth: DishSize.padStroke)
+            RoundedRectangle(cornerRadius: DishSize.mouseCorner).fill(overlay ? DishTheme.padOverlayFill : DishTheme.surface)
+            RoundedRectangle(cornerRadius: DishSize.mouseCorner).stroke(
+                overlay ? DishTheme.padOverlayStroke : DishTheme.outline,
+                lineWidth: DishSize.padStroke
+            )
             VStack {
                 Spacer()
                 Text(hint).font(DishFont.detail).foregroundStyle(DishTheme.muted).padding(.bottom, DishSpace.s8)
@@ -66,15 +70,27 @@ struct ScrollStrip: View {
     let title: String
     let upSymbol: String
     let downSymbol: String
+    var overlay = false
     let onScroll: (Double) -> Void
 
     @State private var tracker = ScrollStripTracker()
     @State private var active = false
 
+    private var idleFill: Color {
+        overlay ? DishTheme.padOverlayFill : DishTheme.surfaceDim
+    }
+
+    private var activeFill: Color {
+        overlay ? DishTheme.padOverlayActiveFill : DishTheme.primaryFill
+    }
+
     var body: some View {
         RoundedRectangle(cornerRadius: DishSize.mouseCorner)
-            .fill(active ? DishTheme.primaryFill : DishTheme.surfaceDim)
-            .overlay(RoundedRectangle(cornerRadius: DishSize.mouseCorner).stroke(DishTheme.outline, lineWidth: DishSize.padStroke))
+            .fill(active ? activeFill : idleFill)
+            .overlay(RoundedRectangle(cornerRadius: DishSize.mouseCorner).stroke(
+                overlay ? DishTheme.padOverlayStroke : DishTheme.outline,
+                lineWidth: DishSize.padStroke
+            ))
             .overlay(label)
             .onFingers(RoundedRectangle(cornerRadius: DishSize.mouseCorner)) { follow(leadFinger($0.fingers)) }
     }
@@ -109,14 +125,18 @@ struct ScrollStrip: View {
 /// lifts. It reports a slot's finger across the surface, nil on its lift.
 struct TwoFingerSurface: View {
     let hint: String
+    var overlay = false
     let onFinger: (Int, CGPoint?) -> Void
 
     @State private var slotBuffer = TouchSlotBuffer(capacity: touchpadSlots)
 
     var body: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: DishSize.mouseCorner).fill(DishTheme.surface)
-            RoundedRectangle(cornerRadius: DishSize.mouseCorner).stroke(DishTheme.outline, lineWidth: DishSize.padStroke)
+            RoundedRectangle(cornerRadius: DishSize.mouseCorner).fill(overlay ? DishTheme.padOverlayFill : DishTheme.surface)
+            RoundedRectangle(cornerRadius: DishSize.mouseCorner).stroke(
+                overlay ? DishTheme.padOverlayStroke : DishTheme.outline,
+                lineWidth: DishSize.padStroke
+            )
             Text(hint).font(DishFont.detail).foregroundStyle(DishTheme.muted)
         }
         .onFingers(RoundedRectangle(cornerRadius: DishSize.mouseCorner)) { follow($0) }
@@ -132,6 +152,7 @@ struct TwoFingerSurface: View {
 /// in their slots, each under a zero-diff CALayer ring, and a tap for its click.
 struct Trackpad: View {
     let size: CGSize
+    var overlay = false
     let onFinger: (Int, CGPoint?) -> Void
     let onTap: () -> Void
 
@@ -139,8 +160,11 @@ struct Trackpad: View {
 
     var body: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: DishSize.padCorner).fill(DishTheme.surface)
-            RoundedRectangle(cornerRadius: DishSize.padCorner).stroke(DishTheme.outline, lineWidth: DishSize.padStroke)
+            RoundedRectangle(cornerRadius: DishSize.padCorner).fill(overlay ? DishTheme.padOverlayFill : DishTheme.surface)
+            RoundedRectangle(cornerRadius: DishSize.padCorner).stroke(
+                overlay ? DishTheme.padOverlayStroke : DishTheme.outline,
+                lineWidth: DishSize.padStroke
+            )
         }
         .frame(width: size.width, height: size.height)
         .onFingers(RoundedRectangle(cornerRadius: DishSize.padCorner), ringStyle: .dual) { follow($0) }

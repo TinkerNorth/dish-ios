@@ -68,7 +68,10 @@ package enum StreamFrameRatePreset: String, Codable, Equatable, Sendable, CaseIt
     }
 }
 
-/// Bitrate cap presets (`Auto` adaptive or manual `5..250 Mbps`, `D-103`).
+/// Canonical 11-stop fleet bitrate ladder (`D-105`):
+/// `Auto, 5, 10, 20, 35, 50, 80, 100, 150, 200, 250 Mbps`.
+/// Legacy saved raw values (`"mbps120"`, `"mbps160"`, `"mbps180"`) decode
+/// losslessly while preserving the exact saved Mbps value until changed.
 package enum StreamBitratePreset: String, Codable, Equatable, Sendable, CaseIterable {
     case auto
     case mbps5
@@ -77,8 +80,9 @@ package enum StreamBitratePreset: String, Codable, Equatable, Sendable, CaseIter
     case mbps35
     case mbps50
     case mbps80
-    case mbps120
-    case mbps180
+    case mbps100
+    case mbps150
+    case mbps200
     case mbps250
 
     package static let minManualMbps = 5
@@ -93,8 +97,9 @@ package enum StreamBitratePreset: String, Codable, Equatable, Sendable, CaseIter
         case .mbps35: 35
         case .mbps50: 50
         case .mbps80: 80
-        case .mbps120: 120
-        case .mbps180: 180
+        case .mbps100: 100
+        case .mbps150: 150
+        case .mbps200: 200
         case .mbps250: 250
         }
     }
@@ -103,12 +108,45 @@ package enum StreamBitratePreset: String, Codable, Equatable, Sendable, CaseIter
         mbps.map { $0 * 1000 }
     }
 
+    /// True when `explicitMbps` is a lossless legacy saved value outside the 11 canonical stops.
+    package static func isSavedLegacyMbps(_ mbps: Int?) -> Bool {
+        guard let mbps else { return false }
+        return !allCases.contains { $0.mbps == mbps }
+    }
+
+    /// Maps raw JSON string (including retired `"mbps120"`, `"mbps160"`, `"mbps180"`)
+    /// to a canonical stop plus any preserved legacy Mbps cap.
+    package static func decodeLossless(_ raw: String) -> (preset: StreamBitratePreset, legacyMbps: Int?)? {
+        if let exact = StreamBitratePreset(rawValue: raw) {
+            return (exact, nil)
+        }
+        switch raw {
+        case "mbps120": return (.mbps100, 120)
+        case "mbps160": return (.mbps150, 160)
+        case "mbps180": return (.mbps150, 180)
+        default: return nil
+        }
+    }
+
+    package init(from decoder: Decoder) throws {
+        let container = try decoder.singleValueContainer()
+        let raw = try container.decode(String.self)
+        guard let decoded = Self.decodeLossless(raw) else {
+            throw DecodingError.dataCorruptedError(
+                in: container,
+                debugDescription: "Unknown StreamBitratePreset rawValue '\(raw)'"
+            )
+        }
+        self = decoded.preset
+    }
+
     /// Steps one tier down for the actionable ">5% loss -> Lower bitrate" quick fix.
     package var steppedDown: StreamBitratePreset {
         switch self {
-        case .mbps250: .mbps180
-        case .mbps180: .mbps120
-        case .mbps120: .mbps80
+        case .mbps250: .mbps200
+        case .mbps200: .mbps150
+        case .mbps150: .mbps100
+        case .mbps100: .mbps80
         case .mbps80: .mbps50
         case .mbps50: .mbps35
         case .mbps35: .mbps20
@@ -116,6 +154,26 @@ package enum StreamBitratePreset: String, Codable, Equatable, Sendable, CaseIter
         case .mbps10, .mbps5: .mbps5
         case .auto: .mbps20
         }
+    }
+}
+
+/// Pure estimator for Satellite Auto adaptive bitrate range (`2..150 Mbps`).
+package struct SatelliteAutoBitrateRange: Equatable, Sendable {
+    package let floorMbps: Int
+    package let startMbps: Int
+    package let ceilingMbps: Int
+
+    package static func estimate(width: Int, height: Int, fps: Int, hdr10: Bool) -> SatelliteAutoBitrateRange {
+        let pixels = max(width, 640) * max(height, 480)
+        let baseStart: Int = if pixels >= 3840 * 2160 {
+            fps >= 100 ? 90 : 55
+        } else if pixels >= 2560 * 1440 {
+            fps >= 100 ? 50 : 35
+        } else {
+            fps >= 100 ? 30 : 20
+        }
+        let start = hdr10 ? min(baseStart + 10, 150) : baseStart
+        return SatelliteAutoBitrateRange(floorMbps: 2, startMbps: start, ceilingMbps: 150)
     }
 }
 
@@ -167,6 +225,13 @@ package enum StreamAudioPreset: String, Codable, Equatable, Sendable, CaseIterab
     }
 }
 
+/// 11th stream knob (`D-105`): PC sound capture strategy (Fast Path 1 on Satellite).
+package enum StreamSoundStrategyPreset: String, Codable, Equatable, Sendable, CaseIterable {
+    case auto
+    case virtualSink = "virtual_sink"
+    case loopbackShared = "loopback_shared"
+}
+
 /// Session-level display strategy preference (`D-103`, bounded by PC owner's Satellite policy).
 package enum StreamDisplayStrategyPreset: String, Codable, Equatable, Sendable, CaseIterable {
     case auto
@@ -189,8 +254,8 @@ package enum StreamSessionModePreset: String, Codable, Equatable, Sendable, Case
     }
 }
 
-/// Complete resolved 10-knob Stream Settings (`D-103`) used by launch, resume,
-/// live mid-stream reconfiguration, and settings UI.
+/// Complete resolved 11-knob Stream Settings (`D-103`, `D-105`) used by launch,
+/// resume, live mid-stream reconfiguration, and settings UI.
 package struct StreamQuickSettings: Codable, Equatable, Sendable {
     package var resolution: StreamResolutionPreset
     package var frameRate: StreamFrameRatePreset
@@ -202,6 +267,7 @@ package struct StreamQuickSettings: Codable, Equatable, Sendable {
     package var codec: StreamCodecPreset
     package var color: StreamColorPreset
     package var audio: StreamAudioPreset
+    package var soundStrategy: StreamSoundStrategyPreset
     package var displayStrategy: StreamDisplayStrategyPreset
     package var sessionMode: StreamSessionModePreset
     /// Optional Vibepollo `double_refresh` toggle.
@@ -242,6 +308,7 @@ package struct StreamQuickSettings: Codable, Equatable, Sendable {
         color: StreamColorPreset = .yuv420,
         hdr: StreamHdrPreset = .auto,
         audio: StreamAudioPreset = .auto,
+        soundStrategy: StreamSoundStrategyPreset = .auto,
         displayStrategy: StreamDisplayStrategyPreset? = nil,
         sessionMode: StreamSessionModePreset = .auto,
         virtualDisplay: Bool = false,
@@ -259,6 +326,7 @@ package struct StreamQuickSettings: Codable, Equatable, Sendable {
         self.color = color
         self.hdr = hdr
         self.audio = audio
+        self.soundStrategy = soundStrategy
         self.displayStrategy = displayStrategy ?? (virtualDisplay ? .virtual : .auto)
         self.sessionMode = sessionMode
         self.doubleRefresh = doubleRefresh
@@ -267,7 +335,7 @@ package struct StreamQuickSettings: Codable, Equatable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case resolution, frameRate, hdr, bitrate, bitrateMbps, pacingMode
-        case codec, color, audio, displayStrategy, sessionMode
+        case codec, color, audio, soundStrategy, displayStrategy, sessionMode
         case virtualDisplay, doubleRefresh, preferredProtocol
     }
 
@@ -275,16 +343,20 @@ package struct StreamQuickSettings: Codable, Equatable, Sendable {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         let decodedStrategy = try container.decodeIfPresent(StreamDisplayStrategyPreset.self, forKey: .displayStrategy)
         let legacyVirtual = try container.decodeIfPresent(Bool.self, forKey: .virtualDisplay) ?? false
+        let rawBitrate = try container.decodeIfPresent(String.self, forKey: .bitrate)
+        let decodedBitrate = rawBitrate.flatMap(StreamBitratePreset.decodeLossless)
+        let explicitMbps = try container.decodeIfPresent(Int.self, forKey: .bitrateMbps) ?? decodedBitrate?.legacyMbps
         try self.init(
             resolution: container.decodeIfPresent(StreamResolutionPreset.self, forKey: .resolution) ?? .auto,
             frameRate: container.decodeIfPresent(StreamFrameRatePreset.self, forKey: .frameRate) ?? .auto,
-            bitrate: container.decodeIfPresent(StreamBitratePreset.self, forKey: .bitrate) ?? .auto,
-            bitrateMbps: container.decodeIfPresent(Int.self, forKey: .bitrateMbps),
+            bitrate: decodedBitrate?.preset ?? .auto,
+            bitrateMbps: explicitMbps,
             pacingMode: container.decodeIfPresent(StreamPacingMode.self, forKey: .pacingMode) ?? .balanced,
             codec: container.decodeIfPresent(StreamCodecPreset.self, forKey: .codec) ?? .auto,
             color: container.decodeIfPresent(StreamColorPreset.self, forKey: .color) ?? .yuv420,
             hdr: container.decodeIfPresent(StreamHdrPreset.self, forKey: .hdr) ?? .auto,
             audio: container.decodeIfPresent(StreamAudioPreset.self, forKey: .audio) ?? .auto,
+            soundStrategy: container.decodeIfPresent(StreamSoundStrategyPreset.self, forKey: .soundStrategy) ?? .auto,
             displayStrategy: decodedStrategy,
             sessionMode: container.decodeIfPresent(StreamSessionModePreset.self, forKey: .sessionMode) ?? .auto,
             virtualDisplay: legacyVirtual,
@@ -306,6 +378,7 @@ package struct StreamQuickSettings: Codable, Equatable, Sendable {
         try container.encode(codec, forKey: .codec)
         try container.encode(color, forKey: .color)
         try container.encode(audio, forKey: .audio)
+        try container.encode(soundStrategy, forKey: .soundStrategy)
         try container.encode(displayStrategy, forKey: .displayStrategy)
         try container.encode(sessionMode, forKey: .sessionMode)
         if doubleRefresh {
@@ -346,8 +419,9 @@ package struct StreamQuickSettings: Codable, Equatable, Sendable {
             hostSupport: hostCodecSupport,
             hdr10: config.hdr10
         )
+        config.startAudioMuted = audio == .mute
         let rawChannels = audio.channels ?? max(deviceMaxAudioChannels, 2)
-        config.audioChannels = max(rawChannels, 2)
+        config.audioChannels = (audio == .mute) ? 2 : max(rawChannels, 2)
         config.audioChannelMask = MoonlightStreamConfig.surroundMask(for: config.audioChannels)
         config.enableRfi = true
         return config

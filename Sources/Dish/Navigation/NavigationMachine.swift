@@ -66,17 +66,16 @@ enum Cover: Hashable {
 
 /// A sheet over the tabs or the setup cover.
 enum Sheet: Hashable {
-    /// Pair with a PC: the typed PIN and the operator request, both at once.
     case pair(serverId: String)
-    /// Add a PC by address.
     case addByAddress
-    /// Add a PC by address opened from a `dish://custom-connection` deep link (prefill-only).
     case addByAddressPrefilled(CustomConnectionPrefill)
-    /// What a wired pad needs on a Lightning iPhone: the adapter, drawn and
-    /// explained, from the Lightning note.
     case lightningAdapter
-    /// Rich game details and sparse per-game stream settings (`D-103`, `D-104`).
     case gameDetail(pcId: String, appId: String)
+    case playDestination(pcId: String)
+    case castRemote(pcId: String)
+    case multiStreamJoin(pcId: String, appId: String?)
+    case streamRoster(pcId: String)
+    case pairRelay(PairRelayPayload)
 }
 
 /// Who presents the sheet: the tabs while no cover is up, the setup cover
@@ -400,7 +399,8 @@ private func sheetOpened(_ state: NavigationState, _ sheet: Sheet) -> Navigation
 private func begun(_ sheet: Sheet) -> [NavigationEffect] {
     switch sheet {
     case let .pair(serverId): [.beginPairing(serverId: serverId)]
-    case .addByAddress, .addByAddressPrefilled, .lightningAdapter, .gameDetail: []
+    case .addByAddress, .addByAddressPrefilled, .lightningAdapter, .gameDetail,
+         .playDestination, .castRemote, .multiStreamJoin, .streamRoster, .pairRelay: []
     }
 }
 
@@ -427,7 +427,7 @@ private func addByAddressDismissed(_ state: NavigationState) -> NavigationStep {
         var next = state
         next.sheet = nil
         return NavigationStep(state: next, effects: [])
-    case .pair, .lightningAdapter, .gameDetail, nil:
+    case .pair, .lightningAdapter, .gameDetail, .playDestination, .castRemote, .multiStreamJoin, .streamRoster, .pairRelay, nil:
         return NavigationStep(state: state, effects: [])
     }
 }
@@ -436,7 +436,7 @@ private func cancelled(_ sheet: Sheet?) -> [NavigationEffect] {
     switch sheet {
     case let .pair(serverId): [.cancelPairing(serverId: serverId)]
     case .addByAddress, .addByAddressPrefilled: [.cancelCustomConnection]
-    case .lightningAdapter, .gameDetail, nil: []
+    case .lightningAdapter, .gameDetail, .playDestination, .castRemote, .multiStreamJoin, .streamRoster, .pairRelay, nil: []
     }
 }
 
@@ -459,7 +459,8 @@ private func pairSheetRaised(_ state: NavigationState, serverId: String) -> Shee
 private func pairSheetLowered(_ sheet: Sheet?) -> Sheet? {
     switch sheet {
     case .pair: nil
-    case .addByAddress, .addByAddressPrefilled, .lightningAdapter, .gameDetail, nil: sheet
+    case .addByAddress, .addByAddressPrefilled, .lightningAdapter, .gameDetail,
+         .playDestination, .castRemote, .multiStreamJoin, .streamRoster, .pairRelay, nil: sheet
     }
 }
 

@@ -154,8 +154,9 @@ extension MediaReceiveRunner {
     private func applyPendingMediaUpdate(nowUs: UInt64) -> Bool {
         guard let update = client.mediaUpdateMailbox.take() else { return false }
         var urgentReport = false
-        let dimensionsChanged = (update.videoWidth > 0 && update.videoWidth != currentWidth)
-            || (update.videoHeight > 0 && update.videoHeight != currentHeight)
+        let dimensionsChanged = currentWidth > 0 && currentHeight > 0
+            && ((update.videoWidth > 0 && update.videoWidth != currentWidth)
+                || (update.videoHeight > 0 && update.videoHeight != currentHeight))
         if update.videoEnabled != videoEnabled || update.codec != codec
             || update.videoFps != videoFps || update.streamHdr10 != streamHdr10
             || update.chroma444 != streamChroma444 || dimensionsChanged

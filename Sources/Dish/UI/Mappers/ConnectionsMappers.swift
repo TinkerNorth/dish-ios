@@ -150,16 +150,37 @@ struct ConnectionsPageState: Equatable {
 }
 
 /// `facts.now` words an offline PC's last sighting; `settingsURL` is where
-/// Open Settings goes.
-func connectionsPageState(facts: ConnectionsFacts, settingsURL: URL?, words: L10n = .app) -> ConnectionsPageState {
+/// Open Settings goes. Optional `deduplicatedFoundIds` suppresses duplicate
+/// dual-protocol LAN cards when the same PC advertises Satellite + Moonlight.
+func connectionsPageState(
+    facts: ConnectionsFacts,
+    settingsURL: URL?,
+    deduplicatedFoundIds: Set<String>? = nil,
+    words: L10n = .app
+) -> ConnectionsPageState {
     DishSignpost.interval("Mapper.connectionsPageState") {
-        ConnectionsPageState(
+        let filteredFacts: ConnectionsFacts = if let allowed = deduplicatedFoundIds, !allowed.isEmpty {
+            ConnectionsFacts(
+                paired: facts.paired,
+                found: facts.found.filter { allowed.contains($0.id) },
+                scanning: facts.scanning,
+                localNetwork: facts.localNetwork,
+                localNetworkPrimed: facts.localNetworkPrimed,
+                networkPath: facts.networkPath,
+                addedByAddress: facts.addedByAddress,
+                addedMoonlightByAddress: facts.addedMoonlightByAddress,
+                now: facts.now
+            )
+        } else {
+            facts
+        }
+        return ConnectionsPageState(
             title: tabTitle(.connections, words: words),
             add: words.customConnection,
             scan: words.scanAgain,
-            scanEnabled: canScan(facts),
-            networkBanner: networkBannerState(facts.networkPath, words: words),
-            content: .list(connectionsList(facts, settingsURL: settingsURL, now: facts.now, words: words))
+            scanEnabled: canScan(filteredFacts),
+            networkBanner: networkBannerState(filteredFacts.networkPath, words: words),
+            content: .list(connectionsList(filteredFacts, settingsURL: settingsURL, now: filteredFacts.now, words: words))
         )
     }
 }

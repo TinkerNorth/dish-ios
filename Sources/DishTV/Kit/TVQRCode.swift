@@ -25,13 +25,14 @@ package enum TVQRCodeGenerator {
         return context.createCGImage(scaled, from: scaled.extent)
     }
 
-    /// Builds a Companion pairing handoff URI (`dish://pair-relay`) carrying
+    /// Builds a Companion pairing handoff URI (`dish://pair-relay?v=1&...`) carrying
     /// the host address and Path B approval code for 1-tap iPhone scanning.
     package static func companionPairingPayload(hostName: String, address: String, code: String) -> String {
         var components = URLComponents()
         components.scheme = "dish"
         components.host = "pair-relay"
         var items: [URLQueryItem] = [
+            URLQueryItem(name: "v", value: "1"),
             URLQueryItem(name: "host", value: address),
             URLQueryItem(name: "name", value: hostName)
         ]
@@ -39,6 +40,6 @@ package enum TVQRCodeGenerator {
             items.append(URLQueryItem(name: "code", value: code))
         }
         components.queryItems = items
-        return components.string ?? "dish://pair-relay"
+        return components.string ?? "dish://pair-relay?v=1"
     }
 }

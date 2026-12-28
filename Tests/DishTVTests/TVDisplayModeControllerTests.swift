@@ -165,7 +165,7 @@ final class TVDisplayModeControllerTests: XCTestCase {
     }
 
     #if os(tvOS)
-    func testResetsCriteriaImmediatelyOnBackgroundNotification() throws {
+    func testIgnoresWillResignActiveAndResetsOnBackgroundNotification() throws {
         let center = NotificationCenter()
         let controller = TVDisplayModeController(center: center)
         let driver = SpyDisplayCriteriaDriver()
@@ -176,7 +176,15 @@ final class TVDisplayModeControllerTests: XCTestCase {
         XCTAssertTrue(controller.isHdr10CriteriaActive)
         let clearsBefore = driver.clearCount
 
+        // Control Center / Siri (willResignActive) must NOT cause HDMI double-blackout.
         center.post(name: UIApplication.willResignActiveNotification, object: nil)
+        RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+        XCTAssertEqual(controller.currentKey, TVDisplayModeKey(refreshHz: 60, isHdr10: true))
+        XCTAssertTrue(controller.isHdr10CriteriaActive)
+        XCTAssertEqual(driver.clearCount, clearsBefore)
+
+        // True backgrounding (didEnterBackground) resets HDMI output cleanly.
+        center.post(name: UIApplication.didEnterBackgroundNotification, object: nil)
         RunLoop.main.run(until: Date().addingTimeInterval(0.05))
         XCTAssertNil(controller.currentKey)
         XCTAssertFalse(controller.isHdr10CriteriaActive)

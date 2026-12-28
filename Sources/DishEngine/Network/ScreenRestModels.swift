@@ -154,29 +154,40 @@ package struct ScreenStreamVideoDto: Decodable, Equatable, Sendable {
     }
 }
 
-/// Audio format inside `stream.audio` (with additive D-95 `soundStrategy`).
+/// Audio format inside `stream.audio` (with additive D-95 `soundStrategy` & D-105 `bitrateKbps`).
 package struct ScreenStreamAudioDto: Decodable, Equatable, Sendable {
     package var codec: String
     package var channels: Int
     package var sampleRate: Int
     package var frameUs: Int
+    package var bitrateKbps: Int?
     package var soundStrategy: String?
+    package var soundStrategyLocked: Bool
+    package var hostSoundPeriodMs: Double?
 
     package init(
         codec: String = "opus",
         channels: Int = 2,
         sampleRate: Int = 48000,
         frameUs: Int = 5000,
-        soundStrategy: String? = nil
+        bitrateKbps: Int? = nil,
+        soundStrategy: String? = nil,
+        soundStrategyLocked: Bool = false,
+        hostSoundPeriodMs: Double? = nil
     ) {
         self.codec = codec
         self.channels = channels
         self.sampleRate = sampleRate
         self.frameUs = frameUs
+        self.bitrateKbps = bitrateKbps
         self.soundStrategy = soundStrategy
+        self.soundStrategyLocked = soundStrategyLocked
+        self.hostSoundPeriodMs = hostSoundPeriodMs
     }
 
-    private enum CodingKeys: String, CodingKey { case codec, channels, sampleRate, frameUs, soundStrategy }
+    private enum CodingKeys: String, CodingKey {
+        case codec, channels, sampleRate, frameUs, bitrateKbps, soundStrategy, soundStrategyLocked, hostSoundPeriodMs
+    }
 
     package init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -184,7 +195,10 @@ package struct ScreenStreamAudioDto: Decodable, Equatable, Sendable {
         channels = try container.decodeIfPresent(Int.self, forKey: .channels) ?? 2
         sampleRate = try container.decodeIfPresent(Int.self, forKey: .sampleRate) ?? 48000
         frameUs = try container.decodeIfPresent(Int.self, forKey: .frameUs) ?? 5000
+        bitrateKbps = try container.decodeIfPresent(Int.self, forKey: .bitrateKbps)
         soundStrategy = try nonEmpty(container.decodeIfPresent(String.self, forKey: .soundStrategy))
+        soundStrategyLocked = try container.decodeIfPresent(Bool.self, forKey: .soundStrategyLocked) ?? false
+        hostSoundPeriodMs = try container.decodeIfPresent(Double.self, forKey: .hostSoundPeriodMs)
     }
 }
 
@@ -298,6 +312,12 @@ package struct ScreenStateResponse: Decodable, Equatable, Sendable, RestStamped 
     package var sessionMode: SessionInputMode?
     package var onGameExit: String?
     package var cursorSeparate = false
+    /// Protocol 8 additive multi-stream fields (`D-106`).
+    package var multiStream: MultiStreamMetaDto?
+    package var capacity: MultiStreamCapacityDto?
+    package var displays: [HostDisplayDto] = []
+    package var roster: [StreamRosterEntryDto] = []
+    package var myStreamId: String?
     package var error: String?
     package var code: String?
     package var httpStatus = 0
@@ -314,7 +334,8 @@ package struct ScreenStateResponse: Decodable, Equatable, Sendable, RestStamped 
     package init() {}
 
     private enum CodingKeys: String, CodingKey {
-        case epoch, apps, app, video, audio, stream, ended, sessionMode, onGameExit, cursorSeparate, error, code
+        case epoch, apps, app, video, audio, stream, ended, sessionMode, onGameExit, cursorSeparate
+        case multiStream, capacity, displays, streams, roster, streamId, error, code
     }
 
     package init(from decoder: Decoder) throws {
@@ -330,6 +351,14 @@ package struct ScreenStateResponse: Decodable, Equatable, Sendable, RestStamped 
         sessionMode = SessionInputMode(wireName: rawMode)
         onGameExit = try nonEmpty(container.decodeIfPresent(String.self, forKey: .onGameExit))
         cursorSeparate = try container.decodeIfPresent(Bool.self, forKey: .cursorSeparate) ?? false
+        multiStream = try container.decodeIfPresent(MultiStreamMetaDto.self, forKey: .multiStream)
+        capacity = try container.decodeIfPresent(MultiStreamCapacityDto.self, forKey: .capacity)
+        displays = try container.decodeIfPresent([HostDisplayDto].self, forKey: .displays) ?? []
+        let decodedRoster = try container.decodeIfPresent([StreamRosterEntryDto].self, forKey: .roster)
+        let decodedStreams = try container.decodeIfPresent([StreamRosterEntryDto].self, forKey: .streams)
+        roster = decodedRoster ?? decodedStreams ?? []
+        myStreamId = try nonEmpty(container.decodeIfPresent(String.self, forKey: .streamId))
+            ?? roster.first(where: \.isSelf)?.streamId
         error = try nonEmpty(container.decodeIfPresent(String.self, forKey: .error))
         code = try nonEmpty(container.decodeIfPresent(String.self, forKey: .code))
     }

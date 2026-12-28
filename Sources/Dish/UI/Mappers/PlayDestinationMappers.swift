@@ -1,0 +1,246 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+// Copyright (C) 2026 Dish contributors.
+
+import DishCore
+import DishEngine
+import DishSharedUI
+import SwiftUI
+
+/// Destination selector pill shown on Satellite Play cards (`Play on: …` / `Playing on: …`).
+struct PlayCardDestinationPillState: Equatable {
+    let title: String
+    let symbol: String
+    let action: PlayCardAction
+}
+
+/// Active Chromecast live banner with `Remote` button shown on a casting Play card.
+struct PlayCardCastBannerState: Equatable {
+    let title: String
+    let remoteTitle: String
+    let action: PlayCardAction
+}
+
+func buildPlayCardDestinationPill(_ pc: PcScreenFact, words: L10n) -> PlayCardDestinationPillState? {
+    guard pc.isSatellite, pc.linkState == .connected, pc.accessDecision == .allowed else { return nil }
+    let placement = pc.state?.video.placement ?? .none
+    switch placement {
+    case let .cast(_, name, _):
+        return PlayCardDestinationPillState(
+            title: words.playingOnPrefix(name),
+            symbol: DishSymbol.moveScreen,
+            action: .openDestination(pcId: pc.id)
+        )
+    case .selfDevice:
+        return PlayCardDestinationPillState(
+            title: words.playingOnPrefix(words.thisPhone),
+            symbol: DishSymbol.moveScreen,
+            action: .openDestination(pcId: pc.id)
+        )
+    case .none, .otherDevice:
+        let preferredName = pc.preferredDestinationTarget.flatMap { targetId in
+            pc.targets.targets.first(where: { $0.id == targetId })?.name
+        } ?? words.thisPhone
+        return PlayCardDestinationPillState(
+            title: words.playOnPrefix(preferredName),
+            symbol: DishSymbol.moveScreen,
+            action: .openDestination(pcId: pc.id)
+        )
+    }
+}
+
+func buildPlayCardCastBanner(_ pc: PcScreenFact, words: L10n) -> PlayCardCastBannerState? {
+    guard pc.isSatellite, pc.linkState == .connected,
+          case let .cast(_, name, _) = pc.state?.video.placement else { return nil }
+    return PlayCardCastBannerState(
+        title: words.audioPlayingOnTarget(name),
+        remoteTitle: words.castRemoteAction,
+        action: .openCastRemote(pcId: pc.id)
+    )
+}
+
+/// One destination option inside `PlayDestinationSheet` / `TVPlayDestinationDrawer`.
+struct PlayDestinationOption: Equatable, Identifiable {
+    let id: String
+    let title: String
+    let subtitle: String?
+    let symbol: String
+    let target: String
+    let selected: Bool
+    let isNativeDish: Bool
+    let advancedWebCastTarget: String?
+    let advancedWebCastTitle: String?
+}
+
+/// Complete pure UI state for `PlayDestinationSheet` (`D-107` Chromecast UX Overhaul).
+struct PlayDestinationSheetState: Equatable {
+    let pcId: String
+    let title: String
+    let thisDeviceOption: PlayDestinationOption
+    let dishTvSectionTitle: String
+    let dishTvOptions: [PlayDestinationOption]
+    let chromecastSectionTitle: String
+    let chromecastOptions: [PlayDestinationOption]
+    let searching: Bool
+    let emptyFooter: String?
+    let firewallWarning: String?
+    let pullHereTitle: String?
+    let stopTvTitle: String?
+    let doneTitle: String
+}
+
+/// Complete pure UI state for `CastCompanionRemoteSheet` (`D-107`).
+struct CastCompanionRemoteState: Equatable {
+    let pcId: String
+    let title: String
+    let statusLine: String
+    let soundSectionTitle: String
+    let soundChoices: [QuickSettingOption<Bool>]
+    let isPrivateListening: Bool
+    let soundSupported: Bool
+    let overlayLabel: String
+    let overlayMode: CastOverlayMode
+    let overlayOptions: [QuickSettingOption<CastOverlayMode>]
+    let pullHereTitle: String
+    let openPadTitle: String
+    let openMouseTitle: String
+    let showDesktopTitle: String
+    let stopTvTitle: String
+    let doneTitle: String
+}
+
+/// Maps `PcScreenFact` into `PlayDestinationSheetState` with automatic `nativeDish`
+/// TV deduplication so TVs running Dish appear under "Dish on TV (Recommended)"
+/// while their raw web Cast fallback stays tucked inside an advanced disclosure.
+func playDestinationSheetState(
+    pcs: [PcScreenFact],
+    pcId: String,
+    words: L10n = .app
+) -> PlayDestinationSheetState {
+    let fact = pcs.first { $0.id == pcId }
+    let placement = fact?.state?.video.placement ?? .none
+    let activeTargetId: String = switch placement {
+    case .selfDevice: "self"
+    case let .cast(id, _, _): id
+    case .none, .otherDevice: fact?.preferredDestinationTarget ?? "self"
+    }
+    let thisDevice = PlayDestinationOption(
+        id: "self",
+        title: words.thisPhone,
+        subtitle: nil,
+        symbol: DishSymbol.picture,
+        target: "self",
+        selected: activeTargetId == "self",
+        isNativeDish: false,
+        advancedWebCastTarget: nil,
+        advancedWebCastTitle: nil
+    )
+    let (dishTv, chromecast) = partitionDestinationTargets(
+        fact?.targets.targets ?? [],
+        activeTargetId: activeTargetId,
+        words: words
+    )
+    let isCasting: Bool = if case .cast = placement { true } else { false }
+    let searching = fact?.targets.searching ?? false
+    let emptyFooter: String? = (dishTv.isEmpty && chromecast.isEmpty)
+        ? (searching ? words.lookingForTVs : words.noTVsFound)
+        : nil
+    return PlayDestinationSheetState(
+        pcId: pcId,
+        title: words.destinationSheetTitle,
+        thisDeviceOption: thisDevice,
+        dishTvSectionTitle: words.dishOnTvSection,
+        dishTvOptions: dishTv,
+        chromecastSectionTitle: words.chromecastSection,
+        chromecastOptions: chromecast,
+        searching: searching,
+        emptyFooter: emptyFooter,
+        firewallWarning: (fact?.targets.castBlocked == true) ? words.castFirewallBlockedHint : nil,
+        pullHereTitle: isCasting ? words.pullHereAction : nil,
+        stopTvTitle: isCasting ? words.stopTvStreamAction : nil,
+        doneTitle: words.done
+    )
+}
+
+private func partitionDestinationTargets(
+    _ targets: [CastTargetDto],
+    activeTargetId: String,
+    words: L10n
+) -> (dishTv: [PlayDestinationOption], chromecast: [PlayDestinationOption]) {
+    var dishTv: [PlayDestinationOption] = []
+    var chromecast: [PlayDestinationOption] = []
+    for target in targets {
+        if let native = target.nativeDish {
+            let displayName = native.name.isEmpty ? target.name : native.name
+            dishTv.append(PlayDestinationOption(
+                id: "dish.\(target.id)",
+                title: displayName,
+                subtitle: native.platform,
+                symbol: DishSymbol.pc,
+                target: target.id,
+                selected: activeTargetId == target.id,
+                isNativeDish: true,
+                advancedWebCastTarget: target.id,
+                advancedWebCastTitle: words.showWebCastAdvanced(displayName)
+            ))
+        } else {
+            chromecast.append(PlayDestinationOption(
+                id: "cast.\(target.id)",
+                title: target.name,
+                subtitle: target.model,
+                symbol: DishSymbol.moveScreen,
+                target: target.id,
+                selected: activeTargetId == target.id,
+                isNativeDish: false,
+                advancedWebCastTarget: nil,
+                advancedWebCastTitle: nil
+            ))
+        }
+    }
+    return (dishTv, chromecast)
+}
+
+func castCompanionRemoteState(
+    pcs: [PcScreenFact],
+    pcId: String,
+    words: L10n = .app
+) -> CastCompanionRemoteState {
+    let fact = pcs.first { $0.id == pcId }
+    let tvName: String = if case let .cast(_, name, _) = fact?.state?.video.placement {
+        name
+    } else {
+        words.tvGeneric
+    }
+    let appName = fact?.state?.app.flatMap { current in
+        fact?.state?.apps.first { $0.id == current.id }?.name
+    }
+    let statusLine = appName.map { "\($0) · \(words.audioPlayingOnTarget(tvName))" }
+        ?? words.audioPlayingOnTarget(tvName)
+    let isPrivate = fact?.state?.audio.location == .selfDevice
+    let overlayMode = fact?.castOverlayMode ?? .intro
+
+    return CastCompanionRemoteState(
+        pcId: pcId,
+        title: words.castCompanionRemoteTitle,
+        statusLine: statusLine,
+        soundSectionTitle: words.soundLabel,
+        soundChoices: [
+            QuickSettingOption(value: false, title: words.castTvSpeakers),
+            QuickSettingOption(value: true, title: words.castPrivateListening)
+        ],
+        isPrivateListening: isPrivate,
+        soundSupported: fact?.soundSupported ?? false,
+        overlayLabel: words.castOverlayHudLabel,
+        overlayMode: overlayMode,
+        overlayOptions: [
+            QuickSettingOption(value: CastOverlayMode.off, title: words.castOverlayOff),
+            QuickSettingOption(value: CastOverlayMode.intro, title: words.castOverlayIntro),
+            QuickSettingOption(value: CastOverlayMode.pinned, title: words.castOverlayAlways)
+        ],
+        pullHereTitle: words.pullHereAction,
+        openPadTitle: words.openGamepad,
+        openMouseTitle: words.openMouse,
+        showDesktopTitle: words.showDesktopOnTvAction,
+        stopTvTitle: words.stopTvStreamAction,
+        doneTitle: words.done
+    )
+}

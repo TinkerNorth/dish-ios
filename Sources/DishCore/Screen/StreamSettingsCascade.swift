@@ -3,8 +3,8 @@
 
 import Foundation
 
-/// Identifies one of the 10 D-103 stream setting knobs for per-field `Default`
-/// vs `Custom` badges and one-action field resets.
+/// Identifies one of the 11 D-103/D-105 stream setting knobs for per-field
+/// `Default` vs `Custom` badges and one-action field resets.
 package enum StreamSettingKnob: String, CaseIterable, Hashable, Sendable {
     case resolution
     case frameRate
@@ -14,6 +14,7 @@ package enum StreamSettingKnob: String, CaseIterable, Hashable, Sendable {
     case codec
     case color
     case audio
+    case soundStrategy
     case displayStrategy
     case sessionMode
 }
@@ -32,6 +33,7 @@ package struct SparseStreamSettings: Codable, Equatable, Sendable {
     package var codec: StreamCodecPreset?
     package var color: StreamColorPreset?
     package var audio: StreamAudioPreset?
+    package var soundStrategy: StreamSoundStrategyPreset?
     package var displayStrategy: StreamDisplayStrategyPreset?
     package var sessionMode: StreamSessionModePreset?
     package var doubleRefresh: Bool?
@@ -49,6 +51,7 @@ package struct SparseStreamSettings: Codable, Equatable, Sendable {
         codec: StreamCodecPreset? = nil,
         color: StreamColorPreset? = nil,
         audio: StreamAudioPreset? = nil,
+        soundStrategy: StreamSoundStrategyPreset? = nil,
         displayStrategy: StreamDisplayStrategyPreset? = nil,
         sessionMode: StreamSessionModePreset? = nil,
         doubleRefresh: Bool? = nil,
@@ -63,6 +66,7 @@ package struct SparseStreamSettings: Codable, Equatable, Sendable {
         self.codec = codec
         self.color = color
         self.audio = audio
+        self.soundStrategy = soundStrategy
         self.displayStrategy = displayStrategy
         self.sessionMode = sessionMode
         self.doubleRefresh = doubleRefresh
@@ -91,6 +95,7 @@ package struct SparseStreamSettings: Codable, Equatable, Sendable {
         case .codec: codec != nil
         case .color: color != nil
         case .audio: audio != nil
+        case .soundStrategy: soundStrategy != nil
         case .displayStrategy: displayStrategy != nil
         case .sessionMode: sessionMode != nil
         }
@@ -108,6 +113,7 @@ package struct SparseStreamSettings: Codable, Equatable, Sendable {
         case .codec: codec = nil
         case .color: color = nil
         case .audio: audio = nil
+        case .soundStrategy: soundStrategy = nil
         case .displayStrategy: displayStrategy = nil
         case .sessionMode: sessionMode = nil
         }
@@ -151,6 +157,9 @@ package struct SparseStreamSettings: Codable, Equatable, Sendable {
         if let audio {
             next.audio = audio
         }
+        if let soundStrategy {
+            next.soundStrategy = soundStrategy
+        }
         if let displayStrategy {
             next.displayStrategy = displayStrategy
         }
@@ -177,6 +186,7 @@ package struct SparseStreamSettings: Codable, Equatable, Sendable {
             codec: overlay.codec ?? codec,
             color: overlay.color ?? color,
             audio: overlay.audio ?? audio,
+            soundStrategy: overlay.soundStrategy ?? soundStrategy,
             displayStrategy: overlay.displayStrategy ?? displayStrategy,
             sessionMode: overlay.sessionMode ?? sessionMode,
             doubleRefresh: overlay.doubleRefresh ?? doubleRefresh,
@@ -196,6 +206,7 @@ package struct SparseStreamSettings: Codable, Equatable, Sendable {
             codec: target.codec != base.codec ? target.codec : nil,
             color: target.color != base.color ? target.color : nil,
             audio: target.audio != base.audio ? target.audio : nil,
+            soundStrategy: target.soundStrategy != base.soundStrategy ? target.soundStrategy : nil,
             displayStrategy: target.displayStrategy != base.displayStrategy ? target.displayStrategy : nil,
             sessionMode: target.sessionMode != base.sessionMode ? target.sessionMode : nil,
             doubleRefresh: target.doubleRefresh != base.doubleRefresh ? target.doubleRefresh : nil,
@@ -205,7 +216,7 @@ package struct SparseStreamSettings: Codable, Equatable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case resolution, frameRate, hdr, bitrate, bitrateMbps, pacingMode
-        case codec, color, audio, displayStrategy, sessionMode
+        case codec, color, audio, soundStrategy, displayStrategy, sessionMode
         case virtualDisplay, doubleRefresh, preferredProtocol
     }
 
@@ -215,12 +226,15 @@ package struct SparseStreamSettings: Codable, Equatable, Sendable {
         let res = try container.decodeIfPresent(StreamResolutionPreset.self, forKey: .resolution)
         let fps = try container.decodeIfPresent(StreamFrameRatePreset.self, forKey: .frameRate)
         let hdrVal = try container.decodeIfPresent(StreamHdrPreset.self, forKey: .hdr)
-        let bit = try container.decodeIfPresent(StreamBitratePreset.self, forKey: .bitrate)
-        let bitMbps = try container.decodeIfPresent(Int.self, forKey: .bitrateMbps)
+        let rawBit = try container.decodeIfPresent(String.self, forKey: .bitrate)
+        let decodedBit = rawBit.flatMap(StreamBitratePreset.decodeLossless)
+        let bit = decodedBit?.preset
+        let bitMbps = try container.decodeIfPresent(Int.self, forKey: .bitrateMbps) ?? decodedBit?.legacyMbps
         let pacing = try container.decodeIfPresent(StreamPacingMode.self, forKey: .pacingMode)
         let cod = try container.decodeIfPresent(StreamCodecPreset.self, forKey: .codec)
         let col = try container.decodeIfPresent(StreamColorPreset.self, forKey: .color)
         let aud = try container.decodeIfPresent(StreamAudioPreset.self, forKey: .audio)
+        let sndStrat = try container.decodeIfPresent(StreamSoundStrategyPreset.self, forKey: .soundStrategy)
         let legacyVirtual = try container.decodeIfPresent(Bool.self, forKey: .virtualDisplay)
         let disp = try container.decodeIfPresent(StreamDisplayStrategyPreset.self, forKey: .displayStrategy)
             ?? (legacyVirtual == true ? .virtual : nil)
@@ -238,6 +252,7 @@ package struct SparseStreamSettings: Codable, Equatable, Sendable {
             codec: (isLegacyFullObject && cod == .auto) ? nil : cod,
             color: (isLegacyFullObject && col == .yuv420) ? nil : col,
             audio: (isLegacyFullObject && aud == .auto) ? nil : aud,
+            soundStrategy: (isLegacyFullObject && sndStrat == .auto) ? nil : sndStrat,
             displayStrategy: (isLegacyFullObject && disp == .auto) ? nil : disp,
             sessionMode: (isLegacyFullObject && mode == .auto) ? nil : mode,
             doubleRefresh: (isLegacyFullObject && dbl == false) ? nil : dbl,
@@ -256,6 +271,7 @@ package struct SparseStreamSettings: Codable, Equatable, Sendable {
         try container.encodeIfPresent(codec, forKey: .codec)
         try container.encodeIfPresent(color, forKey: .color)
         try container.encodeIfPresent(audio, forKey: .audio)
+        try container.encodeIfPresent(soundStrategy, forKey: .soundStrategy)
         try container.encodeIfPresent(displayStrategy, forKey: .displayStrategy)
         try container.encodeIfPresent(sessionMode, forKey: .sessionMode)
         try container.encodeIfPresent(doubleRefresh, forKey: .doubleRefresh)
@@ -306,6 +322,7 @@ package enum StreamReconfigureFastPath: Equatable, Sendable {
             || old.doubleRefresh != new.doubleRefresh
         let path1Changed = old.effectiveBitrateKbps != new.effectiveBitrateKbps
             || old.pacingMode != new.pacingMode
+            || old.soundStrategy != new.soundStrategy
         if !isSatellite {
             return (path3Changed || path2Changed || path1Changed) ? .fastPath3 : .none
         }
@@ -333,6 +350,7 @@ package struct ScreenQuickSettingsWireDto: Encodable, Equatable, Sendable {
     package var codec: String?
     package var chroma: String?
     package var audioChannels: Int?
+    package var soundStrategy: String?
     package var pacingMode: String?
     package var displayStrategy: String?
 
@@ -378,13 +396,14 @@ package struct ScreenQuickSettingsWireDto: Encodable, Equatable, Sendable {
         } else if includeAutoResets {
             audioChannels = 0
         }
+        soundStrategy = resolved.soundStrategy.rawValue
         pacingMode = resolved.pacingMode.rawValue
         displayStrategy = resolved.displayStrategy.rawValue
     }
 
     private enum CodingKeys: String, CodingKey {
         case maxWidth, maxHeight, maxFps, maxBitrateKbps
-        case hdr, codec, chroma, audioChannels
+        case hdr, codec, chroma, audioChannels, soundStrategy
         case pacingMode, displayStrategy
     }
 
@@ -398,6 +417,7 @@ package struct ScreenQuickSettingsWireDto: Encodable, Equatable, Sendable {
         try container.encodeIfPresent(codec, forKey: .codec)
         try container.encodeIfPresent(chroma, forKey: .chroma)
         try container.encodeIfPresent(audioChannels, forKey: .audioChannels)
+        try container.encodeIfPresent(soundStrategy, forKey: .soundStrategy)
         try container.encodeIfPresent(pacingMode, forKey: .pacingMode)
         try container.encodeIfPresent(displayStrategy, forKey: .displayStrategy)
     }

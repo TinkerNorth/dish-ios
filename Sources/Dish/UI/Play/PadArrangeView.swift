@@ -15,6 +15,9 @@ struct PadArrangeView: View {
     let state: PadArrangeState
     let selectSkin: @MainActor (PadSkin) -> Void
     let updateCluster: @MainActor (PadCluster, PadClusterLayout) -> Void
+    var setOverlayOpacity: @MainActor (Double) -> Void = { _ in }
+    var setStickBehavior: @MainActor (PadStickBehavior) -> Void = { _ in }
+    var setHapticsEnabled: @MainActor (Bool) -> Void = { _ in }
     let reset: @MainActor () -> Void
     let done: @MainActor () -> Void
 
@@ -23,7 +26,7 @@ struct PadArrangeView: View {
 
     var body: some View {
         ZStack {
-            DishTheme.scrim.ignoresSafeArea()
+            DishTheme.padArrangeScrim.ignoresSafeArea()
             VStack(spacing: DishSpace.s5) {
                 topBar
                 dragCanvas
@@ -129,23 +132,82 @@ struct PadArrangeView: View {
 
     private var inspectorBar: some View {
         let layout = displayedLayout(for: selectedCluster)
-        return ViewThatFits(in: .horizontal) {
-            HStack(spacing: DishSpace.s6) {
-                inspectorTitle
-                sizeSlider(layout: layout)
-                visibilityToggle(layout: layout)
-            }
-            VStack(alignment: .leading, spacing: DishSpace.s4) {
-                HStack(spacing: DishSpace.s4) {
+        return VStack(alignment: .leading, spacing: DishSpace.s4) {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: DishSpace.s6) {
                     inspectorTitle
-                    Spacer(minLength: DishSpace.s2)
+                    sizeSlider(layout: layout)
                     visibilityToggle(layout: layout)
                 }
-                sizeSlider(layout: layout)
+                VStack(alignment: .leading, spacing: DishSpace.s4) {
+                    HStack(spacing: DishSpace.s4) {
+                        inspectorTitle
+                        Spacer(minLength: DishSpace.s2)
+                        visibilityToggle(layout: layout)
+                    }
+                    sizeSlider(layout: layout)
+                }
             }
+            overlayPreferencesBar
         }
         .padding(DishSpace.s6)
         .background(RoundedRectangle(cornerRadius: DishSize.bannerCorner, style: .continuous).fill(DishTheme.surface))
+    }
+
+    private var overlayPreferencesBar: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: DishSpace.s6) {
+                opacitySlider
+                stickModePicker
+                hapticsToggle
+            }
+            VStack(alignment: .leading, spacing: DishSpace.s3) {
+                opacitySlider
+                HStack(spacing: DishSpace.s4) {
+                    stickModePicker
+                    Spacer(minLength: DishSpace.s2)
+                    hapticsToggle
+                }
+            }
+        }
+    }
+
+    private var opacitySlider: some View {
+        HStack(spacing: DishSpace.s4) {
+            Text(state.opacityLabel)
+                .font(DishFont.detail)
+                .foregroundStyle(DishTheme.muted)
+            Slider(
+                value: Binding(
+                    get: { state.overlayOpacity },
+                    set: setOverlayOpacity
+                ),
+                in: OverlayOpacityBounds.minOpacity ... OverlayOpacityBounds.maxOpacity
+            )
+            .frame(maxWidth: DishSize.mouseColumn)
+        }
+    }
+
+    private var stickModePicker: some View {
+        Picker(
+            state.stickModeLabel,
+            selection: Binding(get: { state.stickBehavior }, set: setStickBehavior)
+        ) {
+            Text(state.stickFloatingTitle).tag(PadStickBehavior.floatingTethered)
+            Text(state.stickFixedTitle).tag(PadStickBehavior.fixedAnchored)
+        }
+        .pickerStyle(.segmented)
+        .frame(maxWidth: DishSize.mouseColumn)
+    }
+
+    private var hapticsToggle: some View {
+        Toggle(
+            state.feedbackLabel,
+            isOn: Binding(get: { state.hapticsEnabled }, set: setHapticsEnabled)
+        )
+        .font(DishFont.detail)
+        .foregroundStyle(DishTheme.onSurface)
+        .fixedSize()
     }
 
     private var inspectorTitle: some View {

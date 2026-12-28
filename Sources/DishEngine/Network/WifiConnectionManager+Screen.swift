@@ -188,7 +188,7 @@ extension WifiConnectionManager {
         )
     }
 
-    private func handleScreenResponse(_ response: ScreenStateResponse, for id: String, conn: WifiConnection) {
+    func handleScreenResponse(_ response: ScreenStateResponse, for id: String, conn: WifiConnection) {
         if response.unauthorized || response.verdict == .unauthorized {
             handleTerminalAuth(id, loud: false)
             return

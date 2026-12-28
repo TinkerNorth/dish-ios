@@ -120,17 +120,21 @@ extension PictureMetalRenderer {
     #include <metal_stdlib>
     using namespace metal;
     struct VertexOut { float4 position [[position]]; float2 uv; };
-    struct CursorUniforms { float4 originAndSize; };
-    vertex VertexOut pictureVertex(uint vid [[vertex_id]]) {
+    struct VideoVertexUniforms { float4 uvOriginAndSize; float4 fitAndPan; };
+    struct CursorUniforms { float4 originAndSize; float4 fitAndPan; };
+    vertex VertexOut pictureVertex(uint vid [[vertex_id]], constant VideoVertexUniforms& u [[buffer(0)]]) {
         constexpr float2 pos[4] = { {-1,-1}, {1,-1}, {-1,1}, {1,1} };
-        constexpr float2 uv[4] = { {0,1}, {1,1}, {0,0}, {1,0} };
-        return VertexOut { float4(pos[vid], 0.0, 1.0), uv[vid] };
+        constexpr float2 baseUv[4] = { {0,1}, {1,1}, {0,0}, {1,0} };
+        float2 uv = u.uvOriginAndSize.xy + baseUv[vid] * u.uvOriginAndSize.zw;
+        float2 scaledPos = pos[vid] * u.fitAndPan.xy + u.fitAndPan.zw;
+        return VertexOut { float4(scaledPos, 0.0, 1.0), uv };
     }
     vertex VertexOut cursorVertex(uint vid [[vertex_id]], constant CursorUniforms& u [[buffer(0)]]) {
         constexpr float2 corner[4] = { {0,1}, {1,1}, {0,0}, {1,0} };
         float2 c = corner[vid];
         float2 norm = u.originAndSize.xy + c * u.originAndSize.zw;
-        float2 ndc = float2(norm.x * 2.0 - 1.0, 1.0 - norm.y * 2.0);
+        float2 baseNdc = float2(norm.x * 2.0 - 1.0, 1.0 - norm.y * 2.0);
+        float2 ndc = baseNdc * u.fitAndPan.xy + u.fitAndPan.zw;
         return VertexOut { float4(ndc, 0.0, 1.0), c };
     }
     fragment float4 cursorFragment(VertexOut i [[stage_in]], texture2d<float> cur [[texture(0)]]) {

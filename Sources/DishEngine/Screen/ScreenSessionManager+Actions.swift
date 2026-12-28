@@ -105,16 +105,31 @@ package extension ScreenSessionManager {
             emitEvent(.openPictureSurface(pcId: pcId))
             return
         }
-        let intent = ScreenDecisions.writeIntent(
+        var intent = ScreenDecisions.writeIntent(
             for: .playTile(appId: appId),
             video: placement,
             audioRoute: state?.audio.parsedRoute,
             hasCurrentApp: state?.app != nil
         )
+        var requestedTargetId: String?
+        var requestedTargetName: String?
+        if placement == .none,
+           let preferred = preferredDestinationByPc[pcId],
+           preferred.hasPrefix("cast:")
+        {
+            intent = ScreenWriteIntent(app: intent.app, video: preferred, audio: intent.audio)
+            requestedTargetId = preferred
+            requestedTargetName = snapshots[pcId]?.targets.targets.first(where: { $0.id == preferred })?.name
+        }
         if intent.video == "self" {
             await releaseOtherPcIfNeeded(except: pcId)
         }
-        let result = await performWrite(intent: intent, on: pcId)
+        let result = await performWrite(
+            intent: intent,
+            on: pcId,
+            requestedTargetId: requestedTargetId,
+            requestedTargetName: requestedTargetName
+        )
         if result.httpStatus == 200 {
             let bound = autoBindUnboundControllers(pcId)
             if result.video.placement == .selfDevice {
@@ -143,8 +158,13 @@ package extension ScreenSessionManager {
 
     func setVideoTarget(_ target: String, on pcId: String) async {
         if target == "self" {
+            preferredDestinationByPc[pcId] = "self"
             await showHere(on: pcId)
             return
+        }
+        let targetName = snapshots[pcId]?.targets.targets.first(where: { $0.id == target })?.name
+        if target.hasPrefix("cast:") {
+            preferredDestinationByPc[pcId] = target
         }
         let state = snapshots[pcId]?.state
         let act: ScreenAct = target == "none" ? .stopPicture : .showOnCast(targetId: target)
@@ -154,7 +174,19 @@ package extension ScreenSessionManager {
             audioRoute: state?.audio.parsedRoute,
             hasCurrentApp: state?.app != nil
         )
-        _ = await performWrite(intent: intent, on: pcId)
+        let result = await performWrite(
+            intent: intent,
+            on: pcId,
+            requestedTargetId: target,
+            requestedTargetName: targetName
+        )
+        if result.httpStatus == 200, target.hasPrefix("cast:") {
+            let bound = autoBindUnboundControllers(pcId)
+            if !bound.isEmpty {
+                let pcName = wifi.knownServer(pcId)?.name ?? pcId
+                emitEvent(.controllersAutoBound(pcId: pcId, pcName: pcName, slotIds: bound))
+            }
+        }
     }
 
     func setSoundHere(_ enabled: Bool, on pcId: String) async {
@@ -257,6 +289,9 @@ package extension ScreenSessionManager {
               snapshots[pcId]?.state?.video.placement == .selfDevice || activePicturePcId == pcId else { return }
         closingPicturePcIds.insert(pcId)
         defer { closingPicturePcIds.remove(pcId) }
+        if await leaveCurrentStreamV8IfActive(on: pcId) {
+            return
+        }
         _ = await performWrite(intent: ScreenWriteIntent(video: "none"), on: pcId)
     }
 
@@ -388,7 +423,12 @@ package extension ScreenSessionManager {
     }
 
     @discardableResult
-    internal func performWrite(intent: ScreenWriteIntent, on pcId: String) async -> ScreenStateResponse {
+    internal func performWrite(
+        intent: ScreenWriteIntent,
+        on pcId: String,
+        requestedTargetId: String? = nil,
+        requestedTargetName: String? = nil
+    ) async -> ScreenStateResponse {
         guard !intent.isEmpty else { return ScreenStateResponse() }
         bumpStateGeneration(for: pcId)
         let targetAppId = intent.app ?? snapshots[pcId]?.state?.app?.id
@@ -427,17 +467,14 @@ package extension ScreenSessionManager {
             applyServerState(response, for: pcId)
         } else {
             preparedClient?.stopAsync()
-            handleWriteError(response, for: pcId)
+            handleWriteError(
+                response,
+                for: pcId,
+                requestedTargetId: requestedTargetId,
+                requestedTargetName: requestedTargetName
+            )
         }
         return response
-    }
-
-    private func handleWriteError(_ response: ScreenStateResponse, for pcId: String) {
-        if response.error == ProtocolConstants.screenErrorNothingPlayable {
-            emitEvent(.nothingPlayable(pcId: pcId))
-        } else if response.error == ProtocolConstants.screenErrorUnknownTarget {
-            emitEvent(.castTargetGone(pcId: pcId))
-        }
     }
 
     internal func stopPictureForBackground(on pcId: String) {
@@ -454,29 +491,5 @@ package extension ScreenSessionManager {
             request: ScreenWriteRequest(video: "none", audio: stopDeviceAudio ? "none" : nil),
             acceptLanguage: acceptLanguage
         )
-    }
-
-    internal func applyServerState(_ response: ScreenStateResponse, for pcId: String) {
-        let previousEpoch = snapshots[pcId]?.lastReportedEndedEpoch ?? 0
-        updateSnapshot(for: pcId) { snap in
-            snap.state = response
-            let stillClosing = Set(response.apps.filter(\.closing).map(\.id))
-            snap.closingAppIds = snap.closingAppIds.intersection(stillClosing)
-            if let stuckId = snap.stillRunningAppId {
-                let appStillRunning = response.apps.first(where: { $0.id == stuckId })?.running == true
-                if !appStillRunning {
-                    snap.stillRunningAppId = nil
-                    snap.stillRunningAppName = nil
-                    snap.stillRunningNoticeUntil = nil
-                }
-            }
-            if let timedOutApp = response.apps.first(where: { $0.running && $0.isStillRunning && $0.id != ScreenDecisions.desktopAppId }) {
-                snap.stillRunningAppId = timedOutApp.id
-                snap.stillRunningAppName = timedOutApp.name
-            }
-        }
-        syncMediaLane(response, for: pcId)
-        emitSoundEndedIfNeeded(response, for: pcId, previousEpoch: previousEpoch)
-        syncNowPlaying()
     }
 }

@@ -128,6 +128,28 @@ package extension MoonlightConnectionManager {
         )
     }
 
+    func activeVideoTelemetrySnapshot() -> ScreenTelemetrySnapshot {
+        guard let receiver = activeMediaReceiver, let config = activeVideoConfig else {
+            return ScreenTelemetrySnapshot()
+        }
+        return receiver.telemetrySeqlock.read(metadata: ScreenTelemetryMetadata(
+            codec: Self.codecWireName(config.videoCodec),
+            streamHdr10: receiver.hdr10Enabled.get()
+        ))
+    }
+
+    var isLocalAudioMuted: Bool {
+        activeMediaReceiver?.isLocalMuted ?? false
+    }
+
+    func setLocalAudioMuted(_ muted: Bool) {
+        activeMediaReceiver?.setLocalMuted(muted)
+    }
+
+    func audioHealthSnapshot() -> AudioHealthMetrics {
+        activeMediaReceiver?.audioHealthSnapshot() ?? .idle
+    }
+
     private func openVideoSession(hostId: String, appId: String, switching: Bool) async {
         guard let host = hostFor(hostId) else { return }
         let title = hostApps[hostId]?.first(where: { $0.id == appId })?.title ?? appId
@@ -191,8 +213,12 @@ package extension MoonlightConnectionManager {
             chroma444: cfg.chroma444,
             audioEncryptionKey: attempt.rikey,
             rikeyId: attempt.rikeyId,
-            enableAudioHardware: enableVideoAudioHardware
+            enableAudioHardware: enableVideoAudioHardware,
+            startAudioMuted: cfg.startAudioMuted
         )
+        receiver.setOnIdrRequested { [weak conn] in
+            conn?.requestIdrFrame()
+        }
         conn.setHdrModeHandler { [weak receiver] enabled, metadata in
             receiver?.setHdrMode(enabled: enabled, metadata: metadata)
         }

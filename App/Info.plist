@@ -58,6 +58,7 @@
     <key>NSBonjourServices</key>
     <array>
         <string>_satellite._udp</string>
+        <string>_tinkernorth-satellite._tcp</string>
         <string>_nvstream._tcp</string>
         <string>_punktfunk._udp</string>
     </array>

@@ -32,7 +32,7 @@ final class StreamSettingsCascadeTests: XCTestCase {
         perGame.hdr = .on
 
         var live = SparseStreamSettings.empty
-        live.bitrate = .mbps120
+        live.bitrate = .mbps150
         live.hdr = .off
 
         let resolved = StreamSettingsCascade.resolve(
@@ -44,7 +44,7 @@ final class StreamSettingsCascadeTests: XCTestCase {
         XCTAssertEqual(resolved.resolution, .p4k)
         XCTAssertEqual(resolved.frameRate, .fps120)
         XCTAssertEqual(resolved.hdr, .off)
-        XCTAssertEqual(resolved.bitrate, .mbps120)
+        XCTAssertEqual(resolved.bitrate, .mbps150)
         XCTAssertEqual(resolved.pacingMode, .balanced)
         XCTAssertEqual(resolved.codec, .av1)
         XCTAssertEqual(resolved.audio, .surround51)
@@ -194,7 +194,7 @@ final class StreamSettingsCascadeTests: XCTestCase {
         let settings = StreamQuickSettings(
             resolution: .native,
             frameRate: .fps240,
-            bitrate: .mbps180,
+            bitrate: .mbps200,
             codec: .av1,
             hdr: .on,
             audio: .surround71
@@ -213,7 +213,43 @@ final class StreamSettingsCascadeTests: XCTestCase {
         XCTAssertEqual(config.fps, 240)
         XCTAssertTrue(config.hdr10)
         XCTAssertEqual(config.videoCodec, .av1)
-        XCTAssertEqual(config.bitrateKbps, 180_000)
+        XCTAssertEqual(config.bitrateKbps, 200_000)
         XCTAssertEqual(config.audioChannels, 8)
+    }
+
+    func testCanonicalElevenStopBitrateLadderLosslessLegacyDecodeAndSoundStrategyFastPath1() throws {
+        XCTAssertEqual(
+            StreamBitratePreset.allCases.map(\.mbps),
+            [0, 5, 10, 20, 35, 50, 80, 100, 150, 200, 250]
+        )
+
+        let legacy180 = Data(#"{"bitrate":"mbps180"}"#.utf8)
+        let decoded180 = try JSONDecoder().decode(StreamQuickSettings.self, from: legacy180)
+        XCTAssertEqual(decoded180.effectiveBitrateKbps, 180_000)
+        XCTAssertEqual(decoded180.bitrate, .mbps150)
+
+        let legacy120 = Data(#"{"bitrate":"mbps120"}"#.utf8)
+        let decoded120 = try JSONDecoder().decode(StreamQuickSettings.self, from: legacy120)
+        XCTAssertEqual(decoded120.effectiveBitrateKbps, 120_000)
+        XCTAssertEqual(decoded120.bitrate, .mbps100)
+
+        let base = StreamQuickSettings.defaults
+        var withSoundStrategy = base
+        withSoundStrategy.soundStrategy = .virtualSink
+        XCTAssertEqual(
+            StreamReconfigureFastPath.classify(from: base, to: withSoundStrategy, isSatellite: true),
+            .fastPath1
+        )
+        XCTAssertEqual(
+            StreamReconfigureFastPath.classify(from: base, to: withSoundStrategy, isSatellite: false),
+            .fastPath3
+        )
+        let wire = ScreenQuickSettingsWireDto(
+            resolved: withSoundStrategy,
+            displayWidth: 1920,
+            displayHeight: 1080,
+            includeAutoResets: true
+        )
+        XCTAssertEqual(wire.soundStrategy, "virtual_sink")
     }
 }

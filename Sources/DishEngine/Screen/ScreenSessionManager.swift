@@ -82,7 +82,7 @@ package enum ScreenUiEvent: Equatable {
     case pictureFailed(pcId: String)
     case soundFailed(pcId: String)
     case nothingPlayable(pcId: String)
-    case castTargetGone(pcId: String)
+    case castTargetGone(pcId: String, targetId: String, targetName: String?)
 }
 
 /// Coordinates Protocol 6 `/api/screen` control-plane state, live UDP 9880
@@ -122,6 +122,10 @@ package final class ScreenSessionManager {
     package internal(set) var pendingUiEvent: ScreenEventEnvelope?
     /// Live probed display geometry, max refresh rate, EDR headroom, and HDR modes (`D-103`).
     package internal(set) var displayMetrics = ScreenDisplayMetrics()
+    /// Selected destination override (`"self"` or `"cast:<id>"`) per PC for Play Card destination pill.
+    package internal(set) var preferredDestinationByPc: [String: String] = [:]
+    /// Chromecast receiver HUD overlay mode tracked per PC.
+    package internal(set) var castOverlayModeByPc: [String: CastOverlayMode] = [:]
 
     /// Backwards-compatible mirror of `!pictureOverlayVisible`.
     package var picturePillHidden: Bool {
@@ -152,6 +156,7 @@ package final class ScreenSessionManager {
     @ObservationIgnored var autoBindUnboundControllers: @MainActor (String) -> [String] = { _ in [] }
     @ObservationIgnored var undoAutoBoundControllers: @MainActor ([String]) -> Void = { _ in }
     @ObservationIgnored var onPictureSessionEnded: (@MainActor (_ pcId: String) -> Void)?
+    @ObservationIgnored var hasExternalActivePicture: @MainActor () -> Bool = { false }
 
     @ObservationIgnored var mediaClients: [String: ScreenMediaClient] = [:]
     @ObservationIgnored var libraryEtags: [String: String] = [:]
@@ -173,6 +178,9 @@ package final class ScreenSessionManager {
     @ObservationIgnored var closingPicturePcIds: Set<String> = []
     @ObservationIgnored var pendingSoundResumePcId: String?
     @ObservationIgnored var lastPausedSoundPcId: String?
+    @ObservationIgnored var streamStartedAtByPc: [String: Date] = [:]
+    @ObservationIgnored var highLossSinceByPc: [String: Date] = [:]
+    @ObservationIgnored var decodeFailureCountByPc: [String: Int] = [:]
 
     package init(
         wifi: WifiConnectionManager,
@@ -232,6 +240,46 @@ package final class ScreenSessionManager {
     /// consumed by tvOS `TVDisplayModeController` to configure `AVDisplayCriteria`.
     package func takeActiveVideoFormatDescription() -> CMVideoFormatDescription? {
         activeVideoFormatDescription(for: activePicturePcId)
+    }
+
+    package func setLocalAudioMuted(_ muted: Bool, for pcId: String) {
+        mediaClients[pcId]?.audioPlayer.setLocalMuted(muted)
+    }
+
+    /// Returns sustained high-loss duration, elapsed stream age, and decode
+    /// failure counts for `StreamDiagnosticClassifier` (`D-102`).
+    package func diagnosticTrackers(
+        for pcId: String,
+        lossPercent: Double
+    ) -> (startedSecondsAgo: TimeInterval, highLossDurationSeconds: TimeInterval, consecutiveDecodeFailures: Int) {
+        let current = now()
+        if activePicturePcId == pcId {
+            if streamStartedAtByPc[pcId] == nil {
+                streamStartedAtByPc[pcId] = current
+            }
+        } else {
+            streamStartedAtByPc.removeValue(forKey: pcId)
+            highLossSinceByPc.removeValue(forKey: pcId)
+        }
+        let startedAge = streamStartedAtByPc[pcId].map { max(0, current.timeIntervalSince($0)) } ?? 0
+        if lossPercent > StreamDiagnosticClassifier.sustainedLossThresholdPercent {
+            if highLossSinceByPc[pcId] == nil {
+                highLossSinceByPc[pcId] = current
+            }
+        } else {
+            highLossSinceByPc.removeValue(forKey: pcId)
+        }
+        let highLossDuration = highLossSinceByPc[pcId].map { max(0, current.timeIntervalSince($0)) } ?? 0
+        let failures = decodeFailureCountByPc[pcId] ?? 0
+        return (startedAge, highLossDuration, failures)
+    }
+
+    package func recordDecodeFailure(for pcId: String, failed: Bool) {
+        if failed {
+            decodeFailureCountByPc[pcId] = (decodeFailureCountByPc[pcId] ?? 0) + 1
+        } else {
+            decodeFailureCountByPc.removeValue(forKey: pcId)
+        }
     }
 
     /// Lock-free pull of the latest decoded `CVPixelBuffer` for the active
@@ -369,6 +417,9 @@ package final class ScreenSessionManager {
         }
     }
 
+}
+
+extension ScreenSessionManager {
     package func handleEpochNoticed(pcId: String, epoch: UInt32) {
         let current = snapshots[pcId]?.state?.epoch ?? 0
         guard epoch == 0 || epoch != current else { return }
@@ -443,47 +494,5 @@ package final class ScreenSessionManager {
             nowPlayingPausedPcId = nil
             nowPlaying.clear()
         }
-    }
-}
-
-extension ScreenSessionManager {
-
-    // MARK: - Still-picture 10-min wake-lock watcher & 2 Hz telemetry timer
-
-    func startStillPictureWatch() {
-        stillPictureTask?.cancel()
-        lastPictureFrameTime = now()
-        pictureHoldingScreenAwake = true
-        startTelemetryTimerIfNeeded()
-        stillPictureTask = Task { [weak self] in
-            while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 15_000_000_000)
-                guard !Task.isCancelled, let self else { return }
-                guard let pcId = activePicturePcId, let client = mediaClients[pcId] else {
-                    pictureHoldingScreenAwake = false
-                    return
-                }
-                let posted = client.frameMailbox.framesPosted
-                if posted != lastPictureFrameCount {
-                    lastPictureFrameCount = posted
-                    lastPictureFrameTime = now()
-                    if !pictureHoldingScreenAwake {
-                        pictureHoldingScreenAwake = true
-                    }
-                } else if now().timeIntervalSince(lastPictureFrameTime) >= Self.stillPictureLapseSeconds {
-                    if pictureHoldingScreenAwake {
-                        pictureHoldingScreenAwake = false
-                    }
-                }
-            }
-        }
-    }
-
-    func stopStillPictureWatch() {
-        stillPictureTask?.cancel()
-        stillPictureTask = nil
-        pictureHoldingScreenAwake = false
-        resetOverlayState()
-        stopTelemetryTimerIfIdle()
     }
 }

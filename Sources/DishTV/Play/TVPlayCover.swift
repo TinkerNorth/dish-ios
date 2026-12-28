@@ -7,19 +7,19 @@ import DishEngine
 import DishSharedUI
 import SwiftUI
 
-/// Full-bleed zero-chrome-at-rest Apple TV Play Surface (`D-96`, `D-97`, `D-99`, `D-101`):
-/// - Edge-to-edge Metal video over `DishTheme.pictureGround` (`#000000`) hosted
-///   inside `TVPlayInputHostView` (`GCEventViewController`).
-/// - Dual-layer Menu/Back guard + permanent invisible `.focusable()` focus
-///   sentinel so Menu ALWAYS summons/dismisses the Command Overlay and NEVER
-///   drops to Apple TV Home Screen while streaming.
-/// - Trailing `380 pt` `TVQuickSettingsDrawer`, opt-in 2 Hz `TVTelemetryHudView`,
-///   and priority non-blocking status + `Force close` escalation banners.
+private enum TVActiveDrawer: Equatable {
+    case quickSettings
+    case audioStream
+    case destination
+    case roster
+}
+
+/// Full-bleed zero-chrome-at-rest Apple TV Play Surface (`D-96..D-107`).
 package struct TVPlayCover: View {
     @Environment(AppModel.self) private var model
 
     @FocusState private var sentinelFocused: Bool
-    @State private var quickSettingsOpen = false
+    @State private var activeDrawer: TVActiveDrawer?
     @State private var overlayDialogOpen = false
     @State private var modeSwitchActive = false
     @State private var confirmForceClose = false
@@ -34,7 +34,7 @@ package struct TVPlayCover: View {
         let screenPlay = model.screenPlayFacts
         let banner = tvPlayStatusBanner(screenPlay: screenPlay, words: words)
         let bannerActionable = banner?.isActionable == true
-        let drawerOrDialogOpen = quickSettingsOpen || overlayDialogOpen || confirmForceClose || showKeyboardEntry
+        let drawerOrDialogOpen = activeDrawer != nil || overlayDialogOpen || confirmForceClose || showKeyboardEntry
         let interactiveChrome = drawerOrDialogOpen || bannerActionable
         ZStack {
             DishTheme.pictureGround.ignoresSafeArea()
@@ -53,11 +53,11 @@ package struct TVPlayCover: View {
                     onDismiss: model.dismissActiveStillRunningNotice
                 )
             }
-            if screenPlay.pictureOverlayVisible, !quickSettingsOpen {
+            if screenPlay.pictureOverlayVisible, activeDrawer == nil {
                 TVCommandOverlay(screenPlay: screenPlay, actions: overlayActions)
             }
-            if quickSettingsOpen {
-                quickSettingsOverlay(screenPlay: screenPlay)
+            if let drawer = activeDrawer {
+                drawerOverlay(drawer, screenPlay: screenPlay)
             }
             if showKeyboardEntry {
                 keyboardEntryOverlay
@@ -152,23 +152,67 @@ package struct TVPlayCover: View {
         .tvOverscanSafeArea()
     }
 
-    private func quickSettingsOverlay(screenPlay: ScreenPlayFacts) -> some View {
+    @ViewBuilder
+    private func drawerOverlay(_ drawer: TVActiveDrawer, screenPlay: ScreenPlayFacts) -> some View {
+        let pcId = screenPlay.activePicturePcId ?? ""
         HStack {
             Spacer(minLength: 0)
-            TVQuickSettingsDrawer(
-                current: screenPlay.pictureQuickSettings,
-                display: screenPlay.displayMetrics,
-                capabilities: screenPlay.pictureCapabilityGate,
-                hasLiveOverrides: screenPlay.pictureHasLiveSessionOverrides,
-                canSaveForGame: !screenPlay.pictureAppIsDesktop && screenPlay.pictureAppId != nil,
-                onUpdate: model.updateActivePictureQuickSettings,
-                onReset: model.resetActivePictureQuickSettings,
-                onSaveForGame: model.saveActiveSessionSettingsForCurrentGame,
-                onSaveForPc: model.saveActiveSessionSettingsForCurrentPc,
-                onDismiss: { quickSettingsOpen = false }
-            )
+            activeDrawerContent(drawer, pcId: pcId, screenPlay: screenPlay)
         }
         .tvOverscanSafeArea()
+    }
+
+    @ViewBuilder
+    private func activeDrawerContent(_ drawer: TVActiveDrawer, pcId: String, screenPlay: ScreenPlayFacts) -> some View {
+        switch drawer {
+        case .quickSettings:
+            quickSettingsDrawer(screenPlay: screenPlay)
+        case .audioStream:
+            TVAudioStreamDrawer(
+                pcId: pcId,
+                facts: screenPlay.pictureAudioStreamFacts,
+                currentSettings: screenPlay.pictureQuickSettings,
+                onSetLocalMuted: { model.setLocalAudioMuted($0, for: pcId) },
+                onSetRoute: { model.setAudioStreamRoute($0, for: pcId) },
+                onUpdateSettings: model.updateActivePictureQuickSettings,
+                onDismiss: { activeDrawer = nil }
+            )
+        case .destination:
+            TVPlayDestinationDrawer(
+                pcId: pcId,
+                fact: screenPlay.pcs.first { $0.id == pcId },
+                onSelectTarget: { model.setScreenVideoTarget($0, on: pcId) },
+                onClose: { activeDrawer = nil }
+            )
+            .onAppear { model.startScreenTargetsPolling(for: pcId) }
+            .onDisappear { model.stopScreenTargetsPolling(for: pcId) }
+        case .roster:
+            TVStreamRosterDrawer(
+                pcId: pcId,
+                facts: screenPlay.pictureMultiStreamFacts,
+                onSwitchDisplay: { model.switchMultiStreamDisplay($0, on: pcId) },
+                onUpdatePolicy: { streamId, policy in model.updateStreamInputPolicy(policy, streamId: streamId, on: pcId) },
+                onKickViewer: { model.stopPeerStream($0, on: pcId) },
+                onTogglePanicMute: { model.setRosterPanicMute(!screenPlay.pictureMultiStreamFacts.panicMuted, on: pcId) },
+                onClose: { activeDrawer = nil }
+            )
+        }
+    }
+
+    private func quickSettingsDrawer(screenPlay: ScreenPlayFacts) -> some View {
+        TVQuickSettingsDrawer(
+            current: screenPlay.pictureQuickSettings,
+            display: screenPlay.displayMetrics,
+            capabilities: screenPlay.pictureCapabilityGate,
+            isMoonlight: !screenPlay.pictureIsSatellite,
+            hasLiveOverrides: screenPlay.pictureHasLiveSessionOverrides,
+            canSaveForGame: !screenPlay.pictureAppIsDesktop && screenPlay.pictureAppId != nil,
+            onUpdate: model.updateActivePictureQuickSettings,
+            onReset: model.resetActivePictureQuickSettings,
+            onSaveForGame: model.saveActiveSessionSettingsForCurrentGame,
+            onSaveForPc: model.saveActiveSessionSettingsForCurrentPc,
+            onDismiss: { activeDrawer = nil }
+        )
     }
 
     private var keyboardEntryOverlay: some View {
@@ -176,6 +220,14 @@ package struct TVPlayCover: View {
             Text(words.keyboardLabel)
                 .font(DishFont.headline)
                 .foregroundStyle(DishTheme.onSurface)
+            HStack(spacing: DishSpace.s3) {
+                specialKeyControl("Esc", usage: 0x29)
+                specialKeyControl("Tab", usage: 0x2B)
+                specialKeyControl("Bksp", usage: 0x2A)
+                specialKeyControl("Enter", usage: 0x28)
+                specialKeyControl("Win", usage: 0xE3)
+                actionKeyControl("Alt+Tab", action: sendAltTab)
+            }
             TextField(words.keyboardLabel, text: $keyboardDraft)
                 .onSubmit(submitKeyboardText)
                 .frame(maxWidth: DishSize.sheetMaxWidth)
@@ -193,16 +245,41 @@ package struct TVPlayCover: View {
         )
     }
 
+    private func specialKeyControl(_ label: String, usage: UInt16) -> some View {
+        Button(label) {
+            model.sendDesktopKeyboard(down: true, hidUsage: usage)
+            model.sendDesktopKeyboard(down: false, hidUsage: usage)
+        }
+        .buttonStyle(TVActionButtonStyle(emphasis: .subtle, compact: true))
+    }
+
+    private func actionKeyControl(_ label: String, action: @escaping @MainActor () -> Void) -> some View {
+        Button(label, action: action)
+            .buttonStyle(TVActionButtonStyle(emphasis: .subtle, compact: true))
+    }
+}
+
+private extension TVPlayCover {
+    func sendAltTab() {
+        model.sendDesktopKeyboard(down: true, hidUsage: 0xE2, modifiers: ProtocolConstants.satModAlt)
+        model.sendDesktopKeyboard(down: true, hidUsage: 0x2B, modifiers: ProtocolConstants.satModAlt)
+        model.sendDesktopKeyboard(down: false, hidUsage: 0x2B, modifiers: ProtocolConstants.satModAlt)
+        model.sendDesktopKeyboard(down: false, hidUsage: 0xE2, modifiers: 0)
+    }
+
     private var overlayActions: TVOverlayActions {
         TVOverlayActions(
             resume: model.dismissPictureOverlay,
             leaveStream: model.leavePlayCover,
             closeApp: model.closeActivePictureApp,
             toggleInputMode: toggleInputMode,
+            openKeyboard: { showKeyboardEntry = true },
             switchApp: model.switchActivePictureApp,
-            toggleSound: model.togglePicturePlaySound,
+            openAudioDrawer: { activeDrawer = .audioStream },
+            openDestinationDrawer: { activeDrawer = .destination },
+            openRosterDrawer: { activeDrawer = .roster },
             cycleTelemetry: model.cyclePictureTelemetryHudMode,
-            openQuickSettings: { quickSettingsOpen = true },
+            openQuickSettings: { activeDrawer = .quickSettings },
             noteInteraction: model.notePictureOverlayInteraction,
             setDialogOpen: { overlayDialogOpen = $0 }
         )
@@ -221,11 +298,11 @@ package struct TVPlayCover: View {
     private func handleMenuPress() {
         let action = TVPlayInputPolicy.menuAction(
             overlayVisible: model.screenPlayFacts.pictureOverlayVisible,
-            drawerOrDialogOpen: quickSettingsOpen || showKeyboardEntry
+            drawerOrDialogOpen: activeDrawer != nil || showKeyboardEntry
         )
         switch action {
         case .closeDrawer:
-            quickSettingsOpen = false
+            activeDrawer = nil
             showKeyboardEntry = false
         case .summonOverlay:
             model.summonPictureOverlay()

@@ -15,7 +15,7 @@ struct CustomConnectionPrefill: Hashable, Sendable {
     let editingConnectionId: String?
 
     init(
-        transport: CustomConnectionTransport = .satellite,
+        transport: CustomConnectionTransport = .auto,
         address: String = "",
         udpPort: String = "",
         editingConnectionId: String? = nil
@@ -24,6 +24,30 @@ struct CustomConnectionPrefill: Hashable, Sendable {
         self.address = address
         self.udpPort = udpPort
         self.editingConnectionId = editingConnectionId
+    }
+}
+
+/// Validated non-mutating payload parsed from `dish://pair-relay?v=1&...`
+/// scanned from an Apple TV / Android TV pairing QR code (`D-97`, `D-109`).
+struct PairRelayPayload: Hashable, Sendable {
+    let version: Int
+    let hostAddress: String
+    let pcName: String
+    let pin: String
+    let transport: CustomConnectionTransport
+
+    init(
+        version: Int = 1,
+        hostAddress: String,
+        pcName: String,
+        pin: String,
+        transport: CustomConnectionTransport = .satellite
+    ) {
+        self.version = version
+        self.hostAddress = hostAddress
+        self.pcName = pcName
+        self.pin = pin
+        self.transport = transport
     }
 }
 
@@ -42,6 +66,7 @@ enum DishURLRoute: Equatable, Sendable {
     case setup
     case scan
     case customConnection(CustomConnectionPrefill?)
+    case pairRelay(PairRelayPayload)
     case play(PlayScreen, targetId: String? = nil)
     case dim
 }
@@ -103,6 +128,7 @@ private func routeFor(host: String, segments: [String], queryItems: [URLQueryIte
     case "setup": segments.isEmpty ? .setup : nil
     case "scan": segments.isEmpty ? .scan : nil
     case "custom-connection": segments.isEmpty ? customConnectionRoute(queryItems) : nil
+    case "pair-relay": segments.isEmpty ? pairRelayRoute(queryItems) : nil
     case "play": playRoute(segments, queryItems: queryItems)
     case "dim": segments.isEmpty ? .dim : nil
     default: nil
@@ -123,6 +149,25 @@ private func playRoute(_ segments: [String], queryItems: [URLQueryItem]) -> Dish
 private func singleIdentifier(_ segments: [String]) -> String? {
     guard segments.count == 1, let id = sanitizedValue(segments[0]), !id.isEmpty else { return nil }
     return id
+}
+
+private func pairRelayRoute(_ queryItems: [URLQueryItem]) -> DishURLRoute? {
+    guard let values = sanitizedQueryValues(queryItems) else { return nil }
+    let version = values["v"].flatMap(Int.init) ?? 1
+    guard version == 1 else { return nil }
+    let pin = values["pin"] ?? values["code"] ?? ""
+    guard !pin.isEmpty, pin.count <= 8, pin.allSatisfy({ $0.isASCII && $0.isNumber }) else { return nil }
+    let pcName = values["name"] ?? values["pc"] ?? ""
+    let hostAddress = values["host"] ?? values["address"] ?? ""
+    guard !pcName.isEmpty || !hostAddress.isEmpty else { return nil }
+    guard let transport = parseTransport(values["protocol"] ?? values["transport"]) else { return nil }
+    return .pairRelay(PairRelayPayload(
+        version: version,
+        hostAddress: hostAddress,
+        pcName: pcName.isEmpty ? hostAddress : pcName,
+        pin: pin,
+        transport: transport
+    ))
 }
 
 private func customConnectionRoute(_ queryItems: [URLQueryItem]) -> DishURLRoute? {
@@ -260,6 +305,8 @@ func dishURLPlan(
     case let .customConnection(prefill):
         let sheet: Sheet = prefill.map(Sheet.addByAddressPrefilled) ?? .addByAddress
         return DishURLPlan(events: [.wake, .closePlay, .select(.connections), .openSheet(sheet)])
+    case let .pairRelay(payload):
+        return DishURLPlan(events: [.wake, .closePlay, .select(.connections), .openSheet(.pairRelay(payload))])
     case let .play(screen, targetId):
         return playRoutePlan(screen, targetId: targetId, controllers: controllers, paired: paired, words: words)
     case .dim:

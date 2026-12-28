@@ -2,197 +2,217 @@
 // Copyright (C) 2026 Dish contributors.
 
 import DishCore
+import DishKernel
 import DishSharedUI
 import SwiftUI
 
-/// Non-observable tracker for Desktop Mode drag & pinch gestures so 120 Hz
-/// touch movement over live PC video triggers ZERO SwiftUI body diffs.
+/// Non-observable engine holder for 120 Hz trackpad, direct touch, native
+/// multi-touch, Apple Pencil `MSG_PEN`, and pinch-zoom/pan over live video.
 @MainActor
-private final class DesktopTouchTracker {
-    var lastPoint: CGPoint?
-    var lastTwoFingerY: CGFloat?
-    var threeFingerCandidate = false
+private final class DesktopTouchEngineHolder {
+    var engine = ScreenMouseTouchEngine(mode: .trackpad)
+    var lastPencilInContact = false
 }
 
-/// D-99 Desktop Mode touch input layer over live PC video:
-/// - `Trackpad` style: relative pointer drag + two-finger scroll + pinch-zoom
-/// - `Direct touch` style: tap/drag maps directly to normalized `MSG_POINTER_ABS`
-/// - Three-finger tap summons the D-96 Command Overlay alongside the summon handle
-/// - Collapsible soft `Keyboard` accessory bar (`Esc`, `Tab`, `Ctrl`, `Alt`,
-///   `Win`, arrows + UTF-8 OSK text injection).
+/// D-99 / D-108 translucent touch surface over live PC video:
+/// - **Trackpad**: ballistic relative cursor, tap LMB, double-tap-drag, 2-finger tap RMB,
+///   2-finger V+H scroll, pinch-zoom & pan into Metal `ViewportTransformMailbox`, 3-finger overlay summon
+/// - **Direct touch**: 1:1 absolute pointer (`MSG_POINTER_ABS`) + optional Native Multi-Touch (`MSG_TOUCH`)
+/// - **Apple Pencil**: real pressure + altitude/azimuth tilt (`MSG_PEN`) + double-tap right-click
+/// - **iPadOS Pointer Hover & Trackpad Scroll**: routed via `FingerAuxiliaryCallbacks`
+/// - **Mouse Action Dock**: translucent floating L / M / R / Drag Lock rail + Zoom reset pill.
 struct DesktopTouchOverlay: View {
     let state: DesktopOverlayState
-    @Binding var keyboardVisible: Bool
-    @Binding var zoomScale: CGFloat
+    var nativeMultiTouch = false
+    var overlayOpacity: Double = DishOpacity.touchOverlayDefault
     let onPointerAbs: @MainActor (Float, Float, UInt8) -> Void
     let onPointerRel: @MainActor (Int16, Int16, UInt8, Int16, Int16) -> Void
-    let onKey: @MainActor (Bool, UInt16) -> Void
-    let onText: @MainActor (String) -> Void
+    let onTouch: @MainActor ([Protocol7Wire.TouchContact]) -> Void
+    let onPen: @MainActor (Protocol7Wire.PenEvent) -> Void
+    let onViewportChanged: @MainActor (Float, Float, Float) -> Void
     let onSummonOverlay: @MainActor () -> Void
 
-    @State private var tracker = DesktopTouchTracker()
-    @State private var draftText = ""
-    @FocusState private var textFocused: Bool
+    @State private var holder = DesktopTouchEngineHolder()
+    @State private var zoomDisplayScale: Double = 1.0
+    @State private var dragLocked = false
+
+    private var words: L10n {
+        .app
+    }
 
     var body: some View {
-        ZStack(alignment: .bottom) {
+        ZStack {
             Color.clear
                 .contentShape(Rectangle())
-                .onFingers(Rectangle()) { handleFingers($0) }
-                .gesture(pinchGesture)
-            if keyboardVisible {
-                keyboardAccessoryBar
+                .onFingers(Rectangle(), auxiliary: auxiliaryCallbacks) { handleFingers($0) }
+            if zoomDisplayScale > 1.01 {
+                zoomResetPill
+                    .padding(.top, DishSpace.s12)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             }
+            mouseActionDock
+                .opacity(mouseDockOpacity(base: overlayOpacity, dragLocked: dragLocked))
+                .padding(.trailing, DishSpace.s4)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
         }
+        .onAppear(perform: syncEngineMode)
+        .onChange(of: state.isDirectTouch) { _, _ in syncEngineMode() }
+        .onChange(of: nativeMultiTouch) { _, _ in syncEngineMode() }
     }
 
-    private var pinchGesture: some Gesture {
-        MagnifyGesture()
-            .onChanged { value in
-                zoomScale = min(max(value.magnification, 1.0), 3.0)
-            }
+    private var auxiliaryCallbacks: FingerAuxiliaryCallbacks {
+        FingerAuxiliaryCallbacks(
+            onHover: { point, size in handleHover(point: point, size: size) },
+            onScrollWheel: { dx, dy in handleScrollWheel(dx: dx, dy: dy) },
+            onPencilDoubleTap: { tapRightMouseButton() }
+        )
     }
 
-    private var keyboardAccessoryBar: some View {
+    private var zoomResetPill: some View {
+        Button(formattedZoomResetLabel(zoom: zoomDisplayScale, words: words), action: resetZoom)
+            .buttonStyle(OverlayActionButtonStyle(fill: DishTheme.surfaceFloating, ink: DishTheme.onSurface))
+            .accessibilityIdentifier("play.zoomReset")
+    }
+
+    private var mouseActionDock: some View {
         VStack(spacing: DishSpace.s2) {
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: DishSpace.s2) {
-                    ForEach(state.keyChips) { chip in
-                        Button(chip.label) { pulseKey(chip.hidUsage) }
-                            .buttonStyle(DesktopKeyChipStyle())
-                    }
-                }
-                .padding(.horizontal, DishSpace.s4)
+            dockHoldControl("L", buttonBit: ProtocolConstants.pointerButtonLeft)
+            dockHoldControl("M", buttonBit: ProtocolConstants.pointerButtonMiddle)
+            dockHoldControl("R", buttonBit: ProtocolConstants.pointerButtonRight)
+            Button(action: toggleDragLock) {
+                Image(systemName: DishSymbol.mouse)
+                    .font(DishFont.detail)
+                    .foregroundStyle(mouseDockButtonInk(active: dragLocked))
+                    .frame(width: DishSize.mouseDockWidth, height: DishSize.quickPillHeight)
+                    .background(
+                        RoundedRectangle(cornerRadius: DishSize.chipCorner, style: .continuous)
+                            .fill(mouseDockButtonFill(active: dragLocked))
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: DishSize.chipCorner, style: .continuous)
+                            .strokeBorder(DishTheme.padOverlayStroke, lineWidth: DishSize.padStroke)
+                    )
             }
-            HStack(spacing: DishSpace.s3) {
-                TextField(state.keyboardTitle, text: $draftText)
-                    .font(DishFont.body)
-                    .foregroundStyle(DishTheme.onSurface)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .focused($textFocused)
-                    .onChange(of: draftText) { _, next in flushText(next) }
-                    .onSubmit { pulseKey(0x28) }
-                Button(state.doneTitle, action: dismissKeyboard)
-                    .font(DishFont.fix)
-                    .foregroundStyle(DishTheme.primary)
-            }
-            .padding(.horizontal, DishSpace.s5)
-            .padding(.vertical, DishSpace.s3)
-            .background(RoundedRectangle(cornerRadius: DishSize.bannerCorner, style: .continuous).fill(DishTheme.surfaceFloating))
-            .padding(.horizontal, DishSpace.page)
-            .padding(.bottom, DishSpace.s4)
+            .buttonStyle(.capsule)
+            .accessibilityLabel(Text(words.dragLockLabel))
         }
-        .onAppear { textFocused = true }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("play.mouseDock")
+    }
+
+    private func dockHoldControl(_ title: String, buttonBit: UInt8) -> some View {
+        Text(title)
+            .font(DishFont.padSmall)
+            .foregroundStyle(DishTheme.onSurface)
+            .frame(width: DishSize.mouseDockWidth, height: DishSize.quickPillHeight)
+            .background(
+                RoundedRectangle(cornerRadius: DishSize.chipCorner, style: .continuous)
+                    .fill(DishTheme.padOverlayFill)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: DishSize.chipCorner, style: .continuous)
+                    .strokeBorder(DishTheme.padOverlayStroke, lineWidth: DishSize.padStroke)
+            )
+            .onHold(RoundedRectangle(cornerRadius: DishSize.chipCorner, style: .continuous)) { held in
+                onPointerRel(0, 0, held ? buttonBit : 0, 0, 0)
+            }
+    }
+
+    private func syncEngineMode() {
+        if state.isDirectTouch {
+            holder.engine.mode = nativeMultiTouch ? .nativeMultiTouch : .directMouse
+        } else {
+            holder.engine.mode = .trackpad
+        }
     }
 
     private func handleFingers(_ change: FingerChange) {
-        if handleThreeFingerSummon(change) {
+        if let pencil = change.fingers.first(where: \.isPencil) {
+            holder.lastPencilInContact = true
+            onPen(makeProtocol7PenEvent(from: pencil, inContact: true, size: change.size, viewport: holder.engine.viewport))
             return
         }
-        if state.isDirectTouch {
-            handleDirectTouch(change)
-        } else {
-            handleTrackpad(change)
+        if holder.lastPencilInContact {
+            holder.lastPencilInContact = false
+            onPointerAbs(0.5, 0.5, 0)
         }
-    }
-
-    private func handleThreeFingerSummon(_ change: FingerChange) -> Bool {
-        if change.fingers.count >= 3 {
-            tracker.threeFingerCandidate = true
-            tracker.lastPoint = nil
-            tracker.lastTwoFingerY = nil
-            return true
-        }
-        guard tracker.threeFingerCandidate else { return false }
-        if change.fingers.isEmpty {
-            tracker.threeFingerCandidate = false
-            tracker.lastPoint = nil
-            tracker.lastTwoFingerY = nil
-            if let lift = change.lifts.first,
-               isTap(lift, slop: DishSize.trackpadTapSlop, window: DishMotion.trackpadTapWindow)
-            {
-                onSummonOverlay()
-            }
-        }
-        return true
-    }
-
-    private func handleDirectTouch(_ change: FingerChange) {
-        let width = max(change.size.width, 1)
-        let height = max(change.size.height, 1)
-        if let lead = leadFinger(change.fingers) {
-            let nx = Float(lead.location.x / width)
-            let ny = Float(lead.location.y / height)
-            onPointerAbs(nx, ny, ProtocolConstants.pointerButtonLeft)
+        if holder.engine.mode == .nativeMultiTouch {
+            let contacts = makeProtocol7TouchContacts(from: change.fingers, size: change.size, viewport: holder.engine.viewport)
+            onTouch(contacts)
             return
         }
-        if let lift = change.lifts.first {
-            let nx = Float(lift.lifted.x / width)
-            let ny = Float(lift.lifted.y / height)
-            onPointerAbs(nx, ny, 0)
+        let viewW = Double(max(change.size.width, 1))
+        let viewH = Double(max(change.size.height, 1))
+        let output = holder.engine.step(
+            fingers: makeTouchPoints(from: change.fingers),
+            lifts: makeTouchLifts(from: change.lifts),
+            timestamp: ProcessInfo.processInfo.systemUptime,
+            viewWidth: viewW,
+            viewHeight: viewH,
+            videoWidth: viewW,
+            videoHeight: viewH
+        )
+        applyEngineOutput(output)
+    }
+
+    private func applyEngineOutput(_ output: ScreenMouseTouchEngine.Output) {
+        if output.summonOverlay {
+            onSummonOverlay()
+        }
+        if output.viewportChanged {
+            let uniform = holder.engine.viewport.metalUniform()
+            onViewportChanged(uniform.zoom, uniform.panX, uniform.panY)
+            zoomDisplayScale = holder.engine.viewport.zoom
+        }
+        if output.sendRel {
+            onPointerRel(output.relDx, output.relDy, output.relButtons, output.scrollV, output.scrollH)
+        }
+        if output.tapLeftClick {
+            onPointerRel(0, 0, ProtocolConstants.pointerButtonLeft, 0, 0)
+            onPointerRel(0, 0, 0, 0, 0)
+        }
+        if output.tapRightClick {
+            tapRightMouseButton()
+        }
+        if output.sendAbs {
+            onPointerAbs(output.absX, output.absY, output.absButtons)
         }
     }
 
-    private func handleTrackpad(_ change: FingerChange) {
-        if change.fingers.count >= 2 {
-            let midY = (change.fingers[0].location.y + change.fingers[1].location.y) * 0.5
-            if let prevY = tracker.lastTwoFingerY {
-                let delta = Int16(clamping: Int((midY - prevY) * 6.0))
-                if delta != 0 {
-                    onPointerRel(0, 0, 0, delta, 0)
-                }
-            }
-            tracker.lastTwoFingerY = midY
-            tracker.lastPoint = nil
-            return
-        }
-        tracker.lastTwoFingerY = nil
-        if let lead = leadFinger(change.fingers) {
-            if let prev = tracker.lastPoint {
-                let dx = Int16(clamping: Int((lead.location.x - prev.x) * 1.6))
-                let dy = Int16(clamping: Int((lead.location.y - prev.y) * 1.6))
-                if hasPointerDelta(dx: dx, dy: dy) {
-                    onPointerRel(dx, dy, 0, 0, 0)
-                }
-            }
-            tracker.lastPoint = lead.location
-        } else {
-            tracker.lastPoint = nil
-            if let lift = change.lifts.first, isTap(lift, slop: DishSize.trackpadTapSlop, window: DishMotion.trackpadTapWindow) {
-                onPointerRel(0, 0, ProtocolConstants.pointerButtonLeft, 0, 0)
-                onPointerRel(0, 0, 0, 0, 0)
-            }
-        }
+    private func handleHover(point: CGPoint, size: CGSize) {
+        let viewW = Double(max(size.width, 1))
+        let viewH = Double(max(size.height, 1))
+        let norm = holder.engine.viewport.screenToVideo(
+            screenX: Double(point.x),
+            screenY: Double(point.y),
+            viewWidth: viewW,
+            viewHeight: viewH,
+            videoWidth: viewW,
+            videoHeight: viewH
+        )
+        onPointerAbs(Float(norm.x), Float(norm.y), 0)
     }
 
-    private func pulseKey(_ hidUsage: UInt16) {
-        onKey(true, hidUsage)
-        onKey(false, hidUsage)
+    private func handleScrollWheel(dx: CGFloat, dy: CGFloat) {
+        let sv = Int16(clamping: Int(dy * 4.0))
+        let sh = Int16(clamping: Int(dx * 4.0))
+        onPointerRel(0, 0, 0, sv, sh)
     }
 
-    private func flushText(_ value: String) {
-        guard !value.isEmpty else { return }
-        onText(value)
-        draftText = ""
+    private func tapRightMouseButton() {
+        onPointerRel(0, 0, ProtocolConstants.pointerButtonRight, 0, 0)
+        onPointerRel(0, 0, 0, 0, 0)
     }
 
-    private func dismissKeyboard() {
-        textFocused = false
-        keyboardVisible = false
+    private func toggleDragLock() {
+        dragLocked.toggle()
+        holder.engine.dragLocked = dragLocked
+        onPointerRel(0, 0, dragLocked ? ProtocolConstants.pointerButtonLeft : 0, 0, 0)
     }
-}
 
-private struct DesktopKeyChipStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(DishFont.monoDetail)
-            .foregroundStyle(DishTheme.onSurface)
-            .padding(.horizontal, DishSpace.s4)
-            .frame(minHeight: DishSize.cardActionHeight)
-            .background(Capsule().fill(DishTheme.surfaceFloating))
-            .overlay(Capsule().strokeBorder(DishTheme.outlineStrong, lineWidth: DishSize.contrastStroke))
-            .scaleEffect(pressedScale(pressed: configuration.isPressed))
-            .animation(pressAnimation(pressed: configuration.isPressed), value: configuration.isPressed)
+    private func resetZoom() {
+        holder.engine.viewport.reset()
+        zoomDisplayScale = 1.0
+        onViewportChanged(1.0, 0.0, 0.0)
     }
 }

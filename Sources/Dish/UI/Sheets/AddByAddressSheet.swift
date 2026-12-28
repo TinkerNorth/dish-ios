@@ -56,6 +56,7 @@ struct AddByAddressSheet: View {
             return
         }
         let accepted = switch transport {
+        case .auto: model.probeAndConnectHost(address: draft, udpPort: udpPortDraft)
         case .satellite: model.addByAddress(draft, udpPort: udpPortDraft)
         case .moonlight: model.connectCustomMoonlight(draft)
         }

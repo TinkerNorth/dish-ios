@@ -13,6 +13,8 @@ package let pairingPinDigits = 4
 package enum PinRejection: Equatable {
     /// The satellite refused the PIN.
     case wrongPin
+    /// The satellite burned the PIN after too many attempts (`429 pinBurned`).
+    case pinBurned(retryAfterSec: Int?)
     /// The satellite answered that it is still waiting for its operator.
     case pending
     /// No protocol version both ends speak.

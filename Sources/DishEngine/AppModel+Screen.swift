@@ -37,6 +37,9 @@ package extension AppModel {
         screen.onPictureSessionEnded = { [weak self] pcId in
             self?.clearLiveSessionOverrides(for: pcId)
         }
+        screen.hasExternalActivePicture = { [weak self] in
+            self?.network.moonlight.activeVideoHostId != nil
+        }
         screen.autoBindUnboundControllers = { [weak self] pcId in
             self?.autoBindPhysicalControllersIfUnbound(to: pcId) ?? []
         }
@@ -72,24 +75,33 @@ package extension AppModel {
     /// Does NOT observe 2 Hz `screen.telemetry` ticks!
     var screenPlayFacts: ScreenPlayFacts {
         let now = clockNow
-        let pcs = network.hub.connectionsWithoutLatency
-            .filter { $0.kind == .satellite }
-            .map { buildPcScreenFact(for: $0, now: now) }
+        let pcs = network.hub.connectionsWithoutLatency.compactMap { row -> PcScreenFact? in
+            switch row.kind {
+            case .satellite: buildPcScreenFact(for: row, now: now)
+            case .moonlight: buildMoonlightPcScreenFact(for: row)
+            }
+        }
         let moonlightApps = buildMoonlightAppsByPc()
         if let mlHostId = network.moonlight.activeVideoHostId {
             return buildMoonlightActiveScreenPlayFacts(pcs: pcs, moonlightAppsByPc: moonlightApps, hostId: mlHostId)
         }
+        return buildSatelliteScreenPlayFacts(pcs: pcs, moonlightAppsByPc: moonlightApps)
+    }
+
+    private func buildSatelliteScreenPlayFacts(
+        pcs: [PcScreenFact],
+        moonlightAppsByPc: [String: [ScreenAppDto]]
+    ) -> ScreenPlayFacts {
         let activePcId = screen.activePicturePcId
         let activeFact = activePcId.flatMap { id in pcs.first { $0.id == id } }
         let activeAppId = activeFact?.state?.app?.id
         let activeApp = activeAppId.flatMap { id in activeFact?.state?.apps.first { $0.id == id } }
-        let onScreenBound = activePcId != nil && network.hub.bindings[onScreenSlotId] == activePcId
         let activeIsDesktop = activeApp?.kind == "desktop" || activeAppId == ScreenDecisions.desktopAppId
         let activeInputMode: SessionInputMode = activePcId.flatMap { sessionInputModes.state[$0] }
             ?? activeFact?.state?.sessionMode
             ?? (activeIsDesktop ? .desktop : .game)
-        let activeQuick = activePcId.map { resolvedStreamSettings(for: $0, appId: activeAppId) } ?? .defaults
-        let hasLiveOverrides = activePcId.map(hasActiveLiveSessionOverrides) ?? false
+        let audioFacts = activePcId.map { buildSatelliteAudioStreamFacts(for: $0, fact: activeFact) } ?? AudioStreamFacts()
+        let multiStreamFacts = buildMultiStreamFacts(from: activeFact)
         return ScreenPlayFacts(
             pcs: pcs,
             activePicturePcId: activePcId,
@@ -103,21 +115,24 @@ package extension AppModel {
             pictureAppIsDesktop: activeIsDesktop,
             pictureStillRunningAppId: activeFact?.stillRunningAppId,
             pictureStillRunningAppName: activeFact?.stillRunningAppName,
-            pictureSoundHere: activeFact?.hasSoundHere ?? false,
+            pictureSoundHere: (activeFact?.hasSoundHere ?? false) && !audioFacts.locallyMuted,
             pictureSoundSupported: activeFact?.soundSupported ?? false,
-            pictureAudioState: activeFact?.telemetryAudioState ?? .soundOff,
+            pictureAudioState: audioFacts.locallyMuted ? .soundOff : (activeFact?.telemetryAudioState ?? .soundOff),
             pictureStatus: screen.currentPictureStatus(),
             displayMaxFps: screen.displayMetrics.maxFps,
-            onScreenBoundToPicturePc: onScreenBound,
+            onScreenBoundToPicturePc: activePcId != nil && network.hub.bindings[onScreenSlotId] == activePcId,
             pictureSessionInputMode: activeInputMode,
             pictureDesktopTouchStyle: desktopTouchStyleSource.state,
             pictureApps: (activeFact?.state?.apps ?? []).filter { !$0.hidden },
-            pictureQuickSettings: activeQuick,
-            pictureHasLiveSessionOverrides: hasLiveOverrides,
+            pictureQuickSettings: activePcId.map { resolvedStreamSettings(for: $0, appId: activeAppId) } ?? .defaults,
+            pictureHasLiveSessionOverrides: activePcId.map(hasActiveLiveSessionOverrides) ?? false,
             pictureDiagnosticFix: activeFact.flatMap { activeStreamDiagnosticFix(for: $0) },
             displayMetrics: screen.displayMetrics,
             pictureCapabilityGate: activePcId.map { streamCapabilityGate(for: $0) },
-            moonlightAppsByPc: moonlightApps
+            moonlightAppsByPc: moonlightAppsByPc,
+            pictureAudioStreamFacts: audioFacts,
+            pictureMultiStreamFacts: multiStreamFacts,
+            pictureIsSatellite: true
         )
     }
 
@@ -140,11 +155,8 @@ package extension AppModel {
         let hostName = network.moonlight.hostFor(hostId)?.name ?? hostId
         let appId = network.moonlight.activeVideoAppId
         let appName = network.moonlight.activeVideoAppName
-        let apps = moonlightAppsByPc[hostId] ?? moonlightLibraryApps(for: hostId)
-        let activeQuick = resolvedStreamSettings(for: hostId, appId: appId)
         let isDesktop = (appName ?? "").localizedCaseInsensitiveContains("desktop")
-        let inputMode = sessionInputModes.state[hostId] ?? (isDesktop ? .desktop : .game)
-        let status: PicturePillStatus? = network.moonlight.isSwitchingVideoStream ? .switching : nil
+        let locallyMuted = isLocalAudioMuted(for: hostId)
         return ScreenPlayFacts(
             pcs: pcs,
             activePicturePcId: hostId,
@@ -156,21 +168,36 @@ package extension AppModel {
             pictureAppId: appId,
             pictureAppName: appName,
             pictureAppIsDesktop: isDesktop,
-            pictureSoundHere: true,
+            pictureSoundHere: !locallyMuted,
             pictureSoundSupported: true,
-            pictureAudioState: .soundOn,
-            pictureStatus: status,
+            pictureAudioState: locallyMuted ? .soundOff : .soundOn,
+            pictureStatus: network.moonlight.isSwitchingVideoStream ? .switching : nil,
             displayMaxFps: screen.displayMetrics.maxFps,
             onScreenBoundToPicturePc: network.hub.bindings[onScreenSlotId] == hostId,
-            pictureSessionInputMode: inputMode,
+            pictureSessionInputMode: sessionInputModes.state[hostId] ?? (isDesktop ? .desktop : .game),
             pictureDesktopTouchStyle: desktopTouchStyleSource.state,
-            pictureApps: apps,
-            pictureQuickSettings: activeQuick,
+            pictureApps: moonlightAppsByPc[hostId] ?? moonlightLibraryApps(for: hostId),
+            pictureQuickSettings: resolvedStreamSettings(for: hostId, appId: appId),
             pictureHasLiveSessionOverrides: hasActiveLiveSessionOverrides(for: hostId),
             pictureDiagnosticFix: nil,
             displayMetrics: screen.displayMetrics,
             pictureCapabilityGate: streamCapabilityGate(for: hostId),
-            moonlightAppsByPc: moonlightAppsByPc
+            moonlightAppsByPc: moonlightAppsByPc,
+            pictureAudioStreamFacts: buildMoonlightAudioFacts(hostId: hostId, locallyMuted: locallyMuted),
+            pictureIsSatellite: false
+        )
+    }
+
+    private func buildMoonlightAudioFacts(hostId: String, locallyMuted: Bool) -> AudioStreamFacts {
+        AudioStreamFacts(
+            pcId: hostId,
+            hostSupportsSound: true,
+            audioOn: .selfDevice,
+            audioRoute: .picture,
+            receivingSound: true,
+            locallyMuted: locallyMuted,
+            channels: network.moonlight.activeVideoConfig?.audioChannels ?? 2,
+            isMoonlight: true
         )
     }
 
@@ -186,6 +213,8 @@ package extension AppModel {
         return PcScreenFact(
             id: row.id,
             pcName: row.name,
+            isSatellite: true,
+            speaksProtocol8: network.wifi.speaksProtocol8(for: row.id),
             linkState: row.live,
             notice: attemptNotice(attemptNotices.state[row.id], live: row.live),
             protocolCompat: row.compat,
@@ -203,6 +232,8 @@ package extension AppModel {
             state: snap.state,
             stats: coarseStats,
             targets: snap.targets,
+            preferredDestinationTarget: screen.preferredDestinationByPc[row.id],
+            castOverlayMode: screen.castOverlayModeByPc[row.id] ?? .intro,
             pendingAppId: snap.pendingAppId,
             closingAppIds: snap.closingAppIds,
             stillRunningNotice: snap.stillRunningAppId != nil || (snap.stillRunningNoticeUntil.map { $0 > now } ?? false),
@@ -261,12 +292,19 @@ package extension AppModel {
     }
 
     func takeLatestPictureFrameWithHdr() -> (buffer: CVPixelBuffer, isHdr10: Bool)? {
-        screen.takeLatestPictureFrameWithHdr()
+        if network.moonlight.activeVideoHostId != nil {
+            return network.moonlight.activeMediaReceiver?.frameMailbox.takeLatestFrame()
+        }
+        return screen.takeLatestPictureFrameWithHdr()
     }
 
-    /// Lock-free 14-field D-95 per-stage telemetry snapshot for the active PC.
+    /// Lock-free 14-field D-95 per-stage telemetry snapshot for the active PC (Satellite or Moonlight).
     func screenTelemetrySnapshot(for pcId: String? = nil) -> ScreenTelemetrySnapshot {
-        screen.telemetrySnapshot(for: pcId)
+        let targetId = pcId ?? activePictureStreamPcId
+        if let targetId, targetId == network.moonlight.activeVideoHostId {
+            return network.moonlight.activeVideoTelemetrySnapshot()
+        }
+        return screen.telemetrySnapshot(for: targetId)
     }
 
     func updateDisplayMetrics(_ metrics: ScreenDisplayMetrics) {
@@ -296,43 +334,18 @@ package extension AppModel {
     }
 
     func showScreenHere(on pcId: String) {
+        if ConnectionHub.isMoonlight(pcId) {
+            let apps = network.moonlight.hostApps[pcId] ?? []
+            let targetAppId = network.moonlight.activeVideoAppId
+                ?? apps.first(where: { $0.title.localizedCaseInsensitiveContains("desktop") })?.id
+                ?? apps.first?.id
+            if let targetAppId {
+                network.moonlight.startVideoStream(hostId: pcId, appId: targetAppId)
+            }
+            return
+        }
         Task { [weak self] in
             await self?.screen.showHere(on: pcId)
-        }
-    }
-
-    func setScreenVideoTarget(_ target: String, on pcId: String) {
-        Task { [weak self] in
-            await self?.screen.setVideoTarget(target, on: pcId)
-        }
-    }
-
-    func setScreenSoundHere(_ enabled: Bool, on pcId: String) {
-        Task { [weak self] in
-            await self?.screen.setSoundHere(enabled, on: pcId)
-        }
-    }
-
-    func setScreenSoundOff(on pcId: String) {
-        Task { [weak self] in
-            await self?.screen.setSoundOff(on: pcId)
-        }
-    }
-
-    func setScreenSoundWithPicture(on pcId: String) {
-        Task { [weak self] in
-            await self?.screen.setSoundWithPicture(on: pcId)
-        }
-    }
-
-    func togglePicturePlaySound() {
-        guard let pcId = screen.activePicturePcId else { return }
-        screen.notePictureOverlayInteraction()
-        let audioHere = screen.snapshot(for: pcId).state?.audio.location == .selfDevice
-        if audioHere {
-            setScreenSoundOff(on: pcId)
-        } else {
-            setScreenSoundWithPicture(on: pcId)
         }
     }
 
@@ -383,51 +396,6 @@ package extension AppModel {
     func controllerNames(for slotIds: [String]) -> [String] {
         let byId = Dictionary(uniqueKeysWithValues: controllersFacts.controllers.map { ($0.id, $0.name) })
         return slotIds.map { byId[$0] ?? $0 }
-    }
-
-    func stopScreenStreaming(on pcId: String) {
-        if ConnectionHub.isMoonlight(pcId) {
-            clearLiveSessionOverrides(for: pcId)
-            network.moonlight.stopVideoStream(hostId: pcId)
-            return
-        }
-        Task { [weak self] in
-            await self?.screen.stopStreaming(on: pcId)
-        }
-    }
-
-    func closeScreenApp(_ appId: String, on pcId: String) {
-        if ConnectionHub.isMoonlight(pcId) {
-            clearLiveSessionOverrides(for: pcId)
-            if let host = network.moonlight.hostFor(pcId) {
-                network.moonlight.quitHostApp(host)
-            }
-            return
-        }
-        Task { [weak self] in
-            await self?.screen.closeApp(appId, on: pcId)
-        }
-    }
-
-    func forceCloseScreenApp(_ appId: String, on pcId: String) {
-        Task { [weak self] in
-            await self?.screen.forceCloseApp(appId, on: pcId)
-        }
-    }
-
-    func closePicturePlay() {
-        guard let pcId = screen.activePicturePcId else { return }
-        Task { [weak self] in
-            await self?.screen.closePictureSurface(on: pcId)
-        }
-    }
-
-    func startScreenTargetsPolling(for pcId: String) {
-        screen.startTargetPolling(for: pcId)
-    }
-
-    func stopScreenTargetsPolling(for pcId: String) {
-        screen.cancelTargetPolling(for: pcId)
     }
 
     func clearPendingPlayTiles() {

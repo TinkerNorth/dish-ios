@@ -10,6 +10,7 @@ import Foundation
 struct PcDetailOptions: Equatable {
     let hasLearnedMac: Bool
     let waking: Bool
+    let hasDualProtocolPeer: Bool
     let quickSettings: StreamQuickSettings
     let sparseQuickSettings: SparseStreamSettings
     let inheritedQuickSettings: StreamQuickSettings
@@ -19,6 +20,7 @@ struct PcDetailOptions: Equatable {
     init(
         hasLearnedMac: Bool = false,
         waking: Bool = false,
+        hasDualProtocolPeer: Bool = false,
         quickSettings: StreamQuickSettings = .defaults,
         sparseQuickSettings: SparseStreamSettings = .empty,
         inheritedQuickSettings: StreamQuickSettings = .defaults,
@@ -27,6 +29,7 @@ struct PcDetailOptions: Equatable {
     ) {
         self.hasLearnedMac = hasLearnedMac
         self.waking = waking
+        self.hasDualProtocolPeer = hasDualProtocolPeer
         self.quickSettings = quickSettings
         self.sparseQuickSettings = sparseQuickSettings
         self.inheritedQuickSettings = inheritedQuickSettings
@@ -36,11 +39,12 @@ struct PcDetailOptions: Equatable {
 }
 
 /// Collapsed `Advanced` controls on `PcDetailPage`: quiet per-PC protocol picker
-/// (`D-98`), `Library` entry (`D-104`), and 10-knob Stream Settings (`D-103`).
+/// (`D-98`, hidden when only 1 protocol is paired), `Library` entry (`D-104`), and Stream Settings (`D-103`).
 struct PcAdvancedState: Equatable {
     let title: String
     let libraryTitle: String
     let libraryPage: Page
+    let showProtocolPicker: Bool
     let quickSettings: StreamQuickSettingsState
 }
 

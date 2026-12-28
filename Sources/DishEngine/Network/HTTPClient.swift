@@ -3,6 +3,7 @@
 
 import DishCore
 import Foundation
+import Synchronization
 
 /// Async gateway to the satellite's protocol-1 client REST API (HTTPS
 /// `:9443`). Mirrors dish-linux `Network/HTTPClient` / dish-android's
@@ -22,6 +23,8 @@ import Foundation
 final class HTTPClient: Sendable {
 
     let session: URLSession
+    /// Lock-free form-factor code (`0 = phone`, `1 = tablet`, `2 = tv`).
+    private let formFactorCode = Atomic<Int>(HTTPClient.initialFormFactorCode)
 
     init(pinVerifier: @escaping PinVerifier) {
         let cfg = URLSessionConfiguration.ephemeral
@@ -47,6 +50,8 @@ final class HTTPClient: Sendable {
         let deviceName: String
         let protocolVersion: Int
         let hmacProof: String
+        let clientPlatform: String
+        let clientFormFactor: String
         let controllers: [ControllerDescriptor]
         let hostFeatures: HostFeaturesBody
 
@@ -63,6 +68,23 @@ final class HTTPClient: Sendable {
                     try container.encode(screen, forKey: .screen)
                 }
             }
+        }
+    }
+
+    func setClientFormFactor(_ formFactor: String) {
+        let code: Int = switch formFactor {
+        case "tablet": 1
+        case "tv": 2
+        default: 0
+        }
+        formFactorCode.store(code, ordering: .relaxed)
+    }
+
+    var currentClientFormFactor: String {
+        switch formFactorCode.load(ordering: .relaxed) {
+        case 1: "tablet"
+        case 2: "tv"
+        default: "phone"
         }
     }
 
@@ -86,6 +108,8 @@ final class HTTPClient: Sendable {
             deviceName: deviceName,
             protocolVersion: protocolVersion,
             hmacProof: hmacProof,
+            clientPlatform: Self.defaultClientPlatform,
+            clientFormFactor: currentClientFormFactor,
             controllers: controllers,
             hostFeatures: .init(mouseControl: mouseControl, screen: requestScreen ? true : nil)
         ))
@@ -273,12 +297,30 @@ final class HTTPClient: Sendable {
 
     // MARK: - Plumbing
 
+    static var defaultClientPlatform: String {
+        #if os(tvOS)
+        "tvos"
+        #else
+        "ios"
+        #endif
+    }
+
+    static var initialFormFactorCode: Int {
+        #if os(tvOS)
+        2
+        #else
+        0
+        #endif
+    }
+
     /// One exchange's raw result, before route-specific DTO parsing.
     /// `status == 0` means the transport never produced a response.
     struct RawReply {
         var status = 0
         var body = Data()
         var etag: String?
+        var artVariant: String?
+        var artAspect: String?
         /// A transport-level failure with no HTTP status is unreachable; a
         /// body (including a 4xx/5xx error body) means the server answered.
         var reachable: Bool {
@@ -329,7 +371,9 @@ final class HTTPClient: Sendable {
             return RawReply()
         }
     }
+}
 
+extension HTTPClient {
     /// Lenient decode: an unreachable reply or an unparseable body yields the
     /// DTO's defaults (mirrors dish-linux `parseObject` returning `{}`).
     func decode<T: Decodable>(_ type: T.Type, from raw: RawReply) -> T? {

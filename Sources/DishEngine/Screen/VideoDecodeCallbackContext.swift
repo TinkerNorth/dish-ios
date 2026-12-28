@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Dish contributors.
 
 import CoreVideo
+import DishCore
 import Foundation
 import Synchronization
 import VideoToolbox
@@ -186,20 +187,7 @@ package final class VideoDecodeCallbackContext: Sendable {
         let doneUs = monotonicMicrosNow()
         let decodeUs = doneUs > meta.submitUs ? (doneUs - meta.submitUs) : 0
         guard status == noErr, let pixelBuffer = imageBuffer else {
-            onDecoded(DecodedVideoEvent(
-                frame: meta.frame,
-                isKeyframe: meta.isKeyframe,
-                isHdr10: meta.isHdr10,
-                captureUs: meta.captureUs,
-                encodeUs: meta.encodeUs,
-                sendTimeUs: meta.sendTimeUs,
-                captureAgeUs: meta.captureAgeUs,
-                arrivalUs: meta.arrivalUs,
-                decodeUs: decodeUs,
-                width: 0,
-                height: 0,
-                failed: true
-            ))
+            onDecoded(makeDecodedEvent(meta: meta, isHdr10: meta.isHdr10, decodeUs: decodeUs, width: 0, height: 0, failed: true))
             return
         }
         let fmt = CVPixelBufferGetPixelFormatType(pixelBuffer)
@@ -209,10 +197,35 @@ package final class VideoDecodeCallbackContext: Sendable {
         if isHdr10 {
             tagHdr10AttachmentsIfAbsent(on: pixelBuffer)
         }
-        let width = CVPixelBufferGetWidth(pixelBuffer)
-        let height = CVPixelBufferGetHeight(pixelBuffer)
+        let cleanRect = CVImageBufferGetCleanRect(pixelBuffer)
+        let aperture = ScreenCleanAperture.compute(
+            cleanX: cleanRect.origin.x,
+            cleanY: cleanRect.origin.y,
+            cleanW: cleanRect.width,
+            cleanH: cleanRect.height,
+            codedWidth: CVPixelBufferGetWidth(pixelBuffer),
+            codedHeight: CVPixelBufferGetHeight(pixelBuffer)
+        )
         mailbox.post(pixelBuffer, isHdr10: isHdr10)
-        onDecoded(DecodedVideoEvent(
+        onDecoded(makeDecodedEvent(
+            meta: meta,
+            isHdr10: isHdr10,
+            decodeUs: decodeUs,
+            width: aperture.visibleWidth,
+            height: aperture.visibleHeight,
+            failed: false
+        ))
+    }
+
+    private func makeDecodedEvent(
+        meta: MetaSlot,
+        isHdr10: Bool,
+        decodeUs: UInt64,
+        width: Int,
+        height: Int,
+        failed: Bool
+    ) -> DecodedVideoEvent {
+        DecodedVideoEvent(
             frame: meta.frame,
             isKeyframe: meta.isKeyframe,
             isHdr10: isHdr10,
@@ -224,8 +237,8 @@ package final class VideoDecodeCallbackContext: Sendable {
             decodeUs: decodeUs,
             width: width,
             height: height,
-            failed: false
-        ))
+            failed: failed
+        )
     }
 }
 

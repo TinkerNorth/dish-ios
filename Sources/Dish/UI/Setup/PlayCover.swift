@@ -7,10 +7,11 @@ import DishEngine
 import DishSharedUI
 import SwiftUI
 
-/// The play cover: D-96 zero-chrome-at-rest live PC picture ground plus optional
-/// touch layer (none, gamepad with 5 skins + PadArrange, touchpad, or Protocol v5
-/// mouse), on-demand translucent Command Overlay, opt-in 2 Hz Live Telemetry HUD,
-/// transient non-blocking status banner, and link-loss guard overlay.
+/// The play cover: D-96..D-108 full-screen live PC picture ground with 5-mode
+/// translucent superimposed controls (`Clean`, `Trackpad`, `Direct touch`,
+/// `Gamepad`, `Hybrid`), `UIKeyInput` soft keyboard proxy (`PlayImeProxyView`)
+/// in BOTH Game & Desktop modes, system-edge gesture deferral (`PlayEdgeDeferralHost`),
+/// 2-row Command Overlay, 14-field opt-in Live Telemetry HUD, and link-loss guard.
 struct PlayCover: View {
     let screen: PlayScreen
 
@@ -19,31 +20,45 @@ struct PlayCover: View {
     @Environment(\.windowFacts) private var window
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
     @State private var playSize = CGSize.zero
+    @State private var controlMode: PlayControlMode?
 
     var body: some View {
+        let screenPlay = model.screenPlayFacts
         let state = playCoverState(
             play: model.playFacts,
             sessions: [],
             lowPower: .idle,
-            screenPlay: model.screenPlayFacts,
+            screenPlay: screenPlay,
             screen: screen,
             window: window,
-            playSize: playSize
+            playSize: playSize,
+            overlayOpacity: model.playOverlayOpacity,
+            stickBehavior: model.padStickBehavior,
+            hapticsEnabled: model.padHapticsEnabled,
+            controlMode: controlMode,
+            hasPhysicalController: model.hasPhysicalControllerConnected
         )
         PlayCoverBody(
             state: state,
-            actions: actions(skin: state.arrange.skin, orientation: state.arrange.orientation),
+            actions: actions(skin: state.arrange.skin, orientation: state.arrange.orientation, screenPlay: screenPlay),
             frameSource: model.activePictureFrameSource(),
             takePictureFrame: { model.takeLatestPictureFrameWithHdr() },
             onMeasure: { playSize = $0 },
             livePill: { PlayLivePillObserver(buttonSize: $0) },
             liveTelemetryHud: { picture in PlayTelemetryHudObserver(picture: picture) }
         )
+        .background { PlayEdgeDeferralHost() }
         .dimLayer()
-        .onAppear(perform: handleAppear)
+        .onAppear { handleAppear(screenPlay: screenPlay) }
         .onDisappear(perform: handleDisappear)
         .onChange(of: voiceOverEnabled, initial: true) { _, active in
             model.setPictureVoiceOverActive(active)
+        }
+        .onChange(of: screenPlay.pictureOverlayVisible, initial: true) { _, visible in
+            model.setHardwareOverlayVisible(visible)
+        }
+        .onChange(of: model.hasPhysicalControllerConnected) { _, connected in
+            handlePhysicalControllerChanged(connected: connected)
         }
         .statusBarHidden()
         .persistentSystemOverlays(.hidden)
@@ -51,7 +66,39 @@ struct PlayCover: View {
         .environment(\.colorScheme, .dark)
     }
 
-    private func actions(skin: PadSkin, orientation: PadArrangeOrientation) -> PlayActions {
+    private func actions(
+        skin: PadSkin,
+        orientation: PadArrangeOrientation,
+        screenPlay: ScreenPlayFacts
+    ) -> PlayActions {
+        var result = makeCorePlayActions(skin: skin, orientation: orientation, screenPlay: screenPlay)
+        result.toggleInputMode = { model.toggleSessionInputMode() }
+        result.setDesktopTouchStyle = model.setDesktopTouchStyle
+        result.switchPictureApp = model.switchActivePictureApp
+        result.sendDesktopKey = { down, usage, mods in model.sendDesktopKeyboard(down: down, hidUsage: usage, modifiers: mods) }
+        result.sendDesktopText = { model.sendDesktopText($0) }
+        result.sendDesktopPointerAbs = { x, y, buttons in model.sendDesktopPointerAbs(xNorm: x, yNorm: y, buttons: buttons) }
+        result.sendDesktopPointerRel = { dx, dy, buttons, sv, sh in
+            model.sendDesktopPointerRel(dx: dx, dy: dy, buttons: buttons, scrollV: sv, scrollH: sh)
+        }
+        result.sendDesktopTouch = { model.sendDesktopTouch($0) }
+        result.sendDesktopPen = { model.sendDesktopPen($0) }
+        result.updateViewportTransform = { zoom, panX, panY in
+            model.updatePictureViewportTransform(zoom: zoom, panX: panX, panY: panY)
+        }
+        result.updateQuickSettings = model.updateActivePictureQuickSettings
+        result.resetQuickSettings = model.resetActivePictureQuickSettings
+        result.saveSessionForGame = model.saveActiveSessionSettingsForCurrentGame
+        result.saveSessionForPc = model.saveActiveSessionSettingsForCurrentPc
+        result.applyDiagnosticFix = model.applyActivePictureDiagnosticFix
+        return result
+    }
+
+    private func makeCorePlayActions(
+        skin: PadSkin,
+        orientation: PadArrangeOrientation,
+        screenPlay: ScreenPlayFacts
+    ) -> PlayActions {
         PlayActions(
             pad: { model.onScreenPad($0) },
             touch: { model.onScreenTouch($0) },
@@ -70,6 +117,11 @@ struct PlayCover: View {
                 )
             },
             resetArrangement: { model.resetPadArrange(skin: skin, orientation: orientation) },
+            setOverlayOpacity: model.setPlayOverlayOpacity,
+            setStickBehavior: model.setPadStickBehavior,
+            setPadHaptics: model.setPadHapticsEnabled,
+            setHybridPreset: model.setPadHybridPreset,
+            selectControlMode: { selectControlMode($0, screenPlay: screenPlay) },
             reconnect: model.reconnectPlayTarget,
             selectScreen: selectScreen,
             togglePictureSound: model.togglePicturePlaySound,
@@ -80,32 +132,44 @@ struct PlayCover: View {
             toggleOverlay: model.togglePictureOverlay,
             summonOverlay: model.summonPictureOverlay,
             dismissOverlay: model.dismissPictureOverlay,
-            setOverlayPaused: model.setPictureOverlayPaused,
-            toggleInputMode: { model.toggleSessionInputMode() },
-            setDesktopTouchStyle: model.setDesktopTouchStyle,
-            switchPictureApp: model.switchActivePictureApp,
-            sendDesktopKey: { down, usage in model.sendDesktopKeyboard(down: down, hidUsage: usage) },
-            sendDesktopText: { model.sendDesktopText($0) },
-            sendDesktopPointerAbs: { x, y, buttons in model.sendDesktopPointerAbs(xNorm: x, yNorm: y, buttons: buttons) },
-            sendDesktopPointerRel: { dx, dy, buttons, sv, sh in
-                model.sendDesktopPointerRel(dx: dx, dy: dy, buttons: buttons, scrollV: sv, scrollH: sh)
-            },
-            updateQuickSettings: model.updateActivePictureQuickSettings,
-            resetQuickSettings: model.resetActivePictureQuickSettings,
-            saveSessionForGame: model.saveActiveSessionSettingsForCurrentGame,
-            saveSessionForPc: model.saveActiveSessionSettingsForCurrentPc,
-            applyDiagnosticFix: model.applyActivePictureDiagnosticFix
+            setOverlayPaused: model.setPictureOverlayPaused
         )
     }
 
-    private func handleAppear() {
+    private func handleAppear(screenPlay: ScreenPlayFacts) {
         model.pageAppeared(.play)
         model.startHardwareKeyboardMouse()
+        PadHapticsEngine.shared.prepare()
+        if let pcId = screenPlay.activePicturePcId, controlMode == nil {
+            controlMode = model.resolvedPlayControlMode(
+                for: pcId,
+                appId: screenPlay.pictureAppId,
+                isDesktop: screenPlay.pictureAppIsDesktop
+            )
+        }
     }
 
     private func handleDisappear() {
         model.pageDisappeared(.play)
         model.stopHardwareKeyboardMouse()
+    }
+
+    private func handlePhysicalControllerChanged(connected: Bool) {
+        guard connected else { return }
+        controlMode = .none
+        navigation.showToast(ToastMessage(message: L10n.app.controllerConnectedHiddenToast, tone: .notice))
+    }
+
+    private func selectControlMode(_ mode: PlayControlMode, screenPlay: ScreenPlayFacts) {
+        controlMode = mode
+        if let pcId = screenPlay.activePicturePcId {
+            model.rememberPlayControlMode(mode, for: pcId, appId: screenPlay.pictureAppId)
+        }
+        if mode.showsGamepad {
+            navigation.send(.openPlay(.gamepad))
+        } else {
+            navigation.send(.openPlay(.picture))
+        }
     }
 
     private func selectScreen(_ next: PlayScreen) {
@@ -138,7 +202,7 @@ private struct PlayLivePillObserver: View {
 }
 
 /// Leaf observer isolating 2 Hz numeric telemetry ticks strictly to the opt-in
-/// D-96 Live Telemetry HUD so `PlayCover` and 120 Hz touch layers stay completely calm.
+/// D-105 14-field Live Telemetry HUD so `PlayCover` and 120 Hz touch layers stay calm.
 private struct PlayTelemetryHudObserver: View {
     let picture: PictureCoverState
 
@@ -148,7 +212,10 @@ private struct PlayTelemetryHudObserver: View {
         let hud = telemetryHudState(
             stats: model.livePictureTelemetry(for: picture.pcId),
             audioState: picture.telemetryAudioState,
-            condensed: picture.telemetryCondensed
+            condensed: picture.telemetryCondensed,
+            snapshot: model.screenTelemetrySnapshot(for: picture.pcId),
+            audioHealth: model.audioStreamHealth(for: picture.pcId),
+            audioFacts: model.screenPlayFacts.pictureAudioStreamFacts
         )
         if let hud {
             PictureTelemetryHudView(state: hud, topOffset: picture.telemetryTopOffset)
@@ -166,15 +233,16 @@ struct PlayCoverBody<LivePill: View, LiveTelemetryHud: View>: View {
     @ViewBuilder let liveTelemetryHud: (PictureCoverState) -> LiveTelemetryHud
 
     @State private var arranging = false
-    @State private var desktopKeyboardVisible = false
-    @State private var desktopZoomScale: CGFloat = 1.0
+    @State private var keyboardVisible = false
 
     var body: some View {
         ZStack {
             groundLayer
-            screen
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .onGeometryChange(for: CGSize.self, of: \.size) { onMeasure($0) }
+            if let picture = state.picture {
+                pictureTouchLayers(picture)
+            } else {
+                standaloneScreen
+            }
             if let picture = state.picture {
                 pictureChromeLayer(picture)
             }
@@ -183,6 +251,9 @@ struct PlayCoverBody<LivePill: View, LiveTelemetryHud: View>: View {
                     state: state.arrange,
                     selectSkin: actions.selectSkin,
                     updateCluster: actions.updateCluster,
+                    setOverlayOpacity: actions.setOverlayOpacity,
+                    setStickBehavior: actions.setStickBehavior,
+                    setHapticsEnabled: actions.setPadHaptics,
                     reset: actions.resetArrangement,
                     done: { arranging = false }
                 )
@@ -190,10 +261,14 @@ struct PlayCoverBody<LivePill: View, LiveTelemetryHud: View>: View {
             if let guardState = state.linkLostGuard {
                 PlayLinkLostOverlay(state: guardState, reconnect: actions.reconnect, leave: actions.stop)
             }
+            PlayImeProxyView(
+                isPresented: $keyboardVisible,
+                onKey: actions.sendDesktopKey,
+                onText: actions.sendDesktopText
+            )
+            .frame(width: 0, height: 0)
         }
-        .focusable(state.picture != nil)
-        .onKeyPress(.escape) { handleEscapeKey() }
-        .onKeyPress(characters: CharacterSet(charactersIn: "mM")) { _ in handleMenuKey() }
+        .onGeometryChange(for: CGSize.self, of: \.size) { onMeasure($0) }
         .onChange(of: state.screen) { _, newScreen in
             if newScreen != .gamepad {
                 arranging = false
@@ -211,7 +286,6 @@ struct PlayCoverBody<LivePill: View, LiveTelemetryHud: View>: View {
                     maxFps: picture.maxFps,
                     isActive: true
                 )
-                .scaleEffect(desktopZoomScale)
                 .ignoresSafeArea()
             }
             .contentShape(Rectangle())
@@ -224,7 +298,27 @@ struct PlayCoverBody<LivePill: View, LiveTelemetryHud: View>: View {
         }
     }
 
-    @ViewBuilder private var screen: some View {
+    @ViewBuilder private func pictureTouchLayers(_ picture: PictureCoverState) -> some View {
+        if let desktop = picture.desktopOverlay {
+            DesktopTouchOverlay(
+                state: desktop,
+                overlayOpacity: state.overlayOpacity,
+                onPointerAbs: actions.sendDesktopPointerAbs,
+                onPointerRel: actions.sendDesktopPointerRel,
+                onTouch: actions.sendDesktopTouch,
+                onPen: actions.sendDesktopPen,
+                onViewportChanged: actions.updateViewportTransform,
+                onSummonOverlay: actions.summonOverlay
+            )
+        }
+        if picture.showsGamepadOverlay {
+            GamepadCover(state: state, actions: actions, openArrange: { arranging = true }, livePill: livePill)
+                .frame(maxHeight: state.pad.band)
+                .frame(maxHeight: .infinity, alignment: .bottom)
+        }
+    }
+
+    @ViewBuilder private var standaloneScreen: some View {
         switch state.screen {
         case .picture:
             EmptyView()
@@ -243,18 +337,6 @@ struct PlayCoverBody<LivePill: View, LiveTelemetryHud: View>: View {
 
     private func pictureChromeLayer(_ picture: PictureCoverState) -> some View {
         ZStack {
-            if let desktop = picture.desktopOverlay {
-                DesktopTouchOverlay(
-                    state: desktop,
-                    keyboardVisible: $desktopKeyboardVisible,
-                    zoomScale: $desktopZoomScale,
-                    onPointerAbs: actions.sendDesktopPointerAbs,
-                    onPointerRel: actions.sendDesktopPointerRel,
-                    onKey: actions.sendDesktopKey,
-                    onText: actions.sendDesktopText,
-                    onSummonOverlay: actions.summonOverlay
-                )
-            }
             if picture.telemetryHudEnabled {
                 liveTelemetryHud(picture)
                     .padding(.top, DishSpace.s4)
@@ -267,12 +349,23 @@ struct PlayCoverBody<LivePill: View, LiveTelemetryHud: View>: View {
                     .padding(.top, DishSpace.s2)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             }
+            if picture.showsQuickPill {
+                PlayQuickPillView(
+                    menuLabel: picture.quickPillLabel,
+                    keyboardLabel: picture.overlay.keyboardTitle,
+                    onSummonOverlay: actions.summonOverlay,
+                    onToggleKeyboard: { keyboardVisible.toggle() }
+                )
+                .padding(.top, DishSpace.s4)
+                .padding(.trailing, DishSpace.page)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+            }
             if picture.overlayVisible {
                 PictureCommandOverlay(
                     state: picture.overlay,
                     actions: actions,
                     openArrange: { arranging = true },
-                    toggleKeyboard: { desktopKeyboardVisible.toggle() }
+                    toggleKeyboard: { keyboardVisible.toggle() }
                 )
                 .transition(.opacity)
             }
@@ -301,27 +394,14 @@ struct PlayCoverBody<LivePill: View, LiveTelemetryHud: View>: View {
     }
 
     private func handlePictureTap() {
+        if state.hasPhysicalController {
+            return
+        }
         if state.screen == .picture {
             actions.toggleOverlay()
         } else {
             actions.summonOverlay()
         }
-    }
-
-    private func handleEscapeKey() -> KeyPress.Result {
-        guard let picture = state.picture else { return .ignored }
-        if picture.overlayVisible {
-            actions.dismissOverlay()
-        } else {
-            actions.summonOverlay()
-        }
-        return .handled
-    }
-
-    private func handleMenuKey() -> KeyPress.Result {
-        guard state.picture != nil else { return .ignored }
-        actions.toggleOverlay()
-        return .handled
     }
 }
 

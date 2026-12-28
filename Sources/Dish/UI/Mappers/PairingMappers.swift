@@ -255,6 +255,8 @@ private func requestStatusLine(_ phase: ReversePairingPhase, name: String, left:
 func pinRejectionText(_ rejection: PinRejection, name: String, rejections: Int, words: L10n = .app) -> String {
     let reason = switch rejection {
     case .wrongPin: words.pinNotAccepted(name)
+    case let .pinBurned(retryAfterSec):
+        retryAfterSec.map { words.pinBurnedRetryWait($0) } ?? words.codeChangesOnRefresh
     case .pending: words.notApprovedYet(name)
     case .versionMismatch: words.differentSatelliteVersion(name)
     case .unreachable: words.couldNotReach(name)

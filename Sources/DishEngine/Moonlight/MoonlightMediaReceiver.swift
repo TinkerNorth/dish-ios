@@ -31,6 +31,7 @@ package struct MoonlightMediaConfig: Sendable {
     package let audioEncryptionKey: Data?
     package let rikeyId: Int32
     package let enableAudioHardware: Bool
+    package let startAudioMuted: Bool
 
     package init(
         hostIp: String,
@@ -45,7 +46,8 @@ package struct MoonlightMediaConfig: Sendable {
         videoEncryptionKey: Data? = nil,
         audioEncryptionKey: Data? = nil,
         rikeyId: Int32 = 0,
-        enableAudioHardware: Bool = true
+        enableAudioHardware: Bool = true,
+        startAudioMuted: Bool = false
     ) {
         self.hostIp = hostIp
         self.videoPort = videoPort
@@ -60,6 +62,7 @@ package struct MoonlightMediaConfig: Sendable {
         self.audioEncryptionKey = audioEncryptionKey
         self.rikeyId = rikeyId
         self.enableAudioHardware = enableAudioHardware
+        self.startAudioMuted = startAudioMuted
     }
 }
 
@@ -77,19 +80,22 @@ package final class MoonlightMediaReceiver: Sendable {
 
     package let frameMailbox: PictureFrameMailbox
     package let cursorMailbox: CursorStateMailbox
+    package let viewportMailbox = ViewportTransformMailbox()
     package let formatDescriptionMailbox = FormatDescriptionMailbox()
     package let telemetrySeqlock = ScreenTelemetrySeqlock()
 
     package var frameSource: PictureFrameSource {
-        PictureFrameSource(frames: frameMailbox, cursor: cursorMailbox)
+        PictureFrameSource(frames: frameMailbox, cursor: cursorMailbox, viewport: viewportMailbox)
     }
 
     let hdr10Enabled = AtomicBool(false)
-    private let audioPlayer = ScreenAudioPlayer(channels: 2, driftResamplingEnabled: true)
+    private let audioPlayer: ScreenAudioPlayer
     private let running = AtomicBool(false)
+    private let privacyMuted = AtomicBool(false)
     private let fatalDecodeFlag = AtomicBool(false)
     private let completionRing = DecodeCompletionRing()
     private let idrRequestedCallback = Mailbox<MoonlightIdrCallbackBox>()
+    private let privacyMuteCallback = WaitFreeBox<MoonlightIdrCallbackBox>(nil, name: "moonlight.privacyMute")
     private let wakeReadFd: Int32
     private let wakeWriteFd: Int32
     private let drained = DispatchGroup()
@@ -98,6 +104,12 @@ package final class MoonlightMediaReceiver: Sendable {
         let frames = PictureFrameMailbox()
         frameMailbox = frames
         cursorMailbox = CursorStateMailbox(renderWakeMailbox: frames)
+        let privacyFlag = privacyMuted
+        let privacyBox = privacyMuteCallback
+        audioPlayer = ScreenAudioPlayer(channels: 2, driftResamplingEnabled: true, onSystemAudioStop: {
+            privacyFlag.set(true)
+            privacyBox.withValue { $0?.callback() }
+        })
         let (readFd, writeFd) = openNonBlockingWakePipe()
         wakeReadFd = readFd
         wakeWriteFd = writeFd
@@ -115,6 +127,26 @@ package final class MoonlightMediaReceiver: Sendable {
 
     package func setOnIdrRequested(_ callback: @escaping @Sendable () -> Void) {
         idrRequestedCallback.post(MoonlightIdrCallbackBox(callback))
+    }
+
+    package func setOnLocalAudioPrivacyMute(_ callback: @escaping @Sendable () -> Void) {
+        privacyMuteCallback.store(MoonlightIdrCallbackBox(callback))
+    }
+
+    package var isLocalMuted: Bool {
+        audioPlayer.isLocalMuted || privacyMuted.get()
+    }
+
+    package func setLocalMuted(_ muted: Bool) {
+        privacyMuted.set(false)
+        audioPlayer.setLocalMuted(muted)
+        if !muted, !audioPlayer.isRunning, running.get() {
+            audioPlayer.startAsync(channels: audioPlayer.activeChannels, enableHardwareOutput: true)
+        }
+    }
+
+    package func audioHealthSnapshot() -> AudioHealthMetrics {
+        audioPlayer.healthSnapshot()
     }
 
     package func setStreamHdr10(_ enabled: Bool) {
@@ -161,7 +193,9 @@ package final class MoonlightMediaReceiver: Sendable {
             return false
         }
         let channels = max(config.audioChannels, 2)
-        _ = audioPlayer.start(channels: channels, enableHardwareOutput: config.enableAudioHardware)
+        privacyMuted.set(false)
+        audioPlayer.setLocalMuted(config.startAudioMuted)
+        audioPlayer.startAsync(channels: channels, enableHardwareOutput: config.enableAudioHardware)
         drainWakePipe()
         drained.enter()
         let group = drained
@@ -314,8 +348,10 @@ package final class MoonlightMediaReceiver: Sendable {
         pollMediaSockets(context: context, state: &state)
         publishWindowIfDue(nowNs: nowNs, metrics: &state)
     }
+}
 
-    private func sendPingsIfDue(nowNs: UInt64, context: MoonlightLoopContext, state: inout MoonlightLoopMetrics) {
+private extension MoonlightMediaReceiver {
+    func sendPingsIfDue(nowNs: UInt64, context: MoonlightLoopContext, state: inout MoonlightLoopMetrics) {
         guard nowNs &- state.lastPingNs >= Self.pingIntervalNs else { return }
         state.lastPingNs = nowNs
         sendPing(

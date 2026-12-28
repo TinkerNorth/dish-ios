@@ -28,6 +28,12 @@ struct PlayCardView: View, Equatable {
         VStack(alignment: .leading, spacing: DishSpace.s4) {
             headerButton
             statusRow
+            if let pill = state.destinationPill {
+                destinationPillView(pill)
+            }
+            if let banner = state.castBanner {
+                castBannerView(banner)
+            }
             appRow
             if hasActionBar {
                 actionBar
@@ -113,6 +119,47 @@ struct PlayCardView: View, Equatable {
             }
         }
         .accessibilityElement(children: .combine)
+    }
+
+    private func destinationPillView(_ pill: PlayCardDestinationPillState) -> some View {
+        Button { act(pill.action) } label: {
+            HStack(spacing: DishSpace.s2) {
+                Image(systemName: pill.symbol)
+                    .font(DishFont.detail)
+                Text(pill.title)
+                    .font(DishFont.detail)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                Image(systemName: DishSymbol.disclosure)
+                    .font(DishFont.detail)
+            }
+            .foregroundStyle(DishTheme.onPrimaryFill)
+            .padding(.horizontal, DishSpace.s4)
+            .padding(.vertical, DishSpace.s2)
+            .background(Capsule().fill(DishTheme.primaryFill))
+        }
+        .buttonStyle(.capsule)
+    }
+
+    private func castBannerView(_ banner: PlayCardCastBannerState) -> some View {
+        HStack(spacing: DishSpace.s3) {
+            Image(systemName: DishSymbol.moveScreen)
+                .font(DishFont.detail)
+                .foregroundStyle(DishTheme.primary)
+            Text(banner.title)
+                .font(DishFont.detail)
+                .foregroundStyle(DishTheme.onSurface)
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Button(banner.remoteTitle) { act(banner.action) }
+                .buttonStyle(DishFixButtonStyle(tint: DishTheme.primary))
+        }
+        .padding(.horizontal, DishSpace.s4)
+        .padding(.vertical, DishSpace.s2)
+        .background(
+            RoundedRectangle(cornerRadius: DishSize.tileCorner, style: .continuous)
+                .fill(DishTheme.surfaceDim)
+        )
     }
 
     @ViewBuilder private var appRow: some View {

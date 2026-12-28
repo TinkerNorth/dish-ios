@@ -5,70 +5,37 @@ import DishSharedUI
 import SwiftUI
 
 /// A stick: a round base and a thumb that follows the finger to the rim,
-/// with L3's or R3's name on the thumb when it is the click stick. It
-/// reports the finger's offset from its centre in radii, y down, and nil
-/// when the finger lifts; the reducer clamps it. The page hands it the
-/// base's and the thumb's diameters, the phone's or an iPad's.
+/// backed by zero-diff `CAShapeLayer` rendering (`FloatingStickSurface`) so
+/// 120 Hz stick motion triggers ZERO SwiftUI body invalidations (`D-108`).
 struct PadStickControl: View {
     let base: CGFloat
     let thumb: CGFloat
     let label: String?
+    var floating = false
+    var overlay = false
+    var hapticsEnabled = false
     let onMove: (CGVector?) -> Void
-
-    @State private var touch: CGPoint?
 
     var body: some View {
         ZStack {
-            Circle().fill(DishTheme.surface)
-            Circle().stroke(DishTheme.outline, lineWidth: DishSize.padStroke)
-            Circle()
-                .fill(DishTheme.padThumb)
-                .overlay(Circle().stroke(touch == nil ? DishTheme.outline : DishTheme.primary, lineWidth: DishSize.padHeldStroke))
-                .overlay(thumbLabel)
-                .background(
-                    Circle()
-                        .fill(DishTheme.padGlow)
-                        .frame(width: thumb + DishSize.padGlow, height: thumb + DishSize.padGlow)
-                        .opacity(layerOpacity(shown: touch != nil))
-                )
-                .frame(width: thumb, height: thumb)
-                .offset(thumbOffset)
+            FloatingStickSurface(
+                baseDiameter: base,
+                thumbDiameter: thumb,
+                floating: floating,
+                overlay: overlay,
+                hapticsEnabled: hapticsEnabled,
+                onMove: onMove
+            )
+            if let label {
+                Text(label)
+                    .font(DishFont.padSmall)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.65)
+                    .foregroundStyle(DishTheme.muted)
+                    .allowsHitTesting(false)
+            }
         }
         .frame(width: base, height: base)
-        .onFingers(Circle()) { follow(leadFinger($0.fingers)?.location) }
-    }
-
-    @ViewBuilder private var thumbLabel: some View {
-        if let label {
-            Text(label)
-                .font(DishFont.padSmall)
-                .lineLimit(1)
-                .minimumScaleFactor(0.65)
-                .foregroundStyle(touch == nil ? DishTheme.muted : DishTheme.primary)
-        }
-    }
-
-    private var radius: CGFloat {
-        base / 2
-    }
-
-    /// The lead finger's place, once per change.
-    private func follow(_ location: CGPoint?) {
-        guard location != touch else { return }
-        touch = location
-        onMove(offset(of: location))
-    }
-
-    private func offset(of location: CGPoint?) -> CGVector? {
-        location.map { CGVector(dx: ($0.x - radius) / radius, dy: ($0.y - radius) / radius) }
-    }
-
-    /// The thumb stays inside the base, along the finger's direction.
-    private var thumbOffset: CGSize {
-        guard let vector = offset(of: touch) else { return .zero }
-        let travel = radius - thumb / 2
-        let length = max(hypot(vector.dx, vector.dy), 1)
-        return CGSize(width: vector.dx / length * travel, height: vector.dy / length * travel)
     }
 }
 
@@ -80,24 +47,40 @@ struct TriggerRail: View {
     let breadth: CGFloat
     var horizontal = false
     var height: CGFloat?
+    var overlay = false
     let onPull: (Double?) -> Void
 
     @State private var touch: CGPoint?
 
+    private var baseFill: Color {
+        overlay ? DishTheme.padOverlayFill : DishTheme.surface
+    }
+
+    private var activeFill: Color {
+        overlay ? DishTheme.padOverlayActiveFill : DishTheme.primaryFill
+    }
+
+    private var idleStroke: Color {
+        overlay ? DishTheme.padOverlayStroke : DishTheme.outline
+    }
+
     var body: some View {
         GeometryReader { geometry in
             ZStack(alignment: horizontal ? .leading : .bottom) {
-                Capsule().fill(DishTheme.surface)
+                Capsule().fill(baseFill)
                 if horizontal {
                     Rectangle()
-                        .fill(DishTheme.primaryFill)
+                        .fill(activeFill)
                         .frame(width: geometry.size.width * fillFraction(in: geometry.size))
                 } else {
                     Rectangle()
-                        .fill(DishTheme.primaryFill)
+                        .fill(activeFill)
                         .frame(height: geometry.size.height * fillFraction(in: geometry.size))
                 }
-                Capsule().stroke(touch == nil ? DishTheme.outline : DishTheme.primary, lineWidth: DishSize.padStroke)
+                if overlay {
+                    Capsule().stroke(DishTheme.padOverlayHalo, lineWidth: DishSize.padOverlayHaloStroke)
+                }
+                Capsule().stroke(touch == nil ? idleStroke : DishTheme.primary, lineWidth: DishSize.padStroke)
                 railTitle
             }
             .clipShape(Capsule())
@@ -137,14 +120,12 @@ struct TriggerRail: View {
         return Double(location.y / max(size.height, 1))
     }
 
-    /// The lead finger's place along the rail, once per change.
     private func pull(_ location: CGPoint?, in size: CGSize) {
         guard location != touch else { return }
         touch = location
         onPull(pullValue(location, in: size))
     }
 
-    /// How much of the rail reads pulled, clamped to `0...1`.
     private func fillFraction(in size: CGSize) -> CGFloat {
         guard let pulled = pullValue(touch, in: size) else { return 0 }
         return CGFloat(min(max(1 - pulled, 0), 1))
@@ -157,9 +138,22 @@ struct TriggerRail: View {
 struct DirectionPad: View {
     /// One arm's side; the cross is three arms across.
     let key: CGFloat
+    var overlay = false
     let onMove: (CGVector?) -> Void
 
     @State private var touch: CGPoint?
+
+    private var idleFill: Color {
+        overlay ? DishTheme.padOverlayFill : DishTheme.surfaceDim
+    }
+
+    private var activeFill: Color {
+        overlay ? DishTheme.padOverlayActiveFill : DishTheme.primaryFill
+    }
+
+    private var idleStroke: Color {
+        overlay ? DishTheme.padOverlayStroke : DishTheme.outline
+    }
 
     var body: some View {
         Grid(horizontalSpacing: 0, verticalSpacing: 0) {
@@ -170,7 +164,7 @@ struct DirectionPad: View {
             }
             GridRow {
                 arm("chevron.left", lit: lit.left)
-                Rectangle().fill(DishTheme.surfaceDim).frame(width: key, height: key)
+                Rectangle().fill(idleFill).frame(width: key, height: key)
                 arm("chevron.right", lit: lit.right)
             }
             GridRow {
@@ -187,7 +181,6 @@ struct DirectionPad: View {
         key * 3
     }
 
-    /// The lead finger's place, once per change.
     private func follow(_ location: CGPoint?) {
         guard location != touch else { return }
         touch = location
@@ -199,9 +192,9 @@ struct DirectionPad: View {
             .font(DishFont.headline)
             .foregroundStyle(lit ? DishTheme.primary : DishTheme.muted)
             .frame(width: key, height: key)
-            .background(RoundedRectangle(cornerRadius: DishSize.padCorner).fill(lit ? DishTheme.primaryFill : DishTheme.surfaceDim))
+            .background(RoundedRectangle(cornerRadius: DishSize.padCorner).fill(lit ? activeFill : idleFill))
             .overlay(RoundedRectangle(cornerRadius: DishSize.padCorner).stroke(
-                lit ? DishTheme.primary : DishTheme.outline,
+                lit ? DishTheme.primary : idleStroke,
                 lineWidth: DishSize.padStroke
             ))
     }
@@ -211,8 +204,6 @@ struct DirectionPad: View {
         return location.map { CGVector(dx: ($0.x - half) / half, dy: ($0.y - half) / half) }
     }
 
-    /// The arms the finger leans on, lit as the reducer reads them: the
-    /// nearer one, or both of a diagonal.
     private var lit: (up: Bool, down: Bool, left: Bool, right: Bool) {
         guard let vector = offset(of: touch) else { return (false, false, false, false) }
         let major = max(abs(vector.dx), abs(vector.dy))

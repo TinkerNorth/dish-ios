@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Dish contributors.
 
 import CoreVideo
+import DishCore
 import DishEngine
 import Foundation
 import Metal
@@ -65,8 +66,14 @@ final class PictureMetalRenderState {
 /// All immutable Metal pipeline & color-space state is safe to share across
 /// render threads when each thread supplies its own `PictureMetalRenderState`.
 final class PictureMetalRenderer {
+    struct VideoVertexUniforms {
+        var uvOriginAndSize: SIMD4<Float>
+        var fitAndPan: SIMD4<Float>
+    }
+
     struct CursorUniforms {
         var originAndSize: SIMD4<Float>
+        var fitAndPan: SIMD4<Float>
     }
 
     let device: MTLDevice
@@ -203,60 +210,114 @@ final class PictureMetalRenderer {
         into layer: CAMetalLayer,
         mode: PictureMetalSurfaceMode,
         cursorState: CursorRenderState = CursorRenderState(),
+        viewportTransform: ViewportTransformMailbox.Snapshot = ViewportTransformMailbox.Snapshot(
+            scale: 1, panNdcX: 0, panNdcY: 0, sequence: 0
+        ),
         state: PictureMetalRenderState? = nil
     ) {
         let target = state ?? mainState
         autoreleasepool {
-            let srcW = CVPixelBufferGetWidth(pixelBuffer)
-            let srcH = CVPixelBufferGetHeight(pixelBuffer)
-            let uvW = max(CVPixelBufferGetWidthOfPlane(pixelBuffer, 1), srcW / 2)
-            let uvH = max(CVPixelBufferGetHeightOfPlane(pixelBuffer, 1), srcH / 2)
-            let yFmt: MTLPixelFormat = mode.usesTenBitInput ? .r16Unorm : .r8Unorm
-            let uvFmt: MTLPixelFormat = mode.usesTenBitInput ? .rg16Unorm : .rg8Unorm
-            guard srcW > 0, srcH > 0,
-                  let drawable = layer.nextDrawable(),
-                  let yTex = makeTexture(pixelBuffer, plane: 0, format: yFmt, planeW: srcW, planeH: srcH, cache: target.textureCache),
-                  let uvTex = makeTexture(pixelBuffer, plane: 1, format: uvFmt, planeW: uvW, planeH: uvH, cache: target.textureCache),
-                  let cmdBuffer = commandQueue.makeCommandBuffer() else { return }
-
-            target.renderPassDescriptor.colorAttachments[0].texture = drawable.texture
-            defer { target.renderPassDescriptor.colorAttachments[0].texture = nil }
-            guard let encoder = cmdBuffer.makeRenderCommandEncoder(descriptor: target.renderPassDescriptor) else { return }
-            let viewport = aspectFitViewport(
-                sourceW: Double(srcW),
-                sourceH: Double(srcH),
-                targetW: Double(drawable.texture.width),
-                targetH: Double(drawable.texture.height)
+            drawAutoreleased(
+                pixelBuffer: pixelBuffer,
+                into: layer,
+                mode: mode,
+                cursorState: cursorState,
+                viewportTransform: viewportTransform,
+                target: target
             )
-            encoder.setViewport(viewport)
-            encoder.setRenderPipelineState(videoPipeline(for: mode))
-            encoder.setFragmentTexture(CVMetalTextureGetTexture(yTex), index: 0)
-            encoder.setFragmentTexture(CVMetalTextureGetTexture(uvTex), index: 1)
-            encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
-            encodeCursorIfVisible(encoder: encoder, cursor: cursorState, srcW: srcW, srcH: srcH, mode: mode, state: target)
-            encoder.endEncoding()
-
-            target.retainAndFlushIfNeeded(yTex: yTex, uvTex: uvTex)
-            cmdBuffer.present(drawable)
-            cmdBuffer.commit()
         }
+    }
+
+    private func drawAutoreleased(
+        pixelBuffer: CVPixelBuffer,
+        into layer: CAMetalLayer,
+        mode: PictureMetalSurfaceMode,
+        cursorState: CursorRenderState,
+        viewportTransform: ViewportTransformMailbox.Snapshot,
+        target: PictureMetalRenderState
+    ) {
+        let codedW = CVPixelBufferGetWidth(pixelBuffer)
+        let codedH = CVPixelBufferGetHeight(pixelBuffer)
+        let uvW = max(CVPixelBufferGetWidthOfPlane(pixelBuffer, 1), codedW / 2)
+        let uvH = max(CVPixelBufferGetHeightOfPlane(pixelBuffer, 1), codedH / 2)
+        let yFmt: MTLPixelFormat = mode.usesTenBitInput ? .r16Unorm : .r8Unorm
+        let uvFmt: MTLPixelFormat = mode.usesTenBitInput ? .rg16Unorm : .rg8Unorm
+        guard codedW > 0, codedH > 0,
+              let drawable = layer.nextDrawable(),
+              let yTex = makeTexture(pixelBuffer, plane: 0, format: yFmt, planeW: codedW, planeH: codedH, cache: target.textureCache),
+              let uvTex = makeTexture(pixelBuffer, plane: 1, format: uvFmt, planeW: uvW, planeH: uvH, cache: target.textureCache),
+              let cmdBuffer = commandQueue.makeCommandBuffer() else { return }
+
+        let cleanRect = CVImageBufferGetCleanRect(pixelBuffer)
+        let aperture = ScreenCleanAperture.compute(
+            cleanX: cleanRect.origin.x, cleanY: cleanRect.origin.y,
+            cleanW: cleanRect.width, cleanH: cleanRect.height,
+            codedWidth: codedW, codedHeight: codedH
+        )
+        target.renderPassDescriptor.colorAttachments[0].texture = drawable.texture
+        defer { target.renderPassDescriptor.colorAttachments[0].texture = nil }
+        guard let encoder = cmdBuffer.makeRenderCommandEncoder(descriptor: target.renderPassDescriptor) else { return }
+        let targetW = Double(drawable.texture.width)
+        let targetH = Double(drawable.texture.height)
+        let fitAndPan = computeFitAndPan(
+            sourceW: Double(aperture.visibleWidth), sourceH: Double(aperture.visibleHeight),
+            targetW: targetW, targetH: targetH, transform: viewportTransform
+        )
+        encodeVideoPass(
+            encoder: encoder, targetW: targetW, targetH: targetH,
+            aperture: aperture, fitAndPan: fitAndPan, yTex: yTex, uvTex: uvTex, mode: mode
+        )
+        encodeCursorIfVisible(
+            encoder: encoder, cursor: cursorState, visibleW: aperture.visibleWidth, visibleH: aperture.visibleHeight,
+            fitAndPan: fitAndPan, mode: mode, state: target
+        )
+        encoder.endEncoding()
+        target.retainAndFlushIfNeeded(yTex: yTex, uvTex: uvTex)
+        cmdBuffer.present(drawable)
+        cmdBuffer.commit()
+    }
+
+    private func encodeVideoPass(
+        encoder: MTLRenderCommandEncoder,
+        targetW: Double,
+        targetH: Double,
+        aperture: ScreenCleanAperture,
+        fitAndPan: SIMD4<Float>,
+        yTex: CVMetalTexture,
+        uvTex: CVMetalTexture,
+        mode: PictureMetalSurfaceMode
+    ) {
+        encoder.setViewport(MTLViewport(originX: 0, originY: 0, width: targetW, height: targetH, znear: 0, zfar: 1))
+        var videoUniforms = VideoVertexUniforms(
+            uvOriginAndSize: SIMD4<Float>(aperture.uvOriginX, aperture.uvOriginY, aperture.uvSizeX, aperture.uvSizeY),
+            fitAndPan: fitAndPan
+        )
+        encoder.setRenderPipelineState(videoPipeline(for: mode))
+        encoder.setVertexBytes(&videoUniforms, length: MemoryLayout<VideoVertexUniforms>.size, index: 0)
+        encoder.setFragmentTexture(CVMetalTextureGetTexture(yTex), index: 0)
+        encoder.setFragmentTexture(CVMetalTextureGetTexture(uvTex), index: 1)
+        encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
     }
 
     private func encodeCursorIfVisible(
         encoder: MTLRenderCommandEncoder,
         cursor: CursorRenderState,
-        srcW: Int,
-        srcH: Int,
+        visibleW: Int,
+        visibleH: Int,
+        fitAndPan: SIMD4<Float>,
         mode: PictureMetalSurfaceMode,
         state: PictureMetalRenderState
     ) {
-        guard cursor.visible, srcW > 0, srcH > 0,
+        guard cursor.visible, visibleW > 0, visibleH > 0,
               let resolved = resolveCursorTexture(for: cursor, state: state) else { return }
-        let left = Float(cursor.x - cursor.hotspotX) / Float(srcW)
-        let top = Float(cursor.y - cursor.hotspotY) / Float(srcH)
-        let width = Float(resolved.width) / Float(srcW)
-        let height = Float(resolved.height) / Float(srcH)
-        var uniforms = CursorUniforms(originAndSize: SIMD4<Float>(left, top, width, height))
+        let left = Float(cursor.x - cursor.hotspotX) / Float(visibleW)
+        let top = Float(cursor.y - cursor.hotspotY) / Float(visibleH)
+        let width = Float(resolved.width) / Float(visibleW)
+        let height = Float(resolved.height) / Float(visibleH)
+        var uniforms = CursorUniforms(
+            originAndSize: SIMD4<Float>(left, top, width, height),
+            fitAndPan: fitAndPan
+        )
         encoder.setRenderPipelineState(mode.wantsExtendedDynamicRange ? cursorHdrPipeline : cursorSdrPipeline)
         encoder.setVertexBytes(&uniforms, length: MemoryLayout<CursorUniforms>.size, index: 0)
         encoder.setFragmentTexture(resolved.texture, index: 0)
@@ -300,16 +361,25 @@ final class PictureMetalRenderer {
         return status == kCVReturnSuccess ? textureOut : nil
     }
 
-    private func aspectFitViewport(sourceW: Double, sourceH: Double, targetW: Double, targetH: Double) -> MTLViewport {
+    private func computeFitAndPan(
+        sourceW: Double,
+        sourceH: Double,
+        targetW: Double,
+        targetH: Double,
+        transform: ViewportTransformMailbox.Snapshot
+    ) -> SIMD4<Float> {
         guard sourceW > 0, sourceH > 0, targetW > 0, targetH > 0 else {
-            return MTLViewport(originX: 0, originY: 0, width: targetW, height: targetH, znear: 0, zfar: 1)
+            return SIMD4<Float>(transform.scale, transform.scale, transform.panNdcX, transform.panNdcY)
         }
         let sourceAspect = sourceW / sourceH
         let targetAspect = targetW / targetH
-        let drawW = sourceAspect > targetAspect ? targetW : targetH * sourceAspect
-        let drawH = sourceAspect > targetAspect ? targetW / sourceAspect : targetH
-        return MTLViewport(
-            originX: (targetW - drawW) * 0.5, originY: (targetH - drawH) * 0.5, width: drawW, height: drawH, znear: 0, zfar: 1
+        let fitScaleX: Float = sourceAspect > targetAspect ? 1.0 : Float((targetH * sourceAspect) / targetW)
+        let fitScaleY: Float = sourceAspect > targetAspect ? Float((targetW / sourceAspect) / targetH) : 1.0
+        return SIMD4<Float>(
+            fitScaleX * transform.scale,
+            fitScaleY * transform.scale,
+            transform.panNdcX,
+            transform.panNdcY
         )
     }
 }

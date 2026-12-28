@@ -23,6 +23,7 @@ struct GameDetailSheetState: Equatable {
     let doneTitle: String
     let playTitle: String
     let closeTitle: String?
+    let closeConfirm: CloseAppConfirmState?
     let symbol: String
     let isBigPicture: Bool
     let sourceBadge: String?
@@ -68,6 +69,7 @@ func gameDetailSheetState(
         titleOverride: words.gameSettingsTitle,
         words: words
     )
+    let isRunningApp = app?.running == true && !isDesktop
     return GameDetailSheetState(
         pcId: pcId,
         appId: appId,
@@ -75,7 +77,10 @@ func gameDetailSheetState(
         subtitle: pcName,
         doneTitle: words.done,
         playTitle: words.playSection,
-        closeTitle: (app?.running == true && !isDesktop) ? words.closeAppAction : nil,
+        closeTitle: isRunningApp ? words.closeAppAction : nil,
+        closeConfirm: isRunningApp
+            ? closeAppConfirmState(appId: appId, appName: display.name, pictureFollowsApp: false, words: words)
+            : nil,
         symbol: symbol,
         isBigPicture: icon == .bigPicture,
         sourceBadge: GameLibraryFormatting.sourceDisplayName(app?.source, words: words),

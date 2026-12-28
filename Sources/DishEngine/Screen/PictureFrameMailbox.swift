@@ -5,6 +5,7 @@ import CoreMedia
 import CoreVideo
 import Darwin
 import Foundation
+import Synchronization
 
 /// Immutable `Sendable` holder for a `CMVideoFormatDescription` (retained via
 /// `Unmanaged` bitPattern for strict Swift 6 `Sendable` without unchecked
@@ -233,16 +234,63 @@ package final class PictureFrameMailbox: Sendable {
     }
 }
 
+/// Lock-free viewport zoom & pan transform shared between touch pinch-zoom
+/// gestures and the off-main RT Metal renderer (`ThreadRole.render`).
+package final class ViewportTransformMailbox: Sendable {
+    package struct Snapshot: Equatable, Sendable {
+        package let scale: Float
+        package let panNdcX: Float
+        package let panNdcY: Float
+        package let sequence: UInt32
+    }
+
+    private let scaleBits = Atomic<UInt32>(Float(1.0).bitPattern)
+    private let panNdcXBits = Atomic<UInt32>(Float(0.0).bitPattern)
+    private let panNdcYBits = Atomic<UInt32>(Float(0.0).bitPattern)
+    private let seq = Atomic<UInt32>(0)
+
+    package init() {}
+
+    package func update(scale: Float, panNdcX: Float, panNdcY: Float, wakeFrames: PictureFrameMailbox? = nil) {
+        let clampedScale = max(1.0, min(scale, 4.0))
+        scaleBits.store(clampedScale.bitPattern, ordering: .relaxed)
+        panNdcXBits.store(panNdcX.bitPattern, ordering: .relaxed)
+        panNdcYBits.store(panNdcY.bitPattern, ordering: .relaxed)
+        seq.wrappingAdd(1, ordering: .releasing)
+        wakeFrames?.signalRenderWake()
+    }
+
+    package func reset(wakeFrames: PictureFrameMailbox? = nil) {
+        update(scale: 1.0, panNdcX: 0.0, panNdcY: 0.0, wakeFrames: wakeFrames)
+    }
+
+    package func read() -> Snapshot {
+        let currentSeq = seq.load(ordering: .acquiring)
+        return Snapshot(
+            scale: Float(bitPattern: scaleBits.load(ordering: .relaxed)),
+            panNdcX: Float(bitPattern: panNdcXBits.load(ordering: .relaxed)),
+            panNdcY: Float(bitPattern: panNdcYBits.load(ordering: .relaxed)),
+            sequence: currentSeq
+        )
+    }
+}
+
 /// Lock-free bundle handed directly to `PictureSurfaceView` so its off-main RT
 /// Metal thread pulls decoded frames and hardware cursor updates without ever
 /// touching `@MainActor @Observable` `ScreenSessionManager` at 60–120 Hz.
 package struct PictureFrameSource: Sendable {
     package let frames: PictureFrameMailbox
     package let cursor: CursorStateMailbox
+    package let viewport: ViewportTransformMailbox
 
-    package init(frames: PictureFrameMailbox, cursor: CursorStateMailbox = CursorStateMailbox()) {
+    package init(
+        frames: PictureFrameMailbox,
+        cursor: CursorStateMailbox = CursorStateMailbox(),
+        viewport: ViewportTransformMailbox = ViewportTransformMailbox()
+    ) {
         self.frames = frames
         self.cursor = cursor
+        self.viewport = viewport
     }
 }
 

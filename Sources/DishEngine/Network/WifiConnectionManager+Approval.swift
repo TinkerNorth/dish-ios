@@ -100,7 +100,7 @@ extension WifiConnectionManager {
                 supported: supported,
                 supportedMin: supportedMin
             )
-        case .authRequired:
+        case .authRequired, .pinBurned:
             endApproval(conn, phase: .timedOut, failure: .pairingRejected(detail: submitted.error))
         case let .unreachable(detail):
             endUnreachableApproval(conn, server: server, detail: detail)

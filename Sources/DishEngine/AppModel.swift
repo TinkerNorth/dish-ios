@@ -92,6 +92,10 @@ package final class AppModel {
     let desktopTouchStyleSource = StateSource<DesktopTouchStyle>(initial: .trackpad)
     /// PCs currently in the 35 s Wake-on-LAN / Wake-and-Play window (D-101).
     let wakingPcIdsSource = StateSource<Set<String>>(initial: [])
+    /// Independent per-PC client-side local audio mute state (`D-105`, zero server round-trip).
+    let localAudioMutedByPc = StateSource<[String: Bool]>(initial: [:])
+    /// Optional scene hook invoked whenever a paired PC is forgotten (used to evict disk artwork).
+    @ObservationIgnored package var onHostForgotten: (@MainActor (String) -> Void)?
     /// Device network path monitor (Wi-Fi / cellular / offline).
     package let reachability: any NetworkReachability
     /// The low-power countdown while a session streams.

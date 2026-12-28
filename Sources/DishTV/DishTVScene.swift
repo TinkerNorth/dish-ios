@@ -288,6 +288,10 @@ private struct TVSceneRoot {
             nowPlaying: InertNowPlayingController()
         )
         harness?.apply(to: model)
+        model.updateClientFormFactor(isTablet: false)
+        model.onHostForgotten = { pcId in
+            Task { await AppArtworkCache.shared.evictHost(pcId: pcId) }
+        }
         model.updateAcceptLanguage(Locale.preferredLanguages.first)
         self.model = model
         shell = TVShellState()

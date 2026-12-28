@@ -277,6 +277,40 @@
         }
       }
     },
+    "%@ is no longer available.": {
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ više nije dostupan."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ ist nicht mehr verfügbar."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ ya no está disponible."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ n’est plus disponible."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ não está mais disponível."
+          }
+        }
+      }
+    },
     "%@ is no longer on %@. Pick another app.": {
       "comment": "Banner: the picked app, then the host's name.",
       "localizations": {
@@ -1031,6 +1065,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "%lld KB de %lld KB"
+          }
+        }
+      }
+    },
+    "%lld Mbps (Saved)": {
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld Mbps (Sačuvano)"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld Mbit/s (Gespeichert)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld Mbps (Guardado)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld Mbit/s (Enregistré)"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld Mbps (Salvo)"
           }
         }
       }
@@ -2741,6 +2809,124 @@
         }
       }
     },
+    "%lld viewers": {
+      "localizations": {
+        "bs": {
+          "variations": {
+            "plural": {
+              "few": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld gledaoca"
+                }
+              },
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld gledalac"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld gledalaca"
+                }
+              }
+            }
+          }
+        },
+        "de": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld Zuschauer"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld Zuschauer"
+                }
+              }
+            }
+          }
+        },
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld viewer"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld viewers"
+                }
+              }
+            }
+          }
+        },
+        "es": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld espectador"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld espectadores"
+                }
+              }
+            }
+          }
+        },
+        "fr": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld spectateur"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld spectateurs"
+                }
+              }
+            }
+          }
+        },
+        "pt-BR": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld espectador"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld espectadores"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "%lld%%": {
       "localizations": {
         "bs": {
@@ -3931,6 +4117,40 @@
         }
       }
     },
+    "Active viewers": {
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aktivni gledaoci"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aktive Zuschauer"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Espectadores activos"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Spectateurs actifs"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Espectadores ativos"
+          }
+        }
+      }
+    },
     "Adapter": {
       "localizations": {
         "bs": {
@@ -3995,6 +4215,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "Gatilhos adaptáveis"
+          }
+        }
+      }
+    },
+    "Adapts smoothly between 2 and 150 Mbps on Satellite based on display mode and Wi-Fi quality.": {
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Glatko se prilagođava između 2 i 150 Mbps na Satelliteu prema načinu ekrana i kvaliteti Wi-Fi veze."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Passt sich auf Satellite je nach Anzeigemodus und WLAN-Qualität fließend zwischen 2 und 150 Mbit/s an."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se adapta entre 2 y 150 Mbps en Satellite según el modo de pantalla y la calidad del Wi-Fi."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "S’adapte entre 2 et 150 Mbit/s sur Satellite selon le mode d’affichage et la qualité du Wi-Fi."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Adapta-se entre 2 e 150 Mbps no Satellite conforme o modo de tela e a qualidade do Wi-Fi."
           }
         }
       }
@@ -4512,6 +4766,40 @@
         }
       }
     },
+    "Always": {
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uvijek"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Immer"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Siempre"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toujours"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sempre"
+          }
+        }
+      }
+    },
     "An elevated window is in focus. Switch back to a regular window to move the cursor.": {
       "localizations": {
         "bs": {
@@ -4992,6 +5280,40 @@
         }
       }
     },
+    "Apply changes": {
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Primijeni izmjene"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Änderungen anwenden"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aplicar cambios"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Appliquer les modifications"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aplicar alterações"
+          }
+        }
+      }
+    },
     "Applying binding…": {
       "localizations": {
         "bs": {
@@ -5363,6 +5685,74 @@
           "stringUnit": {
             "state": "translated",
             "value": "Áudio"
+          }
+        }
+      }
+    },
+    "Audio output": {
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Audio izlaz"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Audioausgabe"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Salida de audio"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sortie audio"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saída de áudio"
+          }
+        }
+      }
+    },
+    "Audio stream": {
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Audio strim"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Audiostream"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Flujo de audio"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Flux audio"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fluxo de áudio"
           }
         }
       }
@@ -6426,6 +6816,40 @@
         }
       }
     },
+    "Bring sound here": {
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dovedi zvuk ovdje"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ton hierher holen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Traer el sonido aquí"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Amener le son ici"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trazer o som para cá"
+          }
+        }
+      }
+    },
     "Bring the controller you own": {
       "localizations": {
         "bs": {
@@ -6738,6 +7162,40 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "Cap %@ ms": {
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Snim %@ ms"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aufn %@ ms"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cap %@ ms"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cap %@ ms"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cap %@ ms"
           }
         }
       }
@@ -7219,6 +7677,74 @@
         }
       }
     },
+    "Chromecast (No app needed)": {
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chromecast (Bez aplikacije)"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chromecast (Keine App nötig)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chromecast (Sin app)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chromecast (Sans app)"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chromecast (Sem app)"
+          }
+        }
+      }
+    },
+    "Chromecast discovery appears blocked on the PC’s network firewall.": {
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Otkrivanje Chromecasta izgleda blokirano u mrežnom vatrozidu PC-a."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Chromecast-Erkennung scheint in der Netzwerk-Firewall des PCs blockiert zu sein."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El descubrimiento de Chromecast parece bloqueado en el firewall de red del PC."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La découverte Chromecast semble bloquée par le pare-feu réseau du PC."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A descoberta do Chromecast parece bloqueada no firewall de rede do PC."
+          }
+        }
+      }
+    },
     "Circularity error: L %@ · R %@.": {
       "localizations": {
         "bs": {
@@ -7249,6 +7775,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "Erro de circularidade: L %@ · R %@."
+          }
+        }
+      }
+    },
+    "Clean": {
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Čisto"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Frei"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Limpio"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Épuré"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Limpo"
           }
         }
       }
@@ -7659,6 +8219,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "Compacto"
+          }
+        }
+      }
+    },
+    "Confirm code %@ to pair this TV with %@.": {
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Potvrdite kod %@ da uparite ovaj TV sa %@."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bestätige den Code %@, um diesen Fernseher mit %@ zu koppeln."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Confirma el código %@ para vincular este TV con %@."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Confirmez le code %@ pour jumeler ce téléviseur avec %@."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Confirme o código %@ para parear esta TV com %@."
           }
         }
       }
@@ -8424,6 +9018,40 @@
         }
       }
     },
+    "Continue to pairing": {
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nastavi na uparivanje"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Weiter zur Kopplung"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continuar a la vinculación"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continuer le jumelage"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continuar para pareamento"
+          }
+        }
+      }
+    },
     "Control round trip": {
       "comment": "Diagnostics, a Moonlight host's card line key: the ENet control link's round trip.",
       "localizations": {
@@ -8489,6 +9117,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "Controle"
+          }
+        }
+      }
+    },
+    "Controller connected. On-screen controls hidden.": {
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kontroler je povezan. Kontrole na ekranu su skrivene."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Controller verbunden. Bildschirmsteuerung ausgeblendet."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mando conectado. Controles en pantalla ocultos."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Manette connectée. Commandes à l’écran masquées."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Controle conectado. Controles na tela ocultos."
           }
         }
       }
@@ -9215,6 +9877,74 @@
         }
       }
     },
+    "Create a separate virtual display tuned for this device.": {
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Napravite zaseban virtuelni ekran prilagođen ovom uređaju."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Erstelle eine eigene virtuelle Anzeige passend für dieses Gerät."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Crea una pantalla virtual independiente ajustada a este dispositivo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Créez un écran virtuel distinct adapté à cet appareil."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Crie uma tela virtual separada ajustada para este dispositivo."
+          }
+        }
+      }
+    },
+    "Crisp 1440p at 120 fps or everyday 4K at 60 fps SDR.": {
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Oštrih 1440p pri 120 fps ili svakodnevnih 4K pri 60 fps SDR."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scharfes 1440p bei 120 fps oder flüssiges 4K bei 60 fps SDR."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1440p nítido a 120 fps o 4K fluido a 60 fps SDR."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1440p net à 120 ips ou 4K fluide à 60 ips SDR."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1440p nítido a 120 fps ou 4K estável a 60 fps SDR."
+          }
+        }
+      }
+    },
     "Custom": {
       "localizations": {
         "bs": {
@@ -9313,6 +10043,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "Configurações personalizadas"
+          }
+        }
+      }
+    },
+    "Customize": {
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prilagodi"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anpassen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Personalizar"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Personnaliser"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Personalizar"
           }
         }
       }
@@ -10103,6 +10867,40 @@
         }
       }
     },
+    "Disconnect viewer": {
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prekini vezu gledaoca"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zuschauer trennen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Desconectar espectador"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Déconnecter le spectateur"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Desconectar espectador"
+          }
+        }
+      }
+    },
     "Disconnected on PC": {
       "localizations": {
         "bs": {
@@ -10858,6 +11656,40 @@
         }
       }
     },
+    "Dish on TV (Recommended)": {
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dish na TV-u (Preporučeno)"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dish auf TV (Empfohlen)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dish en TV (Recomendado)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dish sur TV (Recommandé)"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dish na TV (Recomendado)"
+          }
+        }
+      }
+    },
     "Dish pairs with Satellite on your PC and sends every press over your own Wi‑Fi.": {
       "localizations": {
         "bs": {
@@ -11278,6 +12110,40 @@
         }
       }
     },
+    "Displays": {
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ekrani"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anzeigen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pantallas"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Écrans"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Telas"
+          }
+        }
+      }
+    },
     "Done": {
       "localizations": {
         "bs": {
@@ -11342,6 +12208,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "Não vê seu PC?"
+          }
+        }
+      }
+    },
+    "Drag lock": {
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zaključaj prevlačenje"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ziehsperre"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bloqueo de arrastre"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verrou de glissement"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Travar arrasto"
           }
         }
       }
@@ -11444,6 +12344,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "Teste de deriva (não toque nos analógicos)"
+          }
+        }
+      }
+    },
+    "Drop %lld": {
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Izg %lld"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verl %lld"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Perd %lld"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Perd %lld"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Perd %lld"
           }
         }
       }
@@ -11994,6 +12928,40 @@
         }
       }
     },
+    "Enc %@ ms": {
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kod %@ ms"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kod %@ ms"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cod %@ ms"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enc %@ ms"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cod %@ ms"
+          }
+        }
+      }
+    },
     "Encrypted and LAN-only.": {
       "localizations": {
         "bs": {
@@ -12405,6 +13373,40 @@
         }
       }
     },
+    "Everyday 1080p at 60 fps on crowded 5 GHz Wi-Fi.": {
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Svakodnevnih 1080p pri 60 fps na zauzetoj 5 GHz Wi-Fi mreži."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alltagstaugliches 1080p bei 60 fps in stark genutztem 5-GHz-WLAN."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1080p cotidiano a 60 fps en Wi-Fi de 5 GHz saturado."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1080p fluide à 60 ips sur un réseau Wi-Fi 5 GHz chargé."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1080p estável a 60 fps em Wi-Fi de 5 GHz congestionado."
+          }
+        }
+      }
+    },
     "Expand session controls": {
       "localizations": {
         "bs": {
@@ -12543,6 +13545,40 @@
         }
       }
     },
+    "Fast-motion 4K at 60 to 120 fps HDR10 on Wi-Fi 6E/7 or Ethernet.": {
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Brzi pokreti u 4K pri 60 do 120 fps HDR10 na Wi-Fi 6E/7 ili Ethernetu."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schnelles 4K bei 60 bis 120 fps HDR10 über WLAN 6E/7 oder Ethernet."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "4K de acción rápida a 60 a 120 fps HDR10 en Wi-Fi 6E/7 o Ethernet."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "4K rapide à 60 à 120 ips HDR10 en Wi-Fi 6E/7 ou Ethernet."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "4K de movimento rápido a 60 a 120 fps HDR10 em Wi-Fi 6E/7 ou Ethernet."
+          }
+        }
+      }
+    },
     "Fastest": {
       "localizations": {
         "bs": {
@@ -12641,6 +13677,108 @@
           "stringUnit": {
             "state": "translated",
             "value": "Retorno"
+          }
+        }
+      }
+    },
+    "Finish pairing TV": {
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dovrši uparivanje TV-a"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "TV-Kopplung abschließen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Finalizar vinculación del TV"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Terminer le jumelage du téléviseur"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Concluir pareamento da TV"
+          }
+        }
+      }
+    },
+    "Fixed": {
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fiksni"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fest"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fijo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fixe"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fixo"
+          }
+        }
+      }
+    },
+    "Floating": {
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Plutajući"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schwebend"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Flotante"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Flottant"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Flutuante"
           }
         }
       }
@@ -13178,6 +14316,40 @@
         }
       }
     },
+    "Format": {
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Format"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Format"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Formato"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Format"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Formato"
+          }
+        }
+      }
+    },
     "Forward gyroscope and accelerometer to the host, used for motion aiming in games that support it.": {
       "localizations": {
         "bs": {
@@ -13596,6 +14768,40 @@
         }
       }
     },
+    "Full pad + mouse": {
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cijeli gamepad + miš"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Volles Gamepad + Maus"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mando completo + ratón"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Manette complète + souris"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Controle completo + mouse"
+          }
+        }
+      }
+    },
     "Functions": {
       "localizations": {
         "bs": {
@@ -13832,6 +15038,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "Controle"
+          }
+        }
+      }
+    },
+    "Gamepad only": {
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Samo gamepad"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nur Gamepad"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Solo mando"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Manette uniquement"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Somente controle"
           }
         }
       }
@@ -14144,6 +15384,40 @@
         }
       }
     },
+    "Hardware burst": {
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hardverski paket"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hardware-Burst"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ráfaga de hardware"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Salve matérielle"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pacote de hardware"
+          }
+        }
+      }
+    },
     "Heartbeat": {
       "localizations": {
         "bs": {
@@ -14310,6 +15584,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "Alta perda de pacotes (%@%%)."
+          }
+        }
+      }
+    },
+    "High-detail 4K at 60 fps HDR10 on strong 5 or 6 GHz Wi-Fi.": {
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Visokodetajni 4K pri 60 fps HDR10 na snažnom 5 ili 6 GHz Wi-Fi signalu."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Detailreiches 4K bei 60 fps HDR10 über starkes 5- oder 6-GHz-WLAN."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "4K detallado a 60 fps HDR10 en Wi-Fi de 5 o 6 GHz estable."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "4K détaillé à 60 ips HDR10 sur un bon Wi-Fi 5 ou 6 GHz."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "4K detalhado a 60 fps HDR10 em Wi-Fi de 5 ou 6 GHz forte."
           }
         }
       }
@@ -14654,6 +15962,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "Como você quer jogar?"
+          }
+        }
+      }
+    },
+    "Hybrid": {
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hibridni"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hybrid"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Híbrido"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hybride"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Híbrido"
           }
         }
       }
@@ -15067,6 +16409,74 @@
         }
       }
     },
+    "Interactive": {
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Interaktivno"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Interaktiv"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Interactivo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Interactif"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Interativo"
+          }
+        }
+      }
+    },
+    "Intro": {
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uvod"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kurz"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inicio"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aperçu"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Início"
+          }
+        }
+      }
+    },
     "Is Dish open source?": {
       "localizations": {
         "bs": {
@@ -15437,6 +16847,74 @@
           "stringUnit": {
             "state": "translated",
             "value": "A chave de pareamento dele é apagada."
+          }
+        }
+      }
+    },
+    "Jitter %@ ms": {
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jit %@ ms"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jit %@ ms"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jit %@ ms"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jit %@ ms"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jit %@ ms"
+          }
+        }
+      }
+    },
+    "Join the active screen without interrupting other viewers.": {
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pridružite se aktivnom ekranu bez prekidanja drugih gledalaca."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tritt dem aktiven Bildschirm bei, ohne andere Zuschauer zu unterbrechen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Únete a la pantalla activa sin interrumpir a otros espectadores."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rejoignez l’écran actif sans interrompre les autres spectateurs."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Entre na tela ativa sem interromper os outros espectadores."
           }
         }
       }
@@ -16201,6 +17679,40 @@
         }
       }
     },
+    "Left stick + mouse": {
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lijeva palica + miš"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Linker Stick + Maus"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stick izquierdo + ratón"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stick gauche + souris"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Analógico esquerdo + mouse"
+          }
+        }
+      }
+    },
     "Left trigger motor": {
       "localizations": {
         "bs": {
@@ -16337,6 +17849,40 @@
         }
       }
     },
+    "Lifts cap above Auto for 4K high-refresh HDR10 on wired Ethernet.": {
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diže granicu iznad Automatski za 4K visoko osvježavanje HDR10 na žičnom Ethernetu."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hebt das Limit über Automatisch für 4K mit hoher Bildrate und HDR10 über Ethernet an."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eleva el límite por encima de Automático para 4K HDR10 de alta tasa en Ethernet."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Relève le plafond au-delà d’Auto pour la 4K HDR10 à haute fréquence en Ethernet."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eleva o limite acima de Automático para 4K HDR10 de alta taxa em Ethernet."
+          }
+        }
+      }
+    },
     "Light": {
       "localizations": {
         "bs": {
@@ -16367,6 +17913,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "Claro"
+          }
+        }
+      }
+    },
+    "Light 720p at 60 fps or low-bandwidth 1080p at 30 fps.": {
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lagani 720p pri 60 fps ili 1080p pri 30 fps uz manji protok."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Leichtes 720p bei 60 fps oder sparsames 1080p bei 30 fps."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "720p ligero a 60 fps o 1080p a 30 fps con bajo ancho de banda."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "720p léger à 60 ips ou 1080p à 30 ips à débit réduit."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "720p leve a 60 fps ou 1080p a 30 fps com baixa largura de banda."
           }
         }
       }
@@ -16576,6 +18156,40 @@
         }
       }
     },
+    "Live health": {
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stanje uživo"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Live-Status"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Estado en vivo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "État en direct"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Estado ao vivo"
+          }
+        }
+      }
+    },
     "Loading": {
       "localizations": {
         "bs": {
@@ -16708,6 +18322,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "Estatísticas de bloqueios"
+          }
+        }
+      }
+    },
+    "Locked by Satellite settings on the PC.": {
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zaključano u postavkama Satellitea na PC-u."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Durch die Satellite-Einstellungen auf dem PC gesperrt."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bloqueado por los ajustes de Satellite en el PC."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verrouillé par les réglages Satellite sur le PC."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bloqueado pelas configurações do Satellite no PC."
           }
         }
       }
@@ -17169,6 +18817,74 @@
           "stringUnit": {
             "state": "translated",
             "value": "Gerenciar conexões"
+          }
+        }
+      }
+    },
+    "Matches Satellite Auto ceiling. Reference 4K at 120 fps on wired gigabit Ethernet.": {
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Odgovara gornjoj granici Satellite Automatski. Referentni 4K pri 120 fps na gigabitnom Ethernetu."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Entspricht dem Satellite-Auto-Maximum. Referenz-4K bei 120 fps über Gigabit-Ethernet."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Iguala el límite de Satellite Automático. 4K de referencia a 120 fps en Ethernet gigabit."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Correspond au plafond Auto de Satellite. 4K de référence à 120 ips en Ethernet gigabit."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Iguala o teto do Automático do Satellite. 4K de referência a 120 fps em Ethernet gigabit."
+          }
+        }
+      }
+    },
+    "Maximum wired LAN ceiling for 4K or 5K at 120 Hz and 4:4:4 desktop text.": {
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Maksimalni žični LAN plafon za 4K ili 5K pri 120 Hz i 4:4:4 tekst radne površine."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Maximales kabelgebundenes LAN-Limit für 4K oder 5K bei 120 Hz und 4:4:4-Desktoptext."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Límite máximo por LAN cableada para 4K o 5K a 120 Hz y texto de escritorio 4:4:4."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Plafond LAN filaire maximal pour 4K ou 5K à 120 Hz et texte de bureau 4:4:4."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Teto máximo de LAN cabeada para 4K ou 5K a 120 Hz e texto de área de trabalho 4:4:4."
           }
         }
       }
@@ -18100,6 +19816,108 @@
         }
       }
     },
+    "Mouse dock": {
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Traka miša"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mausleiste"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Barra de ratón"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Barre souris"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Barra do mouse"
+          }
+        }
+      }
+    },
+    "Move screen": {
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Premjesti ekran"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bildschirm verschieben"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mover pantalla"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Déplacer l’écran"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mover tela"
+          }
+        }
+      }
+    },
+    "Move the current screen exclusively to this device.": {
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Premjestite trenutni ekran isključivo na ovaj uređaj."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Verschiebe den aktuellen Bildschirm exklusiv auf dieses Gerät."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mueve la pantalla actual exclusivamente a este dispositivo."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Déplacez l’écran actuel exclusivement vers cet appareil."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mova a tela atual exclusivamente para este dispositivo."
+          }
+        }
+      }
+    },
     "Mute": {
       "localizations": {
         "bs": {
@@ -18130,6 +19948,108 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mudo"
+          }
+        }
+      }
+    },
+    "Mute all guests": {
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Utišaj sve goste"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alle Gäste stummschalten"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Silenciar a todos los invitados"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couper les entrées des invités"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Silenciar todos os convidados"
+          }
+        }
+      }
+    },
+    "Mute on this device": {
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Utišaj na ovom uređaju"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auf diesem Gerät stumm"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Silenciar en este dispositivo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couper le son sur cet appareil"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Silenciar neste dispositivo"
+          }
+        }
+      }
+    },
+    "Muted locally": {
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lokalno utišano"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lokal stumm"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Silenciado localmente"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Coupé localement"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Silenciado localmente"
           }
         }
       }
@@ -18232,6 +20152,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "Meu controle fica desconectando no meio do jogo."
+          }
+        }
+      }
+    },
+    "My own virtual screen": {
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Moj vlastiti virtuelni ekran"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Eigener virtueller Bildschirm"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mi propia pantalla virtual"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mon propre écran virtuel"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Minha própria tela virtual"
           }
         }
       }
@@ -18436,6 +20390,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "Nativa"
+          }
+        }
+      }
+    },
+    "Native multi-touch": {
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Izvorni multi-touch"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Natives Multi-Touch"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multitoque nativo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multi-touch natif"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multitoque nativo"
           }
         }
       }
@@ -20730,6 +22718,40 @@
         }
       }
     },
+    "On Moonlight PCs, picks a fixed target for the chosen mode.": {
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Na Moonlight PC-evima bira fiksnu ciljnu vrijednost za odabrani način."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auf Moonlight-PCs wird ein festes Ziel für den gewählten Modus verwendet."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En PCs con Moonlight elige un objetivo fijo para el modo seleccionado."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sur les PC Moonlight, choisit une cible fixe pour le mode sélectionné."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Em PCs Moonlight, escolhe um alvo fixo para o modo selecionado."
+          }
+        }
+      }
+    },
     "On another device": {
       "localizations": {
         "bs": {
@@ -21445,6 +23467,40 @@
         }
       }
     },
+    "Opus %lld kbps": {
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opus %lld kbps"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opus %lld kbit/s"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opus %lld kbps"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opus %lld kbit/s"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opus %lld kbps"
+          }
+        }
+      }
+    },
     "Or choose": {
       "comment": "Lead-in before a list of alternatives.",
       "localizations": {
@@ -21544,6 +23600,74 @@
           "stringUnit": {
             "state": "translated",
             "value": "Outro"
+          }
+        }
+      }
+    },
+    "Output buffer": {
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Izlazni bafer"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ausgabepuffer"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Búfer de salida"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tampon de sortie"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buffer de saída"
+          }
+        }
+      }
+    },
+    "Overlay opacity": {
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prozirnost sloja"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deckkraft"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opacidad"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opacité"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Opacidade"
           }
         }
       }
@@ -21748,6 +23872,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "Som do PC"
+          }
+        }
+      }
+    },
+    "PC sound capture": {
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hvatanje zvuka PC-a"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "PC-Tonaufnahme"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Captura de sonido del PC"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Capture audio du PC"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Captura de som do PC"
           }
         }
       }
@@ -22891,6 +25049,74 @@
         }
       }
     },
+    "Play destination": {
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Odredište igranja"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wiedergabeziel"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Destino de reproducción"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Destination de lecture"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Destino da reprodução"
+          }
+        }
+      }
+    },
+    "Play on: %@": {
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Igraj na: %@"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Spielen auf: %@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jugar en: %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jouer sur : %@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jogar em: %@"
+          }
+        }
+      }
+    },
     "Play vibration the host game sends back on your controller.": {
       "localizations": {
         "bs": {
@@ -23058,6 +25284,108 @@
           "stringUnit": {
             "state": "translated",
             "value": "Jogadores um a quatro, e de volta ao que o jogo definiu."
+          }
+        }
+      }
+    },
+    "Playing": {
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reprodukuje se"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Läuft"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reproduciendo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En cours"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reproduzindo"
+          }
+        }
+      }
+    },
+    "Playing on %@": {
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reprodukuje se na %@"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wiedergabe auf %@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reproduciendo en %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lecture sur %@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reproduzindo em %@"
+          }
+        }
+      }
+    },
+    "Playing on: %@": {
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reprodukuje se na: %@"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Läuft auf: %@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reproduciendo en: %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lecture sur : %@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reproduzindo em: %@"
           }
         }
       }
@@ -23671,6 +25999,40 @@
         }
       }
     },
+    "Pres %@ ms": {
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prik %@ ms"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anz %@ ms"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pres %@ ms"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prés %@ ms"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Apres %@ ms"
+          }
+        }
+      }
+    },
     "Press Menu on the Siri Remote or LB + RB + Select + Start on a controller to open controls.": {
       "extractionState": "manual",
       "localizations": {
@@ -23805,6 +26167,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "Política de privacidade"
+          }
+        }
+      }
+    },
+    "Private listening": {
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Privatno slušanje"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Privates Hören"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Escucha privada"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Écoute privée"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Audição privada"
           }
         }
       }
@@ -24015,6 +26411,40 @@
         }
       }
     },
+    "Pull to this device": {
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prebaci na ovaj uređaj"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Auf dieses Gerät holen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Traer a este dispositivo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ramener sur cet appareil"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Trazer para este dispositivo"
+          }
+        }
+      }
+    },
     "Put PC to sleep": {
       "localizations": {
         "bs": {
@@ -24157,6 +26587,74 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "Queue %@ ms": {
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Red %@ ms"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wart %@ ms"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cola %@ ms"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "File %@ ms"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fila %@ ms"
+          }
+        }
+      }
+    },
+    "Quick controls": {
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Brze kontrole"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schnellsteuerung"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Controles rápidos"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Commandes rapides"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Controles rápidos"
           }
         }
       }
@@ -24999,6 +27497,40 @@
         }
       }
     },
+    "Remote": {
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Daljinski"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fernbedienung"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Control"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Télécommande"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Controle"
+          }
+        }
+      }
+    },
     "Rename controller": {
       "localizations": {
         "bs": {
@@ -25316,6 +27848,40 @@
         }
       }
     },
+    "Reset": {
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vrati"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zurücksetzen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restablecer"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Réinitialiser"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Redefinir"
+          }
+        }
+      }
+    },
     "Reset dead zones for %@": {
       "localizations": {
         "bs": {
@@ -25618,6 +28184,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "Deriva em repouso: L %@ · R %@."
+          }
+        }
+      }
+    },
+    "Restore guest input": {
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vrati unos gostiju"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gäste-Eingabe freigeben"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restaurar entrada de invitados"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rétablir les entrées des invités"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restaurar entrada dos convidados"
           }
         }
       }
@@ -26340,6 +28940,40 @@
         }
       }
     },
+    "Satellite starts near %lld Mbps and adapts from %lld to %lld Mbps.": {
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Satellite počinje blizu %lld Mbps i prilagođava se od %lld do %lld Mbps."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Satellite startet nahe %lld Mbit/s und passt sich von %lld bis %lld Mbit/s an."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Satellite comienza cerca de %lld Mbps y se adapta de %lld a %lld Mbps."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Satellite démarre vers %lld Mbit/s et s’adapte de %lld à %lld Mbit/s."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Satellite começa perto de %lld Mbps e se adapta de %lld a %lld Mbps."
+          }
+        }
+      }
+    },
     "Satellite stopped": {
       "localizations": {
         "bs": {
@@ -27020,6 +29654,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "Rolar"
+          }
+        }
+      }
+    },
+    "Search games and apps": {
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pretraži igre i aplikacije"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Spiele und Apps durchsuchen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buscar juegos y apps"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rechercher des jeux et apps"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buscar jogos e apps"
           }
         }
       }
@@ -27776,6 +30444,40 @@
         }
       }
     },
+    "Sharp 1080p at 60 to 120 fps or balanced 1440p at 60 fps.": {
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Oštrih 1080p pri 60 do 120 fps ili uravnoteženih 1440p pri 60 fps."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scharfes 1080p bei 60 bis 120 fps oder ausgewogenes 1440p bei 60 fps."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1080p nítido a 60 a 120 fps o 1440p equilibrado a 60 fps."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1080p net à 60 à 120 ips ou 1440p équilibré à 60 ips."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1080p nítido a 60 a 120 fps ou 1440p equilibrado a 60 fps."
+          }
+        }
+      }
+    },
     "Short buzz": {
       "localizations": {
         "bs": {
@@ -27874,6 +30576,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mostrar"
+          }
+        }
+      }
+    },
+    "Show Desktop on TV": {
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prikaži radnu površinu na TV-u"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Desktop auf TV anzeigen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostrar escritorio en TV"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Afficher le bureau sur TV"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostrar área de trabalho na TV"
           }
         }
       }
@@ -28081,6 +30817,74 @@
           "stringUnit": {
             "state": "translated",
             "value": "Mostrar sessões"
+          }
+        }
+      }
+    },
+    "Show web Cast for %@ (advanced)": {
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prikaži web Cast za %@ (napredno)"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Web-Cast für %@ anzeigen (erweitert)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostrar Cast web para %@ (avanzado)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Afficher le Cast web pour %@ (avancé)"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mostrar Cast web para %@ (avançado)"
+          }
+        }
+      }
+    },
+    "Silences playback here immediately without changing the PC stream.": {
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Odmah utišava reprodukciju ovdje bez promjene PC strima."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schaltet die Wiedergabe hier sofort stumm, ohne den PC-Stream zu ändern."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Silencia la reproducción aquí al instante sin cambiar la transmisión del PC."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Coupe immédiatement la lecture ici sans modifier le flux du PC."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Silencia a reprodução aqui na hora sem alterar o fluxo do PC."
           }
         }
       }
@@ -29006,6 +31810,40 @@
         }
       }
     },
+    "Status": {
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Status"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Status"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Estado"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "État"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Status"
+          }
+        }
+      }
+    },
     "Stay": {
       "localizations": {
         "bs": {
@@ -29313,6 +32151,40 @@
         }
       }
     },
+    "Stop TV stream": {
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zaustavi TV strim"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "TV-Stream beenden"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Detener transmisión en TV"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Arrêter le flux TV"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Parar transmissão na TV"
+          }
+        }
+      }
+    },
     "Stop streaming and unbind?": {
       "localizations": {
         "bs": {
@@ -29485,6 +32357,40 @@
         }
       }
     },
+    "Stream already active": {
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Strim je već aktivan"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stream bereits aktiv"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transmisión ya activa"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Flux déjà actif"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Transmissão já ativa"
+          }
+        }
+      }
+    },
     "Stream defaults": {
       "extractionState": "manual",
       "localizations": {
@@ -29550,6 +32456,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "Qualidade da transmissão"
+          }
+        }
+      }
+    },
+    "Stream route": {
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Putanja strima"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stream-Route"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ruta de audio"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Routage du flux"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rota do fluxo"
           }
         }
       }
@@ -30253,6 +33193,142 @@
         }
       }
     },
+    "TV": {
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "TV"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "TV"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "TV"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "TV"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "TV"
+          }
+        }
+      }
+    },
+    "TV remote": {
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "TV daljinski"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "TV-Fernbedienung"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Control de TV"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Télécommande TV"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Controle da TV"
+          }
+        }
+      }
+    },
+    "TV speakers": {
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zvučnici TV-a"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "TV-Lautsprecher"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Altavoces del TV"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Haut-parleurs TV"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alto-falantes da TV"
+          }
+        }
+      }
+    },
+    "Take over screen": {
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Preuzmi ekran"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bildschirm übernehmen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tomar control de la pantalla"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reprendre l’écran"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Assumir a tela"
+          }
+        }
+      }
+    },
     "Tap the dimmed screen to wake it, and set the delay in Settings › Dim screen after.": {
       "localizations": {
         "bs": {
@@ -30351,6 +33427,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "Telemetria"
+          }
+        }
+      }
+    },
+    "Telemetry HUD on TV": {
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "HUD telemetrije na TV-u"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Telemetrie-HUD auf TV"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "HUD de telemetría en TV"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "HUD de télémétrie sur TV"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "HUD de telemetria na TV"
           }
         }
       }
@@ -32407,6 +35517,40 @@
         }
       }
     },
+    "Thumbsticks": {
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Palice"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sticks"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sticks"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sticks"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Analógicos"
+          }
+        }
+      }
+    },
     "Tips": {
       "localizations": {
         "bs": {
@@ -32543,6 +35687,124 @@
         }
       }
     },
+    "Too many PIN attempts. Try again in %lld seconds.": {
+      "localizations": {
+        "bs": {
+          "variations": {
+            "plural": {
+              "few": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Previše pokušaja PIN-a. Pokušajte ponovo za %lld sekunde."
+                }
+              },
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Previše pokušaja PIN-a. Pokušajte ponovo za %lld sekundu."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Previše pokušaja PIN-a. Pokušajte ponovo za %lld sekundi."
+                }
+              }
+            }
+          }
+        },
+        "de": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Zu viele PIN-Versuche. In %lld Sekunde erneut versuchen."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Zu viele PIN-Versuche. In %lld Sekunden erneut versuchen."
+                }
+              }
+            }
+          }
+        },
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Too many PIN attempts. Try again in %lld second."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Too many PIN attempts. Try again in %lld seconds."
+                }
+              }
+            }
+          }
+        },
+        "es": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Demasiados intentos de PIN. Intenta de nuevo en %lld segundo."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Demasiados intentos de PIN. Intenta de nuevo en %lld segundos."
+                }
+              }
+            }
+          }
+        },
+        "fr": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Trop de tentatives de code PIN. Réessayez dans %lld seconde."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Trop de tentatives de code PIN. Réessayez dans %lld secondes."
+                }
+              }
+            }
+          }
+        },
+        "pt-BR": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Muitas tentativas de PIN. Tente novamente em %lld segundo."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Muitas tentativas de PIN. Tente novamente em %lld segundos."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "Touch": {
       "localizations": {
         "bs": {
@@ -32607,6 +35869,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "Botões de toque no vidro."
+          }
+        }
+      }
+    },
+    "Touch feedback": {
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dodirni odziv"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Haptisches Feedback"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Respuesta táctil"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Retour haptique"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Retorno tátil"
           }
         }
       }
@@ -33475,6 +36771,40 @@
         }
       }
     },
+    "Underruns": {
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prazni ciklusi"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aussetzer"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cortes"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Coupures"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Interrupções"
+          }
+        }
+      }
+    },
     "Undo": {
       "localizations": {
         "bs": {
@@ -34126,6 +37456,74 @@
         }
       }
     },
+    "Very tight links or 720p at 30 fps over distant Wi-Fi or mobile hotspots.": {
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vrlo uske veze ili 720p pri 30 fps preko udaljenog Wi-Fi signala ili mobilnog hotspota."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sehr knappe Verbindungen oder 720p bei 30 fps über schwaches WLAN oder Mobilfunk-Hotspots."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conexiones muy limitadas o 720p a 30 fps en Wi-Fi lejano o zonas móviles."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Liaisons très limitées ou 720p à 30 ips sur Wi-Fi éloigné ou partage mobile."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Conexões muito limitadas ou 720p a 30 fps em Wi-Fi distante ou roteador móvel."
+          }
+        }
+      }
+    },
+    "View only": {
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Samo gledanje"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nur ansehen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Solo lectura"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lecture seule"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Somente visualização"
+          }
+        }
+      }
+    },
     "View source on GitHub": {
       "localizations": {
         "bs": {
@@ -34259,6 +37657,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "Tela virtual"
+          }
+        }
+      }
+    },
+    "Virtual display limit reached on this PC.": {
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dostignuto je ograničenje virtuelnih ekrana na ovom PC-u."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das Limit virtueller Anzeigen auf diesem PC ist erreicht."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se alcanzó el límite de pantallas virtuales en este PC."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La limite d’écrans virtuels est atteinte sur ce PC."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O limite de telas virtuais neste PC foi atingido."
           }
         }
       }
@@ -34430,6 +37862,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "Aguardando um controle Bluetooth…"
+          }
+        }
+      }
+    },
+    "Waiting for approval": {
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Čeka se odobrenje"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wartet auf Freigabe"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esperando aprobación"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "En attente d’approbation"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aguardando aprovação"
           }
         }
       }
@@ -34639,6 +38105,40 @@
         }
       }
     },
+    "Watch or play together": {
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gledajte ili igrajte zajedno"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gemeinsam ansehen oder spielen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ver o jugar juntos"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Regarder ou jouer ensemble"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Assistir ou jogar juntos"
+          }
+        }
+      }
+    },
     "Weak motor": {
       "localizations": {
         "bs": {
@@ -34805,6 +38305,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "O que o Dish coleta?"
+          }
+        }
+      }
+    },
+    "What each bitrate means": {
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Šta znači svaka brzina prijenosa"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Was jede Bitrate bedeutet"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Qué significa cada tasa de bits"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Signification de chaque débit"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O que cada taxa de bits significa"
           }
         }
       }

@@ -96,14 +96,16 @@ package extension ScreenSessionManager {
     internal func armOverlayAutoHideIfEligible() {
         overlayHideTask?.cancel()
         overlayHideTask = nil
-        guard activePicturePcId != nil, pictureOverlayVisible, !overlayPaused, !voiceOverActive else {
+        let hasActivePicture = activePicturePcId != nil || hasExternalActivePicture()
+        guard hasActivePicture, pictureOverlayVisible, !overlayPaused, !voiceOverActive else {
             return
         }
         let delayNs = UInt64(max(overlayAutoHideDuration, 0.05) * 1_000_000_000)
         overlayHideTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: delayNs)
             guard !Task.isCancelled, let self else { return }
-            if activePicturePcId != nil, !overlayPaused, !voiceOverActive {
+            let stillActive = activePicturePcId != nil || hasExternalActivePicture()
+            if stillActive, !overlayPaused, !voiceOverActive {
                 pictureOverlayVisible = false
             }
         }

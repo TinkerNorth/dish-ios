@@ -44,7 +44,7 @@ default"; `Tests/PARITY.md` lists the difference).
 | `DishTheme.onPrimary` | `0x060818` | `0xFFFFFF` | Text and glyphs on the accent |
 | `DishTheme.onSurface` | `0xE6ECFF` | `0x0C1430` | Body text (`--body-color`) |
 | `DishTheme.muted` | `0x93A0C8` (HC `0xA4AFD3`) | `0x5A6680` (HC `0x3B4560`) | Secondary text and resting dots (`--muted`, Increase Contrast D-60) |
-| `DishTheme.mutedStrong` | `0x7E8CB4` | `0x4B566E` | High-emphasis muted fills such as the `elsewhere` segment of a slot meter |
+| `DishTheme.mutedStrong` | `0xA4AFD3` (HC `0xE6ECFF`) | `0x4B566E` (HC `0x0C1430`) | High-emphasis muted fills such as the `elsewhere` segment of a slot meter |
 | `DishTheme.disabled` | `0x6C7799` | `0x8A93A6` | Disabled text, glyphs and Increase Contrast borders |
 | `DishTheme.disabledFill` | ink @ 12 % | ink @ 12 % | Disabled surface fill |
 | `DishTheme.outline` | accent @ 18 % | accent @ 20 % | Dividers and outlined chips |
@@ -69,10 +69,20 @@ Fills derived from the palette, named so no view multiplies an alpha itself
 | `DishTheme.warningFill` | warning @ 16 % | warning @ 16 % | Warning banners, callouts, Lightning note tile and ADAPTER chips |
 | `DishTheme.scrim` | `0x060818` @ 80 % | `0x060818` @ 56 % | Modal scrim behind `ApplyOverlay` and play link-loss guard |
 | `DishTheme.overlayScrim` | `0x000000` @ 68 % | `0x000000` @ 68 % | Top & bottom command overlay edge gradient scrim over live PC video (`D-96`) |
-| `DishTheme.telemetryHudFill` | `0x060818` @ 74 % | `0x060818` @ 74 % | Opt-in Live Telemetry HUD badge background (`D-96`) |
-| `DishTheme.summonHandle` | `0xFFFFFF` @ 28 % | `0xFFFFFF` @ 28 % | Subtle top-center summon capsule over active touch layers (`D-96`) |
+| `DishTheme.telemetryHudScrim` | `0x060818` @ 92 % | `0x060818` @ 92 % | Opt-in Live Telemetry HUD badge background (`D-105`) |
+| `DishTheme.telemetryHudBorder` | `0x6C7799` | `0x6C7799` | Opt-in Live Telemetry HUD badge border (`D-105`) |
+| `DishTheme.telemetryHudText` | `0xE6ECFF` | `0xE6ECFF` | Opt-in Live Telemetry HUD primary text invariant over video (`D-105`) |
+| `DishTheme.telemetryHudMuted` | `0x93A0C8` | `0x93A0C8` | Opt-in Live Telemetry HUD muted label text invariant over video (`D-105`) |
+| `DishTheme.summonHandle` | `0xFFFFFF` @ 28 % (HC 60 %) | `0xFFFFFF` @ 28 % (HC 60 %) | Subtle top-center summon capsule over active touch layers (`D-96`) |
 | `DishTheme.artScrim` | `0x060818` @ 80 % | `0x060818` @ 80 % | Artwork legibility scrim over box art and hero banners (`D-104`) |
+| `DishTheme.artTopScrim` | `0x060818` @ 65 % | `0x060818` @ 65 % | Top artwork gradient scrim behind poster status pills (`D-108`) |
 | `DishTheme.artOnScrim` | `0xE6ECFF` | `0xE6ECFF` | Invariant light ink drawn over `artScrim` holding >= 4.5:1 contrast (`D-104`) |
+| `DishTheme.padArrangeScrim` | `0x000000` @ 18 % | `0x000000` @ 18 % | Translucent arrange-controls scrim over live PC video (`D-107`) |
+| `DishTheme.touchCursorReticle` | `0x4FE3FF` | `0x4FE3FF` | Direct-touch / virtual trackpad cursor reticle accent over video (`D-107`) |
+| `DishTheme.padOverlayFill` | `0x060818` @ 32 % | `0x060818` @ 32 % | Translucent glass fill for superimposed virtual controls (`D-107`) |
+| `DishTheme.padOverlayStroke` | `0xE6ECFF` @ 78 % | `0xE6ECFF` @ 78 % | Translucent glass outline for superimposed virtual controls (`D-107`) |
+| `DishTheme.padOverlayHalo` | `0x000000` @ 50 % | `0x000000` @ 50 % | Outer dark contrast halo behind superimposed controls over bright frames (`D-107`) |
+| `DishTheme.padOverlayActiveFill` | `0x4FE3FF` @ 40 % | `0x4FE3FF` @ 40 % | Pressed fill tint for superimposed virtual controls (`D-107`) |
 
 The brand glyphs use the brand book's colour, not the accent:
 
@@ -171,6 +181,7 @@ Points. Every size a kit component sets is one of these names.
 | `DishSize.padShoulderHeight` | 36 | A shoulder button's height |
 | `DishSize.padStroke` | 1.5 | A control's outline, and a PIN cell's |
 | `DishSize.padHeldStroke` | 2.5 | A held control's outline, a face button's ring, and the PIN cell the caret sits in |
+| `DishSize.padOverlayHaloStroke` | 3 | Outer contrast halo stroke width behind translucent superimposed controls (`D-107`) |
 | `DishSize.padGlow` | 12 | The glow around a held control |
 | `DishSize.lightbarWidth` | 80 | PlayStation and DualSense lightbar strip width |
 | `DishSize.lightbarHeight` | 4 | PlayStation and DualSense lightbar strip height |
@@ -184,6 +195,7 @@ Points. Every size a kit component sets is one of these names.
 | `DishSize.pinCellCorner` | 12 | A PIN cell's corner |
 | `DishSize.clientPinTracking` | 4 | The tracking of this iPhone's code on the pair sheet |
 | `DishSize.cardCorner` | 26 | The corner of a card (`DishRadius.card`, iOS 26 concentric radius) |
+| `DishSize.tileCorner` | 10 | Compact poster card & tile corner radius (`DishRadius.tile`, `D-108`) |
 | `DishSize.cardHairline` | 0.5 | A card's hairline border |
 | `DishSize.contrastStroke` | 1 | 1 pt border for Increase Contrast controls, banners and callouts |
 | `DishSize.cardActionHeight` | 44 | Minimum height of a card's action button (`DishSize.target`) |
@@ -227,6 +239,8 @@ Points. Every size a kit component sets is one of these names.
 | `DishSize.summonHandleHeight` | 4 | Touch-layer top-center summon capsule height (`D-96`) |
 | `DishSize.telemetryHudOverlayOffset` | 52 | Vertical clearance shifting top-left Telemetry HUD below command overlay top bar (`D-96`) |
 | `DishSize.posterCardMinWidth` | 156 | Minimum `2:3` poster card column width in the Game Library grid (`DishLayout.posterCardMinWidth`, `D-104`) |
+| `DishSize.quickPillHeight` | 36 | Translucent floating Quick-Access Pill height over live video (`D-107`) |
+| `DishSize.mouseDockWidth` | 52 | Compact translucent Mouse Action Dock width in Trackpad mode (`D-107`) |
 
 The gamepad's measures scale dynamically from `PadLayoutMath` (in `DishCore`)
 against the measured inner play bounds (`PlayCover`'s `onGeometryChange`),
@@ -291,6 +305,9 @@ over content that carries its own colour, are used nowhere under
 | `DishMotion.pressScale` | 0.97 | How much a control that stands on its own shrinks while pressed |
 | `DishMotion.trackpadTapWindow` | 0.2 s | A finger that lifts off the gamepad's touchpad within this, having stayed put, tapped it: a click |
 | `DishOpacity.disabled` | 0.38 | A disabled control's content, Material's 38% |
+| `DishOpacity.touchOverlayDefault` | 0.40 | Default resting opacity of superimposed virtual controls (`D-107`) |
+| `DishOpacity.touchOverlayActive` | 0.75 | Active pressed opacity of superimposed virtual controls (`D-107`) |
+| `DishOpacity.touchPillIdle` | 0.24 | Resting auto-faded opacity of the floating Quick-Access Pill (`D-107`) |
 
 | Control | Style |
 |---|---|
@@ -354,6 +371,12 @@ mapper, and the tab bar's from `tabSymbol` in `ShellMappers.swift`.
 | `DishSymbol.sleep` | `moon.fill` | `Put PC to sleep` action (`D-101`) |
 | `DishSymbol.library` | `square.grid.2x2` | Game Library grid entry (`D-104`) |
 | `DishSymbol.sort` | `arrow.up.arrow.down` | Game Library sort order picker (`D-104`) |
+| `DishSymbol.audioStream` | `waveform` | Live `Audio stream` sheet & tvOS drawer entry (`D-105`) |
+| `DishSymbol.moveScreen` | `airplayvideo` | Chromecast / `Move screen` destination picker entry (`D-106`) |
+| `DishSymbol.viewers` | `person.2.fill` | Protocol 8 multi-stream viewer roster pill (`D-109`) |
+| `DishSymbol.directTouch` | `hand.point.up.left.fill` | Direct touch control mode selector (`D-107`) |
+| `DishSymbol.hybridControls` | `rectangle.split.2x1.fill` | Hybrid gamepad + mouse control mode selector (`D-107`) |
+| `DishSymbol.heart` | `heart.fill` | Support Dish row & drawer icon (`D-66`) |
 
 SF Symbols has no satellite. The antenna, `antenna.radiowaves.left.and.right`
 (`satelliteSymbol` in `ShellMappers.swift`), stands in for it on the

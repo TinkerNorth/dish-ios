@@ -59,10 +59,12 @@ package final class ScreenMediaClient: Sendable {
     package let telemetrySeqlock = ScreenTelemetrySeqlock()
     package let audioPlayer: ScreenAudioPlayer
 
+    package let viewportMailbox = ViewportTransformMailbox()
+
     /// Lock-free bundle handed directly to `PictureSurfaceView` so its RT render
     /// thread reads frames & cursor updates without `@MainActor` polling.
     package var frameSource: PictureFrameSource {
-        PictureFrameSource(frames: frameMailbox, cursor: cursorMailbox)
+        PictureFrameSource(frames: frameMailbox, cursor: cursorMailbox, viewport: viewportMailbox)
     }
 
     /// Lock-free format description mailbox notifying tvOS `TVDisplayModeController`

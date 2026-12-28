@@ -44,6 +44,13 @@ struct StreamQuickSettingsState: Equatable {
     let codecLabel: String
     let colorLabel: String
     let audioLabel: String
+    let soundStrategyLabel: String
+    let soundStrategyLocked: Bool
+    let soundStrategyLockedNote: String?
+    let bitrateExplanation: String
+    let bitrateGuideTitle: String
+    let bitrateGuideRows: [StreamSettingsFormatting.BitrateGuideRow]
+    let savedLegacyBitrateLabel: String?
     let displayStrategyLabel: String
     let sessionModeLabel: String
     let virtualDisplayLabel: String
@@ -56,6 +63,7 @@ struct StreamQuickSettingsState: Equatable {
     let codecs: [QuickSettingOption<StreamCodecPreset>]
     let colorModes: [QuickSettingOption<StreamColorPreset>]
     let audioModes: [QuickSettingOption<StreamAudioPreset>]
+    let soundStrategies: [QuickSettingOption<StreamSoundStrategyPreset>]
     let displayStrategies: [QuickSettingOption<StreamDisplayStrategyPreset>]
     let sessionModes: [QuickSettingOption<StreamSessionModePreset>]
     let protocols: [QuickSettingOption<HostProtocolKind?>]
@@ -76,48 +84,65 @@ func streamQuickSettingsState(
     isLiveSession: Bool = false,
     hasLiveOverrides: Bool = false,
     canSaveForGame: Bool = false,
+    isSatellite: Bool = true,
+    soundStrategyLocked: Bool = false,
     titleOverride: String? = nil,
     words: L10n = .app
 ) -> StreamQuickSettingsState {
     let gate = capabilities ?? StreamCapabilityGate.resolve(display: display)
     let canReset = quickSettingsCanReset(current: current, sparse: sparseOverrides, isLiveSession: isLiveSession, hasLive: hasLiveOverrides)
     let resetTitle = (sparseOverrides != nil || isLiveSession) ? words.resetToDefault : words.resetToAuto
+    let bitInfo = resolveBitrateGuidance(current: current, display: display, isSatellite: isSatellite, words: words)
     return StreamQuickSettingsState(
-        title: titleOverride ?? words.streamQualityTitle,
-        doneTitle: words.done,
-        resetTitle: resetTitle,
-        canReset: canReset,
-        autoSummary: StreamSettingsFormatting.resolvedAutoSummary(display: display, words: words),
+        title: titleOverride ?? words.streamQualityTitle, doneTitle: words.done, resetTitle: resetTitle,
+        canReset: canReset, autoSummary: StreamSettingsFormatting.resolvedAutoSummary(display: display, words: words),
         scopeFooter: isLiveSession ? words.thisSessionScope : nil,
         saveForGameTitle: (isLiveSession && canSaveForGame) ? words.saveForThisGame : nil,
-        saveForPcTitle: isLiveSession ? words.saveForThisPc : nil,
-        canSaveSession: isLiveSession && hasLiveOverrides,
-        resolutionLabel: words.resolutionLabel,
-        frameRateLabel: words.frameRateLabel,
-        hdrLabel: words.hdrLabel,
-        bitrateLabel: words.bitrateLabel,
-        pacingLabel: words.framePacingLabel,
-        codecLabel: words.codecLabel,
-        colorLabel: words.colorLabel,
-        audioLabel: words.soundFormatLabel,
-        displayStrategyLabel: words.displayStrategyLabel,
-        sessionModeLabel: words.sessionModeLabel,
-        virtualDisplayLabel: words.virtualDisplay,
-        protocolLabel: words.protocolKey,
-        resolutions: quickResolutionOptions(words: words),
+        saveForPcTitle: isLiveSession ? words.saveForThisPc : nil, canSaveSession: isLiveSession && hasLiveOverrides,
+        resolutionLabel: words.resolutionLabel, frameRateLabel: words.frameRateLabel, hdrLabel: words.hdrLabel,
+        bitrateLabel: words.bitrateLabel, pacingLabel: words.framePacingLabel, codecLabel: words.codecLabel,
+        colorLabel: words.colorLabel, audioLabel: words.soundFormatLabel, soundStrategyLabel: words.soundCaptureLabel,
+        soundStrategyLocked: soundStrategyLocked,
+        soundStrategyLockedNote: soundStrategyLocked ? words.soundStrategyLockedNote : nil,
+        bitrateExplanation: bitInfo.explanation, bitrateGuideTitle: words.bitrateGuideTitle,
+        bitrateGuideRows: StreamSettingsFormatting.bitrateGuideTiers(words: words),
+        savedLegacyBitrateLabel: bitInfo.savedLegacy, displayStrategyLabel: words.displayStrategyLabel,
+        sessionModeLabel: words.sessionModeLabel, virtualDisplayLabel: words.virtualDisplay,
+        protocolLabel: words.protocolKey, resolutions: quickResolutionOptions(words: words),
         frameRates: quickFrameRateOptions(allowed: gate.allowedFrameRates, words: words),
-        hdrModes: quickHdrOptions(allowed: gate.allowedHdrModes, words: words),
-        bitrates: quickBitrateOptions(words: words),
-        pacingModes: quickPacingOptions(words: words),
-        codecs: quickCodecOptions(allowed: gate.allowedCodecs, words: words),
-        colorModes: quickColorOptions(allowed: gate.allowedColorModes),
-        audioModes: quickAudioOptions(words: words),
+        hdrModes: quickHdrOptions(allowed: gate.allowedHdrModes, words: words), bitrates: quickBitrateOptions(words: words),
+        pacingModes: quickPacingOptions(words: words), codecs: quickCodecOptions(allowed: gate.allowedCodecs, words: words),
+        colorModes: quickColorOptions(allowed: gate.allowedColorModes), audioModes: quickAudioOptions(words: words),
+        soundStrategies: quickSoundStrategyOptions(words: words),
         displayStrategies: quickDisplayStrategyOptions(words: words),
-        sessionModes: quickSessionModeOptions(words: words),
-        protocols: quickProtocolOptions(words: words),
-        badges: buildKnobBadges(sparse: sparseOverrides, inherited: inherited, words: words),
-        current: current
+        sessionModes: quickSessionModeOptions(words: words), protocols: quickProtocolOptions(words: words),
+        badges: buildKnobBadges(sparse: sparseOverrides, inherited: inherited, words: words), current: current
     )
+}
+
+private func resolveBitrateGuidance(
+    current: StreamQuickSettings,
+    display: ScreenDisplayMetrics,
+    isSatellite: Bool,
+    words: L10n
+) -> (explanation: String, savedLegacy: String?) {
+    let dim = current.resolution.dimensions ?? (display.widthPx, display.heightPx)
+    let fps = current.frameRate.fps ?? display.maxFps
+    let hdrOn = current.hdr == .on || (current.hdr == .auto && display.supportsHdr10Display)
+    let autoRange = SatelliteAutoBitrateRange.estimate(width: dim.0, height: dim.1, fps: fps, hdr10: hdrOn)
+    let savedLegacy: String? = if let explicit = current.bitrateMbps, StreamBitratePreset.isSavedLegacyMbps(explicit) {
+        words.bitrateSavedLabel(explicit)
+    } else {
+        nil
+    }
+    let explanation = StreamSettingsFormatting.bitrateExplanation(
+        preset: current.bitrate,
+        explicitMbps: current.bitrateMbps,
+        isSatellite: isSatellite,
+        autoRange: autoRange,
+        words: words
+    )
+    return (explanation, savedLegacy)
 }
 
 private func quickSettingsCanReset(
@@ -220,6 +245,12 @@ private func quickColorOptions(allowed: [StreamColorPreset]) -> [QuickSettingOpt
 private func quickAudioOptions(words: L10n) -> [QuickSettingOption<StreamAudioPreset>] {
     StreamAudioPreset.allCases.map {
         QuickSettingOption(value: $0, title: StreamSettingsFormatting.audioLabel($0, words: words))
+    }
+}
+
+private func quickSoundStrategyOptions(words: L10n) -> [QuickSettingOption<StreamSoundStrategyPreset>] {
+    StreamSoundStrategyPreset.allCases.map {
+        QuickSettingOption(value: $0, title: StreamSettingsFormatting.soundStrategyLabel($0, words: words))
     }
 }
 

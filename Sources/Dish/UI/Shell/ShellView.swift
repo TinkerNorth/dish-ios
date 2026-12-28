@@ -115,8 +115,8 @@ private struct ShellObserversLayer: View {
             navigation.showToast(ToastMessage(message: L10n.app.couldntShowTheScreen, tone: .notice))
         case .soundFailed, .nothingPlayable:
             navigation.showToast(ToastMessage(message: L10n.app.couldntPlayTheSound, tone: .notice))
-        case .castTargetGone:
-            break
+        case let .castTargetGone(_, _, targetName):
+            navigation.showToast(ToastMessage(message: L10n.app.castTargetUnavailable(targetName), tone: .notice))
         }
     }
 }

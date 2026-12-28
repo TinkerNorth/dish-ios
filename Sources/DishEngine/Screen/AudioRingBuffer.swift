@@ -44,6 +44,9 @@ package struct AudioRingStorage: ~Copyable {
     var pad1 = CacheLinePad128()
     let readFrame: Atomic<Int>
     let underrunFrames: Atomic<Int>
+    /// Lock-free independent local mute (`0` = audible, `1` = silenced locally
+    /// while keeping the ring draining and PI servo primed with zero allocs/locks).
+    let localMuted: Atomic<Int>
     /// Atomic bit-pattern mirror of PI resampling rate so observers read lock-free
     /// with zero C11/Swift data race against `audioRender`.
     let currentRateBits: Atomic<UInt64>
@@ -74,6 +77,7 @@ package struct AudioRingStorage: ~Copyable {
         overrunFrames = Atomic<Int>(0)
         readFrame = Atomic<Int>(0)
         underrunFrames = Atomic<Int>(0)
+        localMuted = Atomic<Int>(0)
         currentRateBits = Atomic<UInt64>(Double(1.0).bitPattern)
     }
 }
@@ -105,8 +109,18 @@ package func audioRingReadInterleavedFloat32(
     let write = storage.pointee.writeFrame.load(ordering: .acquiring)
     let available = max(write &- read, 0)
 
-    if storage.pointee.driftResamplingEnabled {
-        return audioRingReadWithPiDrift(
+    let framesRead: Int = if storage.pointee.driftResamplingEnabled {
+        audioRingReadWithPiDrift(
+            storage: storage,
+            base: base,
+            channels: channels,
+            read: read,
+            available: available,
+            into: destination,
+            frameCount: frameCount
+        )
+    } else {
+        audioRingReadDirect(
             storage: storage,
             base: base,
             channels: channels,
@@ -116,16 +130,10 @@ package func audioRingReadInterleavedFloat32(
             frameCount: frameCount
         )
     }
-
-    return audioRingReadDirect(
-        storage: storage,
-        base: base,
-        channels: channels,
-        read: read,
-        available: available,
-        into: destination,
-        frameCount: frameCount
-    )
+    if storage.pointee.localMuted.load(ordering: .relaxed) != 0 {
+        destination.update(repeating: 0, count: frameCount * channels)
+    }
+    return framesRead
 }
 
 private func audioRingReadDirect(
@@ -318,43 +326,6 @@ private func interpolateHermiteFrame(
     }
 }
 
-package struct AudioPrevFrame8: Sendable {
-    var c0: Float = 0
-    var c1: Float = 0
-    var c2: Float = 0
-    var c3: Float = 0
-    var c4: Float = 0
-    var c5: Float = 0
-    var c6: Float = 0
-    var c7: Float = 0
-
-    init() {}
-
-    init(from src: UnsafePointer<Float>, channels: Int) {
-        c0 = channels > 0 ? src[0] : 0
-        c1 = channels > 1 ? src[1] : 0
-        c2 = channels > 2 ? src[2] : 0
-        c3 = channels > 3 ? src[3] : 0
-        c4 = channels > 4 ? src[4] : 0
-        c5 = channels > 5 ? src[5] : 0
-        c6 = channels > 6 ? src[6] : 0
-        c7 = channels > 7 ? src[7] : 0
-    }
-
-    func channel(_ index: Int) -> Float {
-        switch index {
-        case 0: c0
-        case 1: c1
-        case 2: c2
-        case 3: c3
-        case 4: c4
-        case 5: c5
-        case 6: c6
-        default: c7
-        }
-    }
-}
-
 /// Lock-free single-producer, single-consumer (SPSC) ring buffer for 48 kHz
 /// interleaved Float32 PCM frames (stereo 2.0, 5.1 surround, or 7.1 surround)
 /// with 128-byte cache-line padding and optional adaptive PI clock-drift resampling.
@@ -438,6 +409,23 @@ package final class AudioRingBuffer: Sendable {
     package var totalOverrunFrames: Int {
         guard let storage = UnsafeMutablePointer<AudioRingStorage>(bitPattern: storageAddress) else { return 0 }
         return storage.pointee.overrunFrames.load(ordering: .relaxed)
+    }
+
+    package var targetDepthFrames: Int {
+        guard let storage = UnsafeMutablePointer<AudioRingStorage>(bitPattern: storageAddress) else {
+            return Self.defaultTargetDepthFrames
+        }
+        return storage.pointee.targetDepthFrames
+    }
+
+    package var isLocalMuted: Bool {
+        guard let storage = UnsafeMutablePointer<AudioRingStorage>(bitPattern: storageAddress) else { return false }
+        return storage.pointee.localMuted.load(ordering: .relaxed) != 0
+    }
+
+    package func setLocalMuted(_ muted: Bool) {
+        guard let storage = UnsafeMutablePointer<AudioRingStorage>(bitPattern: storageAddress) else { return }
+        storage.pointee.localMuted.store(muted ? 1 : 0, ordering: .relaxed)
     }
 
     /// Reconfigures active channel stride while both producer and consumer are stopped.

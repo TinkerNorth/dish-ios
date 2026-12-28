@@ -42,10 +42,119 @@ package enum TelemetryAudioState: Equatable, Sendable {
     case noSound
 }
 
+/// User route intent inside the rich `Audio stream` sheet & tvOS drawer (`D-105`).
+package enum PlayAudioRouteChoice: String, Equatable, Hashable, Sendable, CaseIterable {
+    case withScreen
+    case off
+    case bringHere
+}
+
+/// Complete structural audio stream facts for the live `Audio stream` sheet / tvOS drawer.
+package struct AudioStreamFacts: Equatable, Sendable {
+    package var pcId: String
+    package var hostSupportsSound: Bool
+    package var audioOn: ScreenAudioLocation
+    package var audioRoute: ScreenAudioRoute?
+    package var receivingSound: Bool
+    package var locallyMuted: Bool
+    package var activeStrategy: String?
+    package var strategyLockedByHost: Bool
+    package var hostPeriodMs: Double?
+    package var bitrateKbps: Int?
+    package var channels: Int
+    package var castTargetName: String?
+    package var isMoonlight: Bool
+
+    package init(
+        pcId: String = "",
+        hostSupportsSound: Bool = false,
+        audioOn: ScreenAudioLocation = .none,
+        audioRoute: ScreenAudioRoute? = nil,
+        receivingSound: Bool = false,
+        locallyMuted: Bool = false,
+        activeStrategy: String? = nil,
+        strategyLockedByHost: Bool = false,
+        hostPeriodMs: Double? = nil,
+        bitrateKbps: Int? = nil,
+        channels: Int = 2,
+        castTargetName: String? = nil,
+        isMoonlight: Bool = false
+    ) {
+        self.pcId = pcId
+        self.hostSupportsSound = hostSupportsSound
+        self.audioOn = audioOn
+        self.audioRoute = audioRoute
+        self.receivingSound = receivingSound
+        self.locallyMuted = locallyMuted
+        self.activeStrategy = activeStrategy
+        self.strategyLockedByHost = strategyLockedByHost
+        self.hostPeriodMs = hostPeriodMs
+        self.bitrateKbps = bitrateKbps
+        self.channels = channels
+        self.castTargetName = castTargetName
+        self.isMoonlight = isMoonlight
+    }
+}
+
+/// Protocol 8 multi-stream facts exposed on `ScreenPlayFacts` for the Play overlay,
+/// Join choice sheet, and Admin Roster drawer/sheet (`D-106`).
+package struct MultiStreamFacts: Equatable, Sendable {
+    package var enabled: Bool
+    package var isAdmin: Bool
+    package var panicMuted: Bool
+    package var activeStreams: Int
+    package var maxStreams: Int
+    package var activeVirtualDisplays: Int
+    package var maxVirtualDisplays: Int
+    package var displays: [HostDisplayDto]
+    package var roster: [StreamRosterEntryDto]
+    package var myStreamId: String?
+    package var myInputPolicy: StreamInputPolicyDto?
+    package var myPendingApproval: Bool
+
+    package var canCreateVirtualDisplay: Bool {
+        maxVirtualDisplays > 0 && activeVirtualDisplays < maxVirtualDisplays
+    }
+
+    package var hasOtherActiveViewers: Bool {
+        roster.contains { !$0.isSelf }
+    }
+
+    package init(
+        enabled: Bool = false,
+        isAdmin: Bool = false,
+        panicMuted: Bool = false,
+        activeStreams: Int = 0,
+        maxStreams: Int = 1,
+        activeVirtualDisplays: Int = 0,
+        maxVirtualDisplays: Int = 0,
+        displays: [HostDisplayDto] = [],
+        roster: [StreamRosterEntryDto] = [],
+        myStreamId: String? = nil,
+        myInputPolicy: StreamInputPolicyDto? = nil,
+        myPendingApproval: Bool = false
+    ) {
+        self.enabled = enabled
+        self.isAdmin = isAdmin
+        self.panicMuted = panicMuted
+        self.activeStreams = activeStreams
+        self.maxStreams = maxStreams
+        self.activeVirtualDisplays = activeVirtualDisplays
+        self.maxVirtualDisplays = maxVirtualDisplays
+        self.displays = displays
+        self.roster = roster
+        self.myStreamId = myStreamId
+        self.myInputPolicy = myInputPolicy
+        self.myPendingApproval = myPendingApproval
+    }
+}
+
 /// Complete per-PC screen & sound facts observed by Home Play cards and PC detail.
 package struct PcScreenFact: Equatable, Identifiable {
     package var id: String
     package var pcName: String
+    package var isSatellite: Bool
+    package var speaksProtocol8: Bool
     package var linkState: LinkState
     package var notice: ConnectionFailure?
     package var protocolCompat: ProtocolCompat
@@ -63,6 +172,8 @@ package struct PcScreenFact: Equatable, Identifiable {
     package var state: ScreenStateResponse?
     package var stats: ScreenStreamStats
     package var targets: ScreenTargetsResponse
+    package var preferredDestinationTarget: String?
+    package var castOverlayMode: CastOverlayMode
     package var pendingAppId: String?
     package var closingAppIds: Set<String>
     package var stillRunningNotice: Bool
@@ -102,6 +213,8 @@ package struct PcScreenFact: Equatable, Identifiable {
     package init(
         id: String,
         pcName: String,
+        isSatellite: Bool = true,
+        speaksProtocol8: Bool = false,
         linkState: LinkState = .saved,
         notice: ConnectionFailure? = nil,
         protocolCompat: ProtocolCompat = .unknown,
@@ -119,6 +232,8 @@ package struct PcScreenFact: Equatable, Identifiable {
         state: ScreenStateResponse? = nil,
         stats: ScreenStreamStats = ScreenStreamStats(),
         targets: ScreenTargetsResponse = ScreenTargetsResponse(),
+        preferredDestinationTarget: String? = nil,
+        castOverlayMode: CastOverlayMode = .intro,
         pendingAppId: String? = nil,
         closingAppIds: Set<String> = [],
         stillRunningNotice: Bool = false,
@@ -130,6 +245,8 @@ package struct PcScreenFact: Equatable, Identifiable {
     ) {
         self.id = id
         self.pcName = pcName
+        self.isSatellite = isSatellite
+        self.speaksProtocol8 = speaksProtocol8
         self.linkState = linkState
         self.notice = notice
         self.protocolCompat = protocolCompat
@@ -147,6 +264,8 @@ package struct PcScreenFact: Equatable, Identifiable {
         self.state = state
         self.stats = stats
         self.targets = targets
+        self.preferredDestinationTarget = preferredDestinationTarget
+        self.castOverlayMode = castOverlayMode
         self.pendingAppId = pendingAppId
         self.closingAppIds = closingAppIds
         self.stillRunningNotice = stillRunningNotice
@@ -190,6 +309,9 @@ package struct ScreenPlayFacts: Equatable {
     package var displayMetrics: ScreenDisplayMetrics
     package var pictureCapabilityGate: StreamCapabilityGate?
     package var moonlightAppsByPc: [String: [ScreenAppDto]]
+    package var pictureAudioStreamFacts: AudioStreamFacts
+    package var pictureMultiStreamFacts: MultiStreamFacts
+    package var pictureIsSatellite: Bool
 
     /// Convenience alias for tests/callers inspecting visibility.
     package var picturePillHidden: Bool {
@@ -224,7 +346,10 @@ package struct ScreenPlayFacts: Equatable {
         pictureDiagnosticFix: StreamDiagnosticFix? = nil,
         displayMetrics: ScreenDisplayMetrics = ScreenDisplayMetrics(),
         pictureCapabilityGate: StreamCapabilityGate? = nil,
-        moonlightAppsByPc: [String: [ScreenAppDto]] = [:]
+        moonlightAppsByPc: [String: [ScreenAppDto]] = [:],
+        pictureAudioStreamFacts: AudioStreamFacts = AudioStreamFacts(),
+        pictureMultiStreamFacts: MultiStreamFacts = MultiStreamFacts(),
+        pictureIsSatellite: Bool = true
     ) {
         self.pcs = pcs
         self.activePicturePcId = activePicturePcId
@@ -254,5 +379,8 @@ package struct ScreenPlayFacts: Equatable {
         self.displayMetrics = displayMetrics
         self.pictureCapabilityGate = pictureCapabilityGate
         self.moonlightAppsByPc = moonlightAppsByPc
+        self.pictureAudioStreamFacts = pictureAudioStreamFacts
+        self.pictureMultiStreamFacts = pictureMultiStreamFacts
+        self.pictureIsSatellite = pictureIsSatellite
     }
 }

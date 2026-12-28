@@ -191,11 +191,11 @@ package struct TVControllerDetailView: View {
 
     private func switchLabel(_ feature: SlotSwitch) -> String {
         switch feature {
-        case .motion: words.motionRate
-        case .rumble: words.rumbleDetail
+        case .motion: words.motionSectionTitle
+        case .rumble: words.rumbleSectionTitle
         case .triggerEffects: words.adaptiveTriggers
         case .touchpad: words.clusterTouchpad
-        case .lightbar: words.lightbarDetail
+        case .lightbar: words.lightBarSectionTitle
         case .playerLeds: words.playerLeds
         }
     }
