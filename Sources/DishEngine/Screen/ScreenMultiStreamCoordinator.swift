@@ -95,6 +95,13 @@ package final class ScreenMultiStreamCoordinator {
         pendingCreatedOfferByPc.removeValue(forKey: pcId)
     }
 
+    package func resetOwnershipAfterFailedOpen(for pcId: String) {
+        removeActiveStream(for: pcId)
+        guard var current = pcSessionStates[pcId], current.ownership != .none else { return }
+        current.ownership = .none
+        pcSessionStates[pcId] = current
+    }
+
     package func takePendingCreatedOffer(for pcId: String) -> ScreenStreamDto? {
         pendingCreatedOfferByPc.removeValue(forKey: pcId)
     }
@@ -149,14 +156,14 @@ package final class ScreenMultiStreamCoordinator {
     /// Sole async entry point for `ScreenSessionReducer`: executes 100% of returned effects.
     package func dispatch(_ event: ScreenSessionEvent, for pcId: String, executor: any ScreenEffectExecuting) async {
         for effect in advanceReducer(event, for: pcId) {
-            await execute(effect, for: pcId, executor: executor)
+            guard await execute(effect, for: pcId, executor: executor) else { break }
         }
     }
 
     /// Sole synchronous entry point for non-async lifecycle transitions: executes 100% of effects.
     package func dispatchSync(_ event: ScreenSessionEvent, for pcId: String, executor: any ScreenSyncEffectExecuting) {
         for effect in advanceReducer(event, for: pcId) {
-            executeSync(effect, for: pcId, executor: executor)
+            guard executeSync(effect, for: pcId, executor: executor) else { break }
         }
     }
 
@@ -173,9 +180,9 @@ package final class ScreenMultiStreamCoordinator {
         return effects
     }
 
-    private func execute(_ effect: ScreenSessionEffect, for pcId: String, executor: any ScreenEffectExecuting) async {
+    private func execute(_ effect: ScreenSessionEffect, for pcId: String, executor: any ScreenEffectExecuting) async -> Bool {
         switch effect {
-        case let .openMediaLane(offer): executor.openMediaLane(offer: offer, for: pcId)
+        case let .openMediaLane(offer): return executor.openMediaLane(offer: offer, for: pcId)
         case .openPlaySurface: executor.openPlaySurface(for: pcId)
         case .closePlaySurface: executor.closePlaySurface(for: pcId)
         case .autoBindControllers: executor.autoBindControllers(for: pcId)
@@ -198,11 +205,12 @@ package final class ScreenMultiStreamCoordinator {
         case let .surfaceConflict(notice): executor.surfaceConflict(notice, for: pcId)
         case .surfaceAdminStopped: executor.surfaceAdminStopped(for: pcId)
         }
+        return true
     }
 
-    private func executeSync(_ effect: ScreenSessionEffect, for pcId: String, executor: any ScreenSyncEffectExecuting) {
+    private func executeSync(_ effect: ScreenSessionEffect, for pcId: String, executor: any ScreenSyncEffectExecuting) -> Bool {
         switch effect {
-        case let .openMediaLane(offer): executor.openMediaLane(offer: offer, for: pcId)
+        case let .openMediaLane(offer): return executor.openMediaLane(offer: offer, for: pcId)
         case .openPlaySurface: executor.openPlaySurface(for: pcId)
         case .closePlaySurface: executor.closePlaySurface(for: pcId)
         case .autoBindControllers: executor.autoBindControllers(for: pcId)
@@ -224,6 +232,7 @@ package final class ScreenMultiStreamCoordinator {
         case let .surfaceConflict(notice): executor.surfaceConflict(notice, for: pcId)
         case .surfaceAdminStopped: executor.surfaceAdminStopped(for: pcId)
         }
+        return true
     }
 }
 
@@ -309,11 +318,7 @@ package extension ScreenMultiStreamCoordinator {
                 capturedChannels: offer?.audio?.capturedChannels
             )
         }
-        guard let offer else {
-            executor.openPlaySurface(for: pcId)
-            executor.autoBindControllers(for: pcId)
-            return
-        }
+        guard let offer else { return }
         pendingCreatedOfferByPc[pcId] = offer
         let reducerRoute = ScreenAudioRouteV8(rawValue: route.rawValue) ?? .withStream
         let offerInfo = ScreenStreamOfferInfo(

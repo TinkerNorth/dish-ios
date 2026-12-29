@@ -280,11 +280,47 @@ final class ScreenCoordinatorsUnitTests: XCTestCase {
         XCTAssertEqual(mgr.pcSessionStates["pc-v8"]?.displays.first?.id, "d0")
     }
 
+    private final class CountingHostBridge: ScreenHostBridge {
+        var isSceneActive = true
+        var currentLinkKind: ViewerLinkKind = .wifi
+        var autoBoundSlotIds: [String] = ["pad-1"]
+        private(set) var autoBindCallCount = 0
+
+        func resolvedSettings(for _: String, appId _: String?) -> StreamQuickSettings {
+            .defaults
+        }
+
+        func autoBindUnboundControllers(to _: String) -> [String] {
+            autoBindCallCount += 1
+            return autoBoundSlotIds
+        }
+
+        func pictureSessionEnded(for _: String) {}
+        func resetPlayOverlay() {}
+    }
+
+    private func makeOpenV8Ack(streamId: String, viewerTag: String, audioChannels: Int) -> MultiStreamActionResponseDto {
+        var ack = MultiStreamActionResponseDto()
+        ack.ok = true
+        ack.httpStatus = 201
+        ack.reachable = true
+        ack.streamId = streamId
+        ack.displayId = "d0"
+        ack.port = 9880
+        ack.salt = String(repeating: "aa", count: 16)
+        ack.viewerTag = viewerTag
+        ack.aead = MediaAead.chacha20Poly1305.rawValue
+        ack.audioChannels = audioChannels
+        ack.video = ScreenStreamVideoDto(codec: "hevc", width: 1920, height: 1080, fps: 60)
+        return ack
+    }
+
     func testFailedMediaOpenNeverOpensDeadPlaySurface() async {
         let gw = FakeScreenRestGateway()
         gw.v8ByPc["pc-no-ip"] = true
         gw.linkInfoByPc["pc-no-ip"] = ScreenHostLinkInfo(hasLiveSession: true, screenGranted: true, hostIp: "", pcName: "EmptyHost")
-        let mgr = ScreenSessionManager(restGateway: gw)
+        let bridge = CountingHostBridge()
+        let mgr = ScreenSessionManager(restGateway: gw, hostBridge: bridge)
         var events: [ScreenUiEvent] = []
         mgr.onEvent = { events.append($0) }
 
@@ -294,7 +330,8 @@ final class ScreenCoordinatorsUnitTests: XCTestCase {
             port: 9880,
             salt: String(repeating: "aa", count: 16),
             viewerTag: "0011223344556677",
-            aead: "chacha20poly1305"
+            aead: "chacha20poly1305",
+            audioChannels: 2
         )
         await mgr.multiStream.dispatch(
             .http201StreamCreated(offer: offer, displayId: "d0", audioRoute: .withStream),
@@ -302,9 +339,98 @@ final class ScreenCoordinatorsUnitTests: XCTestCase {
             executor: mgr.executor
         )
         XCTAssertNil(mgr.activePicturePcId, "failed media open must not strand activePicturePcId")
+        XCTAssertNil(mgr.activeSoundPcId, "failed media open must not strand activeSoundPcId")
+        XCTAssertEqual(mgr.pcSessionStates["pc-no-ip"]?.ownership, .none, "failed media open must reset v8 ownership")
+        XCTAssertEqual(mgr.pcSessionStates["pc-no-ip"]?.isSelfStreaming, false)
+        XCTAssertTrue(mgr.snapshot(for: "pc-no-ip").pictureFailedNotice)
+        XCTAssertTrue(events.contains(.pictureFailed(pcId: "pc-no-ip")))
         XCTAssertFalse(
             events.contains(.openPictureSurface(pcId: "pc-no-ip")),
             "failed media open must never emit openPictureSurface"
         )
+        XCTAssertEqual(bridge.autoBindCallCount, 0, "failed media open must not auto-bind controllers")
+        let emittedAutoBind = events.contains { event in
+            if case .controllersAutoBound = event {
+                return true
+            }
+            return false
+        }
+        XCTAssertFalse(emittedAutoBind, "failed media open must not emit controllersAutoBound")
+    }
+
+    private final class WeakWatchRefs {
+        weak var manager: ScreenSessionManager?
+        weak var watch: ScreenAppCloseAndWatchCoordinator?
+        weak var executor: ScreenSessionExecutor?
+    }
+
+    private func activatePictureWatch(into refs: WeakWatchRefs) async throws {
+        let gw = FakeScreenRestGateway()
+        gw.v8ByPc["pc-dealloc"] = true
+        gw.pairingKeyByPc["pc-dealloc"] = Data(repeating: 0x33, count: 32)
+        gw.linkInfoByPc["pc-dealloc"] = ScreenHostLinkInfo(
+            hasLiveSession: true,
+            screenGranted: true,
+            hostIp: "127.0.0.1",
+            pcName: "DeallocHost"
+        )
+        let mgr = ScreenSessionManager(restGateway: gw)
+        mgr.enableAudioHardware = false
+        refs.manager = mgr
+        refs.watch = mgr.closeWatch
+        refs.executor = mgr.executor
+
+        let prepared = try XCTUnwrap(mgr.executor.makeMediaClient(for: "pc-dealloc"))
+        mgr.mediaHost.installPreparedClient(prepared, for: "pc-dealloc")
+        let ack = makeOpenV8Ack(streamId: "91", viewerTag: prepared.expectedViewerTag, audioChannels: 0)
+        await mgr.multiStream.recordCreatedStream(ack: ack, for: "pc-dealloc", executor: mgr.executor)
+        XCTAssertEqual(mgr.activePicturePcId, "pc-dealloc")
+        XCTAssertTrue(mgr.closeWatch.isTelemetryTimerRunning)
+    }
+
+    func testScreenSessionManagerDeallocatesWithActivePictureWatch() async throws {
+        let refs = WeakWatchRefs()
+        try await activatePictureWatch(into: refs)
+        XCTAssertNil(refs.manager, "ScreenSessionManager must deallocate without strong retain cycles")
+        XCTAssertNil(refs.watch, "ScreenAppCloseAndWatchCoordinator must deallocate and cancel watch tasks")
+        XCTAssertNil(refs.executor, "ScreenSessionExecutor must deallocate with ScreenSessionManager")
+    }
+
+    func testLeaveV8StreamTearsDownSoundNowPlayingAndTelemetryEvenWhenDeleteFails() async throws {
+        let gw = FakeScreenRestGateway()
+        gw.v8ByPc["pc-v8-drop"] = true
+        gw.pairingKeyByPc["pc-v8-drop"] = Data(repeating: 0x44, count: 32)
+        gw.linkInfoByPc["pc-v8-drop"] = ScreenHostLinkInfo(
+            hasLiveSession: true,
+            screenGranted: true,
+            hostIp: "127.0.0.1",
+            pcName: "DropHost"
+        )
+        gw.deleteStreamAck = MultiStreamActionResponseDto()
+        gw.fetchScreenResponse = ScreenStateResponse()
+        let nowPlaying = SpyNowPlaying()
+        let mgr = ScreenSessionManager(restGateway: gw, nowPlaying: nowPlaying)
+        mgr.enableAudioHardware = false
+
+        let prepared = try XCTUnwrap(mgr.executor.makeMediaClient(for: "pc-v8-drop"))
+        mgr.mediaHost.installPreparedClient(prepared, for: "pc-v8-drop")
+        let ack = makeOpenV8Ack(streamId: "92", viewerTag: prepared.expectedViewerTag, audioChannels: 2)
+        await mgr.multiStream.recordCreatedStream(ack: ack, for: "pc-v8-drop", executor: mgr.executor)
+
+        XCTAssertEqual(mgr.activePicturePcId, "pc-v8-drop")
+        XCTAssertEqual(mgr.activeSoundPcId, "pc-v8-drop")
+        XCTAssertEqual(nowPlaying.updates.last?.playing, true)
+        XCTAssertTrue(mgr.mediaHost.hasClient(for: "pc-v8-drop"))
+        XCTAssertTrue(mgr.closeWatch.isTelemetryTimerRunning)
+
+        await mgr.closePictureSurface(on: "pc-v8-drop")
+
+        XCTAssertFalse(mgr.mediaHost.hasClient(for: "pc-v8-drop"))
+        XCTAssertNil(mgr.activePicturePcId)
+        XCTAssertNil(mgr.activeSoundPcId)
+        XCTAssertNil(mgr.multiStream.activeV8Stream(for: "pc-v8-drop"))
+        XCTAssertFalse(mgr.closeWatch.isTelemetryTimerRunning)
+        XCTAssertGreaterThanOrEqual(nowPlaying.clearCount, 1)
+        XCTAssertEqual(gw.deleteRequests.count, 1)
     }
 }

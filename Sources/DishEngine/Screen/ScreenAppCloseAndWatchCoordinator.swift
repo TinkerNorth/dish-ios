@@ -38,6 +38,19 @@ package final class ScreenAppCloseAndWatchCoordinator {
         lastPictureFrameTime = now()
     }
 
+    isolated deinit {
+        stillPictureTask?.cancel()
+        bannerNoticeTask?.cancel()
+        telemetryTimerTask?.cancel()
+        for task in closeWatchTasks.values {
+            task.cancel()
+        }
+    }
+
+    var isTelemetryTimerRunning: Bool {
+        telemetryTimerTask != nil
+    }
+
     package func rawTelemetrySnapshot(for pcId: String) -> ScreenStreamStats {
         rawTelemetry[pcId] ?? ScreenStreamStats()
     }

@@ -103,7 +103,8 @@ package final class InertScreenHostBridge: ScreenHostBridge {
 /// Exhaustive async executor for `[ScreenSessionEffect]` emitted by `reduceScreenSession`.
 @MainActor
 package protocol ScreenEffectExecuting: AnyObject {
-    func openMediaLane(offer: ScreenStreamOfferInfo, for pcId: String)
+    @discardableResult
+    func openMediaLane(offer: ScreenStreamOfferInfo, for pcId: String) -> Bool
     func openPlaySurface(for pcId: String)
     func closePlaySurface(for pcId: String)
     func autoBindControllers(for pcId: String)
@@ -121,7 +122,8 @@ package protocol ScreenEffectExecuting: AnyObject {
 /// connection drops, grant revocation, media stream ended).
 @MainActor
 package protocol ScreenSyncEffectExecuting: AnyObject {
-    func openMediaLane(offer: ScreenStreamOfferInfo, for pcId: String)
+    @discardableResult
+    func openMediaLane(offer: ScreenStreamOfferInfo, for pcId: String) -> Bool
     func openPlaySurface(for pcId: String)
     func closePlaySurface(for pcId: String)
     func autoBindControllers(for pcId: String)

@@ -33,6 +33,12 @@ package final class ScreenMediaLifecycleHost {
         self.mediaFactory = mediaFactory
     }
 
+    isolated deinit {
+        for client in clients.values {
+            client.stopAsync()
+        }
+    }
+
     package var activeClientPcIds: [String] {
         Array(clients.keys)
     }

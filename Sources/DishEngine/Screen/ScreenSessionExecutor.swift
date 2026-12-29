@@ -59,7 +59,8 @@ package final class ScreenSessionExecutor: ScreenEffectExecuting, ScreenSyncEffe
 
     // MARK: - ScreenEffectExecuting & ScreenSyncEffectExecuting
 
-    package func openMediaLane(offer: ScreenStreamOfferInfo, for pcId: String) {
+    @discardableResult
+    package func openMediaLane(offer: ScreenStreamOfferInfo, for pcId: String) -> Bool {
         let stream = multiStream.takePendingCreatedOffer(for: pcId) ?? ScreenStreamDto(
             id: offer.numericStreamId,
             port: offer.port,
@@ -68,14 +69,28 @@ package final class ScreenSessionExecutor: ScreenEffectExecuting, ScreenSyncEffe
             aead: offer.aead
         )
         let audioEnabled = offer.audioChannels > 0
-        guard openStream(stream, videoHere: true, audioEnabled: audioEnabled, for: pcId) else {
-            multiStream.removeActiveStream(for: pcId)
-            return
+        let opened = mediaHost.openMediaLane(
+            stream: stream,
+            videoHere: true,
+            audioEnabled: audioEnabled,
+            for: pcId,
+            prepare: { self.makeMediaClient(for: pcId) }
+        )
+        guard opened else {
+            teardownMediaLane(for: pcId)
+            multiStream.resetOwnershipAfterFailedOpen(for: pcId)
+            owner?.updateSnapshot(for: pcId) { $0.pictureFailedNotice = true }
+            owner?.emitEvent(.pictureFailed(pcId: pcId))
+            return false
         }
         activatePictureIfNeeded(for: pcId)
         if audioEnabled {
             audioRoute.setActiveSound(pcId)
+            audioRoute.syncNowPlaying()
         }
+        startTelemetryWatchIfNeeded()
+        closeWatch.telemetry.update(owner?.telemetrySnapshot(for: pcId) ?? ScreenTelemetrySnapshot())
+        return true
     }
 
     package func openPlaySurface(for pcId: String) {
@@ -103,6 +118,8 @@ package final class ScreenSessionExecutor: ScreenEffectExecuting, ScreenSyncEffe
     package func teardownMediaLane(for pcId: String) {
         multiStream.removeActiveStream(for: pcId)
         mediaHost.teardown(for: pcId)
+        audioRoute.clearActiveSoundIfMatching(pcId)
+        audioRoute.syncNowPlaying()
         let stillActive = owner?.activePicturePcId != nil || audioRoute.activeSoundPcId != nil
         closeWatch.clearTelemetry(for: pcId, isAnyStreamActive: stillActive)
         owner?.updateSnapshot(for: pcId) { snap in
@@ -334,8 +351,8 @@ package extension ScreenSessionExecutor {
         let until = owner.currentTime().addingTimeInterval(ScreenAppCloseAndWatchCoordinator.transientNoticeSeconds)
         owner.updateSnapshot(for: pcId) { $0[keyPath: keyPath] = until }
         closeWatch.scheduleTransientBannerClear { [weak owner] now in
-            guard let owner, let activeId = owner.activePicturePcId else { return }
-            owner.updateSnapshot(for: activeId) { snap in
+            guard let owner else { return }
+            owner.updateSnapshot(for: pcId) { snap in
                 if let exp = snap.soundErrorNoticeUntil, exp <= now {
                     snap.soundErrorNoticeUntil = nil
                 }
@@ -418,13 +435,13 @@ package extension ScreenSessionExecutor {
         closeWatch.cancelBannerNoticeTask()
         hostBridge.resetPlayOverlay()
         closeWatch.startStillPictureWatch(
-            activePictureFrames: { [weak self] in
-                guard let self, let activeId = owner.activePicturePcId else { return nil }
+            activePictureFrames: { [weak self, weak owner] in
+                guard let self, let activeId = owner?.activePicturePcId else { return nil }
                 return mediaHost.framesPosted(for: activeId)
             },
-            isStillActive: { [weak self] in
+            isStillActive: { [weak self, weak owner] in
                 guard let self else { return false }
-                return owner.activePicturePcId != nil || audioRoute.activeSoundPcId != nil
+                return owner?.activePicturePcId != nil || audioRoute.activeSoundPcId != nil
             },
             telemetrySnapshotProvider: { [weak owner] in owner?.telemetrySnapshot(for: nil) ?? ScreenTelemetrySnapshot() }
         )

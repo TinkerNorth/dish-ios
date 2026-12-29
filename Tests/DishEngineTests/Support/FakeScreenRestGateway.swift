@@ -250,9 +250,12 @@ final class FakeScreenRestGateway: ScreenRestGateway {
 @MainActor
 final class SpyScreenEffectExecutor: ScreenEffectExecuting, ScreenSyncEffectExecuting {
     private(set) var events: [String] = []
+    var openMediaLaneResult = true
 
-    func openMediaLane(offer: ScreenStreamOfferInfo, for pcId: String) {
+    @discardableResult
+    func openMediaLane(offer: ScreenStreamOfferInfo, for pcId: String) -> Bool {
         events.append("openMedia:\(pcId):\(offer.streamId)")
+        return openMediaLaneResult
     }
 
     func openPlaySurface(for pcId: String) {
