@@ -7,6 +7,7 @@ import Foundation
 
 /// Optional dependency overrides for `AppContainer` construction (production scenes
 /// pass system seams; headless unit tests pass deterministic in-memory fakes).
+@MainActor
 package struct AppContainerSeams {
     package var diagnostics: DiagnosticsSource
     package var pasteboard: any Pasteboard
