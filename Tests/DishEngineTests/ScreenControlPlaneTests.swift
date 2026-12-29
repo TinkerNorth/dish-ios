@@ -240,7 +240,10 @@ final class ScreenControlPlaneTests: XCTestCase {
         let desktopClose = await fixture.network.wifi.screenRestGateway.closeScreenApp("desktop", on: fixture.serverId)
         XCTAssertEqual(desktopClose.httpStatus, 400)
 
-        // GET /api/screen/targets polling.
+        await assertTargetsPollingDeliversUpdates()
+    }
+
+    private func assertTargetsPollingDeliversUpdates() async {
         var targetUpdates: [ScreenTargetsResponse] = []
         let pollTask = fixture.network.wifi.screenRestGateway.startScreenTargetsPolling(
             for: fixture.serverId,
