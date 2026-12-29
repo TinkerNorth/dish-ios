@@ -50,6 +50,16 @@ package enum StickyModifierKey: String, Equatable, Hashable, Sendable, CaseItera
         case .win: 0x08
         }
     }
+
+    /// Moonlight / `HidToWin32Vk` modifier mask bit (`0x01` Shift, `0x02` Ctrl, `0x04` Alt, `0x08` Meta).
+    package var moonlightMaskBit: UInt8 {
+        switch self {
+        case .shift: 0x01
+        case .ctrl: 0x02
+        case .alt: 0x04
+        case .win: 0x08
+        }
+    }
 }
 
 /// Pure `Foundation`-only sticky modifier state machine & ASCII-to-HID mapper.
@@ -76,6 +86,17 @@ package struct StickyModifierReducer: Equatable, Sendable {
         if shift.isActive { mask |= StickyModifierKey.shift.satelliteMaskBit }
         if alt.isActive { mask |= StickyModifierKey.alt.satelliteMaskBit }
         if win.isActive { mask |= StickyModifierKey.win.satelliteMaskBit }
+        return mask
+    }
+
+    /// Modifier bitmask in Moonlight / `HidToWin32Vk` bit order (`0x01` Shift, `0x02` Ctrl,
+    /// `0x04` Alt, `0x08` Meta) expected by `DesktopInputTarget.sendKeyboard`.
+    package var activeMoonlightMask: UInt8 {
+        var mask: UInt8 = 0
+        if shift.isActive { mask |= StickyModifierKey.shift.moonlightMaskBit }
+        if ctrl.isActive { mask |= StickyModifierKey.ctrl.moonlightMaskBit }
+        if alt.isActive { mask |= StickyModifierKey.alt.moonlightMaskBit }
+        if win.isActive { mask |= StickyModifierKey.win.moonlightMaskBit }
         return mask
     }
 

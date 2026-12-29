@@ -12,6 +12,10 @@ import SwiftUI
 private final class DesktopTouchEngineHolder {
     var engine = ScreenMouseTouchEngine(mode: .trackpad)
     var lastPencilInContact = false
+    var lastPencilXNorm: UInt16 = 32768
+    var lastPencilYNorm: UInt16 = 32768
+    var activeTouchIds: Set<UInt32> = []
+    var activeTouchPositions: [UInt32: (xNorm: UInt16, yNorm: UInt16)] = [:]
 }
 
 /// D-99 / D-108 translucent touch surface over live PC video:
@@ -33,7 +37,7 @@ struct DesktopTouchOverlay: View {
     let onSummonOverlay: @MainActor () -> Void
 
     @State private var holder = DesktopTouchEngineHolder()
-    @State private var zoomDisplayScale: Double = 1.0
+    @State private var zoomDisplayScale = 1.0
     @State private var dragLocked = false
 
     private var words: L10n {
@@ -127,32 +131,70 @@ struct DesktopTouchOverlay: View {
     }
 
     private func handleFingers(_ change: FingerChange) {
-        if let pencil = change.fingers.first(where: \.isPencil) {
-            holder.lastPencilInContact = true
-            onPen(makeProtocol7PenEvent(from: pencil, inContact: true, size: change.size, viewport: holder.engine.viewport))
-            return
-        }
-        if holder.lastPencilInContact {
-            holder.lastPencilInContact = false
-            onPointerAbs(0.5, 0.5, 0)
-        }
-        if holder.engine.mode == .nativeMultiTouch {
-            let contacts = makeProtocol7TouchContacts(from: change.fingers, size: change.size, viewport: holder.engine.viewport)
-            onTouch(contacts)
-            return
-        }
         let viewW = Double(max(change.size.width, 1))
         let viewH = Double(max(change.size.height, 1))
+        let video = resolvedDesktopVideoDimensions(state: state, viewWidth: viewW, viewHeight: viewH)
+        if handlePencilIfPresent(change: change, video: video) {
+            return
+        }
+        if holder.engine.mode == .nativeMultiTouch {
+            handleNativeMultiTouch(change: change, video: video)
+            return
+        }
         let output = holder.engine.step(
             fingers: makeTouchPoints(from: change.fingers),
             lifts: makeTouchLifts(from: change.lifts),
             timestamp: ProcessInfo.processInfo.systemUptime,
             viewWidth: viewW,
             viewHeight: viewH,
-            videoWidth: viewW,
-            videoHeight: viewH
+            videoWidth: video.width,
+            videoHeight: video.height
         )
         applyEngineOutput(output)
+    }
+
+    private func handlePencilIfPresent(change: FingerChange, video: (width: Double, height: Double)) -> Bool {
+        if let pencil = change.fingers.first(where: \.isPencil) {
+            let penEvent = makeProtocol7PenEvent(
+                from: pencil,
+                inContact: true,
+                size: change.size,
+                videoWidth: video.width,
+                videoHeight: video.height,
+                viewport: holder.engine.viewport
+            )
+            holder.lastPencilInContact = true
+            holder.lastPencilXNorm = penEvent.xNorm
+            holder.lastPencilYNorm = penEvent.yNorm
+            onPen(penEvent)
+            return true
+        }
+        if holder.lastPencilInContact {
+            holder.lastPencilInContact = false
+            onPen(Protocol7Wire.PenEvent(
+                eventType: 0,
+                toolAndButtons: 0x01,
+                xNorm: holder.lastPencilXNorm,
+                yNorm: holder.lastPencilYNorm,
+                pressure: 0
+            ))
+        }
+        return false
+    }
+
+    private func handleNativeMultiTouch(change: FingerChange, video: (width: Double, height: Double)) {
+        let contacts = makeProtocol7TouchContacts(
+            from: change.fingers,
+            activeIds: &holder.activeTouchIds,
+            activePositions: &holder.activeTouchPositions,
+            size: change.size,
+            videoWidth: video.width,
+            videoHeight: video.height,
+            viewport: holder.engine.viewport
+        )
+        if !contacts.isEmpty {
+            onTouch(contacts)
+        }
     }
 
     private func applyEngineOutput(_ output: ScreenMouseTouchEngine.Output) {
@@ -182,13 +224,14 @@ struct DesktopTouchOverlay: View {
     private func handleHover(point: CGPoint, size: CGSize) {
         let viewW = Double(max(size.width, 1))
         let viewH = Double(max(size.height, 1))
+        let video = resolvedDesktopVideoDimensions(state: state, viewWidth: viewW, viewHeight: viewH)
         let norm = holder.engine.viewport.screenToVideo(
             screenX: Double(point.x),
             screenY: Double(point.y),
             viewWidth: viewW,
             viewHeight: viewH,
-            videoWidth: viewW,
-            videoHeight: viewH
+            videoWidth: video.width,
+            videoHeight: video.height
         )
         onPointerAbs(Float(norm.x), Float(norm.y), 0)
     }

@@ -10,6 +10,7 @@ import Foundation
 /// strict Swift concurrency isolation, zero `@MainActor` polling timer).
 actor TVChordInputMonitor {
     private var machines: [ObjectIdentifier: TVControllerChordMachine] = [:]
+    private var pressedMasks: [ObjectIdentifier: UInt8] = [:]
     private var holdTasks: [ObjectIdentifier: Task<Void, Never>] = [:]
     private var onSummonOverlay: @MainActor () -> Void = {}
     private var onToggleInputMode: @MainActor () -> Void = {}
@@ -36,6 +37,7 @@ actor TVChordInputMonitor {
     func detach(id: ObjectIdentifier) {
         holdTasks.removeValue(forKey: id)?.cancel()
         machines.removeValue(forKey: id)
+        pressedMasks.removeValue(forKey: id)
     }
 
     func stopAll() {
@@ -44,6 +46,24 @@ actor TVChordInputMonitor {
         }
         holdTasks.removeAll()
         machines.removeAll()
+        pressedMasks.removeAll()
+    }
+
+    func setButton(id: ObjectIdentifier, bit: UInt8, pressed: Bool) {
+        var mask = pressedMasks[id] ?? 0
+        if pressed {
+            mask |= bit
+        } else {
+            mask &= ~bit
+        }
+        pressedMasks[id] = mask
+        evaluate(
+            id: id,
+            lb: (mask & 0x01) != 0,
+            rb: (mask & 0x02) != 0,
+            select: (mask & 0x04) != 0,
+            start: (mask & 0x08) != 0
+        )
     }
 
     func evaluate(id: ObjectIdentifier, lb: Bool, rb: Bool, select: Bool, start: Bool) {

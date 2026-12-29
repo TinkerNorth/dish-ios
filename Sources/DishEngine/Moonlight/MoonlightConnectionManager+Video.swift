@@ -165,21 +165,9 @@ package extension MoonlightConnectionManager {
         if switching || wasActiveVideo {
             isSwitchingVideoStream = true
         }
-        defer {
-            if !switching {
-                isSwitchingVideoStream = false
-                if wasActiveVideo, activeVideoHostId == nil {
-                    onVideoSurfaceEvent?(false, hostId)
-                }
-            }
-        }
+        defer { finishVideoOpenDefer(hostId: hostId, switching: switching, wasActiveVideo: wasActiveVideo) }
         if conn.hasSession {
-            detachMediaReceiver(for: hostId, notifyClose: false)
-            attempts[host.id]?.lastPadLeftLive = false
-            await run(conn.apply(.stopRequested), on: conn)
-            if changingApp {
-                _ = await cancelHostApp(host)
-            }
+            await stopExistingVideoSession(conn: conn, host: host, cancelApp: changingApp)
         }
         let attempt = MoonlightSessionAttempt()
         attempt.appId = appId
@@ -189,6 +177,23 @@ package extension MoonlightConnectionManager {
         attempt.wantsVideoMedia = true
         attempts[host.id] = attempt
         await run(conn.apply(switching ? .resumeRequested : .startRequested), on: conn)
+    }
+
+    private func finishVideoOpenDefer(hostId: String, switching: Bool, wasActiveVideo: Bool) {
+        guard !switching else { return }
+        isSwitchingVideoStream = false
+        if wasActiveVideo, activeVideoHostId == nil {
+            onVideoSurfaceEvent?(false, hostId)
+        }
+    }
+
+    private func stopExistingVideoSession(conn: MoonlightConnection, host: MoonlightHost, cancelApp: Bool) async {
+        detachMediaReceiver(for: host.id, notifyClose: false)
+        attempts[host.id]?.lastPadLeftLive = false
+        await run(conn.apply(.stopRequested), on: conn)
+        if cancelApp {
+            _ = await cancelHostApp(host)
+        }
     }
 
     internal func attachMediaReceiver(for conn: MoonlightConnection, attempt: MoonlightSessionAttempt, ports: MoonlightStreamPorts) {

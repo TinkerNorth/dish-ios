@@ -48,11 +48,11 @@ package enum QuickPillVisibility: String, Codable, Equatable, Hashable, Sendable
 
 /// Canonical opacity bounds for superimposed touch overlays (`D-108`, errata §1.1).
 package enum OverlayOpacityBounds {
-    package static let minOpacity: Double = 0.15
-    package static let maxOpacity: Double = 0.90
-    package static let defaultOpacity: Double = 0.40
-    package static let activeOpacity: Double = 0.75
-    package static let idlePillOpacity: Double = 0.24
+    package static let minOpacity = 0.15
+    package static let maxOpacity = 0.90
+    package static let defaultOpacity = 0.40
+    package static let activeOpacity = 0.75
+    package static let idlePillOpacity = 0.24
 
     package static func clamp(_ value: Double) -> Double {
         min(max(value, minOpacity), maxOpacity)

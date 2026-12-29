@@ -114,8 +114,8 @@ package extension AppModel {
     }
 
     func sendDesktopTouch(_ contacts: [Protocol7Wire.TouchContact], to pcId: String? = nil) {
-        guard let target = resolveDesktopInputTarget(for: pcId) else { return }
-        target.sendTouch(contacts)
+        guard !contacts.isEmpty, let target = resolveDesktopInputTarget(for: pcId) else { return }
+        contacts.withUnsafeBufferPointer { target.sendTouch(contacts: $0) }
     }
 
     func sendDesktopPen(_ event: Protocol7Wire.PenEvent, to pcId: String? = nil) {
@@ -133,7 +133,9 @@ package extension AppModel {
         hardwareInput.onMouseEvent = nil
         hardwareInput.setOverlayVisible(screen.pictureOverlayVisible)
         hardwareInput.onToggleOverlayChord = { [weak self] in
-            self?.screen.togglePictureOverlay()
+            Task { @MainActor in
+                self?.screen.togglePictureOverlay()
+            }
         }
         hardwareInput.start()
     }
@@ -303,39 +305,49 @@ package extension AppModel {
         if (preferred == .moonlight && isCurrentlyMoonlight) || (preferred == .satellite && !isCurrentlyMoonlight) {
             return pcId
         }
-        let targetMac = pcMacAddress(for: pcId)
-        let targetIp = isCurrentlyMoonlight
-            ? network.moonlight.store.host(id: pcId)?.address
-            : network.wifi.knownServer(pcId)?.ip
+        let peer = peerAddress(for: pcId, isMoonlight: isCurrentlyMoonlight)
         if preferred == .moonlight {
-            if let match = network.moonlight.store.hosts().first(where: { host in
-                host.paired && ((targetMac != nil && host.macAddress == targetMac) || (targetIp != nil && host.address == targetIp))
-            }) {
-                return match.id
-            }
-        } else {
-            if let match = network.wifi.rememberedServers.first(where: { server in
-                (targetMac != nil && server.macAddress == targetMac) || (targetIp != nil && server.ip == targetIp)
-            }) {
-                return match.id
-            }
+            return matchingMoonlightHostId(mac: peer.mac, ip: peer.ip) ?? pcId
         }
-        return pcId
+        return matchingSatelliteServerId(mac: peer.mac, ip: peer.ip) ?? pcId
     }
 
     /// True when the PC has both a paired Satellite record and a paired Moonlight record.
     func hasDualProtocolPeer(for pcId: String) -> Bool {
         let isMl = ConnectionHub.isMoonlight(pcId)
-        let mac = pcMacAddress(for: pcId)
-        let ip = isMl ? network.moonlight.store.host(id: pcId)?.address : network.wifi.knownServer(pcId)?.ip
+        let peer = peerAddress(for: pcId, isMoonlight: isMl)
         if isMl {
-            return network.wifi.rememberedServers.contains {
-                (mac != nil && $0.macAddress == mac) || (ip != nil && $0.ip == ip)
-            }
+            return matchingSatelliteServerId(mac: peer.mac, ip: peer.ip) != nil
         }
-        return network.moonlight.store.hosts().contains {
-            $0.paired && ((mac != nil && $0.macAddress == mac) || (ip != nil && $0.address == ip))
+        return matchingMoonlightHostId(mac: peer.mac, ip: peer.ip) != nil
+    }
+
+    private func peerAddress(for pcId: String, isMoonlight: Bool) -> (mac: String?, ip: String?) {
+        let mac = pcMacAddress(for: pcId)
+        let ip = isMoonlight ? network.moonlight.store.host(id: pcId)?.address : network.wifi.knownServer(pcId)?.ip
+        return (mac, ip)
+    }
+
+    private func matchingMoonlightHostId(mac: String?, ip: String?) -> String? {
+        network.moonlight.store.hosts().first { host in
+            host.paired && addressesMatch(mac: mac, ip: ip, otherMac: host.macAddress, otherIp: host.address)
+        }?.id
+    }
+
+    private func matchingSatelliteServerId(mac: String?, ip: String?) -> String? {
+        network.wifi.rememberedServers.first { server in
+            addressesMatch(mac: mac, ip: ip, otherMac: server.macAddress, otherIp: server.ip)
+        }?.id
+    }
+
+    private func addressesMatch(mac: String?, ip: String?, otherMac: String?, otherIp: String?) -> Bool {
+        if let mac, mac == otherMac {
+            return true
         }
+        if let ip, ip == otherIp {
+            return true
+        }
+        return false
     }
 
     func sleepPc(_ pcId: String) {
@@ -406,9 +418,12 @@ package extension AppModel {
         case .udpPortBlocked:
             reconnect(pcId)
         case .headlessDisplayOff:
-            updateActivePictureQuickSettings { $0.displayStrategy = .virtualDisplay }
+            updateActivePictureQuickSettings { $0.displayStrategy = .virtual }
         case .sustainedPacketLoss:
-            updateActivePictureQuickSettings { $0.bitrate = $0.bitrate.steppedDown; $0.bitrateMbps = $0.bitrate.mbps }
+            updateActivePictureQuickSettings {
+                $0.bitrate = $0.bitrate.steppedDown
+                $0.bitrateMbps = $0.bitrate.mbps
+            }
         case .decoderFallbackToH264:
             updateActivePictureQuickSettings { $0.codec = .h264 }
         }

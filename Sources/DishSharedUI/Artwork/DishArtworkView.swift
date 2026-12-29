@@ -146,6 +146,7 @@ private struct DishFramedArtworkImage: View {
 /// unsigned ASCII-lowercase FNV-1a `DishFallbackPalette.stops` gradient (falling
 /// back to solid `DishTheme.surface` + `outlineStrong` under Increase Contrast).
 package struct DishArtworkFallbackTile: View {
+    let appId: String?
     let title: String
     let symbol: String
     let isBigPicture: Bool
@@ -154,11 +155,13 @@ package struct DishArtworkFallbackTile: View {
     @Environment(\.colorSchemeContrast) private var contrast
 
     package init(
+        appId: String? = nil,
         title: String,
         symbol: String,
         isBigPicture: Bool = false,
         sourceBadge: String? = nil
     ) {
+        self.appId = appId
         self.title = title
         self.symbol = symbol
         self.isBigPicture = isBigPicture
@@ -166,14 +169,14 @@ package struct DishArtworkFallbackTile: View {
     }
 
     package var body: some View {
-        let stop = DishTheme.fallbackStop(for: title)
+        let stop = DishTheme.fallbackStop(for: DishFallbackArtHash.paletteIndex(for: appId ?? title))
         let monogramInk = contrast == .increased ? DishTheme.onSurface : DishTheme.artOnScrim
         ZStack {
             if contrast == .increased {
                 DishTheme.surface
             } else {
                 LinearGradient(
-                    colors: [stop.top, stop.bottom],
+                    colors: [stop.start, stop.end],
                     startPoint: .topLeading,
                     endPoint: .bottomTrailing
                 )

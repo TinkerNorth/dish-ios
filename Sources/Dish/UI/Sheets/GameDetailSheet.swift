@@ -123,6 +123,7 @@ struct GameDetailSheetBody: View {
             ZStack(alignment: .bottomLeading) {
                 DishArtworkView(request: state.heroRequest, contentMode: .fill, fetch: fetchArt) {
                     DishArtworkFallbackTile(
+                        appId: state.appId,
                         title: state.title,
                         symbol: state.symbol,
                         isBigPicture: state.isBigPicture,

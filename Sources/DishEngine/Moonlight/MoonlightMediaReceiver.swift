@@ -371,7 +371,7 @@ private extension MoonlightMediaReceiver {
         state.pingSeq &+= 1
     }
 
-    private func pollMediaSockets(context: MoonlightLoopContext, state: inout MoonlightLoopMetrics) {
+    func pollMediaSockets(context: MoonlightLoopContext, state: inout MoonlightLoopMetrics) {
         var pfds = (
             pollfd(fd: context.videoFd, events: Int16(POLLIN), revents: 0),
             pollfd(fd: context.audioFd, events: Int16(POLLIN), revents: 0),
@@ -410,7 +410,7 @@ private extension MoonlightMediaReceiver {
         }
     }
 
-    private func drainDecodedEvents(_ metrics: inout MoonlightLoopMetrics) {
+    func drainDecodedEvents(_ metrics: inout MoonlightLoopMetrics) {
         completionRing.drain { event in
             metrics.framesDecoded &+= 1
             metrics.fpsFrames += 1

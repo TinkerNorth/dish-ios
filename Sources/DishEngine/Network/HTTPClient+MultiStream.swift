@@ -36,7 +36,7 @@ extension HTTPClient {
         hmacProof: String,
         request: CreateStreamRequestDto,
         acceptLanguage: String? = nil
-    ) async -> ScreenStateResponse {
+    ) async -> MultiStreamActionResponseDto {
         let body = try? JSONEncoder().encode(request)
         let raw = await perform(
             path: "/api/screen/streams",
@@ -48,7 +48,7 @@ extension HTTPClient {
             hmacProof: hmacProof,
             acceptLanguage: acceptLanguage
         )
-        return stampScreen(decode(ScreenStateResponse.self, from: raw), raw)
+        return stampMultiStreamAction(decode(MultiStreamActionResponseDto.self, from: raw), raw)
     }
 
     /// `PATCH /api/screen/streams/{id}` — sparse live update on an existing v8 stream.
@@ -60,7 +60,7 @@ extension HTTPClient {
         hmacProof: String,
         request: PatchStreamRequestDto,
         acceptLanguage: String? = nil
-    ) async -> ScreenStateResponse {
+    ) async -> MultiStreamActionResponseDto {
         let encodedId = encodePathSegment(streamId)
         let body = try? JSONEncoder().encode(request)
         let raw = await perform(
@@ -73,7 +73,7 @@ extension HTTPClient {
             hmacProof: hmacProof,
             acceptLanguage: acceptLanguage
         )
-        return stampScreen(decode(ScreenStateResponse.self, from: raw), raw)
+        return stampMultiStreamAction(decode(MultiStreamActionResponseDto.self, from: raw), raw)
     }
 
     /// `DELETE /api/screen/streams/{id}?stopApp=...` — leaves or disconnects a v8 stream.
@@ -85,7 +85,7 @@ extension HTTPClient {
         deviceId: String,
         hmacProof: String,
         acceptLanguage: String? = nil
-    ) async -> ScreenStateResponse {
+    ) async -> MultiStreamActionResponseDto {
         let encodedId = encodePathSegment(streamId)
         let query = stopApp ? "?stopApp=true" : ""
         let raw = await perform(
@@ -98,7 +98,7 @@ extension HTTPClient {
             hmacProof: hmacProof,
             acceptLanguage: acceptLanguage
         )
-        return stampScreen(decode(ScreenStateResponse.self, from: raw), raw)
+        return stampMultiStreamAction(decode(MultiStreamActionResponseDto.self, from: raw), raw)
     }
 
     /// `POST /api/screen/streams/{id}/input-policy` — updates a viewer's input policy (`admin` only).
@@ -109,7 +109,7 @@ extension HTTPClient {
         policy: StreamInputPolicyDto,
         deviceId: String,
         hmacProof: String
-    ) async -> ScreenStateResponse {
+    ) async -> MultiStreamActionResponseDto {
         let encodedId = encodePathSegment(streamId)
         let body = try? JSONEncoder().encode(InputPolicyUpdateRequestDto(policy: policy))
         let raw = await perform(
@@ -121,7 +121,7 @@ extension HTTPClient {
             deviceId: deviceId,
             hmacProof: hmacProof
         )
-        return stampScreen(decode(ScreenStateResponse.self, from: raw), raw)
+        return stampMultiStreamAction(decode(MultiStreamActionResponseDto.self, from: raw), raw)
     }
 
     /// `POST /api/screen/roster/panic-mute` — toggles admin panic mute for all guest streams.
@@ -131,7 +131,7 @@ extension HTTPClient {
         muted: Bool,
         deviceId: String,
         hmacProof: String
-    ) async -> ScreenStateResponse {
+    ) async -> MultiStreamActionResponseDto {
         let body = try? JSONEncoder().encode(RosterPanicMuteRequestDto(muted: muted))
         let raw = await perform(
             path: "/api/screen/roster/panic-mute",
@@ -142,7 +142,7 @@ extension HTTPClient {
             deviceId: deviceId,
             hmacProof: hmacProof
         )
-        return stampScreen(decode(ScreenStateResponse.self, from: raw), raw)
+        return stampMultiStreamAction(decode(MultiStreamActionResponseDto.self, from: raw), raw)
     }
 
     /// `POST /api/screen/overlay` — sets the Chromecast receiver telemetry HUD mode (`off | intro | pinned`).
@@ -164,6 +164,16 @@ extension HTTPClient {
             hmacProof: hmacProof
         )
         return (200 ... 299).contains(raw.status)
+    }
+
+    private func stampMultiStreamAction(
+        _ decoded: MultiStreamActionResponseDto?,
+        _ raw: RawReply
+    ) -> MultiStreamActionResponseDto {
+        var out = decoded ?? MultiStreamActionResponseDto()
+        out.httpStatus = raw.status
+        out.reachable = raw.reachable
+        return out
     }
 
     private func encodePathSegment(_ raw: String) -> String {

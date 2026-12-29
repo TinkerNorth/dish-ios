@@ -256,21 +256,27 @@ package final class TVPlayInputHostController: GCEventViewController {
     }
 
     private func attachControllerChords(_ controller: GCController) {
+        Self.installChordHandlers(on: controller, monitor: chordMonitor)
+    }
+
+    private nonisolated static func installChordHandlers(
+        on controller: GCController,
+        monitor: TVChordInputMonitor
+    ) {
         guard let pad = controller.extendedGamepad else { return }
         let id = ObjectIdentifier(controller)
-        let monitor = chordMonitor
-        let eval: (GCControllerButtonInput, Float, Bool) -> Void = { [weak pad] _, _, _ in
-            guard let pad else { return }
-            let lb = pad.leftShoulder.isPressed
-            let rb = pad.rightShoulder.isPressed
-            let sel = pad.buttonOptions?.isPressed == true
-            let start = pad.buttonMenu.isPressed
-            Task { await monitor.evaluate(id: id, lb: lb, rb: rb, select: sel, start: start) }
+        pad.leftShoulder.pressedChangedHandler = { _, _, pressed in
+            Task { await monitor.setButton(id: id, bit: 0x01, pressed: pressed) }
         }
-        pad.leftShoulder.pressedChangedHandler = eval
-        pad.rightShoulder.pressedChangedHandler = eval
-        pad.buttonOptions?.pressedChangedHandler = eval
-        pad.buttonMenu.pressedChangedHandler = eval
+        pad.rightShoulder.pressedChangedHandler = { _, _, pressed in
+            Task { await monitor.setButton(id: id, bit: 0x02, pressed: pressed) }
+        }
+        pad.buttonOptions?.pressedChangedHandler = { _, _, pressed in
+            Task { await monitor.setButton(id: id, bit: 0x04, pressed: pressed) }
+        }
+        pad.buttonMenu.pressedChangedHandler = { _, _, pressed in
+            Task { await monitor.setButton(id: id, bit: 0x08, pressed: pressed) }
+        }
     }
 
     private func detachControllerChords(_ controller: GCController) {
@@ -321,12 +327,12 @@ private extension TVPlayInputHostController {
         }
     }
 
-    private func stopDesktopDisplayLink() {
+    func stopDesktopDisplayLink() {
         desktopDisplayLink?.invalidate()
         desktopDisplayLink = nil
     }
 
-    @objc private func tickDesktopMouse() {
+    @objc func tickDesktopMouse() {
         let nowMs = currentUptimeMs()
         let dt = Float(max(nowMs &- lastTickUptimeMs, 1)) / 1000.0
         lastTickUptimeMs = nowMs
@@ -341,7 +347,7 @@ private extension TVPlayInputHostController {
         }
     }
 
-    private func handleControllerDisconnected(_ controller: GCController) {
+    func handleControllerDisconnected(_ controller: GCController) {
         let id = ObjectIdentifier(controller)
         virtualMice.removeValue(forKey: id)
         if let prev = lastVirtualMouseButtons.removeValue(forKey: id), prev != 0 {
@@ -350,7 +356,7 @@ private extension TVPlayInputHostController {
         }
     }
 
-    private func releaseAnyHeldVirtualMouseButtons() {
+    func releaseAnyHeldVirtualMouseButtons() {
         let hadHeld = lastVirtualMouseButtons.values.contains { $0 != 0 }
         lastVirtualMouseButtons.removeAll(keepingCapacity: true)
         if hadHeld {
@@ -358,12 +364,10 @@ private extension TVPlayInputHostController {
         }
     }
 
-    private func stepVirtualMouse(id: ObjectIdentifier, pad: GCExtendedGamepad, dtSeconds: Float) {
+    func stepVirtualMouse(id: ObjectIdentifier, pad: GCExtendedGamepad, dtSeconds: Float) {
         let prevButtons = lastVirtualMouseButtons[id] ?? 0
         let report = makeDesktopGamepadReport(pad)
-        let hasActiveInput = report.buttons != 0 || report.lt != 0 || report.rt != 0
-            || report.lx != 0 || report.ly != 0 || report.rx != 0 || report.ry != 0
-        guard hasActiveInput || prevButtons != 0 else { return }
+        guard reportHasActiveInput(report) || prevButtons != 0 else { return }
         var mouse = virtualMice[id] ?? ControllerVirtualMouse()
         let output = mouse.step(report: report, dtSeconds: dtSeconds)
         virtualMice[id] = mouse
@@ -377,7 +381,12 @@ private extension TVPlayInputHostController {
         }
     }
 
-    private func pollSiriRemote(micro: GCMicroGamepad) {
+    func reportHasActiveInput(_ report: GamepadReport) -> Bool {
+        report.buttons != 0 || report.lt != 0 || report.rt != 0
+            || report.lx != 0 || report.ly != 0 || report.rx != 0 || report.ry != 0
+    }
+
+    func pollSiriRemote(micro: GCMicroGamepad) {
         micro.reportsAbsoluteDpadValues = true
         let xVal = micro.dpad.xAxis.value
         let yVal = micro.dpad.yAxis.value
@@ -387,7 +396,7 @@ private extension TVPlayInputHostController {
         }
     }
 
-    private func makeDesktopGamepadReport(_ pad: GCExtendedGamepad) -> GamepadReport {
+    func makeDesktopGamepadReport(_ pad: GCExtendedGamepad) -> GamepadReport {
         var buttons: UInt16 = 0
         if pad.buttonA.isPressed { buttons |= 0x1000 }
         if pad.buttonB.isPressed { buttons |= 0x2000 }
@@ -404,7 +413,7 @@ private extension TVPlayInputHostController {
         )
     }
 
-    private func currentUptimeMs() -> UInt64 {
+    func currentUptimeMs() -> UInt64 {
         DispatchTime.now().uptimeNanoseconds / 1_000_000
     }
 }

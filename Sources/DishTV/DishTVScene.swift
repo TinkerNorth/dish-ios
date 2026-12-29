@@ -267,10 +267,27 @@ private struct TVSceneRoot {
             model: hardware,
             systemVersion: UIDevice.current.systemVersion
         )
+        let model = Self.makeModel(defaults: resolvedDefaults, harness: harness, identity: identity)
+        self.model = model
+        shell = TVShellState()
+        defaults = resolvedDefaults
+        appVersion = version
+        if let url = L10n.app.catalog.bundle.url(forResource: "THIRD_PARTY", withExtension: "md") {
+            thirdPartyNoticeText = try? String(contentsOf: url, encoding: .utf8)
+        } else {
+            thirdPartyNoticeText = nil
+        }
+    }
+
+    private static func makeModel(
+        defaults: UserDefaults,
+        harness: TVUITestHarness?,
+        identity: DeviceIdentity
+    ) -> AppModel {
         let gateway: any ControllerDbGateway = URL(string: ControllerDbSchedule.baseURLString)
             .map { ControllerDbHTTPClient(base: $0) } ?? OfflineControllerDbGateway()
         let model = AppModel(
-            defaults: resolvedDefaults,
+            defaults: defaults,
             keyStore: harness?.keyStore ?? KeychainKeyStore(),
             pins: harness?.pins ?? CertPins.defaultPins(),
             networkOptions: harness?.networkOptions ?? .live,
@@ -293,15 +310,7 @@ private struct TVSceneRoot {
             Task { await AppArtworkCache.shared.evictHost(pcId: pcId) }
         }
         model.updateAcceptLanguage(Locale.preferredLanguages.first)
-        self.model = model
-        shell = TVShellState()
-        defaults = resolvedDefaults
-        appVersion = version
-        if let url = L10n.app.catalog.bundle.url(forResource: "THIRD_PARTY", withExtension: "md") {
-            thirdPartyNoticeText = try? String(contentsOf: url, encoding: .utf8)
-        } else {
-            thirdPartyNoticeText = nil
-        }
+        return model
     }
 }
 

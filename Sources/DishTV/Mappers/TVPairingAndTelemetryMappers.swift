@@ -70,7 +70,7 @@ package func tvPairSheetViewState(
         address: pairing.server.ip,
         code: attempt.clientPin
     )
-    return TVPairSheetViewState(kind: .satellite(.init(
+    return TVPairSheetViewState(kind: .satellite(TVPairSheetViewState.SatelliteState(
         title: words.pairWith(name),
         pcName: name,
         address: pairing.server.ip,
@@ -131,22 +131,40 @@ package func tvTelemetryLines(
             words: words
         ))
     } else {
-        let latency = [
-            stats.latencyMs.map(words.latency),
-            stats.rttMs.map(words.telemetryRtt),
-            stats.decodeMs.map(words.telemetryDecode)
-        ].compactMap(\.self).joined(separator: lineSeparator)
-        if !latency.isEmpty {
-            lines.append(latency)
-        }
-        let rateAudio = [mbps, loss, tvAudioLabel(audioState, words: words)]
-            .compactMap(\.self)
-            .joined(separator: lineSeparator)
-        if !rateAudio.isEmpty {
-            lines.append(rateAudio)
-        }
+        lines.append(contentsOf: tvLegacyTelemetryLines(
+            stats: stats,
+            mbps: mbps,
+            loss: loss,
+            audioState: audioState,
+            words: words
+        ))
     }
     return lines
+}
+
+private func tvLegacyTelemetryLines(
+    stats: ScreenStreamStats,
+    mbps: String?,
+    loss: String,
+    audioState: TelemetryAudioState,
+    words: L10n
+) -> [String] {
+    var out: [String] = []
+    let latency = [
+        stats.latencyMs.map(words.latency),
+        stats.rttMs.map(words.telemetryRtt),
+        stats.decodeMs.map(words.telemetryDecode)
+    ].compactMap(\.self).joined(separator: lineSeparator)
+    if !latency.isEmpty {
+        out.append(latency)
+    }
+    let rateAudio = [mbps, loss, tvAudioLabel(audioState, words: words)]
+        .compactMap(\.self)
+        .joined(separator: lineSeparator)
+    if !rateAudio.isEmpty {
+        out.append(rateAudio)
+    }
+    return out
 }
 
 private func tvFullStageLines(

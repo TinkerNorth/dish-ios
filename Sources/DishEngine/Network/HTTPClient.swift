@@ -111,7 +111,7 @@ final class HTTPClient: Sendable {
             clientPlatform: Self.defaultClientPlatform,
             clientFormFactor: currentClientFormFactor,
             controllers: controllers,
-            hostFeatures: .init(mouseControl: mouseControl, screen: requestScreen ? true : nil)
+            hostFeatures: PutSessionBody.HostFeaturesBody(mouseControl: mouseControl, screen: requestScreen ? true : nil)
         ))
         let raw = await perform(
             path: "/api/connections",

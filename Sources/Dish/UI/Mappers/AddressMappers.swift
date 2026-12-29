@@ -130,29 +130,40 @@ private func addressAttemptOutcome(
     let validationError: String? = rejected
         ? addressValidationText(draft: typed, udpPortDraft: transport == .satellite ? udpPortDraft : "", words: words)
         : nil
-    let failure: String?
-    let reaching: Bool
-    let rawCompleted: Bool
+    let resolved = resolveTransportAttempt(
+        transport: transport,
+        typed: typed,
+        added: added,
+        addedMoonlight: addedMoonlight,
+        words: words
+    )
+    let failure = validationError ?? resolved.failure
+    let waiting = resolved.reaching && failure == nil
+    let completed = !rejected && failure == nil && !waiting && resolved.completed
+    return AddressAttemptOutcome(waiting: waiting, completed: completed, error: failure)
+}
+
+private func resolveTransportAttempt(
+    transport: CustomConnectionTransport,
+    typed: String,
+    added: AddedByAddressFact?,
+    addedMoonlight: AddedMoonlightByAddressFact?,
+    words: L10n
+) -> (failure: String?, reaching: Bool, completed: Bool) {
+    let satFail = added?.failure.map { connectionFailureText($0, name: typed, words: words) }
+    let mlFail = addedMoonlight?.notAnswered == true ? words.noMoonlightHostAnsweredAt(addedMoonlight?.address ?? typed) : nil
     switch transport {
     case .auto:
-        let satFail = added?.failure.map { connectionFailureText($0, name: typed, words: words) }
-        let mlFail = addedMoonlight?.notAnswered == true ? words.noMoonlightHostAnsweredAt(addedMoonlight?.address ?? typed) : nil
-        failure = validationError ?? satFail ?? mlFail
-        reaching = (added?.reaching ?? false) || (addedMoonlight?.connecting ?? false)
-        rawCompleted = (added?.completed ?? false) || (addedMoonlight?.completed ?? false)
+        return (
+            satFail ?? mlFail,
+            (added?.reaching ?? false) || (addedMoonlight?.connecting ?? false),
+            (added?.completed ?? false) || (addedMoonlight?.completed ?? false)
+        )
     case .satellite:
-        failure = validationError ?? added?.failure.map { connectionFailureText($0, name: typed, words: words) }
-        reaching = added?.reaching ?? false
-        rawCompleted = added?.completed ?? false
+        return (satFail, added?.reaching ?? false, added?.completed ?? false)
     case .moonlight:
-        let hostError = addedMoonlight?.notAnswered == true ? words.noMoonlightHostAnsweredAt(addedMoonlight?.address ?? typed) : nil
-        failure = validationError ?? hostError
-        reaching = addedMoonlight?.connecting ?? false
-        rawCompleted = addedMoonlight?.completed ?? false
+        return (mlFail, addedMoonlight?.connecting ?? false, addedMoonlight?.completed ?? false)
     }
-    let waiting = reaching && failure == nil
-    let completed = !rejected && failure == nil && !waiting && rawCompleted
-    return AddressAttemptOutcome(waiting: waiting, completed: completed, error: failure)
 }
 
 private func addressValidationText(draft: String, udpPortDraft: String, words: L10n) -> String {

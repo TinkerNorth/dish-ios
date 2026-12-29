@@ -263,8 +263,9 @@ final class PictureMetalRenderer {
             sourceW: Double(aperture.visibleWidth), sourceH: Double(aperture.visibleHeight),
             targetW: targetW, targetH: targetH, transform: viewportTransform
         )
+        let viewport = MTLViewport(originX: 0, originY: 0, width: targetW, height: targetH, znear: 0, zfar: 1)
         encodeVideoPass(
-            encoder: encoder, targetW: targetW, targetH: targetH,
+            encoder: encoder, viewport: viewport,
             aperture: aperture, fitAndPan: fitAndPan, yTex: yTex, uvTex: uvTex, mode: mode
         )
         encodeCursorIfVisible(
@@ -279,15 +280,14 @@ final class PictureMetalRenderer {
 
     private func encodeVideoPass(
         encoder: MTLRenderCommandEncoder,
-        targetW: Double,
-        targetH: Double,
+        viewport: MTLViewport,
         aperture: ScreenCleanAperture,
         fitAndPan: SIMD4<Float>,
         yTex: CVMetalTexture,
         uvTex: CVMetalTexture,
         mode: PictureMetalSurfaceMode
     ) {
-        encoder.setViewport(MTLViewport(originX: 0, originY: 0, width: targetW, height: targetH, znear: 0, zfar: 1))
+        encoder.setViewport(viewport)
         var videoUniforms = VideoVertexUniforms(
             uvOriginAndSize: SIMD4<Float>(aperture.uvOriginX, aperture.uvOriginY, aperture.uvSizeX, aperture.uvSizeY),
             fitAndPan: fitAndPan
@@ -378,8 +378,8 @@ final class PictureMetalRenderer {
         return SIMD4<Float>(
             fitScaleX * transform.scale,
             fitScaleY * transform.scale,
-            transform.panNdcX,
-            transform.panNdcY
+            transform.panNdcX * fitScaleX,
+            transform.panNdcY * fitScaleY
         )
     }
 }

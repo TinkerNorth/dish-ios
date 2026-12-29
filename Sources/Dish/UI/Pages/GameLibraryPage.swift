@@ -254,6 +254,7 @@ private struct LibraryArtworkCard: View {
             ZStack(alignment: .bottomLeading) {
                 DishArtworkView(request: card.artworkRequest, contentMode: .fill, fetch: fetchArt) {
                     DishArtworkFallbackTile(
+                        appId: card.id,
                         title: card.title,
                         symbol: card.symbol,
                         isBigPicture: card.isBigPicture,

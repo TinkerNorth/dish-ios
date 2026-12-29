@@ -91,7 +91,7 @@ struct PictureBannerView: View {
             x: DishTheme.floatingShadow.x,
             y: DishTheme.floatingShadow.y
         )
-        .allowsHitTesting(state.forceCloseConfirm != nil)
+        .allowsHitTesting(state.allowsHitTesting)
         .onChange(of: forceCloseDialog != nil) { _, open in setDialogOpen(open) }
         .onDisappear { setDialogOpen(false) }
         .modifier(CloseAppDialog(state: $forceCloseDialog, confirm: forceClose))
@@ -136,7 +136,6 @@ struct PictureCommandOverlay: View {
     let openArrange: @MainActor () -> Void
     var toggleKeyboard: @MainActor () -> Void = {}
 
-    @Environment(AppModel.self) private var model
     @State private var closingApp: CloseAppConfirmState?
     @State private var quickSettingsOpen = false
     @State private var switchAppOpen = false
@@ -181,10 +180,29 @@ struct PictureCommandOverlay: View {
             )
         }
         .sheet(isPresented: $audioSheetOpen) {
-            PlayAudioStreamSheet(pcId: state.pcId, dismiss: { audioSheetOpen = false })
+            PlayAudioStreamSheet(
+                pcId: state.pcId,
+                facts: state.audioStreamFacts,
+                state: state.audioStreamSheet,
+                onSetLocalMuted: actions.overlaySheets.setLocalAudioMuted,
+                onSetRoute: actions.overlaySheets.setAudioStreamRoute,
+                onUpdateSettings: actions.updateQuickSettings,
+                onSaveForGame: actions.saveSessionForGame,
+                onSaveForPc: actions.saveSessionForPc,
+                onReset: actions.resetQuickSettings,
+                onDismiss: { audioSheetOpen = false }
+            )
         }
         .sheet(isPresented: $destinationOpen) {
-            PlayDestinationSheet(pcId: state.pcId, onDismiss: { destinationOpen = false })
+            PlayDestinationSheetBody(
+                state: state.destinationSheet,
+                selectTarget: selectDestinationTarget,
+                pullHere: pullDestinationHere,
+                stopTv: stopDestinationTv,
+                dismiss: { destinationOpen = false }
+            )
+            .onAppear(perform: actions.overlaySheets.startTargetsPolling)
+            .onDisappear(perform: actions.overlaySheets.stopTargetsPolling)
         }
         .sheet(isPresented: $rosterOpen) {
             rosterSheetContent
@@ -194,18 +212,34 @@ struct PictureCommandOverlay: View {
     }
 
     private var rosterSheetContent: some View {
-        let facts = model.multiStreamFacts(for: state.pcId)
-        return StreamRosterSheet(
-            state: streamRosterSheetState(facts: facts),
-            switchDisplay: { model.switchMultiStreamDisplay($0, on: state.pcId) },
-            updatePolicy: { streamId, policy in model.updateStreamInputPolicy(policy, streamId: streamId, on: state.pcId) },
-            kickViewer: { model.stopPeerStream($0, on: state.pcId) },
-            togglePanicMute: { model.setRosterPanicMute(!facts.panicMuted, on: state.pcId) },
+        StreamRosterSheet(
+            state: state.rosterSheet,
+            switchDisplay: actions.overlaySheets.switchMultiStreamDisplay,
+            updatePolicy: actions.overlaySheets.updateStreamInputPolicy,
+            kickViewer: actions.overlaySheets.kickPeerStream,
+            togglePanicMute: { actions.overlaySheets.setRosterPanicMute(!state.rosterPanicMuted) },
             dismiss: { rosterOpen = false }
         )
     }
 
-    private var scrimLayer: some View {
+    private func selectDestinationTarget(_ target: String) {
+        actions.overlaySheets.selectVideoTarget(target)
+        destinationOpen = false
+    }
+
+    private func pullDestinationHere() {
+        actions.overlaySheets.pullScreenHere()
+        destinationOpen = false
+    }
+
+    private func stopDestinationTv() {
+        actions.overlaySheets.stopStreamingOnTv()
+        destinationOpen = false
+    }
+}
+
+private extension PictureCommandOverlay {
+    var scrimLayer: some View {
         VStack(spacing: 0) {
             LinearGradient(
                 colors: [DishTheme.overlayScrim, .clear],
@@ -225,7 +259,7 @@ struct PictureCommandOverlay: View {
         .allowsHitTesting(false)
     }
 
-    private var topBar: some View {
+    var topBar: some View {
         HStack(spacing: DishSpace.s3) {
             Text(state.title)
                 .font(DishFont.headline)
@@ -264,7 +298,7 @@ struct PictureCommandOverlay: View {
         }
     }
 
-    private var bottomTwoRowDock: some View {
+    var bottomTwoRowDock: some View {
         VStack(spacing: DishSpace.s2) {
             controlsRow
             sessionRow
@@ -288,7 +322,7 @@ struct PictureCommandOverlay: View {
         .frame(maxWidth: DishSize.floatingBarMaxWidth)
     }
 
-    private var controlsRow: some View {
+    var controlsRow: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: DishSpace.s2) {
                 ForEach(state.controlModes) { option in
@@ -310,7 +344,7 @@ struct PictureCommandOverlay: View {
         .fixedSize(horizontal: false, vertical: true)
     }
 
-    private var sessionRow: some View {
+    var sessionRow: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: DishSpace.s2) {
                 resumeButton
@@ -336,7 +370,7 @@ struct PictureCommandOverlay: View {
         .fixedSize(horizontal: false, vertical: true)
     }
 
-    private var resumeButton: some View {
+    var resumeButton: some View {
         Button(action: actions.dismissOverlay) {
             Label(state.resumeTitle, systemImage: DishSymbol.resume)
         }
@@ -344,7 +378,7 @@ struct PictureCommandOverlay: View {
         .accessibilityIdentifier("play.overlay.resume")
     }
 
-    private var leaveStreamButton: some View {
+    var leaveStreamButton: some View {
         Button(action: actions.stop) {
             Label(state.leaveStreamTitle, systemImage: DishSymbol.leaveStream)
         }
@@ -353,7 +387,7 @@ struct PictureCommandOverlay: View {
         .accessibilityIdentifier("play.overlay.leaveStream")
     }
 
-    private func closeAppButton(_ confirm: CloseAppConfirmState) -> some View {
+    func closeAppButton(_ confirm: CloseAppConfirmState) -> some View {
         Button { closingApp = confirm } label: {
             Label(confirm.confirm, systemImage: DishSymbol.closeApp)
         }
@@ -362,7 +396,7 @@ struct PictureCommandOverlay: View {
         .accessibilityIdentifier("play.overlay.closeApp")
     }
 
-    private var telemetryButton: some View {
+    var telemetryButton: some View {
         Button(action: actions.toggleTelemetryHud) {
             Label(state.telemetryTitle, systemImage: DishSymbol.telemetry)
         }
@@ -371,7 +405,7 @@ struct PictureCommandOverlay: View {
         .accessibilityIdentifier("play.overlay.telemetry")
     }
 
-    private var audioStreamButton: some View {
+    var audioStreamButton: some View {
         Button { audioSheetOpen = true } label: {
             Label(state.audioStreamTitle, systemImage: DishSymbol.audioStream)
         }
@@ -380,7 +414,7 @@ struct PictureCommandOverlay: View {
         .accessibilityIdentifier("play.overlay.sound")
     }
 
-    private var inputModeButton: some View {
+    var inputModeButton: some View {
         Button(action: actions.toggleInputMode) {
             Label(state.inputModeTitle, systemImage: state.inputModeSymbol)
         }
@@ -388,7 +422,7 @@ struct PictureCommandOverlay: View {
         .accessibilityIdentifier("play.overlay.inputMode")
     }
 
-    private var keyboardButton: some View {
+    var keyboardButton: some View {
         Button(action: openKeyboardFromOverlay) {
             Label(state.keyboardTitle, systemImage: DishSymbol.keyboard)
         }
@@ -396,7 +430,7 @@ struct PictureCommandOverlay: View {
         .accessibilityIdentifier("play.overlay.keyboard")
     }
 
-    private var qualityButton: some View {
+    var qualityButton: some View {
         Button { quickSettingsOpen = true } label: {
             Label(state.qualityTitle, systemImage: DishSymbol.quality)
         }
@@ -404,7 +438,7 @@ struct PictureCommandOverlay: View {
         .accessibilityIdentifier("play.overlay.quality")
     }
 
-    private var switchAppButton: some View {
+    var switchAppButton: some View {
         Button { switchAppOpen = true } label: {
             Label(state.switchAppTitle, systemImage: DishSymbol.switchApp)
         }
@@ -416,22 +450,22 @@ struct PictureCommandOverlay: View {
         .accessibilityIdentifier("play.overlay.switchApp")
     }
 
-    private func selectControlMode(_ mode: PlayControlMode) {
+    func selectControlMode(_ mode: PlayControlMode) {
         actions.dismissOverlay()
         actions.selectControlMode(mode)
     }
 
-    private func openArrangeFromOverlay() {
+    func openArrangeFromOverlay() {
         actions.dismissOverlay()
         openArrange()
     }
 
-    private func openKeyboardFromOverlay() {
+    func openKeyboardFromOverlay() {
         actions.dismissOverlay()
         toggleKeyboard()
     }
 
-    private func selectSwitchApp(_ appId: String) {
+    func selectSwitchApp(_ appId: String) {
         switchAppOpen = false
         actions.dismissOverlay()
         actions.switchPictureApp(appId)

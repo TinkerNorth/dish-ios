@@ -282,10 +282,17 @@ struct DesktopOverlayState: Equatable {
     let keyboardTitle: String
     let doneTitle: String
     let isDirectTouch: Bool
+    let videoWidth: Int
+    let videoHeight: Int
     let keyChips: [DesktopKeyChipState]
 }
 
-func desktopOverlayState(touchStyle: DesktopTouchStyle, words: L10n = .app) -> DesktopOverlayState {
+func desktopOverlayState(
+    touchStyle: DesktopTouchStyle,
+    videoWidth: Int = 0,
+    videoHeight: Int = 0,
+    words: L10n = .app
+) -> DesktopOverlayState {
     DesktopOverlayState(
         touchStyle: touchStyle,
         touchStyleLabel: words.touchStyleLabel,
@@ -294,6 +301,8 @@ func desktopOverlayState(touchStyle: DesktopTouchStyle, words: L10n = .app) -> D
         keyboardTitle: words.keyboardLabel,
         doneTitle: words.done,
         isDirectTouch: touchStyle == .directTouch,
+        videoWidth: videoWidth,
+        videoHeight: videoHeight,
         keyChips: [
             DesktopKeyChipState(id: "esc", label: "Esc", hidUsage: 0x29),
             DesktopKeyChipState(id: "tab", label: "Tab", hidUsage: 0x2B),

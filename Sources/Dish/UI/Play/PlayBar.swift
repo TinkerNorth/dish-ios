@@ -6,6 +6,22 @@ import DishEngine
 import DishSharedUI
 import SwiftUI
 
+/// Sheet actions anchored inside `PictureCommandOverlay` so the overlay stays
+/// decoupled from `@Environment(AppModel.self)` in previews and unit tests.
+struct PlayOverlaySheetActions {
+    var setLocalAudioMuted: @MainActor (Bool) -> Void = { _ in }
+    var setAudioStreamRoute: @MainActor (PlayAudioRouteChoice) -> Void = { _ in }
+    var selectVideoTarget: @MainActor (String) -> Void = { _ in }
+    var pullScreenHere: @MainActor () -> Void = {}
+    var stopStreamingOnTv: @MainActor () -> Void = {}
+    var startTargetsPolling: @MainActor () -> Void = {}
+    var stopTargetsPolling: @MainActor () -> Void = {}
+    var switchMultiStreamDisplay: @MainActor (String) -> Void = { _ in }
+    var updateStreamInputPolicy: @MainActor (String, StreamInputPolicyDto) -> Void = { _, _ in }
+    var kickPeerStream: @MainActor (String) -> Void = { _ in }
+    var setRosterPanicMute: @MainActor (Bool) -> Void = { _ in }
+}
+
 /// What a play screen's controls and its way out do: each one an intent.
 struct PlayActions {
     let pad: @MainActor (OnScreenPadEvent) -> Void
@@ -47,6 +63,7 @@ struct PlayActions {
     var saveSessionForGame: @MainActor () -> Void
     var saveSessionForPc: @MainActor () -> Void
     var applyDiagnosticFix: @MainActor (StreamDiagnosticFix) -> Void
+    var overlaySheets = PlayOverlaySheetActions()
 
     init(
         pad: @escaping @MainActor (OnScreenPadEvent) -> Void,

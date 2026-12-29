@@ -40,9 +40,9 @@ extension WifiConnectionManager {
         for id: String,
         request: CreateStreamRequestDto,
         acceptLanguage: String? = nil
-    ) async -> ScreenStateResponse {
+    ) async -> MultiStreamActionResponseDto {
         guard let conn = connections[id], conn.hasLiveSession else {
-            return ScreenStateResponse()
+            return MultiStreamActionResponseDto()
         }
         let response = await http.postScreenStream(
             ip: conn.server.ip,
@@ -52,7 +52,7 @@ extension WifiConnectionManager {
             request: request,
             acceptLanguage: acceptLanguage
         )
-        handleScreenResponse(response, for: id, conn: conn)
+        handleMultiStreamAuth(response, for: id, conn: conn)
         return response
     }
 
@@ -62,9 +62,9 @@ extension WifiConnectionManager {
         streamId: String,
         request: PatchStreamRequestDto,
         acceptLanguage: String? = nil
-    ) async -> ScreenStateResponse {
+    ) async -> MultiStreamActionResponseDto {
         guard let conn = connections[id], conn.hasLiveSession else {
-            return ScreenStateResponse()
+            return MultiStreamActionResponseDto()
         }
         let response = await http.patchScreenStream(
             ip: conn.server.ip,
@@ -75,7 +75,7 @@ extension WifiConnectionManager {
             request: request,
             acceptLanguage: acceptLanguage
         )
-        handleScreenResponse(response, for: id, conn: conn)
+        handleMultiStreamAuth(response, for: id, conn: conn)
         return response
     }
 
@@ -85,9 +85,9 @@ extension WifiConnectionManager {
         streamId: String,
         stopApp: Bool = false,
         acceptLanguage: String? = nil
-    ) async -> ScreenStateResponse {
+    ) async -> MultiStreamActionResponseDto {
         guard let conn = connections[id], conn.hasLiveSession else {
-            return ScreenStateResponse()
+            return MultiStreamActionResponseDto()
         }
         let response = await http.deleteScreenStream(
             ip: conn.server.ip,
@@ -98,7 +98,7 @@ extension WifiConnectionManager {
             hmacProof: proofFor(id),
             acceptLanguage: acceptLanguage
         )
-        handleScreenResponse(response, for: id, conn: conn)
+        handleMultiStreamAuth(response, for: id, conn: conn)
         return response
     }
 
@@ -107,9 +107,9 @@ extension WifiConnectionManager {
         for id: String,
         streamId: String,
         policy: StreamInputPolicyDto
-    ) async -> ScreenStateResponse {
+    ) async -> MultiStreamActionResponseDto {
         guard let conn = connections[id], conn.hasLiveSession else {
-            return ScreenStateResponse()
+            return MultiStreamActionResponseDto()
         }
         let response = await http.postStreamInputPolicy(
             ip: conn.server.ip,
@@ -119,14 +119,14 @@ extension WifiConnectionManager {
             deviceId: deviceId,
             hmacProof: proofFor(id)
         )
-        handleScreenResponse(response, for: id, conn: conn)
+        handleMultiStreamAuth(response, for: id, conn: conn)
         return response
     }
 
     /// `POST /api/screen/roster/panic-mute` — toggles guest panic mute.
-    func setRosterPanicMute(for id: String, muted: Bool) async -> ScreenStateResponse {
+    func setRosterPanicMute(for id: String, muted: Bool) async -> MultiStreamActionResponseDto {
         guard let conn = connections[id], conn.hasLiveSession else {
-            return ScreenStateResponse()
+            return MultiStreamActionResponseDto()
         }
         let response = await http.postRosterPanicMute(
             ip: conn.server.ip,
@@ -135,7 +135,7 @@ extension WifiConnectionManager {
             deviceId: deviceId,
             hmacProof: proofFor(id)
         )
-        handleScreenResponse(response, for: id, conn: conn)
+        handleMultiStreamAuth(response, for: id, conn: conn)
         return response
     }
 
@@ -149,5 +149,21 @@ extension WifiConnectionManager {
             deviceId: deviceId,
             hmacProof: proofFor(id)
         )
+    }
+
+    private func handleMultiStreamAuth(
+        _ response: MultiStreamActionResponseDto,
+        for id: String,
+        conn: WifiConnection
+    ) {
+        if response.unauthorized || response.verdict == .unauthorized {
+            handleTerminalAuth(id, loud: false)
+            return
+        }
+        if response.screenNotGranted {
+            conn.screenGranted = false
+            screenGrants.recordGrant(false, for: id)
+            onScreenGrantChanged?(id, false, conn.screenDenyReason)
+        }
     }
 }

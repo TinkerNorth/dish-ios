@@ -345,7 +345,9 @@ package extension AppModel {
     }
 
     func updatePictureViewportTransform(zoom: Float, panX: Float, panY: Float) {
-        activePictureFrameSource()?.viewportMailbox.store(zoom: zoom, panX: panX, panY: panY)
+        if let source = activePictureFrameSource() {
+            source.viewport.update(scale: zoom, panNdcX: panX, panNdcY: panY, wakeFrames: source.frames)
+        }
     }
 
     internal func buildMultiStreamFacts(from fact: PcScreenFact?) -> MultiStreamFacts {

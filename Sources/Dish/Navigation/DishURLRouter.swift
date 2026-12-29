@@ -123,15 +123,22 @@ private func routeFor(host: String, segments: [String], queryItems: [URLQueryIte
     case "controller": singleIdentifier(segments).map(DishURLRoute.controller)
     case "connections": segments.isEmpty ? .connections : singleIdentifier(segments).map(DishURLRoute.pc)
     case "pc": singleIdentifier(segments).map(DishURLRoute.pc)
-    case "settings": segments.isEmpty ? .settings : nil
-    case "diagnostics": segments.isEmpty ? .diagnostics : nil
-    case "setup": segments.isEmpty ? .setup : nil
-    case "scan": segments.isEmpty ? .scan : nil
-    case "custom-connection": segments.isEmpty ? customConnectionRoute(queryItems) : nil
-    case "pair-relay": segments.isEmpty ? pairRelayRoute(queryItems) : nil
     case "play": playRoute(segments, queryItems: queryItems)
-    case "dim": segments.isEmpty ? .dim : nil
-    default: nil
+    default: utilityRoute(host: host, segments: segments, queryItems: queryItems)
+    }
+}
+
+private func utilityRoute(host: String, segments: [String], queryItems: [URLQueryItem]) -> DishURLRoute? {
+    guard segments.isEmpty else { return nil }
+    switch host {
+    case "settings": return .settings
+    case "diagnostics": return .diagnostics
+    case "setup": return .setup
+    case "scan": return .scan
+    case "custom-connection": return customConnectionRoute(queryItems)
+    case "pair-relay": return pairRelayRoute(queryItems)
+    case "dim": return .dim
+    default: return nil
     }
 }
 

@@ -433,40 +433,24 @@ package extension ScreenSessionManager {
         bumpStateGeneration(for: pcId)
         let targetAppId = intent.app ?? snapshots[pcId]?.state?.app?.id
         let quick = resolvedSettingsForStream?(pcId, targetAppId) ?? quickSettingsForPc(pcId)
-        var viewerDesc: ScreenViewerDescription?
-        var keepStreamId: UInt32?
-        var preparedClient: ScreenMediaClient?
-        if intent.needsViewer {
-            let link = currentLinkKind()
-            let state = snapshots[pcId]?.state
-            let alreadySelf = (state?.video.placement == .selfDevice) || (state?.audio.location == .selfDevice)
-            if let existing = mediaClients[pcId], let activeId = activeStreamIds[pcId], alreadySelf {
-                keepStreamId = activeId
-                viewerDesc = existing.makeViewerDescription(display: displayMetrics, link: link, quickSettings: quick)
-            } else {
-                teardownMediaClient(for: pcId)
-                preparedClient = prepareMediaClient(for: pcId)
-                viewerDesc = preparedClient?.makeViewerDescription(display: displayMetrics, link: link, quickSettings: quick)
-            }
-        }
-
+        let viewerInfo = prepareWriteViewer(intent: intent, on: pcId, quick: quick)
         let request = ScreenWriteRequest(
             intent: intent,
-            keep: keepStreamId,
-            viewer: viewerDesc,
+            keep: viewerInfo.keepStreamId,
+            viewer: viewerInfo.viewer,
             quickSettings: quick,
             displayWidth: displayMetrics.widthPx,
             displayHeight: displayMetrics.heightPx,
-            includeAutoResets: keepStreamId != nil
+            includeAutoResets: viewerInfo.keepStreamId != nil
         )
         let response = await wifi.writeScreen(for: pcId, request: request, acceptLanguage: acceptLanguage)
         if response.httpStatus == 200 {
-            if let preparedClient {
+            if let preparedClient = viewerInfo.preparedClient {
                 mediaClients[pcId] = preparedClient
             }
             applyServerState(response, for: pcId)
         } else {
-            preparedClient?.stopAsync()
+            viewerInfo.preparedClient?.stopAsync()
             handleWriteError(
                 response,
                 for: pcId,
@@ -475,6 +459,25 @@ package extension ScreenSessionManager {
             )
         }
         return response
+    }
+
+    private func prepareWriteViewer(
+        intent: ScreenWriteIntent,
+        on pcId: String,
+        quick: StreamQuickSettings
+    ) -> (viewer: ScreenViewerDescription?, keepStreamId: UInt32?, preparedClient: ScreenMediaClient?) {
+        guard intent.needsViewer else { return (nil, nil, nil) }
+        let link = currentLinkKind()
+        let state = snapshots[pcId]?.state
+        let alreadySelf = (state?.video.placement == .selfDevice) || (state?.audio.location == .selfDevice)
+        if let existing = mediaClients[pcId], let activeId = activeStreamIds[pcId], alreadySelf {
+            let desc = existing.makeViewerDescription(display: displayMetrics, link: link, quickSettings: quick)
+            return (desc, activeId, nil)
+        }
+        teardownMediaClient(for: pcId)
+        let prepared = prepareMediaClient(for: pcId)
+        let desc = prepared?.makeViewerDescription(display: displayMetrics, link: link, quickSettings: quick)
+        return (desc, nil, prepared)
     }
 
     internal func stopPictureForBackground(on pcId: String) {

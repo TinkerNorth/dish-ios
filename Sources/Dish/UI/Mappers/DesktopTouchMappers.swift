@@ -34,43 +34,106 @@ func makeTouchLifts(from lifts: [FingerLift]) -> [ScreenMouseTouchEngine.TouchLi
     }
 }
 
+/// Resolves actual stream video dimensions, falling back to the view size when
+/// frame metadata has not arrived yet.
+func resolvedDesktopVideoDimensions(
+    state: DesktopOverlayState,
+    viewWidth: Double,
+    viewHeight: Double
+) -> (width: Double, height: Double) {
+    if state.videoWidth > 0, state.videoHeight > 0 {
+        return (Double(state.videoWidth), Double(state.videoHeight))
+    }
+    return (viewWidth, viewHeight)
+}
+
 func makeProtocol7TouchContacts(
     from fingers: [Finger],
+    activeIds: inout Set<UInt32>,
+    activePositions: inout [UInt32: (xNorm: UInt16, yNorm: UInt16)],
     size: CGSize,
+    videoWidth: Double,
+    videoHeight: Double,
     viewport: ViewportCoordinateMapper
 ) -> [Protocol7Wire.TouchContact] {
     let viewW = Double(max(size.width, 1))
     let viewH = Double(max(size.height, 1))
-    return fingers.prefix(ScreenMouseTouchEngine.maxSlots).map { finger in
-        let norm = viewport.screenToVideo(
-            screenX: Double(finger.location.x),
-            screenY: Double(finger.location.y),
-            viewWidth: viewW,
-            viewHeight: viewH,
-            videoWidth: viewW,
-            videoHeight: viewH
+    let geom = TouchViewportGeometry(viewWidth: viewW, viewHeight: viewH, videoWidth: videoWidth, videoHeight: videoHeight)
+    var contacts: [Protocol7Wire.TouchContact] = []
+    var currentIds: Set<UInt32> = []
+    for finger in fingers.prefix(ScreenMouseTouchEngine.maxSlots) {
+        let pid = UInt32(clamping: finger.id)
+        currentIds.insert(pid)
+        let contact = makeActiveTouchContact(
+            finger: finger,
+            pointerId: pid,
+            wasActive: activeIds.contains(pid),
+            geometry: geom,
+            viewport: viewport
         )
-        let xNorm = UInt16(clamping: Int((min(max(norm.x, 0), 1) * 65535.0).rounded()))
-        let yNorm = UInt16(clamping: Int((min(max(norm.y, 0), 1) * 65535.0).rounded()))
-        let pressure = finger.maxForce > 0
-            ? UInt16(clamping: Int((finger.force / finger.maxForce) * 65535.0))
-            : UInt16(0xFFFF)
-        return Protocol7Wire.TouchContact(
-            pointerId: UInt32(clamping: finger.id),
-            eventType: 1,
-            rotationDeg: ProtocolConstants.touchRotationUnknown,
-            xNorm: xNorm,
-            yNorm: yNorm,
-            pressure: pressure,
-            contactRadius: UInt16(clamping: Int(max(finger.majorRadius, 0)))
-        )
+        activePositions[pid] = (contact.xNorm, contact.yNorm)
+        contacts.append(contact)
     }
+    for liftedId in activeIds.subtracting(currentIds) where contacts.count < ScreenMouseTouchEngine.maxSlots {
+        let last = activePositions.removeValue(forKey: liftedId) ?? (0, 0)
+        contacts.append(Protocol7Wire.TouchContact(
+            pointerId: liftedId,
+            eventType: 2,
+            rotationDeg: ProtocolConstants.touchRotationUnknown,
+            xNorm: last.xNorm,
+            yNorm: last.yNorm,
+            pressure: 0,
+            contactRadius: 0
+        ))
+    }
+    activeIds = currentIds
+    return contacts
+}
+
+private struct TouchViewportGeometry {
+    let viewWidth: Double
+    let viewHeight: Double
+    let videoWidth: Double
+    let videoHeight: Double
+}
+
+private func makeActiveTouchContact(
+    finger: Finger,
+    pointerId: UInt32,
+    wasActive: Bool,
+    geometry: TouchViewportGeometry,
+    viewport: ViewportCoordinateMapper
+) -> Protocol7Wire.TouchContact {
+    let norm = viewport.screenToVideo(
+        screenX: Double(finger.location.x),
+        screenY: Double(finger.location.y),
+        viewWidth: geometry.viewWidth,
+        viewHeight: geometry.viewHeight,
+        videoWidth: geometry.videoWidth,
+        videoHeight: geometry.videoHeight
+    )
+    let xNorm = UInt16(clamping: Int((min(max(norm.x, 0), 1) * 65535.0).rounded()))
+    let yNorm = UInt16(clamping: Int((min(max(norm.y, 0), 1) * 65535.0).rounded()))
+    let pressure = finger.maxForce > 0
+        ? UInt16(clamping: Int((finger.force / finger.maxForce) * 65535.0))
+        : UInt16(0xFFFF)
+    return Protocol7Wire.TouchContact(
+        pointerId: pointerId,
+        eventType: wasActive ? 1 : 0,
+        rotationDeg: ProtocolConstants.touchRotationUnknown,
+        xNorm: xNorm,
+        yNorm: yNorm,
+        pressure: pressure,
+        contactRadius: UInt16(clamping: Int(max(finger.majorRadius, 0)))
+    )
 }
 
 func makeProtocol7PenEvent(
     from finger: Finger,
     inContact: Bool,
     size: CGSize,
+    videoWidth: Double,
+    videoHeight: Double,
     viewport: ViewportCoordinateMapper
 ) -> Protocol7Wire.PenEvent {
     let viewW = Double(max(size.width, 1))
@@ -80,8 +143,8 @@ func makeProtocol7PenEvent(
         screenY: Double(finger.location.y),
         viewWidth: viewW,
         viewHeight: viewH,
-        videoWidth: viewW,
-        videoHeight: viewH
+        videoWidth: videoWidth,
+        videoHeight: videoHeight
     )
     let xNorm = UInt16(clamping: Int((min(max(norm.x, 0), 1) * 65535.0).rounded()))
     let yNorm = UInt16(clamping: Int((min(max(norm.y, 0), 1) * 65535.0).rounded()))

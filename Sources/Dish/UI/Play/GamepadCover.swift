@@ -217,7 +217,12 @@ struct GamepadCover<LivePill: View>: View {
                         lightbarView
                     }
                     if touchpadLayout.visible {
-                        Trackpad(size: metrics.trackpad, onFinger: { actions.touch(fingerMove($0, $1)) }, onTap: { actions.tap() })
+                        Trackpad(
+                            size: metrics.trackpad,
+                            overlay: isOverlay,
+                            onFinger: { actions.touch(fingerMove($0, $1)) },
+                            onTap: { actions.tap() }
+                        )
                             .modifier(ClusterTransform(layout: touchpadLayout))
                     }
                 }
@@ -262,7 +267,7 @@ private extension GamepadCover {
 
     // MARK: - Shared clusters
 
-    private var arrangeButton: some View {
+    var arrangeButton: some View {
         Button(action: openArrange) {
             Image(systemName: DishSymbol.arrange)
                 .font(DishFont.detail)
@@ -275,7 +280,7 @@ private extension GamepadCover {
         .accessibilityLabel(Text(state.arrange.title))
     }
 
-    private var leftStickPair: some View {
+    var leftStickPair: some View {
         let stickLayout = arrangement.layout(for: .leftStick)
         let clickLayout = arrangement.layout(for: .leftClickStick)
         return HStack(alignment: .center, spacing: metrics.clusterGap) {
@@ -304,7 +309,7 @@ private extension GamepadCover {
         }
     }
 
-    private var rightStickPair: some View {
+    var rightStickPair: some View {
         let stickLayout = arrangement.layout(for: .rightStick)
         let clickLayout = arrangement.layout(for: .rightClickStick)
         return HStack(alignment: .center, spacing: metrics.clusterGap) {
@@ -333,7 +338,7 @@ private extension GamepadCover {
         }
     }
 
-    private var leftHand: some View {
+    var leftHand: some View {
         let dpadLayout = arrangement.layout(for: .dpad)
         return VStack(alignment: .leading, spacing: 0) {
             leftStickPair
@@ -346,7 +351,7 @@ private extension GamepadCover {
         }
     }
 
-    private var centre: some View {
+    var centre: some View {
         let touchpadLayout = arrangement.layout(for: .trackpad)
         return VStack(spacing: metrics.rowGap) {
             if labels.hasLightbar {
@@ -372,7 +377,7 @@ private extension GamepadCover {
         }
     }
 
-    private var rightHand: some View {
+    var rightHand: some View {
         let faceLayout = arrangement.layout(for: .faceButtons)
         return VStack(alignment: .trailing, spacing: 0) {
             FaceDiamond(
@@ -389,7 +394,7 @@ private extension GamepadCover {
         }
     }
 
-    @ViewBuilder private var centerButtonsRow: some View {
+    @ViewBuilder var centerButtonsRow: some View {
         let centerLayout = arrangement.layout(for: .centerButtons)
         if centerLayout.visible {
             HStack(spacing: metrics.clusterGap) {
@@ -422,14 +427,14 @@ private extension GamepadCover {
         }
     }
 
-    private var lightbarView: some View {
+    var lightbarView: some View {
         Capsule()
             .fill(DishTheme.primary)
             .frame(width: metrics.lightbarWidth, height: metrics.lightbarHeight)
             .accessibilityHidden(true)
     }
 
-    private var micMuteView: some View {
+    var micMuteView: some View {
         Image(systemName: DishSymbol.micMute)
             .font(DishFont.caption)
             .foregroundStyle(DishTheme.muted)
@@ -438,11 +443,11 @@ private extension GamepadCover {
             .accessibilityLabel(Text(labels.micMuteLabel))
     }
 
-    private func hold(_ button: WireButton, _ held: Bool) {
+    func hold(_ button: WireButton, _ held: Bool) {
         actions.pad(padHold(button, held: held))
     }
 
-    private func clickStick(_ stick: PadStick, _ offset: CGVector?) {
+    func clickStick(_ stick: PadStick, _ offset: CGVector?) {
         for event in clickStickEvents(stick, offset) {
             actions.pad(event)
         }

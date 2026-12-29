@@ -90,9 +90,9 @@ package final class HardwareKeyboardMouseInput {
         package let buttons: UInt8
     }
 
-    private static let hidUsageO: UInt16 = 0x12
-    private static let hidUsageQ: UInt16 = 0x14
-    private static let hidUsageEscape: UInt16 = 0x29
+    private nonisolated static let hidUsageO: UInt16 = 0x12
+    private nonisolated static let hidUsageQ: UInt16 = 0x14
+    private nonisolated static let hidUsageEscape: UInt16 = 0x29
 
     package var onKeyEvent: (@Sendable (KeyCallbackEvent) -> Void)?
     package var onMouseEvent: (@Sendable (MouseCallbackEvent) -> Void)?
@@ -190,11 +190,24 @@ package final class HardwareKeyboardMouseInput {
 
     private func attachKeyboard() {
         guard active, let keyboardInput = GCKeyboard.coalesced?.keyboardInput else { return }
-        let callback = onKeyEvent
-        let toggleChord = onToggleOverlayChord
-        let overlayFlag = overlayVisibleWord
-        let box = targetBox
-        let keys = heldKeys
+        Self.installKeyboardHandler(
+            on: keyboardInput,
+            box: targetBox,
+            keys: heldKeys,
+            overlayFlag: overlayVisibleWord,
+            callback: onKeyEvent,
+            toggleChord: onToggleOverlayChord
+        )
+    }
+
+    private nonisolated static func installKeyboardHandler(
+        on keyboardInput: GCKeyboardInput,
+        box: WaitFreeBox<DesktopInputTarget>,
+        keys: HeldKeysBitmask,
+        overlayFlag: AtomicBool,
+        callback: (@Sendable (KeyCallbackEvent) -> Void)?,
+        toggleChord: (@Sendable () -> Void)?
+    ) {
         keyboardInput.keyChangedHandler = { input, _, keyCode, pressed in
             let usage = UInt16(truncatingIfNeeded: keyCode.rawValue)
             let mods = Self.modifiersMask(from: input)
@@ -234,9 +247,15 @@ package final class HardwareKeyboardMouseInput {
 
     private func attachMouse(_ mouse: GCMouse) {
         guard let mouseInput = mouse.mouseInput else { return }
-        let callback = onMouseEvent
-        let box = targetBox
-        let mask = buttonMask
+        Self.installMouseHandlers(on: mouseInput, mask: buttonMask, box: targetBox, callback: onMouseEvent)
+    }
+
+    private nonisolated static func installMouseHandlers(
+        on mouseInput: GCMouseInput,
+        mask: AtomicButtonMask,
+        box: WaitFreeBox<DesktopInputTarget>,
+        callback: (@Sendable (MouseCallbackEvent) -> Void)?
+    ) {
         mouseInput.mouseMovedHandler = { _, deltaX, deltaY in
             let buttons = mask.load()
             let dx = Int16(clamping: Int(deltaX.rounded()))
@@ -244,7 +263,7 @@ package final class HardwareKeyboardMouseInput {
             box.withValue { $0?.sendPointerRel(dx: dx, dy: dy, buttons: buttons, scrollV: 0, scrollH: 0) }
             callback?(MouseCallbackEvent(dx: dx, dy: dy, scrollV: 0, scrollH: 0, buttons: buttons))
         }
-        attachMouseButtons(mouseInput, mask: mask, box: box, callback: callback)
+        installMouseButtonHandlers(mouseInput, mask: mask, box: box, callback: callback)
         mouseInput.scroll.valueChangedHandler = { _, xVal, yVal in
             let buttons = mask.load()
             let sv = Int16(clamping: Int((yVal * Float(ProtocolConstants.scrollUnitsPerNotch)).rounded()))
@@ -255,7 +274,7 @@ package final class HardwareKeyboardMouseInput {
         }
     }
 
-    private func attachMouseButtons(
+    private nonisolated static func installMouseButtonHandlers(
         _ mouseInput: GCMouseInput,
         mask: AtomicButtonMask,
         box: WaitFreeBox<DesktopInputTarget>,

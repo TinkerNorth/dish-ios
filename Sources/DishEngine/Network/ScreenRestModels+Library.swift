@@ -22,12 +22,14 @@ package struct HostInfoDto: Decodable, Equatable, Sendable, RestStamped {
     package init() {}
 
     private enum CodingKeys: String, CodingKey {
-        case hostname, macAddress, macAddresses, canSleep, protocolVersion, error, code
+        case hostName, hostname, macAddress, macAddresses, canSleep, protocolVersion, error, code
     }
 
     package init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        hostname = try container.decodeIfPresent(String.self, forKey: .hostname) ?? ""
+        let camelHost = try nonEmpty(container.decodeIfPresent(String.self, forKey: .hostName))
+        let lowerHost = try nonEmpty(container.decodeIfPresent(String.self, forKey: .hostname))
+        hostname = camelHost ?? lowerHost ?? ""
         var macs = try container.decodeIfPresent([String].self, forKey: .macAddresses) ?? []
         if let single = try nonEmpty(container.decodeIfPresent(String.self, forKey: .macAddress)), !macs.contains(single) {
             macs.insert(single, at: 0)

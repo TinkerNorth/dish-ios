@@ -114,7 +114,7 @@ func gameLibraryPageState(
     }
     let hasActiveFilter = selectedFilter != .all || !searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     let isEmpty = pinnedCards.isEmpty && posterCards.isEmpty
-    let availableLauncherW = max(DishSize.posterCardMinWidth + DishSpace.s12, window.width - window.pageInset * 2 - DishSpace.s8)
+    let availableLauncherW = max(DishSize.posterCardMinWidth + DishSpace.s12, window.widthPoints - window.pageInset * 2 - DishSpace.s8)
     let launcherCardWidth = min(DishSize.iPadHomeColumn, availableLauncherW)
     return GameLibraryPageState(
         pcId: pcId,
@@ -223,9 +223,6 @@ private func makeLibraryCard(
     case let .symbol(name): name
     case .bigPicture: DishSymbol.appGeneric
     }
-    let closeConfirm: CloseAppConfirmState? = (app.running && !isDesktop)
-        ? closeAppConfirmState(appId: app.id, appName: display.name, pictureFollowsApp: false, words: words)
-        : nil
     return GameLibraryCardState(
         id: app.id,
         title: display.name,
@@ -235,10 +232,20 @@ private func makeLibraryCard(
         sourceBadge: GameLibraryFormatting.sourceDisplayName(app.source, words: words),
         artworkRequest: artwork,
         pills: buildCardPills(app: app, isDesktop: isDesktop, hasCustom: customIds.contains(app.id), words: words),
-        closeConfirm: closeConfirm,
+        closeConfirm: libraryCardCloseConfirm(app: app, displayName: display.name, isDesktop: isDesktop, words: words),
         menu: buildLibraryCardMenu(app: app, isDesktop: isDesktop, words: words),
         accessibilityLabel: display.name
     )
+}
+
+private func libraryCardCloseConfirm(
+    app: ScreenAppDto,
+    displayName: String,
+    isDesktop: Bool,
+    words: L10n
+) -> CloseAppConfirmState? {
+    guard app.running, !isDesktop else { return nil }
+    return closeAppConfirmState(appId: app.id, appName: displayName, pictureFollowsApp: false, words: words)
 }
 
 private func buildLibraryCardMenu(app: ScreenAppDto, isDesktop: Bool, words: L10n) -> RowActionsState<GameLibraryCardAction> {

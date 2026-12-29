@@ -23,9 +23,14 @@ package extension ScreenSessionManager {
             await showHere(on: pcId)
             return snapshots[pcId]?.state ?? ScreenStateResponse()
         case let .watchTogether(displayId):
-            return await createMultiStream(displayMode: "shared", displayId: displayId, appId: appId, on: pcId)
+            let source = CreateStreamRequestDto.DisplaySourceBody(
+                mode: "attach",
+                displayId: displayId.isEmpty ? nil : displayId
+            )
+            return await createMultiStream(displaySource: source, appId: appId, on: pcId)
         case .ownVirtualScreen:
-            return await createMultiStream(displayMode: "virtual", displayId: nil, appId: appId, on: pcId)
+            let source = CreateStreamRequestDto.DisplaySourceBody(mode: "create_virtual")
+            return await createMultiStream(displaySource: source, appId: appId, on: pcId)
         }
     }
 
@@ -36,16 +41,13 @@ package extension ScreenSessionManager {
               let streamId = snapshots[pcId]?.state?.myStreamId else { return ScreenStateResponse() }
         bumpStateGeneration(for: pcId)
         let request = PatchStreamRequestDto(displayId: displayId)
-        let response = await wifi.patchScreenStream(
+        let ack = await wifi.patchScreenStream(
             for: pcId,
             streamId: streamId,
             request: request,
             acceptLanguage: acceptLanguage
         )
-        if response.httpStatus == 200 {
-            applyServerState(response, for: pcId)
-        }
-        return response
+        return await refreshAfterMultiStreamAction(ack, on: pcId)
     }
 
     /// Updates a viewer's input policy (`Interactive` / `Gamepad only` / `View only`) on a v8 host.
@@ -57,11 +59,8 @@ package extension ScreenSessionManager {
     ) async -> ScreenStateResponse {
         guard wifi.speaksProtocol8(for: pcId) else { return ScreenStateResponse() }
         bumpStateGeneration(for: pcId)
-        let response = await wifi.updateStreamInputPolicy(for: pcId, streamId: streamId, policy: policy)
-        if response.httpStatus == 200 {
-            applyServerState(response, for: pcId)
-        }
-        return response
+        let ack = await wifi.updateStreamInputPolicy(for: pcId, streamId: streamId, policy: policy)
+        return await refreshAfterMultiStreamAction(ack, on: pcId)
     }
 
     /// Admin kick or clean stream leave via `DELETE /api/screen/streams/{id}`.
@@ -69,16 +68,13 @@ package extension ScreenSessionManager {
     func stopPeerStream(_ streamId: String, stopApp: Bool = false, on pcId: String) async -> ScreenStateResponse {
         guard wifi.speaksProtocol8(for: pcId) else { return ScreenStateResponse() }
         bumpStateGeneration(for: pcId)
-        let response = await wifi.deleteScreenStream(
+        let ack = await wifi.deleteScreenStream(
             for: pcId,
             streamId: streamId,
             stopApp: stopApp,
             acceptLanguage: acceptLanguage
         )
-        if response.httpStatus == 200 {
-            applyServerState(response, for: pcId)
-        }
-        return response
+        return await refreshAfterMultiStreamAction(ack, on: pcId)
     }
 
     /// Toggles admin panic mute for all guest viewers (`POST /api/screen/roster/panic-mute`).
@@ -86,11 +82,8 @@ package extension ScreenSessionManager {
     func setRosterPanicMute(_ muted: Bool, on pcId: String) async -> ScreenStateResponse {
         guard wifi.speaksProtocol8(for: pcId) else { return ScreenStateResponse() }
         bumpStateGeneration(for: pcId)
-        let response = await wifi.setRosterPanicMute(for: pcId, muted: muted)
-        if response.httpStatus == 200 {
-            applyServerState(response, for: pcId)
-        }
-        return response
+        let ack = await wifi.setRosterPanicMute(for: pcId, muted: muted)
+        return await refreshAfterMultiStreamAction(ack, on: pcId)
     }
 
     /// Refreshes host display list (`GET /api/screen/displays`) for the display switcher.
@@ -160,9 +153,27 @@ package extension ScreenSessionManager {
         }
     }
 
+    private func refreshAfterMultiStreamAction(
+        _ ack: MultiStreamActionResponseDto,
+        on pcId: String
+    ) async -> ScreenStateResponse {
+        if ack.isSuccess {
+            return await refreshScreenState(for: pcId)
+        }
+        return makeErrorScreenResponse(from: ack)
+    }
+
+    private func makeErrorScreenResponse(from ack: MultiStreamActionResponseDto) -> ScreenStateResponse {
+        var err = ScreenStateResponse()
+        err.httpStatus = ack.httpStatus
+        err.reachable = ack.reachable
+        err.error = ack.error
+        err.code = ack.code
+        return err
+    }
+
     private func createMultiStream(
-        displayMode: String,
-        displayId: String?,
+        displaySource: CreateStreamRequestDto.DisplaySourceBody,
         appId: String?,
         on pcId: String
     ) async -> ScreenStateResponse {
@@ -183,28 +194,27 @@ package extension ScreenSessionManager {
         )
         let request = CreateStreamRequestDto(
             app: appId,
-            displayMode: displayMode,
-            displayId: displayId,
-            audioRoute: .withStream,
+            displaySource: displaySource,
+            audio: CreateStreamRequestDto.AudioBody(route: StreamAudioRouteV8.withStream.rawValue),
             viewer: viewerDesc,
             quickSettings: wireQuick
         )
-        let response = await wifi.createScreenStream(for: pcId, request: request, acceptLanguage: acceptLanguage)
-        if response.httpStatus == 200 || response.httpStatus == 201 {
-            if let preparedClient {
-                mediaClients[pcId] = preparedClient
-            }
-            applyServerState(response, for: pcId)
-            let bound = autoBindUnboundControllers(pcId)
-            emitEvent(.openPictureSurface(pcId: pcId))
-            if !bound.isEmpty {
-                let pcName = wifi.knownServer(pcId)?.name ?? pcId
-                emitEvent(.controllersAutoBound(pcId: pcId, pcName: pcName, slotIds: bound))
-            }
-        } else {
+        let ack = await wifi.createScreenStream(for: pcId, request: request, acceptLanguage: acceptLanguage)
+        guard ack.isSuccess else {
             preparedClient?.stopAsync()
+            return makeErrorScreenResponse(from: ack)
         }
-        return response
+        if let preparedClient {
+            mediaClients[pcId] = preparedClient
+        }
+        let refreshed = await refreshScreenState(for: pcId)
+        let bound = autoBindUnboundControllers(pcId)
+        emitEvent(.openPictureSurface(pcId: pcId))
+        if !bound.isEmpty {
+            let pcName = wifi.knownServer(pcId)?.name ?? pcId
+            emitEvent(.controllersAutoBound(pcId: pcId, pcName: pcName, slotIds: bound))
+        }
+        return refreshed
     }
 
     // MARK: - Still-picture 10-min wake-lock watcher & 2 Hz telemetry timer

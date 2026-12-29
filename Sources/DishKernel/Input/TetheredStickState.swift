@@ -9,10 +9,10 @@ import Foundation
 /// (`tethered`) while reporting normalized `[-1, 1]` stick axes and discrete
 /// haptic boundary transitions (deadzone exit, rim contact).
 package struct TetheredStickState: Equatable, Sendable {
-    package static let defaultDeadzone: Double = 0.08
-    package static let defaultRimThreshold: Double = 0.96
+    package static let defaultDeadzone = 0.08
+    package static let defaultRimThreshold = 0.96
 
-    package private(set) var active: Bool = false
+    package private(set) var active = false
     package private(set) var floating: Bool
     package private(set) var radius: Double
     package private(set) var centerX: Double = 0
@@ -21,8 +21,8 @@ package struct TetheredStickState: Equatable, Sendable {
     package private(set) var thumbY: Double = 0
     package private(set) var axisX: Double = 0
     package private(set) var axisY: Double = 0
-    package private(set) var outsideDeadzone: Bool = false
-    package private(set) var atRim: Bool = false
+    package private(set) var outsideDeadzone = false
+    package private(set) var atRim = false
 
     package struct StepResult: Equatable, Sendable {
         package let axisX: Double

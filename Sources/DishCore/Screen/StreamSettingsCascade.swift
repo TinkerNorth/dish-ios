@@ -196,22 +196,34 @@ package struct SparseStreamSettings: Codable, Equatable, Sendable {
 
     /// Computes minimal sparse overrides expressing the differences from `base` to `target`.
     package static func diff(from base: StreamQuickSettings, to target: StreamQuickSettings) -> SparseStreamSettings {
-        SparseStreamSettings(
-            resolution: target.resolution != base.resolution ? target.resolution : nil,
-            frameRate: target.frameRate != base.frameRate ? target.frameRate : nil,
-            hdr: target.hdr != base.hdr ? target.hdr : nil,
-            bitrate: (target.bitrate != base.bitrate || target.bitrateMbps != base.bitrateMbps) ? target.bitrate : nil,
-            bitrateMbps: target.bitrateMbps != base.bitrateMbps ? target.bitrateMbps : nil,
-            pacingMode: target.pacingMode != base.pacingMode ? target.pacingMode : nil,
-            codec: target.codec != base.codec ? target.codec : nil,
-            color: target.color != base.color ? target.color : nil,
-            audio: target.audio != base.audio ? target.audio : nil,
-            soundStrategy: target.soundStrategy != base.soundStrategy ? target.soundStrategy : nil,
-            displayStrategy: target.displayStrategy != base.displayStrategy ? target.displayStrategy : nil,
-            sessionMode: target.sessionMode != base.sessionMode ? target.sessionMode : nil,
-            doubleRefresh: target.doubleRefresh != base.doubleRefresh ? target.doubleRefresh : nil,
-            preferredProtocol: target.preferredProtocol != base.preferredProtocol ? target.preferredProtocol : nil
+        let bitrateChanged = target.bitrate != base.bitrate || target.bitrateMbps != base.bitrateMbps
+        return SparseStreamSettings(
+            resolution: changed(target.resolution, from: base.resolution),
+            frameRate: changed(target.frameRate, from: base.frameRate),
+            hdr: changed(target.hdr, from: base.hdr),
+            bitrate: bitrateChanged ? target.bitrate : nil,
+            bitrateMbps: changed(target.bitrateMbps, from: base.bitrateMbps),
+            pacingMode: changed(target.pacingMode, from: base.pacingMode),
+            codec: changed(target.codec, from: base.codec),
+            color: changed(target.color, from: base.color),
+            audio: changed(target.audio, from: base.audio),
+            soundStrategy: changed(target.soundStrategy, from: base.soundStrategy),
+            displayStrategy: changed(target.displayStrategy, from: base.displayStrategy),
+            sessionMode: changed(target.sessionMode, from: base.sessionMode),
+            doubleRefresh: changed(target.doubleRefresh, from: base.doubleRefresh),
+            preferredProtocol: changed(target.preferredProtocol, from: base.preferredProtocol)
         )
+    }
+
+    private static func changed<T: Equatable>(_ value: T, from base: T) -> T? {
+        value != base ? value : nil
+    }
+
+    private static func dropLegacyDefault<T: Equatable>(_ value: T?, defaultValue: T, isLegacy: Bool) -> T? {
+        if isLegacy, value == defaultValue {
+            return nil
+        }
+        return value
     }
 
     private enum CodingKeys: String, CodingKey {
@@ -241,21 +253,21 @@ package struct SparseStreamSettings: Codable, Equatable, Sendable {
         let mode = try container.decodeIfPresent(StreamSessionModePreset.self, forKey: .sessionMode)
         let dbl = try container.decodeIfPresent(Bool.self, forKey: .doubleRefresh)
         let proto = try container.decodeIfPresent(HostProtocolKind.self, forKey: .preferredProtocol)
-        let isLegacyFullObject = legacyVirtual != nil
+        let isLegacy = legacyVirtual != nil
         self.init(
-            resolution: (isLegacyFullObject && res == .auto) ? nil : res,
-            frameRate: (isLegacyFullObject && fps == .auto) ? nil : fps,
-            hdr: (isLegacyFullObject && hdrVal == .auto) ? nil : hdrVal,
-            bitrate: (isLegacyFullObject && bit == .auto) ? nil : bit,
+            resolution: Self.dropLegacyDefault(res, defaultValue: .auto, isLegacy: isLegacy),
+            frameRate: Self.dropLegacyDefault(fps, defaultValue: .auto, isLegacy: isLegacy),
+            hdr: Self.dropLegacyDefault(hdrVal, defaultValue: .auto, isLegacy: isLegacy),
+            bitrate: Self.dropLegacyDefault(bit, defaultValue: .auto, isLegacy: isLegacy),
             bitrateMbps: bitMbps,
-            pacingMode: (isLegacyFullObject && pacing == .balanced) ? nil : pacing,
-            codec: (isLegacyFullObject && cod == .auto) ? nil : cod,
-            color: (isLegacyFullObject && col == .yuv420) ? nil : col,
-            audio: (isLegacyFullObject && aud == .auto) ? nil : aud,
-            soundStrategy: (isLegacyFullObject && sndStrat == .auto) ? nil : sndStrat,
-            displayStrategy: (isLegacyFullObject && disp == .auto) ? nil : disp,
-            sessionMode: (isLegacyFullObject && mode == .auto) ? nil : mode,
-            doubleRefresh: (isLegacyFullObject && dbl == false) ? nil : dbl,
+            pacingMode: Self.dropLegacyDefault(pacing, defaultValue: .balanced, isLegacy: isLegacy),
+            codec: Self.dropLegacyDefault(cod, defaultValue: .auto, isLegacy: isLegacy),
+            color: Self.dropLegacyDefault(col, defaultValue: .yuv420, isLegacy: isLegacy),
+            audio: Self.dropLegacyDefault(aud, defaultValue: .auto, isLegacy: isLegacy),
+            soundStrategy: Self.dropLegacyDefault(sndStrat, defaultValue: .auto, isLegacy: isLegacy),
+            displayStrategy: Self.dropLegacyDefault(disp, defaultValue: .auto, isLegacy: isLegacy),
+            sessionMode: Self.dropLegacyDefault(mode, defaultValue: .auto, isLegacy: isLegacy),
+            doubleRefresh: Self.dropLegacyDefault(dbl, defaultValue: false, isLegacy: isLegacy),
             preferredProtocol: proto
         )
     }
@@ -313,26 +325,38 @@ package enum StreamReconfigureFastPath: Equatable, Sendable {
         isSatellite: Bool
     ) -> StreamReconfigureFastPath {
         guard old != new else { return .none }
-        let path3Changed = old.codec != new.codec || old.color != new.color || old.audio != new.audio
-        let path2Changed = old.resolution != new.resolution
+        let path3 = isPath3Change(from: old, to: new)
+        let path2 = isPath2Change(from: old, to: new)
+        let path1 = isPath1Change(from: old, to: new)
+        if !isSatellite {
+            return (path3 || path2 || path1) ? .fastPath3 : .none
+        }
+        if path3 {
+            return .fastPath3
+        }
+        if path2 {
+            return .fastPath2
+        }
+        return path1 ? .fastPath1 : .none
+    }
+
+    private static func isPath3Change(from old: StreamQuickSettings, to new: StreamQuickSettings) -> Bool {
+        old.codec != new.codec || old.color != new.color || old.audio != new.audio
+    }
+
+    private static func isPath2Change(from old: StreamQuickSettings, to new: StreamQuickSettings) -> Bool {
+        old.resolution != new.resolution
             || old.frameRate != new.frameRate
             || old.hdr != new.hdr
             || old.displayStrategy != new.displayStrategy
             || old.sessionMode != new.sessionMode
             || old.doubleRefresh != new.doubleRefresh
-        let path1Changed = old.effectiveBitrateKbps != new.effectiveBitrateKbps
+    }
+
+    private static func isPath1Change(from old: StreamQuickSettings, to new: StreamQuickSettings) -> Bool {
+        old.effectiveBitrateKbps != new.effectiveBitrateKbps
             || old.pacingMode != new.pacingMode
             || old.soundStrategy != new.soundStrategy
-        if !isSatellite {
-            return (path3Changed || path2Changed || path1Changed) ? .fastPath3 : .none
-        }
-        if path3Changed {
-            return .fastPath3
-        }
-        if path2Changed {
-            return .fastPath2
-        }
-        return path1Changed ? .fastPath1 : .none
     }
 }
 
@@ -360,45 +384,60 @@ package struct ScreenQuickSettingsWireDto: Encodable, Equatable, Sendable {
         displayHeight: Int,
         includeAutoResets: Bool = false
     ) {
-        if let dim = resolved.resolution.dimensions {
-            maxWidth = dim.width
-            maxHeight = dim.height
-        } else if resolved.resolution == .native, displayWidth > 0, displayHeight > 0 {
-            maxWidth = displayWidth
-            maxHeight = displayHeight
-        } else if includeAutoResets {
-            maxWidth = 0
-            maxHeight = 0
-        }
-        if let fps = resolved.frameRate.fps {
-            maxFps = fps
-        } else if includeAutoResets {
-            maxFps = 0
-        }
-        if let kbps = resolved.effectiveBitrateKbps {
-            maxBitrateKbps = kbps
-        } else if includeAutoResets {
-            maxBitrateKbps = 0
-        }
-        hdr = switch resolved.hdr {
-        case .auto: "auto"
-        case .on: "hdr10"
-        case .off: "off"
-        }
-        if resolved.codec == .auto || resolved.codec == .pyrowave {
-            codec = includeAutoResets ? "auto" : nil
-        } else {
-            codec = resolved.codec.rawValue
-        }
+        let dims = Self.resolveDimensions(
+            resolved.resolution,
+            displayWidth: displayWidth,
+            displayHeight: displayHeight,
+            includeAutoResets: includeAutoResets
+        )
+        maxWidth = dims.width
+        maxHeight = dims.height
+        maxFps = Self.resolvePositive(resolved.frameRate.fps, includeAutoResets: includeAutoResets)
+        maxBitrateKbps = Self.resolvePositive(resolved.effectiveBitrateKbps, includeAutoResets: includeAutoResets)
+        hdr = Self.wireHdr(resolved.hdr)
+        codec = Self.wireCodec(resolved.codec, includeAutoResets: includeAutoResets)
         chroma = resolved.color.rawValue
-        if let channels = resolved.audio.channels, channels > 0 {
-            audioChannels = channels
-        } else if includeAutoResets {
-            audioChannels = 0
-        }
+        audioChannels = Self.resolvePositive(resolved.audio.channels, includeAutoResets: includeAutoResets)
         soundStrategy = resolved.soundStrategy.rawValue
         pacingMode = resolved.pacingMode.rawValue
         displayStrategy = resolved.displayStrategy.rawValue
+    }
+
+    private static func resolveDimensions(
+        _ resolution: StreamResolutionPreset,
+        displayWidth: Int,
+        displayHeight: Int,
+        includeAutoResets: Bool
+    ) -> (width: Int?, height: Int?) {
+        if let dim = resolution.dimensions {
+            return (dim.width, dim.height)
+        }
+        if resolution == .native, displayWidth > 0, displayHeight > 0 {
+            return (displayWidth, displayHeight)
+        }
+        return includeAutoResets ? (0, 0) : (nil, nil)
+    }
+
+    private static func resolvePositive(_ value: Int?, includeAutoResets: Bool) -> Int? {
+        if let value, value > 0 {
+            return value
+        }
+        return includeAutoResets ? 0 : nil
+    }
+
+    private static func wireHdr(_ hdr: StreamHdrPreset) -> String {
+        switch hdr {
+        case .auto: "auto"
+        case .on: "hdr10"
+        case .off: "sdr"
+        }
+    }
+
+    private static func wireCodec(_ codec: StreamCodecPreset, includeAutoResets: Bool) -> String? {
+        if codec == .auto || codec == .pyrowave {
+            return includeAutoResets ? "auto" : nil
+        }
+        return codec.rawValue
     }
 
     private enum CodingKeys: String, CodingKey {

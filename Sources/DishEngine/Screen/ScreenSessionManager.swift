@@ -416,7 +416,6 @@ package final class ScreenSessionManager {
             syncNowPlaying()
         }
     }
-
 }
 
 extension ScreenSessionManager {

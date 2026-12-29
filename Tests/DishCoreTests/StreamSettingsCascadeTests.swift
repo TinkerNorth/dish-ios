@@ -219,7 +219,7 @@ final class StreamSettingsCascadeTests: XCTestCase {
 
     func testCanonicalElevenStopBitrateLadderLosslessLegacyDecodeAndSoundStrategyFastPath1() throws {
         XCTAssertEqual(
-            StreamBitratePreset.allCases.map(\.mbps),
+            StreamBitratePreset.allCases.map { $0.mbps ?? 0 },
             [0, 5, 10, 20, 35, 50, 80, 100, 150, 200, 250]
         )
 
@@ -236,12 +236,13 @@ final class StreamSettingsCascadeTests: XCTestCase {
         let base = StreamQuickSettings.defaults
         var withSoundStrategy = base
         withSoundStrategy.soundStrategy = .virtualSink
+        withSoundStrategy.hdr = .off
         XCTAssertEqual(
-            StreamReconfigureFastPath.classify(from: base, to: withSoundStrategy, isSatellite: true),
+            StreamReconfigureFastPath.classify(from: base, to: StreamQuickSettings(soundStrategy: .virtualSink), isSatellite: true),
             .fastPath1
         )
         XCTAssertEqual(
-            StreamReconfigureFastPath.classify(from: base, to: withSoundStrategy, isSatellite: false),
+            StreamReconfigureFastPath.classify(from: base, to: StreamQuickSettings(soundStrategy: .virtualSink), isSatellite: false),
             .fastPath3
         )
         let wire = ScreenQuickSettingsWireDto(
@@ -251,5 +252,6 @@ final class StreamSettingsCascadeTests: XCTestCase {
             includeAutoResets: true
         )
         XCTAssertEqual(wire.soundStrategy, "virtual_sink")
+        XCTAssertEqual(wire.hdr, "sdr")
     }
 }

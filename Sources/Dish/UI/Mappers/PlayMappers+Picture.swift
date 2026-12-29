@@ -27,6 +27,10 @@ struct PictureBannerState: Equatable {
     /// Non-nil only for `stillRunning` after the 8 s graceful close wait.
     let forceCloseConfirm: CloseAppConfirmState?
     let dismissTitle: String?
+
+    var allowsHitTesting: Bool {
+        forceCloseConfirm != nil || dismissTitle != nil
+    }
 }
 
 /// True when any modal sheet, dialog, or popover anchored to the D-96 command
@@ -103,6 +107,11 @@ struct PictureOverlayState: Equatable {
     let controls: [PlayPillControlOption]
     let controlModes: [PlayControlModeOption]
     let arrangeTitle: String?
+    let audioStreamFacts: AudioStreamFacts
+    let audioStreamSheet: PlayAudioStreamSheetState
+    let destinationSheet: PlayDestinationSheetState
+    let rosterSheet: StreamRosterSheetState
+    let rosterPanicMuted: Bool
 }
 
 /// Active PC picture ground + D-96..D-108 overlay, 5-mode touch & HUD state on `PlayCover`.
@@ -144,11 +153,12 @@ func pictureCoverState(
     let pcName = screenPlay.activePicturePcName ?? pcId
     let overlayVisible = screenPlay.pictureOverlayVisible
     let isDesktop = screenPlay.pictureSessionInputMode == .desktop
-    let desktopDefault: PlayControlMode = screenPlay.pictureDesktopTouchStyle == .directTouch ? .directTouch : .trackpad
-    let resolvedMode = controlMode ?? (activeScreen == .gamepad ? .gamepad : (isDesktop ? desktopDefault : .none))
+    let resolvedMode = resolvePictureControlMode(screenPlay: screenPlay, activeScreen: activeScreen, override: controlMode)
     let isTouchLayer = activeScreen != .picture || resolvedMode != .none
     let touchStyle: DesktopTouchStyle = resolvedMode == .directTouch ? .directTouch : .trackpad
     let showsTouchSurface = resolvedMode.showsTouchpadOrMouse
+    let videoDims = resolvedPictureVideoDims(screenPlay: screenPlay, pcId: pcId)
+    let condensed = isTelemetryCondensed(screenPlay: screenPlay, window: window)
     return PictureCoverState(
         pcId: pcId,
         pcName: pcName,
@@ -158,14 +168,14 @@ func pictureCoverState(
         telemetryHudEnabled: screenPlay.pictureTelemetryHudEnabled,
         telemetryHudMode: screenPlay.pictureTelemetryHudMode,
         telemetryAudioState: screenPlay.pictureAudioState,
-        telemetryCondensed: screenPlay.pictureTelemetryHudMode == .compact || (window.width == .compact && window.shape == .portrait),
+        telemetryCondensed: condensed,
         telemetryTopOffset: overlayVisible ? DishSize.telemetryHudOverlayOffset : 0,
         showsSummonHandle: (isTouchLayer || isDesktop) && !overlayVisible,
         summonHandleLabel: words.showOverlayControls,
         showsQuickPill: !overlayVisible,
         quickPillLabel: words.quickControlsMenuLabel,
         desktopOverlay: showsTouchSurface
-            ? desktopOverlayState(touchStyle: touchStyle, words: words)
+            ? desktopOverlayState(touchStyle: touchStyle, videoWidth: videoDims.width, videoHeight: videoDims.height, words: words)
             : nil,
         showsGamepadOverlay: resolvedMode.showsGamepad,
         diagnosticBanner: pictureDiagnosticBannerState(screenPlay.pictureDiagnosticFix, words: words),
@@ -245,6 +255,15 @@ private func pictureOverlayState(
     let sound = pictureOverlaySound(screenPlay, words: words)
     let isDesktop = screenPlay.pictureSessionInputMode == .desktop
     let multi = pictureMultiStreamOverlayBadges(screenPlay.pictureMultiStreamFacts, words: words)
+    let audioSheet = playAudioStreamSheetState(
+        facts: screenPlay.pictureAudioStreamFacts,
+        settings: screenPlay.pictureQuickSettings,
+        hasLiveOverrides: screenPlay.pictureHasLiveSessionOverrides,
+        canSaveForGame: !screenPlay.pictureAppIsDesktop && screenPlay.pictureAppId != nil,
+        words: words
+    )
+    let destSheet = playDestinationSheetState(pcs: screenPlay.pcs, pcId: pcId, words: words)
+    let rosterSheet = streamRosterSheetState(facts: screenPlay.pictureMultiStreamFacts, words: words)
     return PictureOverlayState(
         pcId: pcId, title: title, dismissTitle: words.dismissAction, topSoundBadge: sound.topBadge,
         inputPolicyBadgeTitle: multi.policyTitle, inputPolicyBadgeTone: multi.policyTone,
@@ -266,8 +285,41 @@ private func pictureOverlayState(
         switchAppTitle: words.switchAppAction, switchableApps: pictureSwitchableApps(screenPlay),
         controlsTitle: words.controlsLabel, controls: pictureOverlayControls(activeScreen: activeScreen, words: words),
         controlModes: pictureControlModeOptions(selected: controlMode, words: words),
-        arrangeTitle: (activeScreen == .gamepad || controlMode.showsGamepad) ? words.arrangeControls : nil
+        arrangeTitle: (activeScreen == .gamepad || controlMode.showsGamepad) ? words.arrangeControls : nil,
+        audioStreamFacts: screenPlay.pictureAudioStreamFacts,
+        audioStreamSheet: audioSheet,
+        destinationSheet: destSheet,
+        rosterSheet: rosterSheet,
+        rosterPanicMuted: screenPlay.pictureMultiStreamFacts.panicMuted
     )
+}
+
+private func resolvedPictureVideoDims(screenPlay: ScreenPlayFacts, pcId: String) -> (width: Int, height: Int) {
+    if screenPlay.pictureStats.width > 0, screenPlay.pictureStats.height > 0 {
+        return (screenPlay.pictureStats.width, screenPlay.pictureStats.height)
+    }
+    guard let video = screenPlay.pcs.first(where: { $0.id == pcId })?.state?.stream?.video,
+          video.width > 0, video.height > 0 else { return (0, 0) }
+    return (video.width, video.height)
+}
+
+private func resolvePictureControlMode(
+    screenPlay: ScreenPlayFacts,
+    activeScreen: PlayScreen,
+    override: PlayControlMode?
+) -> PlayControlMode {
+    if let override {
+        return override
+    }
+    if activeScreen == .gamepad {
+        return .gamepad
+    }
+    guard screenPlay.pictureSessionInputMode == .desktop else { return .none }
+    return screenPlay.pictureDesktopTouchStyle == .directTouch ? .directTouch : .trackpad
+}
+
+private func isTelemetryCondensed(screenPlay: ScreenPlayFacts, window: WindowFacts) -> Bool {
+    screenPlay.pictureTelemetryHudMode == .compact || (window.width == .compact && window.shape == .portrait)
 }
 
 private func pictureOverlayTitle(appName: String?, pcName: String) -> String {
@@ -369,22 +421,25 @@ private func pictureOverlaySound(_ screenPlay: ScreenPlayFacts, words: L10n) -> 
     let here = screenPlay.pictureSoundHere
     let title = !supported ? words.soundNotSupported : (here ? words.muteAction : words.unmuteAction)
     let symbol = !supported ? DishSymbol.soundOff : (here ? DishSymbol.soundActive : DishSymbol.soundOff)
-    let topBadge: PictureTopSoundBadge? = if supported, !here {
-        PictureTopSoundBadge(
-            title: screenPlay.pictureAudioState == .soundElsewhere ? words.soundElsewhere : words.soundMutedBadge,
-            symbol: DishSymbol.soundOff
-        )
-    } else {
-        nil
-    }
     return PictureOverlaySoundValues(
         title: title,
         symbol: symbol,
         disabled: !supported,
         fill: supported && here ? DishTheme.primaryFill : DishTheme.surfaceDim,
         ink: !supported ? DishTheme.disabled : (here ? DishTheme.onPrimaryFill : DishTheme.onSurface),
-        topBadge: topBadge
+        topBadge: pictureOverlayTopSoundBadge(supported: supported, here: here, audioState: screenPlay.pictureAudioState, words: words)
     )
+}
+
+private func pictureOverlayTopSoundBadge(
+    supported: Bool,
+    here: Bool,
+    audioState: TelemetryAudioState,
+    words: L10n
+) -> PictureTopSoundBadge? {
+    guard supported, !here else { return nil }
+    let title = audioState == .soundElsewhere ? words.soundElsewhere : words.soundMutedBadge
+    return PictureTopSoundBadge(title: title, symbol: DishSymbol.soundOff)
 }
 
 private func pictureCloseConfirm(_ screenPlay: ScreenPlayFacts, words: L10n) -> CloseAppConfirmState? {

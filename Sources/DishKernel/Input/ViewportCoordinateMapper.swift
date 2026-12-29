@@ -24,8 +24,8 @@ package struct FittedViewportRect: Equatable, Sendable {
 /// exact normalized `[0, 1]` stream coordinates (`< 0.5 px` round-trip error),
 /// and produces the 4-float Metal shader zoom/pan uniform.
 package struct ViewportCoordinateMapper: Equatable, Sendable {
-    package static let minZoom: Double = 1.0
-    package static let maxZoom: Double = 4.0
+    package static let minZoom = 1.0
+    package static let maxZoom = 4.0
 
     package private(set) var zoom: Double
     /// Normalized pan offset in video-space (`-maxPan ... +maxPan`), `0` centered.
@@ -82,7 +82,7 @@ package struct ViewportCoordinateMapper: Equatable, Sendable {
             videoHeight: videoHeight
         )
         panX += (after.x - before.x) * 2.0 * zoom
-        panY += (after.y - before.y) * 2.0 * zoom
+        panY -= (after.y - before.y) * 2.0 * zoom
         clampPanInPlace()
     }
 

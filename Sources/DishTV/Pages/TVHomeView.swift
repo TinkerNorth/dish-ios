@@ -289,6 +289,7 @@ package struct TVPlayTileCard: View {
                 if let artRequest = tile.artworkRequest {
                     DishArtworkView(request: artRequest, contentMode: .fill, fetch: fetchArt) {
                         DishArtworkFallbackTile(
+                            appId: tile.appId,
                             title: tile.title,
                             symbol: tile.symbol,
                             isBigPicture: tile.isBigPicture,

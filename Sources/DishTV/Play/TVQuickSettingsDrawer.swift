@@ -68,7 +68,7 @@ package struct TVQuickSettingsDrawer: View {
         if isMoonlight {
             return true
         }
-        let fastPath = StreamSettingsCascade.reconfigureFastPath(from: current, to: draft)
+        let fastPath = StreamReconfigureFastPath.classify(from: current, to: draft, isSatellite: !isMoonlight)
         return fastPath == .fastPath2 || fastPath == .fastPath3
     }
 
@@ -189,21 +189,30 @@ package struct TVQuickSettingsDrawer: View {
         )
     }
 
+    private var bitrateExplanationText: String {
+        let dim = draft.resolution.dimensions ?? (display.widthPx, display.heightPx)
+        let fps = draft.frameRate.fps ?? display.maxFps
+        let hdrOn = draft.hdr == .on || (draft.hdr == .auto && display.supportsHdr10Display)
+        let autoRange = SatelliteAutoBitrateRange.estimate(width: dim.0, height: dim.1, fps: fps, hdr10: hdrOn)
+        return StreamSettingsFormatting.bitrateExplanation(
+            preset: draft.bitrate,
+            explicitMbps: draft.bitrateMbps,
+            isSatellite: !isMoonlight,
+            autoRange: autoRange,
+            words: words
+        )
+    }
+
     private var bitrateExplanationBlock: some View {
         VStack(alignment: .leading, spacing: DishSpace.s2) {
-            Text(StreamSettingsFormatting.bitrateExplanation(
-                for: draft.bitrate,
-                display: display,
-                resolved: draft,
-                words: words
-            ))
-            .font(DishFont.caption)
-            .foregroundStyle(DishTheme.muted)
+            Text(bitrateExplanationText)
+                .font(DishFont.caption)
+                .foregroundStyle(DishTheme.muted)
             Button(words.bitrateGuideTitle) { showBitrateGuide.toggle() }
                 .buttonStyle(TVActionButtonStyle(emphasis: .subtle, compact: true))
             if showBitrateGuide {
-                ForEach(StreamSettingsFormatting.bitrateGuideRows(words: words)) { row in
-                    let line = "\(row.tier): \(row.summary)"
+                ForEach(StreamSettingsFormatting.bitrateGuideTiers(words: words)) { row in
+                    let line = "\(row.label): \(row.detail)"
                     Text(line)
                         .font(DishFont.caption)
                         .foregroundStyle(DishTheme.muted)
@@ -296,7 +305,7 @@ private extension TVQuickSettingsDrawer {
     func scheduleFastPath1DebounceIfEligible() {
         debounceTask?.cancel()
         guard !isMoonlight, draft != current else { return }
-        let fastPath = StreamSettingsCascade.reconfigureFastPath(from: current, to: draft)
+        let fastPath = StreamReconfigureFastPath.classify(from: current, to: draft, isSatellite: !isMoonlight)
         guard fastPath == .fastPath1 else { return }
         let pending = draft
         debounceTask = Task { @MainActor in
@@ -306,36 +315,36 @@ private extension TVQuickSettingsDrawer {
         }
     }
 
-    private func applyDraftNow() {
+    func applyDraftNow() {
         debounceTask?.cancel()
         let pending = draft
         onUpdate { $0 = pending }
     }
 
-    private func discardDraft() {
+    func discardDraft() {
         debounceTask?.cancel()
         draft = current
     }
 
-    private func resetToAutoForSession() {
+    func resetToAutoForSession() {
         debounceTask?.cancel()
         draft = .defaults
         onUpdate { $0 = .defaults }
     }
 
-    private func stepResolution(_ delta: Int) {
+    func stepResolution(_ delta: Int) {
         mutateDraft { $0.resolution = shiftedCase($0.resolution, by: delta, in: StreamResolutionPreset.allCases) }
     }
 
-    private func stepFrameRate(_ delta: Int) {
+    func stepFrameRate(_ delta: Int) {
         mutateDraft { $0.frameRate = shiftedCase($0.frameRate, by: delta, in: gate.allowedFrameRates) }
     }
 
-    private func stepHdr(_ delta: Int) {
+    func stepHdr(_ delta: Int) {
         mutateDraft { $0.hdr = shiftedCase($0.hdr, by: delta, in: gate.allowedHdrModes) }
     }
 
-    private func stepBitrate(_ delta: Int) {
+    func stepBitrate(_ delta: Int) {
         mutateDraft {
             let next = shiftedCase($0.bitrate, by: delta, in: StreamBitratePreset.allCases)
             $0.bitrate = next
@@ -343,35 +352,35 @@ private extension TVQuickSettingsDrawer {
         }
     }
 
-    private func stepPacing(_ delta: Int) {
+    func stepPacing(_ delta: Int) {
         mutateDraft { $0.pacingMode = shiftedCase($0.pacingMode, by: delta, in: StreamPacingMode.allCases) }
     }
 
-    private func stepCodec(_ delta: Int) {
+    func stepCodec(_ delta: Int) {
         mutateDraft { $0.codec = shiftedCase($0.codec, by: delta, in: gate.allowedCodecs) }
     }
 
-    private func stepColor(_ delta: Int) {
+    func stepColor(_ delta: Int) {
         mutateDraft { $0.color = shiftedCase($0.color, by: delta, in: gate.allowedColorModes) }
     }
 
-    private func stepAudio(_ delta: Int) {
+    func stepAudio(_ delta: Int) {
         mutateDraft { $0.audio = shiftedCase($0.audio, by: delta, in: StreamAudioPreset.allCases) }
     }
 
-    private func stepSoundStrategy(_ delta: Int) {
+    func stepSoundStrategy(_ delta: Int) {
         mutateDraft { $0.soundStrategy = shiftedCase($0.soundStrategy, by: delta, in: StreamSoundStrategyPreset.allCases) }
     }
 
-    private func stepDisplayStrategy(_ delta: Int) {
+    func stepDisplayStrategy(_ delta: Int) {
         mutateDraft { $0.displayStrategy = shiftedCase($0.displayStrategy, by: delta, in: StreamDisplayStrategyPreset.allCases) }
     }
 
-    private func stepSessionMode(_ delta: Int) {
+    func stepSessionMode(_ delta: Int) {
         mutateDraft { $0.sessionMode = shiftedCase($0.sessionMode, by: delta, in: StreamSessionModePreset.allCases) }
     }
 
-    private func shiftedCase<T: Equatable>(_ value: T, by delta: Int, in all: [T]) -> T {
+    func shiftedCase<T: Equatable>(_ value: T, by delta: Int, in all: [T]) -> T {
         guard !all.isEmpty else { return value }
         let idx = all.firstIndex(of: value) ?? 0
         let count = all.count

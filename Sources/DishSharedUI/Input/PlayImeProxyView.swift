@@ -12,7 +12,7 @@ import UIKit
 /// - 3-state sticky modifiers (`Ctrl`, `Alt`, `Shift`, `Win`: off -> armed -> locked)
 ///   plus quick PC special keys (`Esc`, `Tab`, `Del`, `F1–F12`, arrows)
 /// - Works identically in BOTH Game Mode and Desktop Mode
-/// - Zero literal `UIColor(` outside `Theme.swift` (uses `UIHostingController` with `DishTheme`).
+/// - Zero literal UIKit color constructors outside `Theme.swift` (uses `UIHostingController` with `DishTheme`).
 package struct PlayImeProxyView: UIViewRepresentable {
     @Binding package var isPresented: Bool
     package let onKey: @MainActor (Bool, UInt16, UInt8) -> Void
@@ -43,7 +43,7 @@ package struct PlayImeProxyView: UIViewRepresentable {
         view.onText = onText
         view.onDismiss = { isPresented = false }
         if isPresented, !view.isFirstResponder {
-            DispatchQueue.main.async {
+            Task { @MainActor in
                 if view.window != nil, !view.isFirstResponder {
                     _ = view.becomeFirstResponder()
                 }
@@ -107,9 +107,9 @@ package final class PlayImeResponderView: UIView, UIKeyInput {
            let scalar = text.unicodeScalars.first,
            let mapped = StickyModifierReducer.asciiToHidUsage(scalar)
         {
-            var mask = reducer.activeSatelliteMask
+            var mask = reducer.activeMoonlightMask
             if mapped.needsShift {
-                mask |= StickyModifierKey.shift.satelliteMaskBit
+                mask |= StickyModifierKey.shift.moonlightMaskBit
             }
             onKey(true, mapped.usage, mask)
             onKey(false, mapped.usage, mask)
@@ -131,7 +131,7 @@ package final class PlayImeResponderView: UIView, UIKeyInput {
     func releaseLockedModifiers() {
         let released = reducer.releaseAll()
         for key in released {
-            onKey(false, key.hidUsage, reducer.activeSatelliteMask)
+            onKey(false, key.hidUsage, reducer.activeMoonlightMask)
         }
         refreshAccessoryBar()
     }
@@ -158,13 +158,13 @@ package final class PlayImeResponderView: UIView, UIKeyInput {
 
     private func toggleModifier(_ key: StickyModifierKey) {
         if let edge = reducer.toggle(key) {
-            onKey(edge, key.hidUsage, reducer.activeSatelliteMask)
+            onKey(edge, key.hidUsage, reducer.activeMoonlightMask)
         }
         refreshAccessoryBar()
     }
 
     private func pulseKey(_ usage: UInt16) {
-        let mask = reducer.activeSatelliteMask
+        let mask = reducer.activeMoonlightMask
         onKey(true, usage, mask)
         onKey(false, usage, mask)
         releaseArmedModifiers()
@@ -173,7 +173,7 @@ package final class PlayImeResponderView: UIView, UIKeyInput {
     private func releaseArmedModifiers() {
         let released = reducer.consumeArmed()
         for key in released {
-            onKey(false, key.hidUsage, reducer.activeSatelliteMask)
+            onKey(false, key.hidUsage, reducer.activeMoonlightMask)
         }
         if !released.isEmpty {
             refreshAccessoryBar()

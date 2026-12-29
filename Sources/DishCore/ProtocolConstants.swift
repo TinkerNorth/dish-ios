@@ -69,20 +69,6 @@ package enum ProtocolConstants {
         settledVersion >= 6
     }
 
-    /// Whether a settled session speaks protocol 7: 24-byte MSG_POINTER,
-    /// keyboard/text/pointer/touch/pen/clipboard/session-mode (`0x0019`–`0x0020`).
-    @inlinable
-    package static func settledSpeaksV7(_ settledVersion: Int) -> Bool {
-        settledVersion >= 7
-    }
-
-    /// Whether a settled session speaks protocol 8: multi-stream `/api/screen/streams`,
-    /// virtual displays, per-stream input policy, and panic mute.
-    @inlinable
-    package static func settledSpeaksV8(_ settledVersion: Int) -> Bool {
-        settledVersion >= 8
-    }
-
     /// The MSG_INPUT payload a settled session sends: 13 bytes before
     /// version 4, 17 from it.
     @inlinable
@@ -148,22 +134,6 @@ package enum ProtocolConstants {
     /// s→c (version 6): screenEpoch(u32 BE), sent when the PC's screen epoch moves
     /// or when a HEARTBEAT carried another epoch.
     package static let msgScreenState: UInt16 = 0x0018
-    /// c→s (version 7): keyboard key down/up (`10 B`).
-    package static let msgKeyboard: UInt16 = 0x0019
-    /// c→s (version 7): UTF-8 text injection (`4 + N B`).
-    package static let msgText: UInt16 = 0x001A
-    /// c→s (version 7): absolute normalized pointer (`16 B`).
-    package static let msgPointerAbs: UInt16 = 0x001B
-    /// c→s (version 7): relative hardware/virtual-mouse pointer (`14 B`).
-    package static let msgPointerRel: UInt16 = 0x001C
-    /// c→s (version 7): multi-touch screen contacts (`4 + 14*N B`).
-    package static let msgTouch: UInt16 = 0x001D
-    /// c→s (version 7): Apple Pencil / stylus input (`18 B`).
-    package static let msgPen: UInt16 = 0x001E
-    /// bidirectional (version 7): chunked clipboard sync (`10 + N B`).
-    package static let msgClipboard: UInt16 = 0x001F
-    /// bidirectional (version 7): Desktop Mode (`0`) vs Game Mode (`1`) (`8 B`).
-    package static let msgSessionMode: UInt16 = 0x0020
 
     // MARK: - Wire sizes (contract §Crypto / §UDP messages)
 
@@ -210,49 +180,8 @@ package enum ProtocolConstants {
     package static let pointerButtonMiddle: UInt8 = 0x04
     package static let pointerButtonX1: UInt8 = 0x08
     package static let pointerButtonX2: UInt8 = 0x10
-    /// Satellite `MSG_KEYBOARD` (`0x0019`) modifier bit order (differs from Moonlight!).
-    package static let satModCtrl: UInt8 = 0x01
-    package static let satModShift: UInt8 = 0x02
-    package static let satModAlt: UInt8 = 0x04
-    package static let satModMeta: UInt8 = 0x08
-    /// `MSG_KEYBOARD` (`0x0019`) flags bits.
-    package static let keyboardFlagDown: UInt8 = 0x01
-    package static let keyboardFlagRepeat: UInt8 = 0x02
-    package static let keyboardFlagReleaseAll: UInt8 = 0x04
-    /// `MSG_POINTER_ABS` (`0x001B`) flags bits (MUST be non-zero on wire).
-    package static let pointerAbsFlagHasMove: UInt8 = 0x01
-    package static let pointerAbsFlagHasButtons: UInt8 = 0x02
-    package static let pointerAbsFlagHasScroll: UInt8 = 0x04
-    /// `MSG_POINTER_REL` (`0x001C`) flags bits.
-    package static let pointerRelFlagRawGame: UInt8 = 0x01
-    package static let pointerRelFlagHasButtons: UInt8 = 0x02
-    /// Protocol 7 touch, pen, text, clipboard, and session-mode constants.
-    package static let textMaxUtf8Bytes = 256
-    package static let touchMaxContacts = 10
-    package static let touchRotationUnknown: UInt8 = 0xFF
-    package static let penTiltUnknown: Int16 = 0x7FFF
-    package static let penRotationUnknown: UInt16 = 0xFFFF
-    package static let clipboardMaxChunkBytes = 1400
-    package static let clipboardFlagRequestSync: UInt8 = 0x01
-    package static let clipboardFlagAck: UInt8 = 0x02
-    package static let sessionModeReasonAuto: UInt8 = 0
-    package static let sessionModeReasonUser: UInt8 = 1
-    package static let sessionModeReasonLaunch: UInt8 = 2
-    package static let sessionModeReasonExit: UInt8 = 3
     /// POINTER scrollV is an event: one wheel notch is 120, a resend is 0.
     package static let scrollUnitsPerNotch: Int16 = 120
-    /// MSG_POINTER (0x0016) extended Protocol 7 size: 18 B v5 + scrollH(i16 LE) + eventTimeUs(u32 LE) = 24 B.
-    package static let pointerPayloadBytesV7 = 24
-    /// Protocol 7 fixed message payload sizes (`0x0019`–`0x0020`).
-    package static let keyboardPayloadBytes = 10
-    package static let textHeaderBytes = 4
-    package static let pointerAbsPayloadBytes = 16
-    package static let pointerRelPayloadBytes = 14
-    package static let touchHeaderBytes = 4
-    package static let touchContactBytes = 14
-    package static let penPayloadBytes = 18
-    package static let clipboardHeaderBytes = 10
-    package static let sessionModePayloadBytes = 8
     /// MSG_HEARTBEAT_ACK payload: backendAvailable(1) + count(1) +
     /// epoch(u16 BE) + bitmap(u16 BE). Drives the reconcile loop.
     package static let heartbeatAckPayloadBytes = 6
@@ -387,17 +316,6 @@ package enum ProtocolConstants {
     package static let screenErrorUnknownApp = "unknownApp"
     package static let screenErrorUnknownTarget = "unknownTarget"
     package static let screenErrorNothingPlayable = "nothingPlayable"
-    /// Structured Protocol 8 `/api/screen/streams*` error codes.
-    package static let v8ErrorTakeoverRequiresAdmin = "TAKEOVER_REQUIRES_ADMIN"
-    package static let v8ErrorUnknownDisplay = "UNKNOWN_DISPLAY"
-    package static let v8ErrorUnknownApp = "UNKNOWN_APP"
-    package static let v8ErrorUnknownTarget = "UNKNOWN_TARGET"
-    package static let v8ErrorVirtualDisplayLimitReached = "VIRTUAL_DISPLAY_LIMIT_REACHED"
-    package static let v8ErrorNothingPlayable = "NOTHING_PLAYABLE"
-    package static let v8ErrorEncoderCapacityExhausted = "ENCODER_CAPACITY_EXHAUSTED"
-    package static let v8ErrorVirtualDisplayDriverUnavailable = "VIRTUAL_DISPLAY_DRIVER_UNAVAILABLE"
-    /// Pairing error string returned on HTTP 429 when a PIN is burned.
-    package static let pairErrorPinBurned = "pinBurned"
 
     // MARK: - Host-feature deny reasons (protocol constants, never localized)
 

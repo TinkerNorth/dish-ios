@@ -91,7 +91,25 @@ struct PlayCover: View {
         result.saveSessionForGame = model.saveActiveSessionSettingsForCurrentGame
         result.saveSessionForPc = model.saveActiveSessionSettingsForCurrentPc
         result.applyDiagnosticFix = model.applyActivePictureDiagnosticFix
+        result.overlaySheets = makeOverlaySheetActions(pcId: screenPlay.activePicturePcId)
         return result
+    }
+
+    private func makeOverlaySheetActions(pcId: String?) -> PlayOverlaySheetActions {
+        guard let pcId else { return PlayOverlaySheetActions() }
+        return PlayOverlaySheetActions(
+            setLocalAudioMuted: { model.setLocalAudioMuted($0, for: pcId) },
+            setAudioStreamRoute: { model.setAudioStreamRoute($0, for: pcId) },
+            selectVideoTarget: { model.setScreenVideoTarget($0, on: pcId) },
+            pullScreenHere: { model.showScreenHere(on: pcId) },
+            stopStreamingOnTv: { model.stopScreenStreaming(on: pcId) },
+            startTargetsPolling: { model.startScreenTargetsPolling(for: pcId) },
+            stopTargetsPolling: { model.stopScreenTargetsPolling(for: pcId) },
+            switchMultiStreamDisplay: { model.switchMultiStreamDisplay($0, on: pcId) },
+            updateStreamInputPolicy: { streamId, policy in model.updateStreamInputPolicy(policy, streamId: streamId, on: pcId) },
+            kickPeerStream: { model.stopPeerStream($0, on: pcId) },
+            setRosterPanicMute: { model.setRosterPanicMute($0, on: pcId) }
+        )
     }
 
     private func makeCorePlayActions(
@@ -211,11 +229,11 @@ private struct PlayTelemetryHudObserver: View {
     var body: some View {
         let hud = telemetryHudState(
             stats: model.livePictureTelemetry(for: picture.pcId),
-            audioState: picture.telemetryAudioState,
-            condensed: picture.telemetryCondensed,
             snapshot: model.screenTelemetrySnapshot(for: picture.pcId),
             audioHealth: model.audioStreamHealth(for: picture.pcId),
-            audioFacts: model.screenPlayFacts.pictureAudioStreamFacts
+            audioFacts: model.screenPlayFacts.pictureAudioStreamFacts,
+            audioState: picture.telemetryAudioState,
+            condensed: picture.telemetryCondensed
         )
         if let hud {
             PictureTelemetryHudView(state: hud, topOffset: picture.telemetryTopOffset)

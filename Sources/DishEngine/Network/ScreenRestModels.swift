@@ -351,14 +351,25 @@ package struct ScreenStateResponse: Decodable, Equatable, Sendable, RestStamped 
         sessionMode = SessionInputMode(wireName: rawMode)
         onGameExit = try nonEmpty(container.decodeIfPresent(String.self, forKey: .onGameExit))
         cursorSeparate = try container.decodeIfPresent(Bool.self, forKey: .cursorSeparate) ?? false
-        multiStream = try container.decodeIfPresent(MultiStreamMetaDto.self, forKey: .multiStream)
-        capacity = try container.decodeIfPresent(MultiStreamCapacityDto.self, forKey: .capacity)
-        displays = try container.decodeIfPresent([HostDisplayDto].self, forKey: .displays) ?? []
-        let decodedRoster = try container.decodeIfPresent([StreamRosterEntryDto].self, forKey: .roster)
-        let decodedStreams = try container.decodeIfPresent([StreamRosterEntryDto].self, forKey: .streams)
-        roster = decodedRoster ?? decodedStreams ?? []
-        myStreamId = try nonEmpty(container.decodeIfPresent(String.self, forKey: .streamId))
-            ?? roster.first(where: \.isSelf)?.streamId
+        let decodedMeta = try container.decodeIfPresent(MultiStreamMetaDto.self, forKey: .multiStream)
+        let decodedCap = try container.decodeIfPresent(MultiStreamCapacityDto.self, forKey: .capacity)
+        let topDisplays = try container.decodeIfPresent([HostDisplayDto].self, forKey: .displays) ?? []
+        let topRoster = try container.decodeIfPresent([StreamRosterEntryDto].self, forKey: .roster)
+        let topStreams = try container.decodeIfPresent([StreamRosterEntryDto].self, forKey: .streams)
+        let topStreamId = decodeFlexibleStreamId(from: container, primary: .streamId)
+        let resolved = ResolvedMultiStream.resolve(
+            meta: decodedMeta,
+            capacity: decodedCap,
+            topDisplays: topDisplays,
+            topRoster: topRoster ?? topStreams,
+            topStreamId: topStreamId,
+            activeStreamId: stream?.id
+        )
+        multiStream = resolved.meta
+        capacity = resolved.capacity
+        displays = resolved.displays
+        roster = resolved.roster
+        myStreamId = resolved.myStreamId
         error = try nonEmpty(container.decodeIfPresent(String.self, forKey: .error))
         code = try nonEmpty(container.decodeIfPresent(String.self, forKey: .code))
     }

@@ -261,13 +261,13 @@ package struct TVPlayCover: View {
 
 private extension TVPlayCover {
     func sendAltTab() {
-        model.sendDesktopKeyboard(down: true, hidUsage: 0xE2, modifiers: ProtocolConstants.satModAlt)
-        model.sendDesktopKeyboard(down: true, hidUsage: 0x2B, modifiers: ProtocolConstants.satModAlt)
-        model.sendDesktopKeyboard(down: false, hidUsage: 0x2B, modifiers: ProtocolConstants.satModAlt)
+        model.sendDesktopKeyboard(down: true, hidUsage: 0xE2, modifiers: HidToWin32Vk.modifierAlt)
+        model.sendDesktopKeyboard(down: true, hidUsage: 0x2B, modifiers: HidToWin32Vk.modifierAlt)
+        model.sendDesktopKeyboard(down: false, hidUsage: 0x2B, modifiers: HidToWin32Vk.modifierAlt)
         model.sendDesktopKeyboard(down: false, hidUsage: 0xE2, modifiers: 0)
     }
 
-    private var overlayActions: TVOverlayActions {
+    var overlayActions: TVOverlayActions {
         TVOverlayActions(
             resume: model.dismissPictureOverlay,
             leaveStream: model.leavePlayCover,
@@ -285,17 +285,17 @@ private extension TVPlayCover {
         )
     }
 
-    private func handleAppear() {
+    func handleAppear() {
         sentinelFocused = true
         model.startHardwareKeyboardMouse()
     }
 
-    private func handleDisappear() {
+    func handleDisappear() {
         model.setPictureOverlayPaused(false)
         model.stopHardwareKeyboardMouse()
     }
 
-    private func handleMenuPress() {
+    func handleMenuPress() {
         let action = TVPlayInputPolicy.menuAction(
             overlayVisible: model.screenPlayFacts.pictureOverlayVisible,
             drawerOrDialogOpen: activeDrawer != nil || showKeyboardEntry
@@ -311,19 +311,19 @@ private extension TVPlayCover {
         }
     }
 
-    private func summonOverlay() {
+    func summonOverlay() {
         model.summonPictureOverlay()
     }
 
-    private func toggleInputMode() {
+    func toggleInputMode() {
         model.toggleSessionInputMode()
     }
 
-    private func sendPointerRel(_ dx: Int16, _ dy: Int16, _ buttons: UInt8, _ scrollV: Int16, _ scrollH: Int16) {
+    func sendPointerRel(_ dx: Int16, _ dy: Int16, _ buttons: UInt8, _ scrollV: Int16, _ scrollH: Int16) {
         model.sendDesktopPointerRel(dx: dx, dy: dy, buttons: buttons, scrollV: scrollV, scrollH: scrollH)
     }
 
-    private func submitKeyboardText() {
+    func submitKeyboardText() {
         if !keyboardDraft.isEmpty {
             model.sendDesktopText(keyboardDraft)
             keyboardDraft = ""
@@ -331,7 +331,7 @@ private extension TVPlayCover {
         showKeyboardEntry = false
     }
 
-    private func currentFormatDescription() -> (format: CMVideoFormatDescription, refreshHz: Int, isHdr10: Bool)? {
+    func currentFormatDescription() -> (format: CMVideoFormatDescription, refreshHz: Int, isHdr10: Bool)? {
         guard let format = model.activeVideoFormatDescription(),
               let signal = model.activePictureDisplaySignal() else { return nil }
         return (format: format, refreshHz: signal.refreshHz, isHdr10: signal.isHdr10)

@@ -26,7 +26,7 @@ struct TVPlayDestinationDrawer: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: DishSpace.s4) {
                     destinationButton(
-                        title: words.thisPhone,
+                        title: words.appleTV,
                         selected: placement == .selfDevice
                     ) {
                         onSelectTarget("self")

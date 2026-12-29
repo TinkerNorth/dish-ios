@@ -38,6 +38,39 @@ final class TouchAndViewportReducerTests: XCTestCase {
         XCTAssertEqual(mapper.metalUniform().zoom, 1.0, accuracy: 1e-6)
     }
 
+    func testViewportPinchKeepsFocalPointStationaryOnBothXAndYAxes() {
+        var mapper = ViewportCoordinateMapper()
+        let anchorX = 0.25
+        let anchorY = 0.20
+        let before = mapper.screenToVideo(
+            screenX: anchorX * 1920,
+            screenY: anchorY * 1080,
+            viewWidth: 1920,
+            viewHeight: 1080,
+            videoWidth: 1920,
+            videoHeight: 1080
+        )
+        mapper.applyPinch(
+            scaleFactor: 2.0,
+            anchorViewX: anchorX,
+            anchorViewY: anchorY,
+            viewWidth: 1920,
+            viewHeight: 1080,
+            videoWidth: 1920,
+            videoHeight: 1080
+        )
+        let after = mapper.screenToVideo(
+            screenX: anchorX * 1920,
+            screenY: anchorY * 1080,
+            viewWidth: 1920,
+            viewHeight: 1080,
+            videoWidth: 1920,
+            videoHeight: 1080
+        )
+        XCTAssertEqual(after.x, before.x, accuracy: 1e-5, "Pinch focal point must remain stationary on X")
+        XCTAssertEqual(after.y, before.y, accuracy: 1e-5, "Pinch focal point must remain stationary on Y")
+    }
+
     func testTetheredStickZeroJumpTouchdownTetherPullAndRimHysteresis() {
         var stick = TetheredStickState(floating: true, radius: 50)
         let start = stick.begin(posX: 120, posY: 140, boundsW: 300, boundsH: 300)
@@ -67,11 +100,13 @@ final class TouchAndViewportReducerTests: XCTestCase {
         XCTAssertEqual(reducer.toggle(.ctrl), true)
         XCTAssertEqual(reducer.ctrl, .armed)
         XCTAssertEqual(reducer.activeSatelliteMask, 0x01)
+        XCTAssertEqual(reducer.activeMoonlightMask, 0x02)
 
         XCTAssertEqual(reducer.toggle(.shift), true)
         XCTAssertNil(reducer.toggle(.shift))
         XCTAssertEqual(reducer.shift, .locked)
         XCTAssertEqual(reducer.activeSatelliteMask, 0x03)
+        XCTAssertEqual(reducer.activeMoonlightMask, 0x03)
 
         let consumed = reducer.consumeArmed()
         XCTAssertEqual(consumed, [.ctrl])

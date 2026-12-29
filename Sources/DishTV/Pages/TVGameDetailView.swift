@@ -84,6 +84,7 @@ package struct TVGameDetailView: View {
         return ZStack(alignment: .bottomLeading) {
             DishArtworkView(request: request, contentMode: .fill, fetch: makeArtworkFetcher()) {
                 DishArtworkFallbackTile(
+                    appId: appId,
                     title: title,
                     symbol: isDesktop ? DishSymbol.pc : DishSymbol.appGeneric,
                     isBigPicture: app?.kind == "steamBigPicture",
