@@ -12,6 +12,7 @@ import SwiftUI
 /// shared-focus note), and Admin-only confirmed `Take over`.
 package struct TVMultiStreamJoinDrawer: View {
     private enum JoinFocus: Hashable {
+        case fallbackJoin
         case join
         case physical(String)
         case startNew
@@ -49,6 +50,9 @@ package struct TVMultiStreamJoinDrawer: View {
         ScrollView {
             VStack(alignment: .leading, spacing: DishSpace.s8) {
                 header(state)
+                if let conflictMessage = state.conflictMessage {
+                    conflictBanner(message: conflictMessage, fallbackDisplayId: state.conflictFallbackDisplayId, state: state)
+                }
                 joinButton(state)
                 unusedPhysicalSection(state)
                 startNewSection(state)
@@ -85,7 +89,7 @@ package struct TVMultiStreamJoinDrawer: View {
                 .font(DishFont.title)
                 .foregroundStyle(DishTheme.onSurface)
             Spacer(minLength: 0)
-            Button(state.cancelTitle, action: onDismiss)
+            Button(state.cancelTitle, action: dismissDrawer)
                 .buttonStyle(TVActionButtonStyle(emphasis: .subtle, compact: true))
                 .focused($focused, equals: .cancel)
                 .accessibilityIdentifier("tv.multiStreamJoin.cancel")
@@ -93,10 +97,35 @@ package struct TVMultiStreamJoinDrawer: View {
         .focusSection()
     }
 
+    private func conflictBanner(
+        message: String,
+        fallbackDisplayId: String?,
+        state: TVMultiStreamJoinState
+    ) -> some View {
+        VStack(alignment: .leading, spacing: DishSpace.s4) {
+            Text(message)
+                .font(DishFont.subheadline)
+                .foregroundStyle(DishTheme.warning)
+                .accessibilityIdentifier("tv.multiStreamJoin.conflictMessage")
+            if let fallbackDisplayId {
+                Button(state.joinLiveScreenTitle) {
+                    choose(.watchTogether(displayId: fallbackDisplayId))
+                }
+                .buttonStyle(TVActionButtonStyle(emphasis: .filled, compact: true))
+                .focused($focused, equals: .fallbackJoin)
+                .accessibilityIdentifier("tv.multiStreamJoin.fallbackJoin")
+            }
+        }
+        .padding(DishSpace.s6)
+        .background(
+            RoundedRectangle(cornerRadius: TVMetrics.cardRadius, style: .continuous)
+                .fill(DishTheme.warningFill)
+        )
+        .focusSection()
+    }
+
     private func joinButton(_ state: TVMultiStreamJoinState) -> some View {
-        Button {
-            choose(.watchTogether(displayId: state.joinDisplayId))
-        } label: {
+        Button(action: { choose(.watchTogether(displayId: state.joinDisplayId)) }) {
             choiceRowContent(
                 title: state.joinTitle,
                 subtitle: state.joinSubtitle,
@@ -115,9 +144,7 @@ package struct TVMultiStreamJoinDrawer: View {
         if !state.unusedPhysicalDisplays.isEmpty {
             VStack(alignment: .leading, spacing: DishSpace.s4) {
                 ForEach(state.unusedPhysicalDisplays) { display in
-                    Button {
-                        choose(.unusedPhysicalDisplay(displayId: display.id))
-                    } label: {
+                    Button(action: { choose(.unusedPhysicalDisplay(displayId: display.id)) }) {
                         choiceRowContent(
                             title: display.title,
                             subtitle: display.subtitle,
@@ -137,9 +164,7 @@ package struct TVMultiStreamJoinDrawer: View {
 
     private func startNewSection(_ state: TVMultiStreamJoinState) -> some View {
         VStack(alignment: .leading, spacing: DishSpace.s3) {
-            Button {
-                choose(.ownVirtualScreen)
-            } label: {
+            Button(action: { choose(.ownVirtualScreen) }) {
                 choiceRowContent(
                     title: state.startNewTitle,
                     subtitle: state.startNewSubtitle,
@@ -167,9 +192,7 @@ package struct TVMultiStreamJoinDrawer: View {
     }
 
     private func takeOverSection(title: String, subtitle: String) -> some View {
-        Button {
-            confirmTakeOver = true
-        } label: {
+        Button(action: { confirmTakeOver = true }) {
             choiceRowContent(
                 title: title,
                 subtitle: subtitle,
@@ -207,9 +230,15 @@ package struct TVMultiStreamJoinDrawer: View {
     }
 
     private func appear() {
-        focused = .join
+        let hasFallback = model.multiStreamFacts(for: pcId).joinConflict?.fallbackAttachDisplayId != nil
+        focused = hasFallback ? .fallbackJoin : .join
         model.refreshHostDisplays(for: pcId)
         model.refreshStreamsRoster(for: pcId)
+    }
+
+    private func dismissDrawer() {
+        model.clearMultiStreamConflict(for: pcId)
+        onDismiss()
     }
 
     private func choose(_ mode: MultiStreamJoinMode) {

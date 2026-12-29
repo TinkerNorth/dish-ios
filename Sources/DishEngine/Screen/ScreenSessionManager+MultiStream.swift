@@ -34,12 +34,9 @@ package extension ScreenSessionManager {
             return await createMultiStream(displaySource: source, appId: appId, takeOver: false, on: pcId)
         case .ownVirtualScreen:
             let quick = resolvedSettingsForStream?(pcId, appId) ?? quickSettingsForPc(pcId)
-            let dims = quick.resolution.targetDimensions(
-                displayWidth: displayMetrics.widthPx,
-                displayHeight: displayMetrics.heightPx
-            )
-            let hz = quick.fps.targetFps ?? displayMetrics.maxFps
-            let hdr10 = quick.hdr == .hdr10 || (quick.hdr == .auto && displayMetrics.supportsHdr10Display)
+            let dims = quick.resolution.dimensions ?? (width: displayMetrics.widthPx, height: displayMetrics.heightPx)
+            let hz = quick.frameRate.fps ?? displayMetrics.maxFps
+            let hdr10 = quick.hdr == .on || (quick.hdr == .auto && displayMetrics.supportsHdr10Display)
             let source = CreateStreamRequestDto.DisplaySourceBody(
                 mode: "create_virtual",
                 width: dims.width > 0 ? dims.width : nil,
@@ -127,6 +124,26 @@ package extension ScreenSessionManager {
                 }
                 snap.state = nextState
             }
+            let displayInfos = response.displays.map {
+                ScreenDisplayInfo(id: $0.id, label: $0.name, isVirtual: $0.isVirtual, attachCount: $0.attachCount)
+            }
+            let drv = response.virtualDisplayDriverInfo
+            let driverInfo = VirtualDisplayDriverInfo(
+                installed: drv?.installed ?? false,
+                version: drv?.version,
+                bundledVersion: drv?.bundledVersion,
+                versionState: drv?.versionState.rawValue,
+                maxDisplays: drv?.maxDisplays ?? response.maxVirtualDisplays
+            )
+            _ = applySessionEvent(
+                .displaysRefreshed(
+                    displays: displayInfos,
+                    driver: driverInfo,
+                    maxVirtualDisplays: response.maxVirtualDisplays,
+                    activeVirtualDisplays: response.activeVirtualDisplays
+                ),
+                for: pcId
+            )
         }
         return response
     }
@@ -152,6 +169,7 @@ package extension ScreenSessionManager {
     internal func leaveCurrentStreamV8IfActive(on pcId: String) async -> Bool {
         guard wifi.speaksProtocol8(for: pcId),
               let streamId = activeV8StreamId(for: pcId) else { return false }
+        _ = applySessionEvent(.leaveRequested(keepSoundAlone: false), for: pcId)
         activeV8StreamIds.removeValue(forKey: pcId)
         let response = await stopPeerStream(streamId, stopApp: false, on: pcId)
         teardownMediaClient(for: pcId)
@@ -239,15 +257,35 @@ package extension ScreenSessionManager {
         let ack = await wifi.createScreenStream(for: pcId, request: request, acceptLanguage: acceptLanguage)
         guard ack.isSuccess else {
             preparedClient?.stopAsync()
-            emitEvent(.multiStreamFailed(
-                pcId: pcId,
-                code: ack.code ?? ack.error ?? "MULTI_STREAM_FAILED",
-                fallbackDisplayId: ack.fallbackAttachDisplayId,
-                maxVirtualDisplays: ack.maxVirtualDisplays
-            ))
+            recordMultiStreamHttpFailure(ack, operation: .createStream, on: pcId)
             return makeErrorScreenResponse(from: ack)
         }
         return await finalizeCreatedMultiStream(ack, preparedClient: preparedClient, on: pcId)
+    }
+
+    private func recordMultiStreamHttpFailure(
+        _ ack: MultiStreamActionResponseDto,
+        operation: ScreenHttpOperation,
+        on pcId: String
+    ) {
+        let code = ack.code ?? ack.error ?? "MULTI_STREAM_FAILED"
+        let payload = ScreenHttpErrorPayload(
+            operation: operation,
+            status: ack.httpStatus,
+            code: code,
+            error: ack.error ?? "",
+            fallbackAttachDisplayId: ack.fallbackAttachDisplayId,
+            maxVirtualDisplays: ack.maxVirtualDisplays,
+            installedVersion: ack.installedVersion,
+            bundledVersion: ack.bundledVersion
+        )
+        _ = applySessionEvent(.httpError(payload), for: pcId)
+        emitEvent(.multiStreamFailed(
+            pcId: pcId,
+            code: code,
+            fallbackDisplayId: ack.fallbackAttachDisplayId,
+            maxVirtualDisplays: ack.maxVirtualDisplays
+        ))
     }
 
     private func finalizeCreatedMultiStream(
@@ -261,13 +299,18 @@ package extension ScreenSessionManager {
         if let streamId = ack.streamId, !streamId.isEmpty {
             activeV8StreamIds[pcId] = streamId
         }
+        activeAudioRouteByPc[pcId] = ack.streamEntry?.audioRoute ?? .withStream
+        if let source = ack.streamEntry?.audioSource {
+            activeAudioSourceByPc[pcId] = source
+        }
         if let offer = ack.toScreenStreamDto() {
+            recordCreatedOfferInReducer(ack: ack, offer: offer, on: pcId)
             if activePicturePcId != pcId {
                 activePicturePcId = pcId
                 resetOverlayState()
                 startStillPictureWatch()
             }
-            let audioEnabled = (ack.audioChannels ?? 0) > 0
+            let audioEnabled = (ack.audioChannels ?? ack.streamEntry?.audioChannels ?? 0) > 0
             if audioEnabled {
                 activeSoundPcId = pcId
             }
@@ -281,6 +324,32 @@ package extension ScreenSessionManager {
             emitEvent(.controllersAutoBound(pcId: pcId, pcName: pcName, slotIds: bound))
         }
         return refreshed
+    }
+
+    private func recordCreatedOfferInReducer(
+        ack: MultiStreamActionResponseDto,
+        offer: ScreenStreamDto,
+        on pcId: String
+    ) {
+        let route = ScreenAudioRouteV8(rawValue: (ack.streamEntry?.audioRoute ?? .withStream).rawValue) ?? .withStream
+        let offerInfo = ScreenStreamOfferInfo(
+            streamId: ack.streamId ?? String(offer.id),
+            numericStreamId: offer.id,
+            port: offer.port,
+            salt: offer.salt,
+            viewerTag: offer.viewerTag,
+            aead: offer.aead,
+            audioChannels: offer.audio?.channels ?? 0,
+            capturedChannels: offer.audio?.capturedChannels
+        )
+        _ = applySessionEvent(
+            .http201StreamCreated(
+                offer: offerInfo,
+                displayId: ack.displayId ?? ack.streamEntry?.displayId,
+                audioRoute: route
+            ),
+            for: pcId
+        )
     }
 
     // MARK: - Still-picture 10-min wake-lock watcher & 2 Hz telemetry timer
@@ -341,6 +410,15 @@ package extension ScreenSessionManager {
                 snap.stillRunningAppName = timedOutApp.name
             }
         }
+        if let selfEntry = response.roster.first(where: \.isSelf) {
+            if let route = selfEntry.audioRoute {
+                activeAudioRouteByPc[pcId] = route
+            }
+            if let source = selfEntry.audioSource {
+                activeAudioSourceByPc[pcId] = source
+            }
+        }
+        syncReducerWithServerState(response, for: pcId)
         syncMediaLane(response, for: pcId)
         emitSoundEndedIfNeeded(response, for: pcId, previousEpoch: previousEpoch)
         syncNowPlaying()

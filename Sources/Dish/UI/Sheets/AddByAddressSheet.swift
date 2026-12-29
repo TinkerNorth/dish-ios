@@ -12,6 +12,7 @@ struct AddByAddressSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(NavigationStore.self) private var navigation
     private let editingConnectionId: String?
+    private let prefillPin: String
     @State private var transport: CustomConnectionTransport
     @State private var draft: String
     @State private var udpPortDraft: String
@@ -19,6 +20,7 @@ struct AddByAddressSheet: View {
 
     init(prefill: CustomConnectionPrefill = CustomConnectionPrefill()) {
         editingConnectionId = prefill.editingConnectionId
+        prefillPin = prefill.pin
         _transport = State(initialValue: prefill.transport)
         _draft = State(initialValue: prefill.address)
         _udpPortDraft = State(initialValue: prefill.udpPort)
@@ -56,8 +58,8 @@ struct AddByAddressSheet: View {
             return
         }
         let accepted = switch transport {
-        case .auto: model.probeAndConnectHost(address: draft, udpPort: udpPortDraft)
-        case .satellite: model.addByAddress(draft, udpPort: udpPortDraft)
+        case .auto: model.probeAndConnectHost(address: draft, udpPort: udpPortDraft, prefillPin: prefillPin)
+        case .satellite: model.addByAddress(draft, udpPort: udpPortDraft, prefillPin: prefillPin)
         case .moonlight: model.connectCustomMoonlight(draft)
         }
         rejected = !accepted

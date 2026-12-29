@@ -19,6 +19,7 @@ package struct TVAudioStreamDrawer: View {
     var canSaveForGame = false
     let onSetLocalMuted: @MainActor (Bool) -> Void
     let onSetRoute: @MainActor (PlayAudioRouteChoice) -> Void
+    var onSetAudioSource: (@MainActor (ScreenAudioSourceV8) -> Void)?
     let onUpdateSettings: @MainActor (@escaping (inout StreamQuickSettings) -> Void) -> Void
     var onSaveForGame: (@MainActor () -> Void)?
     var onSaveForPc: (@MainActor () -> Void)?
@@ -39,6 +40,7 @@ package struct TVAudioStreamDrawer: View {
         canSaveForGame: Bool = false,
         onSetLocalMuted: @escaping @MainActor (Bool) -> Void,
         onSetRoute: @escaping @MainActor (PlayAudioRouteChoice) -> Void,
+        onSetAudioSource: (@MainActor (ScreenAudioSourceV8) -> Void)? = nil,
         onUpdateSettings: @escaping @MainActor (@escaping (inout StreamQuickSettings) -> Void) -> Void,
         onSaveForGame: (@MainActor () -> Void)? = nil,
         onSaveForPc: (@MainActor () -> Void)? = nil,
@@ -52,6 +54,7 @@ package struct TVAudioStreamDrawer: View {
         self.canSaveForGame = canSaveForGame
         self.onSetLocalMuted = onSetLocalMuted
         self.onSetRoute = onSetRoute
+        self.onSetAudioSource = onSetAudioSource
         self.onUpdateSettings = onUpdateSettings
         self.onSaveForGame = onSaveForGame
         self.onSaveForPc = onSaveForPc
@@ -99,6 +102,9 @@ package struct TVAudioStreamDrawer: View {
             draftStrategy = updated.soundStrategy
         }
         .focusSection()
+        #if os(tvOS)
+        .onExitCommand(perform: onDismiss)
+        #endif
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("play.audioStreamDrawer")
     }
@@ -123,6 +129,14 @@ package struct TVAudioStreamDrawer: View {
                 value: routeLabel(currentRouteChoice),
                 step: stepRoute
             )
+            if facts.speaksProtocol8 {
+                stepRow(
+                    id: "tv.audioStream.source",
+                    label: words.audioSourceLabel,
+                    value: audioSourceLabel(currentAudioSource),
+                    step: stepAudioSource
+                )
+            }
         } else if facts.isMoonlight {
             Text(words.audioMoonlightRoutingNote)
                 .font(DishFont.caption)
@@ -154,17 +168,17 @@ package struct TVAudioStreamDrawer: View {
     @ViewBuilder private var scopeRows: some View {
         if hasLiveAudioOverrides {
             if canSaveForGame, let onSaveForGame {
-                Button(words.saveForThisGame, action: onSaveForGame)
+                Button(words.saveAudioForThisGame, action: onSaveForGame)
                     .buttonStyle(TVActionButtonStyle(emphasis: .tonal, compact: true))
                     .accessibilityIdentifier("tv.audioStream.saveForGame")
             }
             if let onSaveForPc {
-                Button(words.saveForThisPc, action: onSaveForPc)
+                Button(words.saveAudioForThisPc, action: onSaveForPc)
                     .buttonStyle(TVActionButtonStyle(emphasis: .tonal, compact: true))
                     .accessibilityIdentifier("tv.audioStream.saveForPc")
             }
             if let onResetAudio {
-                Button(words.resetToDefault, action: onResetAudio)
+                Button(words.resetAudioToDefault, action: onResetAudio)
                     .buttonStyle(TVActionButtonStyle(emphasis: .subtle, compact: true))
                     .accessibilityIdentifier("tv.audioStream.reset")
             }
@@ -232,7 +246,19 @@ package struct TVAudioStreamDrawer: View {
     }
 
     private var currentRouteChoice: PlayAudioRouteChoice {
-        facts.audioOn == .selfDevice ? .withScreen : .off
+        if let routeV8 = facts.audioRouteV8 {
+            switch routeV8 {
+            case .withStream, .deviceOnly: return .withScreen
+            case .both: return .both
+            case .pcOnly: return .pcOnly
+            case .off: return .off
+            }
+        }
+        return facts.audioOn == .selfDevice ? .withScreen : .off
+    }
+
+    private var currentAudioSource: ScreenAudioSourceV8 {
+        facts.audioSourceV8 ?? .systemDefault
     }
 
     private func routeLabel(_ choice: PlayAudioRouteChoice) -> String {
@@ -240,7 +266,15 @@ package struct TVAudioStreamDrawer: View {
         case .withScreen, .bringHere: words.audioRouteThisDeviceOnly
         case .both: words.audioRouteHereAndPc
         case .pcOnly: words.audioRoutePcSpeakersOnly
-        case .off: words.soundOff
+        case .off: words.off
+        }
+    }
+
+    private func audioSourceLabel(_ source: ScreenAudioSourceV8) -> String {
+        switch source {
+        case .systemDefault: words.audioSourceSystem
+        case .appProcess: words.audioSourceApp
+        case .excludeVoice: words.audioSourceExcludeVoice
         }
     }
 
@@ -256,6 +290,13 @@ package struct TVAudioStreamDrawer: View {
         let idx = routeOptions.firstIndex(of: currentRouteChoice) ?? 0
         let count = routeOptions.count
         onSetRoute(routeOptions[((idx + delta) % count + count) % count])
+    }
+
+    private func stepAudioSource(_ delta: Int) {
+        let all = ScreenAudioSourceV8.allCases
+        let idx = all.firstIndex(of: currentAudioSource) ?? 0
+        let count = all.count
+        onSetAudioSource?(all[((idx + delta) % count + count) % count])
     }
 
     private func stepSoundFormat(_ delta: Int) {

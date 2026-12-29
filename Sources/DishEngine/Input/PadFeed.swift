@@ -47,6 +47,8 @@ package final class PadFeed: Sendable {
     let chordFlags = Atomic<UInt64>(0)
     /// Wait-free callback target notified strictly on rare chord trigger edges.
     let chordCallbacks = WaitFreeBox<PlayChordCallbacks>(nil, name: "input.playChords")
+    /// Edge-latch waking `DesktopVirtualMouseDriver` once per neutral -> active transition (`N3`).
+    let desktopActivityArmed = AtomicBool(false)
 
     var isRawGamepadSuppressed: Bool {
         (playModeWord.load(ordering: .acquiring) & 2) != 0
@@ -91,6 +93,7 @@ package final class PadFeed: Sendable {
         case .suppressedForUi: 2
         }
         playModeWord.store(word, ordering: .releasing)
+        desktopActivityArmed.set(false)
         if (word & 1) == 0 {
             resetPlayChordState()
         }

@@ -16,6 +16,7 @@ struct PlayAudioStreamSheet: View {
     let state: PlayAudioStreamSheetState
     let onSetLocalMuted: @MainActor (Bool) -> Void
     let onSetRoute: @MainActor (PlayAudioRouteChoice) -> Void
+    var onSetAudioSource: @MainActor (ScreenAudioSourceV8) -> Void = { _ in }
     let onUpdateSettings: @MainActor (@escaping (inout StreamQuickSettings) -> Void) -> Void
     let onSaveForGame: @MainActor () -> Void
     let onSaveForPc: @MainActor () -> Void
@@ -108,6 +109,15 @@ struct PlayAudioStreamSheet: View {
                 }
                 .foregroundStyle(DishTheme.onSurface)
                 .disabled(!state.hostSupportsSound)
+                if state.showsAudioSource {
+                    Picker(state.audioSourceLabel, selection: audioSourceBinding) {
+                        ForEach(state.audioSourceOptions) { option in
+                            Text(option.title).tag(option.value)
+                        }
+                    }
+                    .foregroundStyle(DishTheme.onSurface)
+                    .accessibilityIdentifier("play.audio.source")
+                }
             } header: {
                 SectionEyebrow(title: state.routeSectionTitle, color: DishTheme.muted)
             }
@@ -178,6 +188,13 @@ struct PlayAudioStreamSheet: View {
         Binding(
             get: { state.selectedRoute == .bringHere ? .withScreen : state.selectedRoute },
             set: { onSetRoute($0) }
+        )
+    }
+
+    private var audioSourceBinding: Binding<ScreenAudioSourceV8> {
+        Binding(
+            get: { state.selectedAudioSource },
+            set: { onSetAudioSource($0) }
         )
     }
 

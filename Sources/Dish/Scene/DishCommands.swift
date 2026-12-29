@@ -12,6 +12,7 @@ import SwiftUI
 struct DishCommands: Commands {
     let model: AppModel
     let navigation: NavigationStore
+    var isSplitTab = false
     var words: L10n = .app
 
     var body: some Commands {
@@ -67,7 +68,8 @@ struct DishCommands: Commands {
     private var canGoBack: Bool {
         dishCommandsCanGoBack(
             state: navigation.state,
-            setupCanGoBack: model.setup?.canGoBack ?? false
+            setupCanGoBack: model.setup?.canGoBack ?? false,
+            isSplitTab: isSplitTab
         )
     }
 

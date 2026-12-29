@@ -283,7 +283,16 @@ package struct StreamRosterEntryDto: Decodable, Equatable, Sendable, Identifiabl
     package var appId: String?
     package var ownerRole: String?
     package var transport: String?
+    package var hasVideo: Bool?
+    package var hasAudio: Bool?
     package var inputPolicy: StreamInputPolicyDto
+    package var audioRoute: StreamAudioRouteV8?
+    package var audioSource: ScreenAudioSourceV8?
+    package var soundStrategy: String?
+    package var audioChannels: Int?
+    package var video: ScreenStreamVideoDto?
+    package var degradationReason: String?
+    package var softwareEncoder: Bool?
     package var pendingApproval: Bool
     package var isSelf: Bool
     package var isCast: Bool
@@ -302,7 +311,16 @@ package struct StreamRosterEntryDto: Decodable, Equatable, Sendable, Identifiabl
         appId: String? = nil,
         ownerRole: String? = nil,
         transport: String? = nil,
+        hasVideo: Bool? = nil,
+        hasAudio: Bool? = nil,
         inputPolicy: StreamInputPolicyDto = .viewOnly,
+        audioRoute: StreamAudioRouteV8? = nil,
+        audioSource: ScreenAudioSourceV8? = nil,
+        soundStrategy: String? = nil,
+        audioChannels: Int? = nil,
+        video: ScreenStreamVideoDto? = nil,
+        degradationReason: String? = nil,
+        softwareEncoder: Bool? = nil,
         pendingApproval: Bool = false,
         isSelf: Bool = false,
         isCast: Bool = false,
@@ -316,7 +334,16 @@ package struct StreamRosterEntryDto: Decodable, Equatable, Sendable, Identifiabl
         self.appId = appId
         self.ownerRole = ownerRole
         self.transport = transport
+        self.hasVideo = hasVideo
+        self.hasAudio = hasAudio
         self.inputPolicy = inputPolicy
+        self.audioRoute = audioRoute
+        self.audioSource = audioSource
+        self.soundStrategy = soundStrategy
+        self.audioChannels = audioChannels
+        self.video = video
+        self.degradationReason = degradationReason
+        self.softwareEncoder = softwareEncoder
         self.pendingApproval = pendingApproval
         self.isSelf = isSelf
         self.isCast = isCast
@@ -325,7 +352,10 @@ package struct StreamRosterEntryDto: Decodable, Equatable, Sendable, Identifiabl
 
     private enum CodingKeys: String, CodingKey {
         case streamId, id, deviceId, deviceName, displayId, displaySourceId, displayKind
-        case appId, ownerRole, transport, inputPolicy, pendingApproval, isSelf, isCast, bitrateKbps
+        case appId, ownerRole, transport, hasVideo, hasAudio, inputPolicy
+        case audioRoute, audioSource, soundStrategy, audioChannels, video
+        case degradationReason, softwareEncoder
+        case pendingApproval, isSelf, isCast, bitrateKbps
     }
 
     package init(from decoder: Decoder) throws {
@@ -340,8 +370,19 @@ package struct StreamRosterEntryDto: Decodable, Equatable, Sendable, Identifiabl
         appId = try nonEmpty(container.decodeIfPresent(String.self, forKey: .appId))
         ownerRole = try nonEmpty(container.decodeIfPresent(String.self, forKey: .ownerRole))
         transport = try nonEmpty(container.decodeIfPresent(String.self, forKey: .transport))
+        hasVideo = try container.decodeIfPresent(Bool.self, forKey: .hasVideo)
+        hasAudio = try container.decodeIfPresent(Bool.self, forKey: .hasAudio)
         let rawPolicy = try nonEmpty(container.decodeIfPresent(String.self, forKey: .inputPolicy))
         inputPolicy = StreamInputPolicyDto(wireName: rawPolicy)
+        let rawRoute = try nonEmpty(container.decodeIfPresent(String.self, forKey: .audioRoute))
+        audioRoute = rawRoute.flatMap(StreamAudioRouteV8.init(rawValue:))
+        let rawSource = try nonEmpty(container.decodeIfPresent(String.self, forKey: .audioSource))
+        audioSource = rawSource.map { ScreenAudioSourceV8(wireName: $0) }
+        soundStrategy = try nonEmpty(container.decodeIfPresent(String.self, forKey: .soundStrategy))
+        audioChannels = try container.decodeIfPresent(Int.self, forKey: .audioChannels)
+        video = try container.decodeIfPresent(ScreenStreamVideoDto.self, forKey: .video)
+        degradationReason = try nonEmpty(container.decodeIfPresent(String.self, forKey: .degradationReason))
+        softwareEncoder = try container.decodeIfPresent(Bool.self, forKey: .softwareEncoder)
         pendingApproval = try container.decodeIfPresent(Bool.self, forKey: .pendingApproval) ?? false
         isSelf = try container.decodeIfPresent(Bool.self, forKey: .isSelf) ?? false
         let explicitCast = try container.decodeIfPresent(Bool.self, forKey: .isCast)

@@ -112,7 +112,7 @@ package final class TVPlayInputHostController: GCEventViewController {
     }
 
     override package func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
-        if presses.contains(where: { $0.type == .menu }) {
+        if !overlayVisible, !drawerOrDialogOpen, presses.contains(where: { $0.type == .menu }) {
             trackingMenuPress = true
             return
         }
@@ -123,11 +123,11 @@ package final class TVPlayInputHostController: GCEventViewController {
     }
 
     override package func pressesEnded(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
-        if presses.contains(where: { $0.type == .menu }) {
+        if !overlayVisible, !drawerOrDialogOpen, presses.contains(where: { $0.type == .menu }) {
             let shouldFire = trackingMenuPress
             trackingMenuPress = false
             if shouldFire {
-                callbacks.onMenuPress()
+                callbacks.onSummonOverlay()
             }
             return
         }
@@ -141,7 +141,7 @@ package final class TVPlayInputHostController: GCEventViewController {
     }
 
     override package func pressesCancelled(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
-        if presses.contains(where: { $0.type == .menu }) {
+        if !overlayVisible, !drawerOrDialogOpen, presses.contains(where: { $0.type == .menu }) {
             trackingMenuPress = false
             return
         }

@@ -5074,6 +5074,47 @@
         }
       }
     },
+    "App audio": {
+      "comment": "Audio source option: capture only the active app process.",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App audio"
+          }
+        },
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zvuk aplikacije"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App-Audio"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Audio de la app"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Audio de l’app"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Áudio do app"
+          }
+        }
+      }
+    },
     "App closed": {
       "localizations": {
         "bs": {
@@ -5787,6 +5828,47 @@
           "stringUnit": {
             "state": "translated",
             "value": "Saída de áudio"
+          }
+        }
+      }
+    },
+    "Audio source": {
+      "comment": "Audio stream sheet/drawer: Protocol 8 audio capture source picker label.",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Audio source"
+          }
+        },
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Izvor zvuka"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Audioquelle"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fuente de audio"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Source audio"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fonte de áudio"
           }
         }
       }
@@ -13703,6 +13785,47 @@
           "stringUnit": {
             "state": "translated",
             "value": "1080p estável a 60 fps em Wi-Fi de 5 GHz congestionado."
+          }
+        }
+      }
+    },
+    "Exclude voice chat": {
+      "comment": "Audio source option: exclude voice chat apps from stream audio.",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exclude voice chat"
+          }
+        },
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Isključi glasovni razgovor"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sprachchat ausschließen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Excluir chat de voz"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Exclure le chat vocal"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Excluir chat de voz"
           }
         }
       }
@@ -28654,6 +28777,47 @@
         }
       }
     },
+    "Reset audio to default": {
+      "comment": "Audio stream popover Reset action (D-110).",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reset audio to default"
+          }
+        },
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vrati zvuk na zadano"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Audio auf Standard zurücksetzen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restablecer audio a predeterminado"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Réinitialiser l’audio par défaut"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Redefinir áudio para o padrão"
+          }
+        }
+      }
+    },
     "Reset dead zones for %@": {
       "localizations": {
         "bs": {
@@ -28858,6 +29022,47 @@
         }
       }
     },
+    "Reset video to default": {
+      "comment": "Video stream popover Reset action (D-110).",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reset video to default"
+          }
+        },
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vrati video na zadano"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Video auf Standard zurücksetzen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restablecer video a predeterminado"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Réinitialiser la vidéo par défaut"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Redefinir vídeo para o padrão"
+          }
+        }
+      }
+    },
     "Resolution": {
       "localizations": {
         "bs": {
@@ -28960,40 +29165,6 @@
         }
       }
     },
-    "Restore guest input": {
-      "localizations": {
-        "bs": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Vrati unos gostiju"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Gäste-Eingabe freigeben"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Restaurar entrada de invitados"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Rétablir les entrées des invités"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Restaurar entrada dos convidados"
-          }
-        }
-      }
-    },
     "Restore purchases": {
       "localizations": {
         "bs": {
@@ -29059,6 +29230,47 @@
           "stringUnit": {
             "state": "translated",
             "value": "Retomar"
+          }
+        }
+      }
+    },
+    "Resume guest input": {
+      "comment": "Admin roster panic-mute toggle button when guests are paused.",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Resume guest input"
+          }
+        },
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nastavi unos gostiju"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gasteingabe fortsetzen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reanudar entrada de invitados"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reprendre l’entrée des invités"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Retomar entrada de convidados"
           }
         }
       }
@@ -29990,6 +30202,88 @@
         }
       }
     },
+    "Save audio for this PC": {
+      "comment": "Audio stream popover Save-for-PC action (D-110).",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save audio for this PC"
+          }
+        },
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sačuvaj zvuk za ovaj računar"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Audio für diesen PC speichern"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Guardar audio para este PC"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enregistrer l’audio pour ce PC"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Salvar áudio para este PC"
+          }
+        }
+      }
+    },
+    "Save audio for this game": {
+      "comment": "Audio stream popover Save-for-game action (D-110).",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save audio for this game"
+          }
+        },
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sačuvaj zvuk za ovu igru"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Audio für dieses Spiel speichern"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Guardar audio para este juego"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enregistrer l’audio pour ce jeu"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Salvar áudio para este jogo"
+          }
+        }
+      }
+    },
     "Save for this PC": {
       "localizations": {
         "bs": {
@@ -30054,6 +30348,88 @@
           "stringUnit": {
             "state": "translated",
             "value": "Salvar para este jogo"
+          }
+        }
+      }
+    },
+    "Save video for this PC": {
+      "comment": "Video stream popover Save-for-PC action (D-110).",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save video for this PC"
+          }
+        },
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sačuvaj video za ovaj računar"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Video für diesen PC speichern"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Guardar video para este PC"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enregistrer la vidéo pour ce PC"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Salvar vídeo para este PC"
+          }
+        }
+      }
+    },
+    "Save video for this game": {
+      "comment": "Video stream popover Save-for-game action (D-110).",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save video for this game"
+          }
+        },
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sačuvaj video za ovu igru"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Video für dieses Spiel speichern"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Guardar video para este juego"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enregistrer la vidéo pour ce jeu"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Salvar vídeo para este jogo"
           }
         }
       }
@@ -34119,6 +34495,47 @@
         }
       }
     },
+    "System audio": {
+      "comment": "Audio source option: capture full system audio.",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "System audio"
+          }
+        },
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sistemski zvuk"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Systemaudio"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Audio del sistema"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Audio système"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Áudio do sistema"
+          }
+        }
+      }
+    },
     "TROUBLESHOOTING": {
       "localizations": {
         "bs": {
@@ -35580,6 +35997,47 @@
           "stringUnit": {
             "state": "translated",
             "value": "O touchpad encaminha o touchpad de um DualSense / DualShock 4."
+          }
+        }
+      }
+    },
+    "The virtual display driver on this PC needs attention in Satellite.": {
+      "comment": "Multi-stream unavailable reason: virtual display driver unhealthy (ERR-WIRE-06).",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The virtual display driver on this PC needs attention in Satellite."
+          }
+        },
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Drajver virtuelnog ekrana na ovom računaru zahtijeva pažnju u Satelliteu."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der virtuelle Anzeigetreiber auf diesem PC benötigt Aufmerksamkeit in Satellite."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El controlador de pantalla virtual de este PC requiere atención en Satellite."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le pilote d’affichage virtuel de ce PC nécessite une attention dans Satellite."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O driver de tela virtual neste PC precisa de atenção no Satellite."
           }
         }
       }
@@ -39065,6 +39523,47 @@
           "stringUnit": {
             "state": "translated",
             "value": "O limite de telas virtuais neste PC foi atingido."
+          }
+        }
+      }
+    },
+    "Virtual displays are not supported on this PC.": {
+      "comment": "Multi-stream disabled reason when host OS cannot create virtual displays.",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Virtual displays are not supported on this PC."
+          }
+        },
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Virtuelni ekrani nisu podržani na ovom računaru."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Virtuelle Bildschirme werden auf diesem PC nicht unterstützt."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Las pantallas virtuales no son compatibles con este PC."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les écrans virtuels ne sont pas pris en charge sur ce PC."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Telas virtuais não são compatíveis com este PC."
           }
         }
       }

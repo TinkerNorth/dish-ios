@@ -61,6 +61,46 @@ package extension L10n {
         catalog.text("Recovering…")
     }
 
+    var saveVideoForThisGame: String {
+        catalog.text("Save video for this game")
+    }
+
+    var saveVideoForThisPc: String {
+        catalog.text("Save video for this PC")
+    }
+
+    var resetVideoToDefault: String {
+        catalog.text("Reset video to default")
+    }
+
+    var saveAudioForThisGame: String {
+        catalog.text("Save audio for this game")
+    }
+
+    var saveAudioForThisPc: String {
+        catalog.text("Save audio for this PC")
+    }
+
+    var resetAudioToDefault: String {
+        catalog.text("Reset audio to default")
+    }
+
+    var audioSourceLabel: String {
+        catalog.text("Audio source")
+    }
+
+    var audioSourceSystem: String {
+        catalog.text("System audio")
+    }
+
+    var audioSourceApp: String {
+        catalog.text("App audio")
+    }
+
+    var audioSourceExcludeVoice: String {
+        catalog.text("Exclude voice chat")
+    }
+
     // MARK: - D-112 Multi-Stream CTAs & Reasons
 
     var joinStreamAction: String {
@@ -107,6 +147,10 @@ package extension L10n {
         catalog.text("1 viewer")
     }
 
+    func activeViewersCount(_ count: Int) -> String {
+        catalog.format("%lld viewers", count)
+    }
+
     func closesAppForAllViewers(_ app: String, _ count: Int) -> String {
         catalog.format("Closes %@ for all %lld viewers. Unsaved progress may be lost.", app, count)
     }
@@ -121,6 +165,14 @@ package extension L10n {
 
     var startNewScreenSingleMonitor: String {
         catalog.text("This PC has one monitor and no virtual display driver installed.")
+    }
+
+    var startNewScreenDriverUnhealthy: String {
+        catalog.text("The virtual display driver on this PC needs attention in Satellite.")
+    }
+
+    var startNewScreenOsUnsupported: String {
+        catalog.text("Virtual displays are not supported on this PC.")
     }
 
     var startNewScreenSharedFocusNote: String {

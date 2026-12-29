@@ -111,6 +111,10 @@ package extension AppModel {
         closeCard(otherThan: server.id)
         network.wifi.pairWithClientPin(server, clientPin: PairingClient.generateClientPin(excluding: previousPin))
         pairingTarget = server
+        if let relayPin = pendingRelayPin {
+            pendingRelayPin = nil
+            network.wifi.pairWithPin(server, pin: relayPin)
+        }
     }
 
     /// The PIN the satellite shows, typed into the card.

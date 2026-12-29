@@ -356,6 +356,8 @@ package extension ScreenSessionManager {
     internal func teardownMediaClient(for pcId: String) {
         activeStreamIds.removeValue(forKey: pcId)
         activeV8StreamIds.removeValue(forKey: pcId)
+        activeAudioRouteByPc.removeValue(forKey: pcId)
+        activeAudioSourceByPc.removeValue(forKey: pcId)
         statsPullPending.removeValue(forKey: pcId)
         cachedFormatDescriptions.removeValue(forKey: pcId)
         if let existing = mediaClients.removeValue(forKey: pcId) {

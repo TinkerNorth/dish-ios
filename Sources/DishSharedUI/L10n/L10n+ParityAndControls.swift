@@ -232,7 +232,7 @@ package extension L10n {
     }
 
     var unmuteGuestsAction: String {
-        catalog.text("Restore guest input")
+        catalog.text("Resume guest input")
     }
 
     var kickViewerAction: String {

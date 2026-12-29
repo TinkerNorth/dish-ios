@@ -54,6 +54,9 @@ package struct TVPlayCover: View {
                     onDismiss: model.dismissActiveStillRunningNotice
                 )
                 .focused($focusTarget, equals: .banner)
+                #if os(tvOS)
+                .onExitCommand(perform: popTopOverlayLayer)
+                #endif
             }
             if screenPlay.pictureOverlayVisible {
                 TVCommandOverlay(
@@ -63,6 +66,9 @@ package struct TVPlayCover: View {
                     isSubmenuOpen: activeSubmenu != nil && activeSubmenu != .switchApp,
                     actions: overlayActions
                 )
+                #if os(tvOS)
+                .onExitCommand(perform: popTopOverlayLayer)
+                #endif
             }
             if let submenu = activeSubmenu, submenu != .switchApp {
                 submenuOverlay(submenu, screenPlay: screenPlay)
@@ -129,6 +135,9 @@ package struct TVPlayCover: View {
         }
         .buttonStyle(.plain)
         .focused($focusTarget, equals: .sentinel)
+        #if os(tvOS)
+        .onExitCommand(perform: summonOverlay)
+        #endif
         .accessibilityLabel(Text(words.showOverlayControls))
         .accessibilityIdentifier("play.focusSentinel")
     }
@@ -169,44 +178,63 @@ package struct TVPlayCover: View {
         case .quickSettings:
             quickSettingsDrawer(screenPlay: screenPlay)
         case .audioStream:
-            TVAudioStreamDrawer(
-                pcId: pcId,
-                facts: screenPlay.pictureAudioStreamFacts,
-                currentSettings: screenPlay.pictureQuickSettings,
-                hasLiveAudioOverrides: screenPlay.pictureHasLiveAudioOverrides,
-                canSaveForGame: !screenPlay.pictureAppIsDesktop && screenPlay.pictureAppId != nil,
-                onSetLocalMuted: { model.setLocalAudioMuted($0, for: pcId) },
-                onSetRoute: { model.setAudioStreamRoute($0, for: pcId) },
-                onUpdateSettings: model.updateActivePictureQuickSettings,
-                onSaveForGame: model.saveActiveAudioSettingsForCurrentGame,
-                onSaveForPc: model.saveActiveAudioSettingsForCurrentPc,
-                onResetAudio: model.resetActiveAudioQuickSettings,
-                onDismiss: popTopOverlayLayer
-            )
+            audioStreamDrawer(pcId: pcId, screenPlay: screenPlay)
         case .destination:
-            TVPlayDestinationDrawer(
-                pcId: pcId,
-                fact: screenPlay.pcs.first { $0.id == pcId },
-                onSelectTarget: { model.setScreenVideoTarget($0, on: pcId) },
-                onClose: popTopOverlayLayer
-            )
-            .onAppear { model.startScreenTargetsPolling(for: pcId) }
-            .onDisappear { model.stopScreenTargetsPolling(for: pcId) }
+            destinationDrawer(pcId: pcId, screenPlay: screenPlay)
         case .roster:
-            TVStreamRosterDrawer(
-                pcId: pcId,
-                facts: screenPlay.pictureMultiStreamFacts,
-                onSwitchDisplay: { model.switchMultiStreamDisplay($0, on: pcId) },
-                onUpdatePolicy: { streamId, policy in model.updateStreamInputPolicy(policy, streamId: streamId, on: pcId) },
-                onKickViewer: { model.stopPeerStream($0, on: pcId) },
-                onTogglePanicMute: { model.setRosterPanicMute(!screenPlay.pictureMultiStreamFacts.panicMuted, on: pcId) },
-                onLeaveSelfStream: model.leavePlayCover,
-                onRefreshRoster: { model.refreshStreamsRoster(for: pcId) },
-                onClose: popTopOverlayLayer
-            )
+            rosterDrawer(pcId: pcId, screenPlay: screenPlay)
         case .controls, .switchApp, .keyboard, .arrange:
             EmptyView()
         }
+    }
+
+    private func audioStreamDrawer(pcId: String, screenPlay: ScreenPlayFacts) -> some View {
+        TVAudioStreamDrawer(
+            pcId: pcId,
+            facts: screenPlay.pictureAudioStreamFacts,
+            currentSettings: screenPlay.pictureQuickSettings,
+            hasLiveAudioOverrides: screenPlay.pictureHasLiveAudioOverrides,
+            canSaveForGame: !screenPlay.pictureAppIsDesktop && screenPlay.pictureAppId != nil,
+            onSetLocalMuted: { model.setLocalAudioMuted($0, for: pcId) },
+            onSetRoute: { model.setAudioStreamRoute($0, for: pcId) },
+            onSetAudioSource: { model.setAudioStreamSource($0, for: pcId) },
+            onUpdateSettings: model.updateActivePictureQuickSettings,
+            onSaveForGame: model.saveActiveAudioSettingsForCurrentGame,
+            onSaveForPc: model.saveActiveAudioSettingsForCurrentPc,
+            onResetAudio: model.resetActiveAudioQuickSettings,
+            onDismiss: popTopOverlayLayer
+        )
+    }
+
+    private func destinationDrawer(pcId: String, screenPlay: ScreenPlayFacts) -> some View {
+        TVPlayDestinationDrawer(
+            pcId: pcId,
+            fact: screenPlay.pcs.first { $0.id == pcId },
+            onSelectTarget: { model.setScreenVideoTarget($0, on: pcId) },
+            onClose: popTopOverlayLayer
+        )
+        #if os(tvOS)
+        .onExitCommand(perform: popTopOverlayLayer)
+        #endif
+        .onAppear { model.startScreenTargetsPolling(for: pcId) }
+        .onDisappear { model.stopScreenTargetsPolling(for: pcId) }
+    }
+
+    private func rosterDrawer(pcId: String, screenPlay: ScreenPlayFacts) -> some View {
+        TVStreamRosterDrawer(
+            pcId: pcId,
+            facts: screenPlay.pictureMultiStreamFacts,
+            onSwitchDisplay: { model.switchMultiStreamDisplay($0, on: pcId) },
+            onUpdatePolicy: { streamId, policy in model.updateStreamInputPolicy(policy, streamId: streamId, on: pcId) },
+            onKickViewer: { model.stopPeerStream($0, on: pcId) },
+            onTogglePanicMute: { model.setRosterPanicMute(!screenPlay.pictureMultiStreamFacts.panicMuted, on: pcId) },
+            onLeaveSelfStream: model.leavePlayCover,
+            onRefreshRoster: { model.refreshStreamsRoster(for: pcId) },
+            onClose: popTopOverlayLayer
+        )
+        #if os(tvOS)
+        .onExitCommand(perform: popTopOverlayLayer)
+        #endif
     }
 
     private func quickSettingsDrawer(screenPlay: ScreenPlayFacts) -> some View {
@@ -253,6 +281,9 @@ package struct TVPlayCover: View {
             RoundedRectangle(cornerRadius: TVMetrics.cardRadius, style: .continuous)
                 .fill(DishTheme.surfaceFloating)
         )
+        #if os(tvOS)
+        .onExitCommand(perform: popTopOverlayLayer)
+        #endif
     }
 
     private func specialKeyControl(_ label: String, usage: UInt16) -> some View {
@@ -304,7 +335,7 @@ private extension TVPlayCover {
 
     func handleAppear(chromeOpen: Bool) {
         focusTarget = .sentinel
-        model.onDesktopVirtualMouseToggleKeyboard = { [weak model] in
+        model.setDesktopVirtualMouseKeyboardHandler { [weak model] in
             model?.openPlayOverlaySubmenu(.keyboard, from: .keyboard)
         }
         model.startHardwareKeyboardMouse()
@@ -313,7 +344,7 @@ private extension TVPlayCover {
     }
 
     func handleDisappear() {
-        model.onDesktopVirtualMouseToggleKeyboard = nil
+        model.setDesktopVirtualMouseKeyboardHandler(nil)
         model.setPlayOverlayHold(.modeSwitch, active: false)
         model.setTvOverlayOrShellFocused(true)
         model.stopHardwareKeyboardMouse()

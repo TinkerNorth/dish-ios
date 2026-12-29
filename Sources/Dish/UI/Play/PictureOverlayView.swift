@@ -62,6 +62,7 @@ struct PictureCommandOverlay: View {
                 state: state.audioStreamSheet,
                 onSetLocalMuted: actions.overlaySheets.setLocalAudioMuted,
                 onSetRoute: actions.overlaySheets.setAudioStreamRoute,
+                onSetAudioSource: actions.overlaySheets.setAudioStreamSource,
                 onUpdateSettings: actions.updateQuickSettings,
                 onSaveForGame: actions.overlaySheets.saveAudioForGame,
                 onSaveForPc: actions.overlaySheets.saveAudioForPc,
@@ -428,6 +429,7 @@ private extension PictureCommandOverlay {
 
     func openKeyboardFromOverlay() {
         actions.dismissOverlay()
+        actions.overlaySheets.openSubmenu(.keyboard, .keyboard)
         toggleKeyboard()
     }
 

@@ -11,6 +11,7 @@ import SwiftUI
 struct PlayOverlaySheetActions {
     var setLocalAudioMuted: @MainActor (Bool) -> Void = { _ in }
     var setAudioStreamRoute: @MainActor (PlayAudioRouteChoice) -> Void = { _ in }
+    var setAudioStreamSource: @MainActor (ScreenAudioSourceV8) -> Void = { _ in }
     var selectVideoTarget: @MainActor (String) -> Void = { _ in }
     var pullScreenHere: @MainActor () -> Void = {}
     var stopStreamingOnTv: @MainActor () -> Void = {}
@@ -30,6 +31,48 @@ struct PlayOverlaySheetActions {
     var saveAudioForGame: @MainActor () -> Void = {}
     var saveAudioForPc: @MainActor () -> Void = {}
     var resetAudioQuickSettings: @MainActor () -> Void = {}
+}
+
+/// Leaf observer isolating 1 Hz RTT and low-power countdown ticks strictly to
+/// controller-only `PlayPill` so 120 Hz play controls never re-evaluate.
+struct PlayLivePillObserver: View {
+    let buttonSize: CGFloat
+
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let play = model.playFacts
+        let session = playTargetSession(play: play, sessions: model.sessionFacts.sessions)
+        let pill = effectivePlayPill(
+            screenPlay: model.screenPlayFacts,
+            session: session,
+            destination: play?.destination,
+            lowPower: model.sessionFacts.lowPower
+        )
+        StaticPlayPill(pill: pill, buttonSize: buttonSize)
+    }
+}
+
+/// Leaf observer isolating 2 Hz numeric telemetry ticks strictly to the opt-in
+/// D-105 14-field Live Telemetry HUD so `PlayCover` and 120 Hz touch layers stay calm.
+struct PlayTelemetryHudObserver: View {
+    let picture: PictureCoverState
+
+    @Environment(AppModel.self) private var model
+
+    var body: some View {
+        let hud = telemetryHudState(
+            stats: model.livePictureTelemetry(for: picture.pcId),
+            snapshot: model.screenTelemetrySnapshot(for: picture.pcId),
+            audioHealth: model.audioStreamHealth(for: picture.pcId),
+            audioFacts: model.screenPlayFacts.pictureAudioStreamFacts,
+            audioState: picture.telemetryAudioState,
+            condensed: picture.telemetryCondensed
+        )
+        if let hud {
+            PictureTelemetryHudView(state: hud, topOffset: picture.telemetryTopOffset)
+        }
+    }
 }
 
 /// What a play screen's controls and its way out do: each one an intent.

@@ -155,7 +155,7 @@ package extension AppModel {
         }
         let isV8Active = network.wifi.speaksProtocol8(for: pcId) && screen.activeV8StreamId(for: pcId) != nil
         switch choice {
-        case .withScreen:
+        case .withScreen, .bringHere:
             setLocalAudioMuted(false, for: pcId)
             if isV8Active {
                 Task { [weak self] in _ = await self?.screen.patchV8AudioRoute(.withStream, on: pcId) }
@@ -169,31 +169,24 @@ package extension AppModel {
             } else {
                 setScreenSoundWithPicture(on: pcId)
             }
-        case .pcOnly:
+        case .pcOnly, .off:
+            let route: StreamAudioRouteV8 = choice == .pcOnly ? .pcOnly : .off
             if isV8Active {
-                Task { [weak self] in _ = await self?.screen.patchV8AudioRoute(.pcOnly, on: pcId) }
+                Task { [weak self] in _ = await self?.screen.patchV8AudioRoute(route, on: pcId) }
             } else {
                 setScreenSoundOff(on: pcId)
-            }
-        case .off:
-            if isV8Active {
-                Task { [weak self] in _ = await self?.screen.patchV8AudioRoute(.off, on: pcId) }
-            } else {
-                setScreenSoundOff(on: pcId)
-            }
-        case .bringHere:
-            setLocalAudioMuted(false, for: pcId)
-            if isV8Active {
-                Task { [weak self] in _ = await self?.screen.patchV8AudioRoute(.withStream, on: pcId) }
-            } else {
-                setScreenSoundWithPicture(on: pcId)
             }
         }
     }
 
     // MARK: - Protocol 8 Multi-Stream & Chromecast Companion (`D-106`, `D-107`)
 
+    func clearMultiStreamConflict(for pcId: String) {
+        screen.clearMultiStreamConflict(for: pcId)
+    }
+
     func joinMultiStream(mode: MultiStreamJoinMode, appId: String?, on pcId: String) {
+        screen.clearMultiStreamConflict(for: pcId)
         Task { [weak self] in
             _ = await self?.screen.joinMultiStream(mode: mode, appId: appId, on: pcId)
         }
@@ -331,6 +324,7 @@ package extension AppModel {
 
     internal func buildSatelliteAudioStreamFacts(for pcId: String, fact: PcScreenFact?) -> AudioStreamFacts {
         let streamAudio = fact?.state?.stream?.audio
+        let selfRoster = fact?.state?.roster.first(where: \.isSelf)
         let audioLoc = fact?.state?.audio.location ?? .none
         let health = screen.audioPlayerHealth(for: pcId)
         let castTarget: String? = if case let .cast(_, name, _) = fact?.state?.video.placement {
@@ -338,18 +332,23 @@ package extension AppModel {
         } else {
             nil
         }
+        let routeV8 = screen.activeAudioRouteByPc[pcId] ?? selfRoster?.audioRoute
+        let sourceV8 = screen.activeAudioSourceByPc[pcId] ?? selfRoster?.audioSource
         return AudioStreamFacts(
             pcId: pcId,
             hostSupportsSound: fact?.soundSupported ?? false,
+            speaksProtocol8: fact?.speaksProtocol8 ?? network.wifi.speaksProtocol8(for: pcId),
             audioOn: audioLoc,
             audioRoute: fact?.state?.audio.parsedRoute,
+            audioRouteV8: routeV8,
+            audioSourceV8: sourceV8,
             receivingSound: audioLoc == .selfDevice || (health.isRunning && health.isPlaying),
             locallyMuted: isLocalAudioMuted(for: pcId),
-            activeStrategy: streamAudio?.soundStrategy ?? fact?.hostSoundCapabilities.strategyActive,
+            activeStrategy: streamAudio?.soundStrategy ?? selfRoster?.soundStrategy ?? fact?.hostSoundCapabilities.strategyActive,
             strategyLockedByHost: streamAudio?.soundStrategyLocked ?? false,
             hostPeriodMs: streamAudio?.hostSoundPeriodMs,
             bitrateKbps: streamAudio?.bitrateKbps,
-            channels: streamAudio?.channels ?? 2,
+            channels: streamAudio?.channels ?? selfRoster?.audioChannels ?? 2,
             capturedChannels: streamAudio?.capturedChannels ?? fact?.state?.multiStream?.capturedAudioChannels,
             recovering: streamAudio?.recovering ?? false,
             outputDeviceName: health.outputDeviceName,
@@ -447,6 +446,7 @@ package extension AppModel {
         let cap = state.capacity
         let activeVideo = meta.activeVideoStreams ?? state.roster.count
         let otherVideo = meta.otherActiveVideoStreams ?? state.roster.count(where: { !$0.isSelf })
+        let conflict = fact.flatMap { screen.pcSessionStates[$0.id]?.joinConflict }
         return MultiStreamFacts(
             enabled: true,
             callerRole: meta.callerRole,
@@ -471,7 +471,8 @@ package extension AppModel {
             sessions: meta.sessions,
             myStreamId: state.myStreamId ?? mine?.streamId,
             myInputPolicy: mine?.inputPolicy,
-            myPendingApproval: mine?.pendingApproval ?? false
+            myPendingApproval: mine?.pendingApproval ?? false,
+            joinConflict: conflict
         )
     }
 }

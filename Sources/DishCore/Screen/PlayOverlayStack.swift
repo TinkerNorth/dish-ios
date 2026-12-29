@@ -210,7 +210,9 @@ private func applyOpenSubmenu(
     submenu: PlayOverlaySubmenu,
     opener: PlayOverlayControlID?
 ) -> PlayOverlayTimerEffect {
-    state.isCommandBarVisible = true
+    if submenu != .keyboard, submenu != .arrange {
+        state.isCommandBarVisible = true
+    }
     if let opener {
         state.returnFocus = opener
     }

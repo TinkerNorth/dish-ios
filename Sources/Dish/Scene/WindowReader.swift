@@ -190,6 +190,7 @@ private struct WindowGeometry: Equatable {
 /// classes are read and the window is measured, handed down as
 /// `windowFacts` to every page, cover and sheet under it.
 struct WindowReader: ViewModifier {
+    var onWindowChanged: (@MainActor (WindowFacts) -> Void)?
     @Environment(\.horizontalSizeClass) private var width
     @Environment(\.verticalSizeClass) private var height
     @State private var geometry = WindowGeometry(size: CGSize(width: 393, height: 852), safeAreaInsets: EdgeInsets())
@@ -199,21 +200,22 @@ struct WindowReader: ViewModifier {
             width: geometry.size.width + geometry.safeAreaInsets.leading + geometry.safeAreaInsets.trailing,
             height: geometry.size.height + geometry.safeAreaInsets.top + geometry.safeAreaInsets.bottom
         )
+        let resolved = windowFacts(
+            width: width,
+            height: height,
+            shape: windowShape(totalSize),
+            size: geometry.size,
+            safeAreaInsets: geometry.safeAreaInsets
+        )
         content
             .onGeometryChange(for: WindowGeometry.self) { proxy in
                 WindowGeometry(size: proxy.size, safeAreaInsets: proxy.safeAreaInsets)
             } action: {
                 geometry = $0
             }
-            .environment(
-                \.windowFacts,
-                windowFacts(
-                    width: width,
-                    height: height,
-                    shape: windowShape(totalSize),
-                    size: geometry.size,
-                    safeAreaInsets: geometry.safeAreaInsets
-                )
-            )
+            .onChange(of: resolved, initial: true) { _, next in
+                onWindowChanged?(next)
+            }
+            .environment(\.windowFacts, resolved)
     }
 }

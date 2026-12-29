@@ -4,12 +4,12 @@
 import DishCore
 import Foundation
 
-/// Zero-Hz-idle Desktop Mode virtual mouse driver (`D-99`, `arch/03`).
+/// Zero-Hz-idle Desktop Mode virtual mouse driver (`D-99`, `arch/03`, `N3`).
 ///
-/// Runs a 60 Hz scan ONLY while `isRunning == true` (unobstructed tvOS Desktop
-/// Mode), reading latest filtered reports lock-free from `GamepadInputProcessor`
-/// feeds (`PadRecord.read()`), combining multi-pad pointer buttons and D-Pad
-/// arrow keys cleanly, and releasing every held button/key on stop or pad detach.
+/// Stays completely dormant (0 Hz, zero timer wakeups) whenever sticks and
+/// buttons are centered/released, waking on the first non-neutral `PadFeed`
+/// edge and ticking at 60 Hz strictly while input is active. Releases every
+/// held button/key cleanly on stop or pad detach.
 @MainActor
 package final class DesktopVirtualMouseDriver {
     private static let tickIntervalNs: UInt64 = 16_000_000
@@ -20,6 +20,7 @@ package final class DesktopVirtualMouseDriver {
     private var lastDpadByPad: [String: UInt8] = [:]
     private var combinedButtons: UInt8 = 0
     private var combinedDpad: UInt8 = 0
+    private var isEnabled = false
     private var tickTask: Task<Void, Never>?
 
     package var onPointerRel: (@MainActor (Int16, Int16, UInt8, Int16, Int16) -> Void)?
@@ -27,6 +28,10 @@ package final class DesktopVirtualMouseDriver {
     package var onToggleKeyboard: (@MainActor () -> Void)?
 
     package var isRunning: Bool {
+        isEnabled
+    }
+
+    package var isTickLoopActive: Bool {
         tickTask != nil
     }
 
@@ -47,16 +52,34 @@ package final class DesktopVirtualMouseDriver {
     }
 
     package func start() {
+        guard !isEnabled else { return }
+        isEnabled = true
+        wake()
+    }
+
+    /// Wakes the 60 Hz scan loop on any non-neutral pad report while enabled.
+    package func wake() {
+        guard isEnabled else { return }
+        if !stepOnce() {
+            armFeedsForNextWake()
+            return
+        }
         guard tickTask == nil else { return }
         tickTask = Task { [weak self] in
             while !Task.isCancelled {
-                self?.stepOnce()
                 try? await Task.sleep(nanoseconds: Self.tickIntervalNs)
+                guard !Task.isCancelled, let self, isEnabled else { return }
+                if !stepOnce() {
+                    tickTask = nil
+                    armFeedsForNextWake()
+                    return
+                }
             }
         }
     }
 
     package func stop() {
+        isEnabled = false
         tickTask?.cancel()
         tickTask = nil
         releaseAllHeldInputs()
@@ -65,17 +88,23 @@ package final class DesktopVirtualMouseDriver {
         lastDpadByPad.removeAll(keepingCapacity: true)
     }
 
-    package func stepOnce() {
+    /// Evaluates one tick across active feeds; returns `true` while any pad
+    /// holds non-neutral input and `false` once everything settles to rest.
+    @discardableResult
+    package func stepOnce() -> Bool {
         let active = processor.activeFeeds()
-        let activeIds = Set(active.map(\.deviceId))
-        pruneDetachedPads(keeping: activeIds)
+        pruneDetachedPads(keeping: Set(active.map(\.deviceId)))
         var totalDx = 0
         var totalDy = 0
         var totalScrollV = 0
         var totalScrollH = 0
         var toggleKeyboard = false
+        var anyNonNeutral = false
         for entry in active {
             let report = entry.feed.record.read()?.filtered ?? .released
+            if report != .released {
+                anyNonNeutral = true
+            }
             var mapper = mappers[entry.deviceId] ?? DesktopVirtualMouseMapper()
             let frame = mapper.map(report: report)
             mappers[entry.deviceId] = mapper
@@ -98,6 +127,13 @@ package final class DesktopVirtualMouseDriver {
         emitDpadChanges()
         if toggleKeyboard {
             onToggleKeyboard?()
+        }
+        return anyNonNeutral || combinedButtons != 0 || combinedDpad != 0
+    }
+
+    private func armFeedsForNextWake() {
+        for entry in processor.activeFeeds() {
+            entry.feed.desktopActivityArmed.set(false)
         }
     }
 

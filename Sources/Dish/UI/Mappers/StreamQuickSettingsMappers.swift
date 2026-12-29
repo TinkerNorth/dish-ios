@@ -127,7 +127,11 @@ func streamQuickSettingsState(
 ) -> StreamQuickSettingsState {
     let gate = capabilities ?? StreamCapabilityGate.resolve(display: display)
     let canReset = quickSettingsCanReset(current: current, sparse: sparseOverrides, isLiveSession: isLiveSession, hasLive: hasLiveOverrides)
-    let resetTitle = (sparseOverrides != nil || isLiveSession) ? words.resetToDefault : words.resetToAuto
+    let resetTitle: String = if isLiveSession {
+        words.resetVideoToDefault
+    } else {
+        sparseOverrides != nil ? words.resetToDefault : words.resetToAuto
+    }
     let bitInfo = resolveBitrateGuidance(current: current, display: display, isSatellite: isSatellite, words: words)
     let defaultTitle = isLiveSession ? words.videoStreamTitle : words.streamQualityTitle
     return StreamQuickSettingsState(
@@ -141,8 +145,8 @@ func streamQuickSettingsState(
         isSatellite: isSatellite,
         autoSummary: StreamSettingsFormatting.resolvedAutoSummary(display: display, words: words),
         scopeFooter: isLiveSession ? words.thisSessionScope : nil,
-        saveForGameTitle: (isLiveSession && canSaveForGame) ? words.saveForThisGame : nil,
-        saveForPcTitle: isLiveSession ? words.saveForThisPc : nil,
+        saveForGameTitle: (isLiveSession && canSaveForGame) ? words.saveVideoForThisGame : nil,
+        saveForPcTitle: isLiveSession ? words.saveVideoForThisPc : nil,
         canSaveSession: isLiveSession && hasLiveOverrides,
         soundStrategyLocked: soundStrategyLocked,
         soundStrategyLockedNote: soundStrategyLocked ? words.soundStrategyLockedNote : nil,

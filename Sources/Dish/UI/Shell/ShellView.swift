@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // Copyright (C) 2026 Dish contributors.
 
+import DishCore
 import DishEngine
 import DishSharedUI
 import SwiftUI
@@ -120,8 +121,12 @@ private struct ShellObserversLayer: View {
             navigation.showToast(ToastMessage(message: L10n.app.couldntPlayTheSound, tone: .notice))
         case let .castTargetGone(_, _, targetName):
             navigation.showToast(ToastMessage(message: L10n.app.castTargetUnavailable(targetName), tone: .notice))
-        case let .multiStreamFailed(_, code, _, _):
-            navigation.showToast(ToastMessage(message: multiStreamErrorToast(code: code), tone: .notice))
+        case let .multiStreamFailed(pcId, code, fallbackDisplayId, _):
+            if fallbackDisplayId != nil {
+                navigation.send(.openSheet(.multiStreamJoin(pcId: pcId, appId: nil)))
+            } else {
+                navigation.showToast(ToastMessage(message: multiStreamErrorToast(code: code), tone: .notice))
+            }
         }
     }
 
@@ -129,7 +134,11 @@ private struct ShellObserversLayer: View {
         switch code {
         case ProtocolConstants.v8ErrorVirtualDisplayDriverOutdated:
             L10n.app.startNewScreenDriverOutdated
-        case ProtocolConstants.v8ErrorStreamLimitReached, ProtocolConstants.v8ErrorCastLimitReached:
+        case ProtocolConstants.v8ErrorVirtualDisplayDriverUnavailable:
+            L10n.app.startNewScreenDriverMissing
+        case ProtocolConstants.v8ErrorVirtualDisplayLimitReached,
+             ProtocolConstants.v8ErrorStreamLimitReached,
+             ProtocolConstants.v8ErrorCastLimitReached:
             L10n.app.virtualDisplayLimitReached
         default:
             L10n.app.couldntShowTheScreen

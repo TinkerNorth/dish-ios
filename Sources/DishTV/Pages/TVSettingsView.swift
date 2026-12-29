@@ -63,19 +63,8 @@ package struct TVSettingsView: View {
                 .onExitCommand(perform: cancelDeviceNameEdit)
                 #endif
             } else {
-                Button {
-                    nameDraft = prefs.deviceName
-                    editingName = true
-                } label: {
-                    HStack {
-                        Text(words.nameOnYourPC)
-                            .font(DishFont.headline)
-                            .foregroundStyle(DishTheme.onSurface)
-                        Spacer(minLength: 0)
-                        Text(displayedName)
-                            .font(DishFont.subheadline)
-                            .foregroundStyle(DishTheme.primary)
-                    }
+                Button(action: { beginEditingName(prefs.deviceName) }) {
+                    deviceNameRowLabel(displayedName)
                 }
                 .buttonStyle(TVRowButtonStyle())
                 .focused($deviceNameFocused)
@@ -83,6 +72,23 @@ package struct TVSettingsView: View {
             }
         }
         .focusSection()
+    }
+
+    private func beginEditingName(_ current: String) {
+        nameDraft = current
+        editingName = true
+    }
+
+    private func deviceNameRowLabel(_ displayedName: String) -> some View {
+        HStack {
+            Text(words.nameOnYourPC)
+                .font(DishFont.headline)
+                .foregroundStyle(DishTheme.onSurface)
+            Spacer(minLength: 0)
+            Text(displayedName)
+                .font(DishFont.subheadline)
+                .foregroundStyle(DishTheme.primary)
+        }
     }
 
     private var streamDefaultsSection: some View {

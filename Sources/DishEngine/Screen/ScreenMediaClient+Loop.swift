@@ -161,7 +161,11 @@ extension MediaReceiveRunner {
         {
             urgentReport = applyVideoToggle(update, nowUs: nowUs)
         }
-        if update.audioEnabled != audioEnabled || update.audioChannels != audioChannels {
+        let targetChannels = ScreenAudioPlayer.sanitizedChannels(update.audioChannels)
+        let audioNeedsReconcile = update.audioEnabled != audioEnabled
+            || targetChannels != audioChannels
+            || (update.audioEnabled && (client.audioPlayer.isProducerPaused || client.audioPlayer.activeChannels != targetChannels))
+        if audioNeedsReconcile {
             applyAudioToggleUpdate(update)
         }
         return urgentReport

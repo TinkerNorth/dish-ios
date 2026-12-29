@@ -26,6 +26,42 @@ package enum ScreenAudioRouteV8: String, Codable, Equatable, Hashable, Sendable 
     }
 }
 
+/// Protocol 8 audio capture source selector (`ERR-WIRE-08`, `D-110`).
+package enum ScreenAudioSourceV8: String, Codable, Equatable, Hashable, Sendable, CaseIterable {
+    case systemDefault = "system_default"
+    case appProcess = "app_process"
+    case excludeVoice = "exclude_voice"
+
+    package init(wireName: String?) {
+        switch wireName {
+        case "app_process": self = .appProcess
+        case "exclude_voice": self = .excludeVoice
+        default: self = .systemDefault
+        }
+    }
+}
+
+/// Canonical 6-state virtual display driver version state (`ERR-WIRE-10`, `MS-IOS-02`).
+package enum VirtualDisplayDriverVersionState: String, Codable, Equatable, Hashable, Sendable, CaseIterable {
+    case current
+    case outdated
+    case newer
+    case notInstalled = "not_installed"
+    case unhealthy
+    case unknown
+
+    package init(wireName: String?) {
+        switch wireName?.lowercased() {
+        case "current": self = .current
+        case "outdated": self = .outdated
+        case "newer": self = .newer
+        case "not_installed", "notinstalled": self = .notInstalled
+        case "unhealthy": self = .unhealthy
+        default: self = .unknown
+        }
+    }
+}
+
 /// Single source of truth for WHO owns the local media lane on one PC.
 package enum ActiveMediaOwnership: Equatable, Hashable, Sendable {
     case none

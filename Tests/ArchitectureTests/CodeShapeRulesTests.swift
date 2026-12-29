@@ -13,7 +13,10 @@ final class CodeShapeRulesTests: XCTestCase {
     private static let uiRoots = [
         "Sources/Dish/UI/Pages",
         "Sources/Dish/UI/Sheets",
-        "Sources/Dish/UI/Play"
+        "Sources/Dish/UI/Play",
+        "Sources/DishTV/Pages",
+        "Sources/DishTV/Sheets",
+        "Sources/DishTV/Play"
     ]
 
     private static let maxInlineActionStatements = 4

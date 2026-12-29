@@ -165,18 +165,14 @@ package final class ScreenMediaClient: Sendable {
         if needsDrain {
             drainPriorStreamLoop()
         }
+        let channels = stream.audio?.channels ?? AudioRingBuffer.channels
         guard let effectiveAudio = startAudioForOpen(
             videoEnabled: videoEnabled,
             audioEnabled: audioEnabled,
-            channels: stream.audio?.channels ?? AudioRingBuffer.channels,
+            channels: channels,
             enableAudioHardware: enableAudioHardware
         ) else {
-            lifecycle.withLock { state in
-                state.opening = false
-                if state.pendingStreamId == stream.id {
-                    state.pendingStreamId = nil
-                }
-            }
+            abortOpenStream(streamId: stream.id)
             return false
         }
         let config = makeLoopConfig(
@@ -199,6 +195,15 @@ package final class ScreenMediaClient: Sendable {
         }
         launchReceiveThread(config: config, wakeReadFd: readFd, drained: drained)
         return true
+    }
+
+    private func abortOpenStream(streamId: UInt32) {
+        lifecycle.withLock { state in
+            state.opening = false
+            if state.pendingStreamId == streamId {
+                state.pendingStreamId = nil
+            }
+        }
     }
 
     func beginOpenStream(streamId: UInt32, reserveImmediately: Bool = false) -> Bool? {
@@ -388,10 +393,6 @@ extension ScreenMediaClient {
                 callbacks.onAudioSystemStop()
                 return videoEnabled ? false : nil
             }
-        } else if audioEnabled, prevAudio, audioPlayer.activeChannels != desired {
-            // ERR-WIRE-15 / APP-EDGE-09: pause producer non-blocking so `MediaReceiveRunner`
-            // switches its pre-allocated 3-bank decoder BEFORE restarting `audioPlayer`.
-            audioPlayer.pauseProducerNonBlocking()
         } else if !audioEnabled, prevAudio {
             audioPlayer.stop()
         }

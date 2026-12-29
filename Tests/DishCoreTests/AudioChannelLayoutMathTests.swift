@@ -89,13 +89,14 @@ final class AudioChannelLayoutMathTests: XCTestCase {
     }
 
     func testMediaFlagsAudioChannelBitsAndAdminStoppedEndReasonMatchWireContract() {
-        XCTAssertEqual(MediaFlags.audioChannelCount(from: MediaFlags.audioChannelStereo), 2)
-        XCTAssertEqual(MediaFlags.audioChannelCount(from: MediaFlags.audioChannel51), 6)
-        XCTAssertEqual(MediaFlags.audioChannelCount(from: MediaFlags.audioChannel71), 8)
-        XCTAssertEqual(MediaFlags.audioChannelCount(from: MediaFlags.audioChannelMask), 2)
-        XCTAssertEqual(MediaFlags.audioChannelFlag(for: 2), 0x00)
-        XCTAssertEqual(MediaFlags.audioChannelFlag(for: 6), 0x04)
-        XCTAssertEqual(MediaFlags.audioChannelFlag(for: 8), 0x08)
+        XCTAssertNil(ScreenWire.audioChannels(fromFlags: MediaFlags.audioChannelUnspecified))
+        XCTAssertEqual(ScreenWire.audioChannels(fromFlags: MediaFlags.audioChannelStereo), 2)
+        XCTAssertEqual(ScreenWire.audioChannels(fromFlags: MediaFlags.audioChannelSurround51), 6)
+        XCTAssertEqual(ScreenWire.audioChannels(fromFlags: MediaFlags.audioChannelSurround71), 8)
+        XCTAssertEqual(ScreenWire.audioChannelFlags(for: 2), 0x04)
+        XCTAssertEqual(ScreenWire.audioChannelFlags(for: 6), 0x08)
+        XCTAssertEqual(ScreenWire.audioChannelFlags(for: 8), 0x0C)
+        XCTAssertEqual(ScreenWire.audioChannelFlags(for: 0), 0x00)
         XCTAssertEqual(ScreenEndReason.adminStopped.rawValue, 14)
     }
 }

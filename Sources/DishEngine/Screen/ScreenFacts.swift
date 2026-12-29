@@ -55,8 +55,11 @@ package enum PlayAudioRouteChoice: String, Equatable, Hashable, Sendable, CaseIt
 package struct AudioStreamFacts: Equatable, Sendable {
     package var pcId: String
     package var hostSupportsSound: Bool
+    package var speaksProtocol8: Bool
     package var audioOn: ScreenAudioLocation
     package var audioRoute: ScreenAudioRoute?
+    package var audioRouteV8: StreamAudioRouteV8?
+    package var audioSourceV8: ScreenAudioSourceV8?
     package var receivingSound: Bool
     package var locallyMuted: Bool
     package var activeStrategy: String?
@@ -75,8 +78,11 @@ package struct AudioStreamFacts: Equatable, Sendable {
     package init(
         pcId: String = "",
         hostSupportsSound: Bool = false,
+        speaksProtocol8: Bool = false,
         audioOn: ScreenAudioLocation = .none,
         audioRoute: ScreenAudioRoute? = nil,
+        audioRouteV8: StreamAudioRouteV8? = nil,
+        audioSourceV8: ScreenAudioSourceV8? = nil,
         receivingSound: Bool = false,
         locallyMuted: Bool = false,
         activeStrategy: String? = nil,
@@ -94,8 +100,11 @@ package struct AudioStreamFacts: Equatable, Sendable {
     ) {
         self.pcId = pcId
         self.hostSupportsSound = hostSupportsSound
+        self.speaksProtocol8 = speaksProtocol8
         self.audioOn = audioOn
         self.audioRoute = audioRoute
+        self.audioRouteV8 = audioRouteV8
+        self.audioSourceV8 = audioSourceV8
         self.receivingSound = receivingSound
         self.locallyMuted = locallyMuted
         self.activeStrategy = activeStrategy
@@ -140,6 +149,7 @@ package struct MultiStreamFacts: Equatable, Sendable {
     package var myStreamId: String?
     package var myInputPolicy: StreamInputPolicyDto?
     package var myPendingApproval: Bool
+    package var joinConflict: MultiStreamConflictNotice?
 
     package var canCreateVirtualDisplay: Bool {
         if let explicit = canCreateVirtualDisplayFlag {
@@ -189,7 +199,8 @@ package struct MultiStreamFacts: Equatable, Sendable {
         sessions: [MultiStreamSessionSummaryDto] = [],
         myStreamId: String? = nil,
         myInputPolicy: StreamInputPolicyDto? = nil,
-        myPendingApproval: Bool = false
+        myPendingApproval: Bool = false,
+        joinConflict: MultiStreamConflictNotice? = nil
     ) {
         self.enabled = enabled
         self.callerRole = callerRole
@@ -218,6 +229,7 @@ package struct MultiStreamFacts: Equatable, Sendable {
         self.myStreamId = myStreamId
         self.myInputPolicy = myInputPolicy
         self.myPendingApproval = myPendingApproval
+        self.joinConflict = joinConflict
     }
 }
 

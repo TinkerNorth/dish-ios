@@ -26,7 +26,7 @@ package struct TVQuickSettingsDrawer: View {
     let onDismiss: @MainActor () -> Void
 
     @State private var draft: StreamQuickSettings
-    @State private var debounceTask: Task<Void, Never>?
+    @State private var debouncer = TVDebounceController()
     @State private var pendingFastPath1Flush = false
     @State private var showBitrateGuide = false
     @State private var confirmDiscardPending = false
@@ -120,6 +120,9 @@ package struct TVQuickSettingsDrawer: View {
             Text(words.discardPendingChangesMessage)
         }
         .focusSection()
+        #if os(tvOS)
+        .onExitCommand(perform: requestDismiss)
+        #endif
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("play.quickSettingsDrawer")
     }
@@ -235,16 +238,16 @@ package struct TVQuickSettingsDrawer: View {
                 .foregroundStyle(DishTheme.muted)
                 .padding(.top, DishSpace.s2)
             if canSaveForGame, let onSaveForGame {
-                Button(words.saveForThisGame, action: onSaveForGame)
+                Button(words.saveVideoForThisGame, action: onSaveForGame)
                     .buttonStyle(TVActionButtonStyle(emphasis: .tonal, compact: true))
                     .accessibilityIdentifier("tv.quickSettings.saveForGame")
             }
             if let onSaveForPc {
-                Button(words.saveForThisPc, action: onSaveForPc)
+                Button(words.saveVideoForThisPc, action: onSaveForPc)
                     .buttonStyle(TVActionButtonStyle(emphasis: .tonal, compact: true))
                     .accessibilityIdentifier("tv.quickSettings.saveForPc")
             }
-            Button(words.resetToDefault, action: onReset)
+            Button(words.resetVideoToDefault, action: onReset)
                 .buttonStyle(TVActionButtonStyle(emphasis: .subtle, compact: true))
                 .accessibilityIdentifier("tv.quickSettings.reset")
         } else if draft.videoSettings != StreamQuickSettings.defaults.videoSettings {
@@ -309,24 +312,21 @@ package struct TVQuickSettingsDrawer: View {
 
 private extension TVQuickSettingsDrawer {
     func scheduleFastPath1DebounceIfEligible() {
-        debounceTask?.cancel()
+        debouncer.cancel()
         pendingFastPath1Flush = false
         guard !isMoonlight, draft.videoSettings != current.videoSettings else { return }
         let fastPath = StreamReconfigureFastPath.classify(from: current, to: draft, isSatellite: true)
         guard fastPath == .fastPath1 else { return }
         let pending = draft.videoSettings
         pendingFastPath1Flush = true
-        debounceTask = Task { @MainActor in
-            try? await Task.sleep(nanoseconds: 350_000_000)
-            guard !Task.isCancelled else { return }
+        debouncer.schedule(delayNs: 350_000_000) {
             pendingFastPath1Flush = false
             onUpdate { $0.videoSettings = pending }
         }
     }
 
     func flushFastPath1OnDismiss() {
-        debounceTask?.cancel()
-        debounceTask = nil
+        debouncer.cancel()
         if pendingFastPath1Flush {
             pendingFastPath1Flush = false
             let pending = draft.videoSettings
@@ -344,20 +344,20 @@ private extension TVQuickSettingsDrawer {
     }
 
     func applyDraftNow() {
-        debounceTask?.cancel()
+        debouncer.cancel()
         pendingFastPath1Flush = false
         let pending = draft.videoSettings
         onUpdate { $0.videoSettings = pending }
     }
 
     func discardDraft() {
-        debounceTask?.cancel()
+        debouncer.cancel()
         pendingFastPath1Flush = false
         draft = current
     }
 
     func resetVideoToAuto() {
-        debounceTask?.cancel()
+        debouncer.cancel()
         pendingFastPath1Flush = false
         draft.videoSettings = StreamQuickSettings.defaults.videoSettings
         let resetVideo = draft.videoSettings

@@ -61,6 +61,15 @@ final class ViewPurityTests: XCTestCase {
         "localNetwork", "preferences", "onboarding", "appearance", "device", "streaming", "setupSource", "stores", "screen"
     ]
     private static let observable: Set = ["AppModel", "NavigationStore"]
+    private static let tvObservable: Set = ["AppModel", "NavigationStore", "TVShellState"]
+    private static let tvNotViews = [
+        "Sources/DishTV/TVSceneRoot.swift",
+        "Sources/DishTV/Play/TVPlayInputHost.swift",
+        "Sources/DishTV/Play/TVDisplayModeController.swift"
+    ]
+    private static let tvEveryViewRules = [
+        "V1 no clock", "V2 no IO", "V3 no waiting", "V4 no subscriptions", "V5 no formatting", "V7 no engine objects"
+    ]
     private static let lookups = "first|filter|contains|isEmpty|count|map"
     private static let observationWrappers = ["@Bindable", "@ObservedObject", "@StateObject", "@EnvironmentObject"]
 
@@ -68,7 +77,7 @@ final class ViewPurityTests: XCTestCase {
         Rule(name: "V1 no clock", pattern: #"Date\(\)|TimelineView"#, scope: .everyView),
         Rule(
             name: "V2 no IO",
-            pattern: #"UIPasteboard|UIApplication|UserDefaults|URLSession|Bundle\.main|UIDevice"#,
+            pattern: #"UIPasteboard|UIApplication|\bUserDefaults\b|URLSession|Bundle\.main|UIDevice"#,
             scope: .everyView
         ),
         Rule(name: "V3 no waiting", pattern: #"Task\.sleep|\bTimer\.|DispatchQueue\."#, scope: .everyView),
@@ -137,6 +146,37 @@ final class ViewPurityTests: XCTestCase {
     }
 
     // MARK: - The rules
+
+    private var tvViewFiles: [String] {
+        get throws {
+            try RepoFiles.swiftFiles(under: "Sources/DishTV")
+                .filter { file in !Self.tvNotViews.contains { file.hasPrefix($0) } }
+                .filter { try Self.declaresAView(RepoFiles.read($0)) }
+        }
+    }
+
+    func testDishTvViewsBreakNoPurityRule() throws {
+        let files = try tvViewFiles
+        XCTAssertGreaterThan(files.count, 5, "the tvOS purity sweep must cover DishTV views")
+        for rule in Self.rules where Self.tvEveryViewRules.contains(rule.name) {
+            XCTAssertEqual(try offenders(of: rule, in: files), [], "tvOS \(rule.name)")
+        }
+        let envRegex = try NSRegularExpression(pattern: #"@Environment\(\s*(\w+)\.self\s*\)"#)
+        let wholeFacts = try NSRegularExpression(pattern: #"\bmodel\.shellFacts\b"#)
+        for file in files {
+            let source = try RepoFiles.read(file)
+            let observed = envRegex.matches(in: source, range: NSRange(source.startIndex..., in: source)).compactMap { match in
+                Range(match.range(at: 1), in: source).map { String(source[$0]) }
+            }
+            XCTAssertEqual(observed.filter { !Self.tvObservable.contains($0) }, [], "tvOS V6: \(file)")
+            let legacyOffenders = try RepoFiles.offendingLines(in: file) { line in
+                Self.isCode(line) && Self.observationWrappers.contains { line.contains($0) }
+            }
+            XCTAssertEqual(legacyOffenders, [], "tvOS V6 legacy wrapper: \(file)")
+            let wholeOffenders = try RepoFiles.offendingLines(in: file) { Self.isCode($0) && Self.matches(wholeFacts, $0) }
+            XCTAssertEqual(wholeOffenders, [], "tvOS V14: \(file)")
+        }
+    }
 
     func testTheSweepSeesThePagesAndNotTheScene() throws {
         let files = try viewFiles

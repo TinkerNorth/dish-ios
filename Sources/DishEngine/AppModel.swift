@@ -154,6 +154,8 @@ package final class AppModel {
     @ObservationIgnored var pendingApplyRollback: ApplyRollback?
     /// The PC the person typed by its address this run.
     package internal(set) var addedByAddress: DiscoveredServer?
+    /// One-shot Path A PIN carried from `dish://pair-relay` once the user confirms Connect (`DRIFT-052`).
+    @ObservationIgnored var pendingRelayPin: String?
     var pendingCustomSatelliteId: String?
     package internal(set) var customSatelliteCompleted = false
     /// The Moonlight host address submitted from the Custom connection sheet.

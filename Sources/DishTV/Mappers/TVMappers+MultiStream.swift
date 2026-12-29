@@ -29,6 +29,9 @@ package struct TVMultiStreamJoinState: Equatable {
     package let takeOverSubtitle: String?
     package let confirmTakeOverTitle: String
     package let confirmTakeOverMessage: String
+    package let joinLiveScreenTitle: String
+    package let conflictMessage: String?
+    package let conflictFallbackDisplayId: String?
     package let cancelTitle: String
 }
 
@@ -182,6 +185,7 @@ package func tvMultiStreamJoinState(
 ) -> TVMultiStreamJoinState {
     let attachId = facts.preferredAttachDisplayId ?? "primary"
     let canVirtual = facts.canCreateVirtualDisplay
+    let conflict = tvResolveJoinConflict(facts.joinConflict, words: words)
     let physicalChoices = facts.unusedPhysicalDisplays.map { display in
         let dims = display.width > 0 && display.height > 0
             ? "\(display.width)×\(display.height) · \(display.refreshHz) Hz"
@@ -207,8 +211,31 @@ package func tvMultiStreamJoinState(
         takeOverSubtitle: facts.isAdmin ? words.takeOverScreenSubtitle : nil,
         confirmTakeOverTitle: words.confirmTakeOverTitle,
         confirmTakeOverMessage: words.confirmTakeOverMessage,
+        joinLiveScreenTitle: words.joinLiveScreenAction,
+        conflictMessage: conflict.message,
+        conflictFallbackDisplayId: conflict.fallbackDisplayId,
         cancelTitle: words.cancel
     )
+}
+
+private func tvResolveJoinConflict(
+    _ conflict: MultiStreamConflictNotice?,
+    words: L10n
+) -> (message: String?, fallbackDisplayId: String?) {
+    guard let conflict else { return (nil, nil) }
+    let text: String = switch conflict.code {
+    case ProtocolConstants.v8ErrorVirtualDisplayDriverOutdated:
+        words.startNewScreenDriverOutdated
+    case ProtocolConstants.v8ErrorVirtualDisplayDriverUnavailable:
+        words.startNewScreenDriverMissing
+    case ProtocolConstants.v8ErrorVirtualDisplayLimitReached,
+         ProtocolConstants.v8ErrorStreamLimitReached,
+         ProtocolConstants.v8ErrorCastLimitReached:
+        words.virtualDisplayLimitReached
+    default:
+        conflict.message.isEmpty ? words.couldntShowTheScreen : conflict.message
+    }
+    return (text, conflict.fallbackAttachDisplayId)
 }
 
 private func tvSeparateScreenDisabledNote(
@@ -221,17 +248,28 @@ private func tvSeparateScreenDisabledNote(
     if reason == "driver_outdated" || facts.virtualDisplayDriver?.versionState == .outdated {
         return words.startNewScreenDriverOutdated
     }
+    if reason == "driver_unhealthy" || facts.virtualDisplayDriver?.versionState == .unhealthy {
+        return words.startNewScreenDriverUnhealthy
+    }
+    if reason == "os_unsupported" {
+        return words.startNewScreenOsUnsupported
+    }
     if reason == "driver_not_installed"
         || reason == "driver_missing"
         || facts.virtualDisplayDriver?.versionState == .notInstalled
     {
         return words.startNewScreenDriverMissing
     }
-    if reason == "single_monitor" {
+    if reason == "single_display_only" || reason == "single_monitor" {
         return words.startNewScreenSingleMonitor
     }
     if reason == "limit_reached" || facts.maxVirtualDisplays > 0 {
         return words.virtualDisplayLimitReached
     }
     return words.startNewScreenDriverMissing
+}
+
+/// Locale-aware one-decimal millisecond formatter keeping `String(format:)` out of tvOS views (`V5`).
+func tvFormatTenths(_ value: Double, locale: Locale = .current) -> String {
+    String(format: "%.1f", locale: locale, value)
 }

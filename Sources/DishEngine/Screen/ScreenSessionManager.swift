@@ -129,6 +129,12 @@ package final class ScreenSessionManager {
     package internal(set) var preferredDestinationByPc: [String: String] = [:]
     /// Chromecast receiver HUD overlay mode tracked per PC.
     package internal(set) var castOverlayModeByPc: [String: CastOverlayMode] = [:]
+    /// Pure Protocol v8 control-plane state per PC driven by `ScreenSessionReducer` (`arch/03`).
+    package internal(set) var pcSessionStates: [String: ScreenPcState] = [:]
+    /// Active Protocol 8 audio route (`with_stream | device_only | pc_only | both | off`) per PC.
+    package internal(set) var activeAudioRouteByPc: [String: StreamAudioRouteV8] = [:]
+    /// Active Protocol 8 audio capture source (`system_default | app_process | exclude_voice`) per PC.
+    package internal(set) var activeAudioSourceByPc: [String: ScreenAudioSourceV8] = [:]
 
     /// Backwards-compatible mirror of `!pictureOverlayVisible`.
     package var picturePillHidden: Bool {
@@ -391,6 +397,7 @@ package final class ScreenSessionManager {
     // MARK: - Control-plane notifications from WifiConnectionManager
 
     package func handleGrantChanged(pcId: String, granted: Bool, denyReason _: String?) {
+        _ = applySessionEvent(.grantChanged(granted: granted), for: pcId)
         if granted {
             refreshTasks[pcId]?.cancel()
             refreshTasks[pcId] = Task { [weak self] in
@@ -437,6 +444,9 @@ extension ScreenSessionManager {
     }
 
     package func handleConnectionDropped(pcId: String, explicit: Bool = false) {
+        _ = applySessionEvent(.connectionDropped, for: pcId)
+        activeAudioRouteByPc.removeValue(forKey: pcId)
+        activeAudioSourceByPc.removeValue(forKey: pcId)
         bumpStateGeneration(for: pcId)
         checkedStaleViewer.remove(pcId)
         clearPendingTile(for: pcId)

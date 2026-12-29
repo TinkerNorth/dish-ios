@@ -106,6 +106,7 @@ struct PlayCover: View {
         return PlayOverlaySheetActions(
             setLocalAudioMuted: { model.setLocalAudioMuted($0, for: pcId) },
             setAudioStreamRoute: { model.setAudioStreamRoute($0, for: pcId) },
+            setAudioStreamSource: { model.setAudioStreamSource($0, for: pcId) },
             selectVideoTarget: { model.setScreenVideoTarget($0, on: pcId) },
             pullScreenHere: { model.showScreenHere(on: pcId) },
             stopStreamingOnTv: { model.stopScreenStreaming(on: pcId) },
@@ -215,48 +216,6 @@ struct PlayCover: View {
     }
 }
 
-/// Leaf observer isolating 1 Hz RTT and low-power countdown ticks strictly to
-/// controller-only `PlayPill` so 120 Hz play controls never re-evaluate.
-private struct PlayLivePillObserver: View {
-    let buttonSize: CGFloat
-
-    @Environment(AppModel.self) private var model
-
-    var body: some View {
-        let play = model.playFacts
-        let session = playTargetSession(play: play, sessions: model.sessionFacts.sessions)
-        let pill = effectivePlayPill(
-            screenPlay: model.screenPlayFacts,
-            session: session,
-            destination: play?.destination,
-            lowPower: model.sessionFacts.lowPower
-        )
-        StaticPlayPill(pill: pill, buttonSize: buttonSize)
-    }
-}
-
-/// Leaf observer isolating 2 Hz numeric telemetry ticks strictly to the opt-in
-/// D-105 14-field Live Telemetry HUD so `PlayCover` and 120 Hz touch layers stay calm.
-private struct PlayTelemetryHudObserver: View {
-    let picture: PictureCoverState
-
-    @Environment(AppModel.self) private var model
-
-    var body: some View {
-        let hud = telemetryHudState(
-            stats: model.livePictureTelemetry(for: picture.pcId),
-            snapshot: model.screenTelemetrySnapshot(for: picture.pcId),
-            audioHealth: model.audioStreamHealth(for: picture.pcId),
-            audioFacts: model.screenPlayFacts.pictureAudioStreamFacts,
-            audioState: picture.telemetryAudioState,
-            condensed: picture.telemetryCondensed
-        )
-        if let hud {
-            PictureTelemetryHudView(state: hud, topOffset: picture.telemetryTopOffset)
-        }
-    }
-}
-
 struct PlayCoverBody<LivePill: View, LiveTelemetryHud: View>: View {
     let state: PlayCoverState
     let actions: PlayActions
@@ -266,8 +225,8 @@ struct PlayCoverBody<LivePill: View, LiveTelemetryHud: View>: View {
     @ViewBuilder let livePill: (CGFloat) -> LivePill
     @ViewBuilder let liveTelemetryHud: (PictureCoverState) -> LiveTelemetryHud
 
-    @State private var arranging = false
-    @State private var keyboardVisible = false
+    @State private var standaloneArranging = false
+    @State private var standaloneKeyboardVisible = false
 
     var body: some View {
         ZStack {
@@ -298,7 +257,7 @@ struct PlayCoverBody<LivePill: View, LiveTelemetryHud: View>: View {
         }
         .background {
             PlayImeProxyView(
-                isPresented: $keyboardVisible,
+                isPresented: keyboardPresentedBinding,
                 onKey: actions.sendDesktopKey,
                 onText: actions.sendDesktopText
             )
@@ -308,7 +267,7 @@ struct PlayCoverBody<LivePill: View, LiveTelemetryHud: View>: View {
         .onGeometryChange(for: CGSize.self, of: \.size) { onMeasure($0) }
         .onChange(of: state.screen) { _, newScreen in
             if newScreen != .gamepad {
-                arranging = false
+                standaloneArranging = false
             }
         }
     }
@@ -353,7 +312,7 @@ struct PlayCoverBody<LivePill: View, LiveTelemetryHud: View>: View {
             )
         }
         if picture.showsGamepadOverlay {
-            GamepadCover(state: state, actions: actions, openArrange: { arranging = true }, livePill: livePill)
+            GamepadCover(state: state, actions: actions, openArrange: openPictureArrange, livePill: livePill)
                 .frame(maxHeight: state.pad.band)
                 .frame(maxHeight: .infinity, alignment: .bottom)
         }
@@ -364,7 +323,7 @@ struct PlayCoverBody<LivePill: View, LiveTelemetryHud: View>: View {
         case .picture:
             EmptyView()
         case .gamepad:
-            GamepadCover(state: state, actions: actions, openArrange: { arranging = true }, livePill: livePill)
+            GamepadCover(state: state, actions: actions, openArrange: { standaloneArranging = true }, livePill: livePill)
                 .frame(maxHeight: state.pad.band)
                 .frame(maxHeight: .infinity, alignment: .bottom)
         case .touchpad:
@@ -395,7 +354,7 @@ struct PlayCoverBody<LivePill: View, LiveTelemetryHud: View>: View {
                     menuLabel: picture.quickPillLabel,
                     keyboardLabel: picture.overlay.keyboardTitle,
                     onSummonOverlay: actions.summonOverlay,
-                    onToggleKeyboard: { keyboardVisible.toggle() }
+                    onToggleKeyboard: togglePictureKeyboard
                 )
                 .padding(.top, DishSpace.s4)
                 .padding(.trailing, DishSpace.page)
@@ -405,8 +364,8 @@ struct PlayCoverBody<LivePill: View, LiveTelemetryHud: View>: View {
                 PictureCommandOverlay(
                     state: picture.overlay,
                     actions: actions,
-                    openArrange: { arranging = true },
-                    toggleKeyboard: { keyboardVisible.toggle() }
+                    openArrange: openPictureArrange,
+                    toggleKeyboard: {}
                 )
                 .transition(.opacity)
             }
@@ -435,11 +394,56 @@ struct PlayCoverBody<LivePill: View, LiveTelemetryHud: View>: View {
     }
 
     private var showingArrange: Bool {
-        arranging ? true : (state.picture?.overlay.isArranging == true)
+        if let picture = state.picture {
+            return picture.overlay.isArranging
+        }
+        return standaloneArranging
+    }
+
+    private var keyboardPresentedBinding: Binding<Bool> {
+        Binding(
+            get: {
+                if let picture = state.picture {
+                    return picture.overlay.isKeyboardVisible
+                }
+                return standaloneKeyboardVisible
+            },
+            set: { shown in
+                setKeyboardPresented(shown)
+            }
+        )
+    }
+
+    private func setKeyboardPresented(_ shown: Bool) {
+        guard let picture = state.picture else {
+            standaloneKeyboardVisible = shown
+            return
+        }
+        if shown {
+            actions.overlaySheets.openSubmenu(.keyboard, .keyboard)
+        } else if picture.overlay.isKeyboardVisible {
+            actions.overlaySheets.popOverlayBack()
+        }
+    }
+
+    private func togglePictureKeyboard() {
+        guard let picture = state.picture else {
+            standaloneKeyboardVisible.toggle()
+            return
+        }
+        if picture.overlay.isKeyboardVisible {
+            actions.overlaySheets.popOverlayBack()
+        } else {
+            actions.overlaySheets.openSubmenu(.keyboard, .keyboard)
+        }
+    }
+
+    private func openPictureArrange() {
+        actions.overlaySheets.openSubmenu(.arrange, .controls)
     }
 
     private func finishArranging() {
-        arranging = false
+        standaloneArranging = false
         if state.picture?.overlay.isArranging == true {
             actions.overlaySheets.popOverlayBack()
         }

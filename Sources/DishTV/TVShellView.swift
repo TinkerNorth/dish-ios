@@ -201,8 +201,12 @@ package struct TVShellView: View {
                 }
                 shell.showToast(TVToastMessage(message: text))
             }
-        case let .multiStreamFailed(_, code, _, _):
-            shell.showToast(TVToastMessage(message: multiStreamErrorMessage(code: code)))
+        case let .multiStreamFailed(pcId, code, fallbackDisplayId, _):
+            if fallbackDisplayId != nil {
+                shell.openMultiStreamJoin(pcId: pcId, appId: nil)
+            } else {
+                shell.showToast(TVToastMessage(message: multiStreamErrorMessage(code: code)))
+            }
         case .pictureFailed:
             shell.showToast(TVToastMessage(message: words.couldntShowTheScreen))
         case .soundFailed:
@@ -218,10 +222,16 @@ package struct TVShellView: View {
 
     private func multiStreamErrorMessage(code: String) -> String {
         switch code.uppercased() {
-        case "VIRTUAL_DISPLAY_LIMIT", "LIMIT_REACHED": words.virtualDisplayLimitReached
-        case "DRIVER_OUTDATED": words.startNewScreenDriverOutdated
-        case "DRIVER_NOT_INSTALLED", "DRIVER_MISSING": words.startNewScreenDriverMissing
-        default: words.couldntShowTheScreen
+        case ProtocolConstants.v8ErrorVirtualDisplayLimitReached,
+             ProtocolConstants.v8ErrorStreamLimitReached,
+             ProtocolConstants.v8ErrorCastLimitReached:
+            words.virtualDisplayLimitReached
+        case ProtocolConstants.v8ErrorVirtualDisplayDriverOutdated:
+            words.startNewScreenDriverOutdated
+        case ProtocolConstants.v8ErrorVirtualDisplayDriverUnavailable:
+            words.startNewScreenDriverMissing
+        default:
+            words.couldntShowTheScreen
         }
     }
 }

@@ -79,7 +79,7 @@ package extension AppModel {
         let plan = resolveInputOwnership(InputOwnershipFacts(
             platform: platformFamily,
             isPlaySurfaceActive: isPlayActive,
-            isSceneActive: isSceneActive || isPlayActive,
+            isSceneActive: isSceneActive,
             sessionMode: mode,
             overlayBlockingInput: overlayBlocking,
             shellHasModalOrFocus: platformFamily == .tvOS && tvOverlayOrShellFocused,
@@ -93,6 +93,10 @@ package extension AppModel {
 
     func setTvOverlayOrShellFocused(_ focused: Bool) {
         _ = reconcileInputOwnership(tvOverlayOrShellFocused: focused)
+    }
+
+    func setDesktopVirtualMouseKeyboardHandler(_ handler: (@MainActor () -> Void)?) {
+        onDesktopVirtualMouseToggleKeyboard = handler
     }
 
     func setSessionInputMode(_ mode: SessionInputMode, for pcId: String) {
@@ -190,6 +194,9 @@ package extension AppModel {
             },
             onModeToggleChord: { [weak self] in
                 self?.toggleSessionInputMode()
+            },
+            onDesktopActivity: { [weak self] in
+                self?.desktopVirtualMouse.wake()
             }
         )
         hardwareInput.start()
@@ -348,10 +355,10 @@ package extension AppModel {
     /// Auto-probes a manually typed address as Satellite first, falling back to
     /// Moonlight if no Satellite responds (`AddByAddressSheet` `Auto` mode).
     @discardableResult
-    func probeAndConnectHost(address: String, udpPort: String = "") -> Bool {
+    func probeAndConnectHost(address: String, udpPort: String = "", prefillPin: String = "") -> Bool {
         let trimmed = address.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return false }
-        if addByAddress(trimmed, udpPort: udpPort) {
+        if addByAddress(trimmed, udpPort: udpPort, prefillPin: prefillPin) {
             return true
         }
         return connectCustomMoonlight(trimmed)

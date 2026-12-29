@@ -10,15 +10,18 @@ package final class PlayChordCallbacks: Sendable {
     package let onOverlayChord: @Sendable () -> Void
     package let onModeToggleChord: @Sendable () -> Void
     package let onStartHoldArmed: @Sendable () -> Void
+    package let onDesktopActivity: @Sendable () -> Void
 
     package init(
         onOverlayChord: @escaping @Sendable () -> Void,
         onModeToggleChord: @escaping @Sendable () -> Void,
-        onStartHoldArmed: @escaping @Sendable () -> Void = {}
+        onStartHoldArmed: @escaping @Sendable () -> Void = {},
+        onDesktopActivity: @escaping @Sendable () -> Void = {}
     ) {
         self.onOverlayChord = onOverlayChord
         self.onModeToggleChord = onModeToggleChord
         self.onStartHoldArmed = onStartHoldArmed
+        self.onDesktopActivity = onDesktopActivity
     }
 }
 
@@ -50,7 +53,12 @@ extension PadFeed {
             return
         }
         let outcome = filterPlayChords(filtered, nowNs: nowNs)
-        guard !rawSuppressed else { return }
+        guard !rawSuppressed else {
+            if filtered != .released, !desktopActivityArmed.getAndSet(true) {
+                chordCallbacks.withValue { $0?.onDesktopActivity() }
+            }
+            return
+        }
         if outcome.emitSyntheticStartTap {
             let withStart = GamepadReport(
                 buttons: outcome.wireReport.buttons | HoldStartSuppressor.startBit,

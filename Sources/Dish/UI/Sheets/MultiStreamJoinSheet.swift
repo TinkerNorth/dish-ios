@@ -23,9 +23,14 @@ struct MultiStreamJoinSheet: View {
         MultiStreamJoinSheetBody(
             state: state,
             choose: chooseMode,
-            cancel: { navigation.send(.closeSheet) }
+            cancel: closeSheet
         )
         .onAppear(perform: refreshDisplays)
+    }
+
+    private func closeSheet() {
+        model.clearMultiStreamConflict(for: pcId)
+        navigation.send(.closeSheet)
     }
 
     private func refreshDisplays() {
@@ -49,6 +54,9 @@ struct MultiStreamJoinSheetBody: View {
     var body: some View {
         NavigationStack {
             List {
+                if let conflictMessage = state.conflictMessage {
+                    conflictSection(message: conflictMessage, fallbackDisplayId: state.conflictFallbackDisplayId)
+                }
                 joinSection
                 if !state.unusedPhysicalDisplays.isEmpty {
                     unusedMonitorsSection
@@ -84,6 +92,21 @@ struct MultiStreamJoinSheetBody: View {
             }
         }
         .presentationDetents([.medium, .large])
+    }
+
+    private func conflictSection(message: String, fallbackDisplayId: String?) -> some View {
+        Section {
+            ErrorBanner(tone: .warning, title: message, detail: nil)
+                .listRowInsets(EdgeInsets())
+            if let fallbackDisplayId {
+                Button(state.joinLiveScreenTitle) {
+                    choose(.watchTogether(displayId: fallbackDisplayId))
+                }
+                .buttonStyle(DishCardActionStyle(emphasis: .prominent))
+                .accessibilityIdentifier("multiStreamJoin.fallbackJoin")
+            }
+        }
+        .listRowBackground(DishTheme.surface)
     }
 
     private var joinSection: some View {

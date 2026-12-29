@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // Copyright (C) 2026 Dish contributors.
 
+import DishCore
 import DishEngine
 import DishSharedUI
 import SwiftUI
@@ -32,6 +33,8 @@ struct MultiStreamJoinSheetState: Equatable {
     let confirmTakeOverMessage: String
     let confirmTakeOverAction: String
     let joinLiveScreenTitle: String
+    let conflictMessage: String?
+    let conflictFallbackDisplayId: String?
     let cancelTitle: String
 }
 
@@ -116,6 +119,7 @@ func multiStreamJoinSheetState(
     let attachDisplayId = facts.preferredAttachDisplayId ?? "primary"
     let canVirtual = facts.canCreateVirtualDisplay
     let limitNote = separateScreenDisabledNote(for: facts, canVirtual: canVirtual, words: words)
+    let conflict = resolveJoinConflictCopy(facts.joinConflict, words: words)
     return MultiStreamJoinSheetState(
         title: pcName.isEmpty ? words.multiStreamJoinTitle : "\(words.multiStreamJoinTitle) · \(pcName)",
         watchTogetherTitle: words.joinStreamAction,
@@ -135,8 +139,30 @@ func multiStreamJoinSheetState(
         confirmTakeOverMessage: words.confirmTakeOverMessage,
         confirmTakeOverAction: words.takeOverScreenAction,
         joinLiveScreenTitle: words.joinLiveScreenAction,
+        conflictMessage: conflict.message,
+        conflictFallbackDisplayId: conflict.fallbackDisplayId,
         cancelTitle: words.cancel
     )
+}
+
+private func resolveJoinConflictCopy(
+    _ conflict: MultiStreamConflictNotice?,
+    words: L10n
+) -> (message: String?, fallbackDisplayId: String?) {
+    guard let conflict else { return (nil, nil) }
+    let text: String = switch conflict.code {
+    case ProtocolConstants.v8ErrorVirtualDisplayDriverOutdated:
+        words.startNewScreenDriverOutdated
+    case ProtocolConstants.v8ErrorVirtualDisplayDriverUnavailable:
+        words.startNewScreenDriverMissing
+    case ProtocolConstants.v8ErrorVirtualDisplayLimitReached,
+         ProtocolConstants.v8ErrorStreamLimitReached,
+         ProtocolConstants.v8ErrorCastLimitReached:
+        words.virtualDisplayLimitReached
+    default:
+        conflict.message.isEmpty ? words.couldntShowTheScreen : conflict.message
+    }
+    return (text, conflict.fallbackAttachDisplayId)
 }
 
 /// Resolves the calm, honest disabled reason copy for `Start new screen` (`MS-IOS-07`).
@@ -150,13 +176,19 @@ func separateScreenDisabledNote(
     if reason == "driver_outdated" || facts.virtualDisplayDriver?.versionState == .outdated {
         return words.startNewScreenDriverOutdated
     }
+    if reason == "driver_unhealthy" || facts.virtualDisplayDriver?.versionState == .unhealthy {
+        return words.startNewScreenDriverUnhealthy
+    }
+    if reason == "os_unsupported" {
+        return words.startNewScreenOsUnsupported
+    }
     if reason == "driver_not_installed"
         || reason == "driver_missing"
         || facts.virtualDisplayDriver?.versionState == .notInstalled
     {
         return words.startNewScreenDriverMissing
     }
-    if reason == "single_monitor" {
+    if reason == "single_display_only" || reason == "single_monitor" {
         return words.startNewScreenSingleMonitor
     }
     if reason == "limit_reached" || facts.maxVirtualDisplays > 0 {

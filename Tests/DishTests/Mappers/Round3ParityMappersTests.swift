@@ -18,11 +18,16 @@ final class Round3ParityMappersTests: XCTestCase {
             current: .defaults,
             display: ScreenDisplayMetrics(widthPx: 1920, heightPx: 1080, maxFps: 60),
             isLiveSession: true,
+            hasLiveOverrides: true,
+            canSaveForGame: true,
             isSatellite: true
         )
         XCTAssertEqual(liveSat.title, "Video stream")
         XCTAssertFalse(liveSat.showsAudioSection, "D-110: live Video stream must never include audio knobs")
         XCTAssertTrue(liveSat.showsSessionMode)
+        XCTAssertEqual(liveSat.saveForGameTitle, "Save video for this game")
+        XCTAssertEqual(liveSat.saveForPcTitle, "Save video for this PC")
+        XCTAssertEqual(liveSat.resetTitle, "Reset video to default")
 
         let liveMl = streamQuickSettingsState(
             current: .defaults,
@@ -41,11 +46,14 @@ final class Round3ParityMappersTests: XCTestCase {
         XCTAssertTrue(persistent.showsAudioSection, "Persistent Global/Per-PC/Per-Game settings retain Video + Audio sections")
     }
 
-    func testD110AudioStreamSheetSurfacesFourRoutesCapturedMismatchBannerAndMoonlightCaption() {
+    func testD110AudioStreamSheetSurfacesFourRoutesAudioSourceAndMoonlightCaption() {
         let satFacts = AudioStreamFacts(
             pcId: "den",
             hostSupportsSound: true,
+            speaksProtocol8: true,
             audioOn: .selfDevice,
+            audioRouteV8: .both,
+            audioSourceV8: .appProcess,
             channels: 6,
             capturedChannels: 2,
             outputDeviceName: "AirPods Pro",
@@ -61,71 +69,40 @@ final class Round3ParityMappersTests: XCTestCase {
             canSaveForGame: true
         )
         XCTAssertEqual(satState.routeOptions.map(\.value), [.withScreen, .both, .pcOnly, .off])
-        XCTAssertEqual(satState.routeOptions.map(\.title), ["This device only", "Here + PC speakers", "PC speakers only", "Sound off"])
+        XCTAssertEqual(satState.routeOptions.map(\.title), ["This device only", "Here + PC speakers", "PC speakers only", "Off"])
+        XCTAssertEqual(satState.selectedRoute, .both)
+        XCTAssertTrue(satState.showsAudioSource)
+        XCTAssertEqual(satState.selectedAudioSource, .appProcess)
+        XCTAssertEqual(satState.saveForGameTitle, "Save audio for this game")
+        XCTAssertEqual(satState.saveForPcTitle, "Save audio for this PC")
+        XCTAssertEqual(satState.resetTitle, "Reset audio to default")
         XCTAssertNotNil(satState.capturedMismatchBanner)
         XCTAssertNil(satState.moonlightRoutingNote)
 
         let mlFacts = AudioStreamFacts(pcId: "ml-1", hostSupportsSound: true, isMoonlight: true)
         let mlState = playAudioStreamSheetState(facts: mlFacts, settings: .defaults, hasLiveOverrides: false, canSaveForGame: false)
         XCTAssertEqual(mlState.moonlightRoutingNote, "PC sound routing is set on your Moonlight PC.")
+        XCTAssertFalse(mlState.showsAudioSource)
         XCTAssertNil(mlState.capturedMismatchBanner)
     }
 
     func testD112PlayCardMultiStreamTruthTableNeverShowsDestructiveStopForOtherViewer() {
-        let apps = [
-            ScreenAppDto(id: "desktop", kind: "desktop", name: "Desktop"),
-            ScreenAppDto(id: "hades2", kind: "game", name: "Hades II", running: true)
-        ]
-        var otherState = ScreenStateResponse()
-        otherState.apps = apps
-        otherState.app = ScreenCurrentAppDto(id: "hades2", state: "running")
-        otherState.video = ScreenVideoLocationDto(on: "other")
-        otherState.multiStream = MultiStreamMetaDto(
-            enabled: true,
-            activeVideoStreams: 2,
-            otherActiveVideoStreams: 2
-        )
-        let otherFact = PcScreenFact(
-            id: "den",
-            pcName: "Den PC",
-            speaksProtocol8: true,
-            linkState: .connected,
-            soundSupported: true,
-            screenGranted: true,
-            state: otherState
-        )
-        let otherCard = playCardState(otherFact, connection: nil)
+        let otherCard = playCardState(makeMultiStreamFact(videoOn: "other", activeStreams: 2, otherStreams: 2), connection: nil)
         XCTAssertEqual(otherCard.status.text, "Live · Hades II · 2 viewers")
         XCTAssertEqual(otherCard.primaryButton?.title, "Join stream")
         XCTAssertNil(otherCard.secondaryButton, "Never show destructive bare Stop when another device is streaming")
 
-        var selfState = otherState
-        selfState.video = ScreenVideoLocationDto(on: "self")
-        selfState.multiStream = MultiStreamMetaDto(enabled: true, activeVideoStreams: 1, otherActiveVideoStreams: 0)
-        let selfFact = PcScreenFact(
-            id: "den",
-            pcName: "Den PC",
-            speaksProtocol8: true,
-            linkState: .connected,
-            soundSupported: true,
-            screenGranted: true,
-            state: selfState
-        )
-        let selfCard = playCardState(selfFact, connection: nil)
+        let selfCard = playCardState(makeMultiStreamFact(videoOn: "self", activeStreams: 1, otherStreams: 0), connection: nil)
         XCTAssertEqual(selfCard.status.text, "Showing here")
         XCTAssertEqual(selfCard.primaryButton?.title, "Return to stream")
         XCTAssertEqual(selfCard.secondaryButton?.title, "Leave stream")
 
-        var castState = otherState
-        castState.video = ScreenVideoLocationDto(on: "cast", target: "tv1", name: "Living Room TV", sentBy: "self")
-        let castFact = PcScreenFact(
-            id: "den",
-            pcName: "Den PC",
-            speaksProtocol8: true,
-            linkState: .connected,
-            soundSupported: true,
-            screenGranted: true,
-            state: castState
+        let castFact = makeMultiStreamFact(
+            videoOn: "cast",
+            castTarget: "tv1",
+            castName: "Living Room TV",
+            activeStreams: 1,
+            otherStreams: 0
         )
         let castCard = playCardState(castFact, connection: nil)
         XCTAssertEqual(castCard.status.text, "Live on Living Room TV")
@@ -133,29 +110,82 @@ final class Round3ParityMappersTests: XCTestCase {
         XCTAssertEqual(castCard.secondaryButton?.title, "Stop casting")
     }
 
-    func testMultiStreamJoinSheetReasonCopyUnusedMonitorsAndViewerCountCloseConfirm() {
+    private func makeMultiStreamFact(
+        videoOn: String,
+        castTarget: String? = nil,
+        castName: String? = nil,
+        activeStreams: Int,
+        otherStreams: Int
+    ) -> PcScreenFact {
+        var state = ScreenStateResponse()
+        state.apps = [
+            ScreenAppDto(id: "desktop", kind: "desktop", name: "Desktop"),
+            ScreenAppDto(id: "hades2", kind: "game", name: "Hades II", running: true)
+        ]
+        state.app = ScreenCurrentAppDto(id: "hades2", state: "running")
+        state.video = ScreenVideoLocationDto(
+            on: videoOn,
+            target: castTarget,
+            name: castName,
+            sentBy: castTarget != nil ? "self" : nil
+        )
+        state.multiStream = MultiStreamMetaDto(
+            enabled: true,
+            activeVideoStreams: activeStreams,
+            otherActiveVideoStreams: otherStreams
+        )
+        return PcScreenFact(
+            id: "den",
+            pcName: "Den PC",
+            speaksProtocol8: true,
+            linkState: .connected,
+            soundSupported: true,
+            screenGranted: true,
+            state: state
+        )
+    }
+
+    func testMultiStreamJoinSheetReasonCopyConflictsAndViewerCountCloseConfirm() {
         let displays = [
             HostDisplayDto(id: "disp-0", name: "Main Monitor", width: 2560, height: 1440, refreshHz: 144, primary: true, attachCount: 1),
             HostDisplayDto(id: "disp-1", name: "Side Monitor", width: 1920, height: 1080, refreshHz: 60, primary: false, attachCount: 0)
         ]
+        let conflict = MultiStreamConflictNotice(
+            code: ProtocolConstants.v8ErrorVirtualDisplayLimitReached,
+            message: "limit",
+            fallbackAttachDisplayId: "disp-0"
+        )
         let outdated = MultiStreamFacts(
             enabled: true,
             isAdmin: true,
+            panicMuted: true,
             canCreateVirtualDisplayFlag: false,
             separateScreenReason: "driver_outdated",
             virtualDisplayDriver: VirtualDisplayDriverDto(installed: true, versionState: .outdated),
-            displays: displays
+            displays: displays,
+            joinConflict: conflict
         )
         let join = multiStreamJoinSheetState(pcName: "Den PC", facts: outdated)
         XCTAssertEqual(join.watchTogetherDisplayId, "disp-0")
         XCTAssertEqual(join.unusedPhysicalDisplays.map(\.id), ["disp-1"])
         XCTAssertFalse(join.ownVirtualEnabled)
         XCTAssertEqual(join.ownVirtualLimitNote, "Update the virtual display driver on this PC to start a separate screen.")
+        XCTAssertEqual(join.conflictFallbackDisplayId, "disp-0")
         XCTAssertNotNil(join.takeOverTitle)
 
+        let singleDisplay = MultiStreamFacts(enabled: true, canCreateVirtualDisplayFlag: false, separateScreenReason: "single_display_only")
+        XCTAssertEqual(
+            separateScreenDisabledNote(for: singleDisplay, canVirtual: false),
+            "This PC has one monitor and no virtual display driver installed."
+        )
+        let unhealthy = MultiStreamFacts(enabled: true, canCreateVirtualDisplayFlag: false, separateScreenReason: "driver_unhealthy")
+        XCTAssertEqual(
+            separateScreenDisabledNote(for: unhealthy, canVirtual: false),
+            "The virtual display driver on this PC needs attention in Satellite."
+        )
         let roster = streamRosterSheetState(facts: outdated)
         XCTAssertEqual(roster.leaveStreamTitle, "Leave stream")
-        XCTAssertEqual(roster.panicActionTitle, "Pause guest input")
+        XCTAssertEqual(roster.panicActionTitle, "Resume guest input")
 
         let close = closeAppConfirmState(appId: "hades2", appName: "Hades II", pictureFollowsApp: true, activeViewerCount: 3)
         XCTAssertEqual(close.message, "Closes Hades II for all 3 viewers. Unsaved progress may be lost.")
@@ -186,7 +216,7 @@ final class Round3ParityMappersTests: XCTestCase {
 
         // LH-XPLAT-12: landscape phone clamps Setup column & hides tab bar on EditBinding.
         XCTAssertEqual(setupColumn(.medium), DishSize.setupColumn)
-        XCTAssertNil(setupColumn(.compact))
+        XCTAssertNil(setupColumn(WidthClass.compact))
         XCTAssertTrue(showsControllerBackGuard(shouldGuardLeave: true, tabLayout: .split, detailPathNotEmpty: true))
         XCTAssertFalse(showsControllerBackGuard(shouldGuardLeave: true, tabLayout: .split, detailPathNotEmpty: false))
     }

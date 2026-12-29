@@ -72,6 +72,10 @@ struct PictureOverlayState: Equatable {
         playOverlayStack.activeSubmenu == .arrange
     }
 
+    var isKeyboardVisible: Bool {
+        playOverlayStack.activeSubmenu == .keyboard
+    }
+
     var topSoundBadge: PictureTopSoundBadge? {
         sound.topBadge
     }

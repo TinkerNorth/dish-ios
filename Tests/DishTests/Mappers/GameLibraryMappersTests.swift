@@ -187,8 +187,8 @@ final class GameLibraryMappersTests: XCTestCase {
         let cover = pictureCoverState(screenPlay: screenPlay, activeScreen: .picture)
         XCTAssertEqual(cover?.banner?.text, "Applying…")
         XCTAssertEqual(cover?.overlay.quickSettings.scopeFooter, "This session")
-        XCTAssertEqual(cover?.overlay.quickSettings.saveForGameTitle, "Save for this game")
-        XCTAssertEqual(cover?.overlay.quickSettings.saveForPcTitle, "Save for this PC")
+        XCTAssertEqual(cover?.overlay.quickSettings.saveForGameTitle, "Save video for this game")
+        XCTAssertEqual(cover?.overlay.quickSettings.saveForPcTitle, "Save video for this PC")
         XCTAssertTrue(cover?.overlay.quickSettings.canSaveSession == true)
 
         var switchingPlay = screenPlay

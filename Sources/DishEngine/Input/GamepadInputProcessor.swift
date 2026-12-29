@@ -100,10 +100,12 @@ package final class GamepadInputProcessor {
         setOwnershipMode(suppressed ? .suppressedForUi : .bridgePassThrough)
     }
 
-    /// Installs Play chord handlers (overlay chord + Hold Start 800 ms watchdog) across all feeds.
+    /// Installs Play chord handlers (overlay chord, Hold Start 800 ms watchdog,
+    /// and 0-Hz-idle Desktop Virtual Mouse activity wake) across all feeds.
     package func setPlayChordHandlers(
         onOverlayChord: (@MainActor @Sendable () -> Void)?,
-        onModeToggleChord: (@MainActor @Sendable () -> Void)?
+        onModeToggleChord: (@MainActor @Sendable () -> Void)?,
+        onDesktopActivity: (@MainActor @Sendable () -> Void)? = nil
     ) {
         guard let onOverlayChord, let onModeToggleChord else {
             playChordCallbacks = nil
@@ -123,6 +125,10 @@ package final class GamepadInputProcessor {
             },
             onStartHoldArmed: { [weak self] in
                 Task { @MainActor [weak self] in self?.armStartHoldWatchdog() }
+            },
+            onDesktopActivity: {
+                guard let onDesktopActivity else { return }
+                Task { @MainActor in onDesktopActivity() }
             }
         )
         playChordCallbacks = callbacks

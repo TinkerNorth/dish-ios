@@ -163,7 +163,7 @@ package enum ScreenHardwareCaps {
             sps.withUnsafeBufferPointer { sBuf in
                 pps.withUnsafeBufferPointer { pBuf in
                     guard let vBase = vBuf.baseAddress, let sBase = sBuf.baseAddress, let pBase = pBuf.baseAddress else {
-                        return OSStatus(paramErr)
+                        return kCMFormatDescriptionError_InvalidParameter
                     }
                     let ptrs: [UnsafePointer<UInt8>] = [vBase, sBase, pBase]
                     let sizes = [vBuf.count, sBuf.count, pBuf.count]
@@ -214,15 +214,17 @@ package enum ScreenHardwareCaps {
     }
 
     /// Maximum discrete output channels reported by `AVAudioSession` (`8`, `6`, or `2`).
-    /// Configures `.playback` and activates before reading so tvOS HDMI eARC does
-    /// not cold-report 2 channels under default `.soloAmbient` (`AUD-6`, `APP-EDGE-10`).
+    /// Reads current hardware cap first and falls back to `.playback` with `.mixWithOthers`
+    /// so probing tvOS HDMI eARC never pauses background music when no stream is active
+    /// (`AUD-6`, `APP-EDGE-10`).
     package static func maxAudioOutputChannels() -> Int {
         let session = AVAudioSession.sharedInstance()
-        if session.category != .playback {
-            try? session.setCategory(.playback, mode: .default, options: [])
+        var maxCh = session.maximumOutputNumberOfChannels
+        if maxCh < 6, session.category != .playback {
+            try? session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
             try? session.setActive(true)
+            maxCh = session.maximumOutputNumberOfChannels
         }
-        let maxCh = session.maximumOutputNumberOfChannels
         if maxCh >= 8 {
             return 8
         }

@@ -22,6 +22,7 @@ public struct DishScene: Scene {
     /// through, made the first time the kept build reads them.
     @State private var root: OnFirstUse<SceneRoot>
     @State private var queuedExternalPlan: QueuedExternalPlan?
+    @State private var currentWindow = WindowFacts.phone
     private let orientation: OrientationLock
     private let updateAppShortcuts: @MainActor () -> Void
     /// The device, read once: an iPhone turns all ways except upside down, an
@@ -69,7 +70,7 @@ public struct DishScene: Scene {
                 .environment(\.settingsURL, URL(string: UIApplication.openSettingsURLString))
                 .environment(\.appVersion, shortVersion(of: .main))
                 .environment(\.thirdPartyNotice, root.value.thirdPartyNotice)
-                .modifier(WindowReader())
+                .modifier(WindowReader { currentWindow = $0 })
                 .preferredColorScheme(colorScheme(for: model.preferencesFacts.appearance))
                 .onChange(
                     of: idleTimerDisabled(
@@ -100,8 +101,12 @@ public struct DishScene: Scene {
                 .onReceive(NotificationCenter.default.publisher(for: UIWindow.didBecomeKeyNotification)) { _ in syncDisplayMetrics() }
         }
         .commands {
-            DishCommands(model: model, navigation: navigation)
+            DishCommands(model: model, navigation: navigation, isSplitTab: commandsSplitTab)
         }
+    }
+
+    private var commandsSplitTab: Bool {
+        tabLayout(navigation.state.tab, window: currentWindow) == .split
     }
 
     private var pairedExportEntries: [PairedExportEntry] {

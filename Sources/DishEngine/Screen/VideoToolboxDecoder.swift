@@ -58,11 +58,16 @@ package final class VideoToolboxDecoder {
     }
 
     /// Lock-free runtime HDR10 state update (`D-103` zero one-way HDR10 latch):
-    /// flipping `true -> false` cleanly tears down P010 surfaces on the next
-    /// decoded frame and reverts to 8-bit NV12 BT.709 SDR.
+    /// flipping `true -> false` cleanly tears down P010 surfaces, waits for a fresh
+    /// SDR keyframe, and reverts to 8-bit NV12 BT.709 SDR.
     package func setStreamHdr10(_ enabled: Bool) {
+        let wasHdr10 = streamHdr10Flag.get() || sessionIsHdr10
         streamHdr10Flag.set(enabled)
         explicitSdrFlag.set(!enabled)
+        if !enabled, wasHdr10 {
+            teardownSession()
+            awaitingKeyframe = true
+        }
     }
 
     /// Lock-free runtime YUV 4:4:4 toggle.
@@ -154,25 +159,11 @@ package final class VideoToolboxDecoder {
               scannedScratch.sampleByteCount > 0,
               let formatDescription,
               !awaitingKeyframe || keyframe else { return false }
-        if isHdr10 {
-            explicitSdrFlag.set(false)
-        } else if keyframe, !formatIndicatesHdr10, !scannedScratch.sps.isEmpty || codec == .av1 {
-            streamHdr10Flag.set(false)
-        }
-        let wantsHdr10: Bool = if explicitSdrFlag.get(), !isHdr10 {
-            false
-        } else {
-            isHdr10 || streamHdr10Flag.get() || formatIndicatesHdr10
-        }
+        let wantsHdr10 = resolveFrameHdr10(isHdr10: isHdr10, keyframe: keyframe)
         let wants444 = isChroma444 || streamChroma444Flag.get()
         guard ensureSession(formatDescription: formatDescription, isHdr10: wantsHdr10, isChroma444: wants444),
               let session,
-              let sampleBuffer = makeSampleBuffer(
-                  from: annexB,
-                  scanned: scannedScratch,
-                  format: formatDescription,
-                  submitUs: submitUs
-              ),
+              let sampleBuffer = makeSampleBuffer(from: annexB, scanned: scannedScratch, format: formatDescription, submitUs: submitUs),
               let frameRef = callbackContext.storeMeta(
                   frame: frame,
                   isKeyframe: keyframe,
@@ -185,6 +176,18 @@ package final class VideoToolboxDecoder {
                   submitUs: submitUs
               ) else { return false }
         return dispatchDecode(sampleBuffer: sampleBuffer, on: session, frameRef: frameRef)
+    }
+
+    private func resolveFrameHdr10(isHdr10: Bool, keyframe: Bool) -> Bool {
+        if isHdr10 {
+            explicitSdrFlag.set(false)
+        } else if keyframe, !formatIndicatesHdr10, !scannedScratch.sps.isEmpty || codec == .av1 {
+            streamHdr10Flag.set(false)
+        }
+        if explicitSdrFlag.get(), !isHdr10 {
+            return false
+        }
+        return isHdr10 || streamHdr10Flag.get() || formatIndicatesHdr10
     }
 
     // MARK: - Format & Session

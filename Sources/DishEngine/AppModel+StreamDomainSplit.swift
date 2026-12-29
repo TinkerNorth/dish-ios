@@ -17,6 +17,16 @@ package extension AppModel {
         liveSessionStreamOverrides.state[pcId]?.hasAudioOverrides ?? false
     }
 
+    func setAudioStreamSource(_ source: ScreenAudioSourceV8, for pcId: String) {
+        screen.notePictureOverlayInteraction()
+        guard !ConnectionHub.isMoonlight(pcId),
+              network.wifi.speaksProtocol8(for: pcId),
+              screen.activeV8StreamId(for: pcId) != nil else { return }
+        Task { [weak self] in
+            _ = await self?.screen.patchV8AudioSource(source, on: pcId)
+        }
+    }
+
     func resetActiveVideoQuickSettings() {
         guard let pcId = activePictureStreamPcId else { return }
         let appId = activePictureStreamAppId
@@ -63,7 +73,7 @@ package extension AppModel {
         let videoTarget = live.videoOnly().applying(onto: resolvedStreamSettings(for: pcId, appId: appId, includeLiveSession: false))
         let videoDiff = SparseStreamSettings.diff(from: inherited, to: videoTarget).videoOnly()
         perGameStreamSettings.updateSparse(for: pcId, appId: appId) { existing in
-            existing = videoDiff.mergingOver(existing.clearingVideo())
+            existing = existing.clearingVideo().merging(videoDiff)
         }
         liveSessionStreamOverrides.updateState { current in
             var copy = current
@@ -119,7 +129,7 @@ package extension AppModel {
         let audioTarget = live.audioOnly().applying(onto: resolvedStreamSettings(for: pcId, appId: appId, includeLiveSession: false))
         let audioDiff = SparseStreamSettings.diff(from: inherited, to: audioTarget).audioOnly()
         perGameStreamSettings.updateSparse(for: pcId, appId: appId) { existing in
-            existing = audioDiff.mergingOver(existing.clearingAudio())
+            existing = existing.clearingAudio().merging(audioDiff)
         }
         liveSessionStreamOverrides.updateState { current in
             var copy = current

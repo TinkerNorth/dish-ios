@@ -74,11 +74,11 @@ final class ScreenSessionAndDomainSplitTests: XCTestCase {
 
     func testDomainSplitIsolatesVideoAndAudioOverridesAndMoonlightFastPath() {
         let mixed = SparseStreamSettings(
-            resolution: .r4k,
+            resolution: .p4k,
             frameRate: .fps120,
-            hdr: .hdr10,
+            hdr: .on,
             audio: .surround71,
-            soundStrategy: .virtual
+            soundStrategy: .virtualSink
         )
         XCTAssertTrue(mixed.hasVideoOverrides)
         XCTAssertTrue(mixed.hasAudioOverrides)
@@ -86,7 +86,7 @@ final class ScreenSessionAndDomainSplitTests: XCTestCase {
         let videoOnly = mixed.videoOnly()
         XCTAssertTrue(videoOnly.hasVideoOverrides)
         XCTAssertFalse(videoOnly.hasAudioOverrides)
-        XCTAssertEqual(videoOnly.resolution, .r4k)
+        XCTAssertEqual(videoOnly.resolution, .p4k)
         XCTAssertNil(videoOnly.audio)
         XCTAssertNil(videoOnly.soundStrategy)
 
@@ -94,12 +94,12 @@ final class ScreenSessionAndDomainSplitTests: XCTestCase {
         XCTAssertFalse(audioOnly.hasVideoOverrides)
         XCTAssertTrue(audioOnly.hasAudioOverrides)
         XCTAssertEqual(audioOnly.audio, .surround71)
-        XCTAssertEqual(audioOnly.soundStrategy, .virtual)
+        XCTAssertEqual(audioOnly.soundStrategy, .virtualSink)
 
         let clearedVideo = mixed.clearingVideo()
         XCTAssertFalse(clearedVideo.hasVideoOverrides)
         XCTAssertEqual(clearedVideo.audio, .surround71)
-        XCTAssertEqual(clearedVideo.soundStrategy, .virtual)
+        XCTAssertEqual(clearedVideo.soundStrategy, .virtualSink)
 
         let clearedAudio = mixed.clearingAudio()
         XCTAssertTrue(clearedAudio.hasVideoOverrides)
@@ -110,54 +110,69 @@ final class ScreenSessionAndDomainSplitTests: XCTestCase {
         var to = StreamQuickSettings.defaults
         to.pacingMode = .lowestLatency
         to.sessionMode = .desktop
-        to.soundStrategy = .virtual
-        XCTAssertEqual(StreamReconfigureFastPath.classify(from: from, to: to, protocolKind: .moonlight), .none)
+        to.soundStrategy = .virtualSink
+        XCTAssertEqual(StreamReconfigureFastPath.classify(from: from, to: to, isSatellite: false), .none)
         from.hdr = .off
-        to.hdr = .hdr10
-        XCTAssertEqual(StreamReconfigureFastPath.classify(from: from, to: to, protocolKind: .moonlight), .restartStream)
+        to.hdr = .on
+        XCTAssertEqual(StreamReconfigureFastPath.classify(from: from, to: to, isSatellite: false), .fastPath3)
+    }
+
+    func testVirtualDisplayDriverVersionStateAndAudioSourceWireDecoders() {
+        XCTAssertEqual(VirtualDisplayDriverVersionState(wireName: "current"), .current)
+        XCTAssertEqual(VirtualDisplayDriverVersionState(wireName: "outdated"), .outdated)
+        XCTAssertEqual(VirtualDisplayDriverVersionState(wireName: "newer"), .newer)
+        XCTAssertEqual(VirtualDisplayDriverVersionState(wireName: "not_installed"), .notInstalled)
+        XCTAssertEqual(VirtualDisplayDriverVersionState(wireName: "unhealthy"), .unhealthy)
+        XCTAssertEqual(VirtualDisplayDriverVersionState(wireName: "unexpected"), .unknown)
+        XCTAssertEqual(ScreenAudioSourceV8(wireName: "system_default"), .systemDefault)
+        XCTAssertEqual(ScreenAudioSourceV8(wireName: "app_process"), .appProcess)
+        XCTAssertEqual(ScreenAudioSourceV8(wireName: "exclude_voice"), .excludeVoice)
     }
 
     func testFrameStoreTrimsOversizedSlabOnColdReset() {
         var store = FrameStore(maxFrameBytes: 4_194_304)
-        let bigShard = [UInt8](repeating: 0xAA, count: 600_000)
-        bigShard.withUnsafeBytes { raw in
-            let header = ScreenWire.VideoHeader(
-                flags: MediaFlags.videoKeyframe,
-                capture10us: 10,
-                frame: 1,
-                refFrame: 0,
-                frameBytes: 600_000,
-                dataShards: 1,
-                parityShards: 0,
-                shard: 0,
-                encode10us: 10,
-                sendTimeUs: 1000,
-                captureAgeUs: 100
-            )
-            store.ingestVideo(header, payload: raw, arrivalUs: 2000) { _, _ in }
+        let shard = [UInt8](repeating: 0xAA, count: 1000)
+        var completedBig = 0
+        shard.withUnsafeBytes { raw in
+            for idx in 0 ..< 600 {
+                let hdr = makeVideoHeader(frame: 1, bytes: 600_000, shards: 600, shard: UInt16(idx), sendUs: 1000)
+                store.ingestVideo(hdr, payload: raw, arrivalUs: 2000) { _, bytes in
+                    completedBig = bytes.count
+                }
+            }
         }
+        XCTAssertEqual(completedBig, 600_000)
         store.resetVideoState(maxFrameBytes: 65_536)
-        // Re-ingesting a normal frame after cold reset works cleanly without stale state.
         var completed = 0
         let small = [UInt8](repeating: 0x55, count: 1024)
         small.withUnsafeBytes { raw in
-            let header = ScreenWire.VideoHeader(
-                flags: MediaFlags.videoKeyframe,
-                capture10us: 10,
-                frame: 2,
-                refFrame: 0,
-                frameBytes: 1024,
-                dataShards: 1,
-                parityShards: 0,
-                shard: 0,
-                encode10us: 10,
-                sendTimeUs: 2000,
-                captureAgeUs: 100
-            )
-            store.ingestVideo(header, payload: raw, arrivalUs: 3000) { _, bytes in
+            let hdr = makeVideoHeader(frame: 2, bytes: 1024, shards: 1, shard: 0, sendUs: 2000)
+            store.ingestVideo(hdr, payload: raw, arrivalUs: 3000) { _, bytes in
                 completed = bytes.count
             }
         }
         XCTAssertEqual(completed, 1024)
+    }
+
+    private func makeVideoHeader(
+        frame: UInt32,
+        bytes: UInt32,
+        shards: UInt16,
+        shard: UInt16,
+        sendUs: UInt32
+    ) -> ScreenWire.VideoHeader {
+        ScreenWire.VideoHeader(
+            flags: MediaFlags.videoKeyframe,
+            capture10us: 10,
+            frame: frame,
+            refFrame: 0,
+            frameBytes: bytes,
+            dataShards: shards,
+            parityShards: 0,
+            shard: shard,
+            encode10us: 10,
+            sendTimeUs: sendUs,
+            captureAgeUs: 100
+        )
     }
 }

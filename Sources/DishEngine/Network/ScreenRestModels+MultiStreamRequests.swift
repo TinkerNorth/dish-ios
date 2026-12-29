@@ -116,6 +116,8 @@ package struct MultiStreamActionResponseDto: Decodable, Equatable, Sendable, Res
 
     /// Synthesizes a `ScreenStreamDto` media offer directly from a 201 Created
     /// or `fastPath == 3` PATCH reply for zero-RTT UDP media launch (`MS-IOS-01`).
+    /// Prefers Satellite's nested `stream.video` descriptor (preserving AV1/H.264/HDR10)
+    /// over any legacy top-level `video` object, never fabricating a hardcoded codec.
     package func toScreenStreamDto() -> ScreenStreamDto? {
         guard let rawId = streamId,
               let numericId = UInt32(rawId),
@@ -126,11 +128,14 @@ package struct MultiStreamActionResponseDto: Decodable, Equatable, Sendable, Res
               !salt.isEmpty,
               let viewerTag,
               !viewerTag.isEmpty else { return nil }
-        let audioDto: ScreenStreamAudioDto? = if let channels = audioChannels, channels > 0 {
+        let resolvedVideo = streamEntry?.video ?? video
+        let effectiveChannels = audioChannels ?? streamEntry?.audioChannels
+        let audioDto: ScreenStreamAudioDto? = if let channels = effectiveChannels, channels > 0 {
             ScreenStreamAudioDto(
                 codec: "opus",
                 channels: channels,
-                capturedChannels: capturedChannels
+                capturedChannels: capturedChannels,
+                soundStrategy: streamEntry?.soundStrategy
             )
         } else {
             nil
@@ -141,7 +146,7 @@ package struct MultiStreamActionResponseDto: Decodable, Equatable, Sendable, Res
             salt: salt,
             viewerTag: viewerTag,
             aead: aead ?? MediaAead.chacha20Poly1305.rawValue,
-            video: video ?? ScreenStreamVideoDto(codec: "hevc"),
+            video: resolvedVideo,
             audio: audioDto,
             reportEveryFrames: max(1, reportEveryFrames ?? 1),
             maxFrameBytes: maxFrameBytes ?? ShardPlan.maxFrameBytes
@@ -201,7 +206,7 @@ package struct MultiStreamActionResponseDto: Decodable, Equatable, Sendable, Res
             return intVal
         }
         if let boolVal = try? container.decodeIfPresent(Bool.self, forKey: .fastPath) {
-            return boolVal ? 1 : nil
+            return boolVal ? 1 : 0
         }
         return nil
     }
@@ -235,13 +240,13 @@ package struct CreateStreamRequestDto: Encodable, Equatable, Sendable {
     }
 
     package struct AudioBody: Encodable, Equatable, Sendable {
-        package var route: String
+        package var route: String?
         package var source: String?
         package var targetPid: Int?
         package var soundStrategy: String?
 
         package init(
-            route: String,
+            route: String? = nil,
             source: String? = nil,
             targetPid: Int? = nil,
             soundStrategy: String? = nil
@@ -308,6 +313,10 @@ package struct PatchStreamRequestDto: Encodable, Equatable, Sendable {
 
     package init(audioRoute: StreamAudioRouteV8, soundStrategy: String? = nil) {
         audio = CreateStreamRequestDto.AudioBody(route: audioRoute.rawValue, soundStrategy: soundStrategy)
+    }
+
+    package init(audioSource: ScreenAudioSourceV8) {
+        audio = CreateStreamRequestDto.AudioBody(source: audioSource.rawValue)
     }
 }
 

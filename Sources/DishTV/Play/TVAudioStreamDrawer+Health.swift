@@ -25,9 +25,9 @@ struct TVAudioHealthLeaf: View {
         let formatText = ["Opus", "48 kHz", "\(frameMs) ms", layout, bitratePart]
             .compactMap(\.self)
             .joined(separator: lineSeparator)
-        let queued = String(format: "%.1f", locale: Locale.current, health.queuedMs)
-        let target = String(format: "%.1f", locale: Locale.current, health.targetMs)
-        let burst = String(format: "%.1f", locale: Locale.current, health.hardwareBurstMs)
+        let queued = tvFormatTenths(health.queuedMs)
+        let target = tvFormatTenths(health.targetMs)
+        let burst = tvFormatTenths(health.hardwareBurstMs)
         let deviceName = health.outputDeviceName.isEmpty ? facts.outputDeviceName : health.outputDeviceName
         let hwMax = max(health.hardwareMaxOutputChannels, facts.hardwareMaxOutputChannels)
         VStack(alignment: .leading, spacing: DishSpace.s2) {
@@ -70,7 +70,7 @@ struct TVAudioHealthLeaf: View {
         }
         guard let label else { return nil }
         if let periodMs = facts.hostPeriodMs, periodMs > 0 {
-            let formatted = String(format: "%.1f ms", locale: Locale.current, periodMs)
+            let formatted = "\(tvFormatTenths(periodMs)) ms"
             return [label, formatted].joined(separator: lineSeparator)
         }
         return label

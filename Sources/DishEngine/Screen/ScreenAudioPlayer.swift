@@ -159,6 +159,10 @@ package final class ScreenAudioPlayer: Sendable {
         running.get()
     }
 
+    package var isProducerPaused: Bool {
+        producerState.load(ordering: .acquiring) != ProducerState.open
+    }
+
     package var isLocalMuted: Bool {
         ring.isLocalMuted
     }
