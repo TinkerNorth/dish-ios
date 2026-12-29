@@ -53,6 +53,10 @@ package final class GameControllerInput: ControllerSource {
         }
     }
 
+    var deviceBattery: any DeviceBattery {
+        batteryMonitor.deviceBattery
+    }
+
     isolated deinit {
         for observer in observers {
             center.removeObserver(observer)

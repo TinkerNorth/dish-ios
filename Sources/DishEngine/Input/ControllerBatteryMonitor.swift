@@ -55,7 +55,7 @@ func batteryChargeState(_ state: GCDeviceBattery.State) -> BatteryChargeState {
 @MainActor
 final class ControllerBatteryMonitor {
     private let ticker: any Ticker
-    private let deviceBattery: any DeviceBattery
+    let deviceBattery: any DeviceBattery
     private let processor: GamepadInputProcessor
     private var clocks: [String: Int] = [:]
     private var lastState: [String: BatteryChargeState] = [:]

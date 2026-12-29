@@ -221,9 +221,9 @@ final class ScreenCoordinatorsUnitTests: XCTestCase {
         gw.libraryResponse = libReply
         let cast = ScreenCastController(restGateway: gw)
         cast.setPreferredDestination("cast:tv1", on: "pc-1")
-        let setOk = await cast.setCastOverlayMode(.full, on: "pc-1")
+        let setOk = await cast.setCastOverlayMode(.pinned, on: "pc-1")
         XCTAssertTrue(setOk)
-        XCTAssertEqual(cast.castOverlayModeByPc["pc-1"], .full)
+        XCTAssertEqual(cast.castOverlayModeByPc["pc-1"], .pinned)
 
         cast.evictDeadTarget("cast:tv1", for: "pc-1") { _ in }
         XCTAssertEqual(cast.preferredDestination(for: "pc-1"), "self")

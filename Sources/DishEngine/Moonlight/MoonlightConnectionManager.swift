@@ -197,11 +197,13 @@ package extension MoonlightConnectionManager {
     }
 
     var activeVideoAppId: String? {
-        videoHost.activeVideoAppId
+        get { videoHost.activeVideoAppId }
+        set { videoHost.activeVideoAppId = newValue }
     }
 
     var activeVideoAppName: String? {
-        videoHost.activeVideoAppName
+        get { videoHost.activeVideoAppName }
+        set { videoHost.activeVideoAppName = newValue }
     }
 
     var isSwitchingVideoStream: Bool {
@@ -275,5 +277,9 @@ extension MoonlightConnectionManager {
 
     var pairingGenerations: [String: Int] {
         pairingCoordinator.pairingGenerations
+    }
+
+    func markVerified(_ hostId: String) {
+        prober.markVerified(hostId)
     }
 }
