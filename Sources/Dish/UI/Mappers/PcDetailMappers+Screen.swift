@@ -118,17 +118,22 @@ struct PcScreenSectionState: Equatable {
     let pictureRow: PcScreenPictureRowState?
 }
 
-/// Builds a D-91 `Close app` confirmation dialog state for either `PcDetailPage`
-/// or `PlayCover`'s Play pill menu.
+/// Builds a D-91/D-112 `Close app` confirmation dialog state for `PcDetailPage`,
+/// `GameLibraryPage`, `GameDetailSheet`, or `PlayCover`'s command overlay.
 func closeAppConfirmState(
     appId: String,
     appName: String,
     pictureFollowsApp: Bool,
+    activeViewerCount: Int = 1,
     words: L10n = .app
 ) -> CloseAppConfirmState {
-    let message = pictureFollowsApp
-        ? paragraph(words.closeAppConfirmBody, words.closeAppStopsEverywhereNote)
-        : words.closeAppConfirmBody
+    let message: String = if activeViewerCount > 1 {
+        words.closesAppForAllViewers(appName, activeViewerCount)
+    } else if pictureFollowsApp {
+        paragraph(words.closeAppConfirmBody, words.closeAppStopsEverywhereNote)
+    } else {
+        words.closeAppConfirmBody
+    }
     return CloseAppConfirmState(
         id: appId,
         buttonTitle: words.closeAction,
@@ -254,11 +259,12 @@ private func resolveDetailApps(_ fact: PcScreenFact, words: L10n) -> [PcScreenAp
             case .otherDevice, .cast: true
             case .none, .selfDevice: false
             }
+            let viewerCount = multiStreamViewerCount(for: fact)
             return visible.map {
                 liveDetailAppRow(
                     $0,
-                    closingIds: fact.closingAppIds,
-                    stillRunningAppId: fact.stillRunningAppId,
+                    fact: fact,
+                    viewerCount: viewerCount,
                     currentAppId: currentAppId,
                     staysInView: staysInView,
                     words: words
@@ -272,32 +278,39 @@ private func resolveDetailApps(_ fact: PcScreenFact, words: L10n) -> [PcScreenAp
 
 private func liveDetailAppRow(
     _ app: ScreenAppDto,
-    closingIds: Set<String>,
-    stillRunningAppId: String?,
+    fact: PcScreenFact,
+    viewerCount: Int,
     currentAppId: String?,
     staysInView: Bool,
     words: L10n
 ) -> PcScreenAppRowState {
     let display = appDisplayName(kind: app.kind, rawName: app.name, words: words)
     let isDesktop = app.kind == "desktop"
-    let stillRunning = !isDesktop && (app.isStillRunning || stillRunningAppId == app.id)
-    let closing = !isDesktop && !stillRunning && (app.closing || closingIds.contains(app.id))
+    let stillRunning = !isDesktop && (app.isStillRunning || fact.stillRunningAppId == app.id)
+    let closing = !isDesktop && !stillRunning && (app.closing || fact.closingAppIds.contains(app.id))
     let running = !isDesktop && app.running
     let selected = currentAppId == app.id
     let statusText = stillRunning ? words.appStillRunning : (closing ? words.appClosing : (running ? words.appRunning : nil))
     let closeConfirm = (running && !closing && !stillRunning)
-        ? closeAppConfirmState(appId: app.id, appName: display.name, pictureFollowsApp: selected, words: words)
+        ? closeAppConfirmState(
+            appId: app.id,
+            appName: display.name,
+            pictureFollowsApp: selected,
+            activeViewerCount: viewerCount,
+            words: words
+        )
         : nil
     let forceCloseConfirm = stillRunning
         ? forceCloseAppConfirmState(appId: app.id, appName: display.name, words: words)
         : nil
+    let cta = resolvePlayCta(pc: fact, appId: app.id, words: words)
     return PcScreenAppRowState(
         id: app.id,
         icon: appIcon(for: app.kind),
         name: display.name,
         statusText: statusText,
         selected: selected,
-        playTitle: words.playSection,
+        playTitle: cta.title,
         playEnabled: true,
         cardStaysInView: staysInView,
         closeConfirm: closeConfirm,

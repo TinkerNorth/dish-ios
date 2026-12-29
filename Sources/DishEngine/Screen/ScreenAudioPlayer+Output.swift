@@ -153,10 +153,12 @@ extension ScreenAudioPlayer {
             try session.setActive(true)
             let burstFrames = max(Int((session.ioBufferDuration * Opus5msDecoder.sampleRate).rounded()), 64)
             hardwareBurstFramesWord.store(burstFrames, ordering: .relaxed)
-            let desiredChannels = min(requestedChannels, max(session.maximumOutputNumberOfChannels, 2))
-            if desiredChannels > 2 {
-                try? session.setPreferredOutputNumberOfChannels(desiredChannels)
-            }
+            let hwMax = max(session.maximumOutputNumberOfChannels, 2)
+            let portName = session.currentRoute.outputs.first?.portName ?? ""
+            outputDeviceBox.store(OutputDeviceInfoBox(portName: portName, maxChannels: hwMax))
+            let desiredChannels = min(requestedChannels, hwMax)
+            // Always set preferred output channels — including `2` on stereo downgrade (`APP-EDGE-10`).
+            try? session.setPreferredOutputNumberOfChannels(desiredChannels)
             let actual = session.outputNumberOfChannels
             if requestedChannels >= 8, actual >= 8 {
                 return 8
@@ -284,7 +286,9 @@ extension ScreenAudioPlayer {
             }
         }
         let mediaReset = center.addObserver(
-            forName: AVAudioSession.mediaServicesWereResetNotification, object: nil, queue: nil
+            forName: AVAudioSession.mediaServicesWereResetNotification,
+            object: nil,
+            queue: nil
         ) { [weak self] _ in
             guard let player = self else { return }
             screenAudioControlQueue.async {
@@ -298,11 +302,18 @@ extension ScreenAudioPlayer {
         guard let typeRaw, let type = AVAudioSession.InterruptionType(rawValue: typeRaw) else { return }
         switch type {
         case .began:
+            // ERR-WIRE-15 exact order: drain producer -> pause AudioUnit -> reset ring.
+            closeProducer()
             pauseUnitUnlocked()
+            ring.reset()
         case .ended:
             let options = AVAudioSession.InterruptionOptions(rawValue: optionsRaw ?? 0)
-            if options.contains(.shouldResume), running.get() {
+            let shouldAutoResume = options.contains(.shouldResume) || isForegroundStream.get()
+            if shouldAutoResume, running.get() {
                 resumeUnitUnlocked()
+                if running.get() {
+                    producerState.store(ProducerState.open, ordering: .releasing)
+                }
             } else if running.get() {
                 running.set(false)
                 controlEpoch.wrappingAdd(1, ordering: .acquiringAndReleasing)

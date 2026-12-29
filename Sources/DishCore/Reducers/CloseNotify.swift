@@ -12,7 +12,7 @@ import Foundation
 package enum CloseReason: UInt8 {
     /// Server going down (broadcast before shutdown).
     case shutdown = 0
-    /// Admin kick — transient by design; a retrying client may reconnect.
+    /// Admin kick — stays down until the user reconnects (never silent auto-retry).
     case kicked = 1
     /// Superseded by a newer PUT (sent to the OLD token).
     case replaced = 2
@@ -22,9 +22,9 @@ package enum CloseReason: UInt8 {
 
 /// What the session layer does after an authenticated close-notify.
 package enum CloseAction: Equatable {
-    /// shutdown / kicked: transient — reconnect on the exponential backoff curve.
+    /// shutdown: transient — reconnect on the exponential backoff curve.
     case backoffRetry
-    /// replaced: a newer PUT already owns the session — do nothing further.
+    /// replaced / kicked: stay down without silent retry (preserves pairing keys).
     case stayDown
     /// unpaired: trust revoked — drop the stored key, surface the stale
     /// "needs pairing" state, STOP retrying.
@@ -35,8 +35,8 @@ package enum CloseAction: Equatable {
 package func closeActionForReason(_ r: CloseReason) -> CloseAction {
     switch r {
     case .unpaired: .dropKeyAndStale
-    case .replaced: .stayDown
-    case .shutdown, .kicked: .backoffRetry
+    case .replaced, .kicked: .stayDown
+    case .shutdown: .backoffRetry
     }
 }
 

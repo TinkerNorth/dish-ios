@@ -45,65 +45,6 @@ package enum MediaFlags {
     package static let maxReportNeeded = 32
 }
 
-/// Reasons a screen or sound viewing ended (`satellite/docs/contract.md`, "Ending").
-/// Unknown bytes or wire strings read as `.stopped`.
-package enum ScreenEndReason: UInt8, Equatable, Sendable, CaseIterable {
-    case appExited = 1
-    case launchFailed = 2
-    case closed = 3
-    case stopped = 4
-    case takenOver = 5
-    case disabledByHost = 6
-    case captureFailed = 7
-    case encoderFailed = 8
-    case viewerLost = 9
-    case sessionClosed = 10
-    case shutdown = 11
-    case restarted = 12
-    case viewerFailed = 13
-
-    package var wireName: String {
-        switch self {
-        case .appExited: "appExited"
-        case .launchFailed: "launchFailed"
-        case .closed: "closed"
-        case .stopped: "stopped"
-        case .takenOver: "takenOver"
-        case .disabledByHost: "disabledByHost"
-        case .captureFailed: "captureFailed"
-        case .encoderFailed: "encoderFailed"
-        case .viewerLost: "viewerLost"
-        case .sessionClosed: "sessionClosed"
-        case .shutdown: "shutdown"
-        case .restarted: "restarted"
-        case .viewerFailed: "viewerFailed"
-        }
-    }
-
-    package init(wireByte: UInt8) {
-        self = ScreenEndReason(rawValue: wireByte) ?? .stopped
-    }
-
-    package init(wireName: String) {
-        switch wireName {
-        case "appExited": self = .appExited
-        case "launchFailed": self = .launchFailed
-        case "closed": self = .closed
-        case "stopped": self = .stopped
-        case "takenOver": self = .takenOver
-        case "disabledByHost": self = .disabledByHost
-        case "captureFailed": self = .captureFailed
-        case "encoderFailed": self = .encoderFailed
-        case "viewerLost": self = .viewerLost
-        case "sessionClosed": self = .sessionClosed
-        case "shutdown": self = .shutdown
-        case "restarted": self = .restarted
-        case "viewerFailed": self = .viewerFailed
-        default: self = .stopped
-        }
-    }
-}
-
 /// Parsed 32-byte VIDEO header plus its shard bytes.
 /// Bytes `2..3` (`capture10us`, u16 BE) and `22..23` (`encode10us`, u16 BE) plus
 /// flag bit `0x04` (`HDR10` / BT.2020 PQ Main10) are additive Protocol 6 fields

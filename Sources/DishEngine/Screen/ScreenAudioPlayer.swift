@@ -77,6 +77,16 @@ package final class ScreenAudioPlayer: Sendable {
         }
     }
 
+    final class OutputDeviceInfoBox: Sendable {
+        let portName: String
+        let maxChannels: Int
+
+        init(portName: String = "", maxChannels: Int = 2) {
+            self.portName = portName
+            self.maxChannels = maxChannels
+        }
+    }
+
     package let ring: AudioRingBuffer
     package var activeChannels: Int {
         inputChannelsWord.load(ordering: .acquiring)
@@ -87,9 +97,11 @@ package final class ScreenAudioPlayer: Sendable {
     }
 
     let outputState = TrackedLock(OutputState(), "screen.audioOutput")
+    let outputDeviceBox = WaitFreeBox(OutputDeviceInfoBox(), name: "screen.audioOutputDevice")
     let inputChannelsWord: Atomic<Int>
     let outputChannelsWord: Atomic<Int>
     let hardwareBurstFramesWord = Atomic<Int>(240)
+    let isForegroundStream = AtomicBool(true)
     let unitPlaying = AtomicBool(false)
     let producerState = Atomic<Int>(ProducerState.closed)
     let controlEpoch = Atomic<Int>(0)
@@ -97,8 +109,9 @@ package final class ScreenAudioPlayer: Sendable {
     private let everStarted = AtomicBool(false)
     private let producerDrainReadFd: Int32
     private let producerDrainWriteFd: Int32
-    private let downmixScratchAddress: Int
-    private let downmixScratchCapacityFrames = 480
+    let downmixScratchAddress: Int
+    let downmixScratchCapacityFrames = 480
+    static let downmixScratchMaxChannels = 6
     let onSystemAudioStop: @Sendable () -> Void
 
     package init(
@@ -110,8 +123,9 @@ package final class ScreenAudioPlayer: Sendable {
         inputChannelsWord = Atomic<Int>(safeChannels)
         outputChannelsWord = Atomic<Int>(safeChannels)
         ring = AudioRingBuffer(channels: safeChannels, driftResamplingEnabled: driftResamplingEnabled)
-        let scratchPtr = UnsafeMutablePointer<Float>.allocate(capacity: 480 * 2)
-        scratchPtr.initialize(repeating: 0, count: 480 * 2)
+        let scratchSamples = downmixScratchCapacityFrames * Self.downmixScratchMaxChannels
+        let scratchPtr = UnsafeMutablePointer<Float>.allocate(capacity: scratchSamples)
+        scratchPtr.initialize(repeating: 0, count: scratchSamples)
         downmixScratchAddress = Int(bitPattern: scratchPtr)
         self.onSystemAudioStop = onSystemAudioStop
         let (readFd, writeFd) = openNonBlockingWakePipe()
@@ -126,7 +140,7 @@ package final class ScreenAudioPlayer: Sendable {
             performStopOnControlThread()
         }
         if let scratchPtr = UnsafeMutablePointer<Float>(bitPattern: downmixScratchAddress) {
-            scratchPtr.deinitialize(count: downmixScratchCapacityFrames * 2)
+            scratchPtr.deinitialize(count: downmixScratchCapacityFrames * Self.downmixScratchMaxChannels)
             scratchPtr.deallocate()
         }
         if producerDrainWriteFd >= 0 {
@@ -145,6 +159,10 @@ package final class ScreenAudioPlayer: Sendable {
         running.get()
     }
 
+    package var isProducerPaused: Bool {
+        producerState.load(ordering: .acquiring) != ProducerState.open
+    }
+
     package var isLocalMuted: Bool {
         ring.isLocalMuted
     }
@@ -153,40 +171,35 @@ package final class ScreenAudioPlayer: Sendable {
         ring.setLocalMuted(muted)
     }
 
-    /// Lock-free health snapshot for 2 Hz UI / diagnostics (zero locks, zero XPC).
-    package func healthSnapshot() -> AudioHealthMetrics {
-        AudioHealthMetrics(
-            isRunning: running.get(),
-            isPlaying: unitPlaying.get(),
-            locallyMuted: ring.isLocalMuted,
-            channels: activeChannels,
-            hardwareOutputChannels: hardwareOutputChannels,
-            bufferedFrames: ring.bufferedFrames,
-            targetDepthFrames: ring.targetDepthFrames,
-            underrunFrames: ring.totalUnderrunFrames,
-            overrunFrames: ring.totalOverrunFrames,
-            hardwareBurstFrames: hardwareBurstFramesWord.load(ordering: .relaxed),
-            driftRate: ring.currentDriftRate
-        )
+    package func setForegroundStream(_ foreground: Bool) {
+        isForegroundStream.set(foreground)
     }
 
-    /// Lock-free producer write into `ring`, rejected cleanly when the player
-    /// is stopped or resetting so `AudioRingBuffer.reset()` never races an
-    /// active `mediaReceive` write. Zero locks, zero allocations, zero spin.
+    /// Lock-free producer write into `ring`, rejecting channel mismatches
+    /// (`APP-EDGE-09`) and folding `8 -> 6`, `8 -> 2`, `6 -> 2` cleanly (`APP-EDGE-08`).
+    /// Zero locks, zero allocations, zero spin.
     @discardableResult
-    package func writeInterleavedFloat32(_ source: UnsafePointer<Float>, frameCount: Int) -> Int {
+    package func writeInterleavedFloat32(
+        _ source: UnsafePointer<Float>,
+        frameCount: Int,
+        inputChannels: Int? = nil
+    ) -> Int {
         let (exchanged, _) = producerState.compareExchange(
             expected: ProducerState.open,
             desired: ProducerState.writing,
             ordering: .acquiring
         )
         guard exchanged else { return 0 }
-        let inCh = inputChannelsWord.load(ordering: .relaxed)
-        let outCh = outputChannelsWord.load(ordering: .relaxed)
-        let written: Int = if inCh > 2, outCh == 2 {
-            writeDownmixedStereo(source, frameCount: frameCount, inputChannels: inCh)
-        } else {
+        let inCh = inputChannelsWord.load(ordering: .acquiring)
+        let outCh = outputChannelsWord.load(ordering: .acquiring)
+        let written: Int = if let provided = inputChannels, provided != inCh {
+            0
+        } else if inCh == outCh {
             ring.writeInterleavedFloat32(source, frameCount: frameCount)
+        } else if (inCh == 8 && outCh == 6) || (inCh > 2 && outCh == 2) {
+            writeDownmixed(source, frameCount: frameCount, inputChannels: inCh, outputChannels: outCh)
+        } else {
+            0
         }
         let (restored, _) = producerState.compareExchange(
             expected: ProducerState.writing,
@@ -199,44 +212,11 @@ package final class ScreenAudioPlayer: Sendable {
         }
         return written
     }
+}
 
-    /// ITU-R BS.775 stereo fold-down (`FL + 0.7071*FC + 0.7071*RL (+ 0.7071*SL)`)
-    /// from CoreAudio MPEG 5.1/7.1 layout when hardware output is stereo.
-    private func writeDownmixedStereo(_ source: UnsafePointer<Float>, frameCount: Int, inputChannels: Int) -> Int {
-        guard let scratch = UnsafeMutablePointer<Float>(bitPattern: downmixScratchAddress) else { return 0 }
-        let gain: Float = 0.70710678
-        var remaining = frameCount
-        var offset = 0
-        var totalWritten = 0
-        while remaining > 0 {
-            let chunk = min(remaining, downmixScratchCapacityFrames)
-            var frame = 0
-            while frame < chunk {
-                let srcIdx = (offset + frame) * inputChannels
-                let fl = source[srcIdx]
-                let fr = source[srcIdx + 1]
-                let fc = source[srcIdx + 2]
-                let rl = source[srcIdx + 4]
-                let rr = source[srcIdx + 5]
-                var leftSample = fl + gain * fc + gain * rl
-                var rightSample = fr + gain * fc + gain * rr
-                if inputChannels == 8 {
-                    leftSample += gain * source[srcIdx + 6]
-                    rightSample += gain * source[srcIdx + 7]
-                }
-                scratch[frame * 2] = max(-1.0, min(1.0, leftSample))
-                scratch[frame * 2 + 1] = max(-1.0, min(1.0, rightSample))
-                frame += 1
-            }
-            totalWritten += ring.writeInterleavedFloat32(scratch, frameCount: chunk)
-            offset += chunk
-            remaining -= chunk
-        }
-        return totalWritten
-    }
-
+package extension ScreenAudioPlayer {
     @discardableResult
-    package func start(channels: Int? = nil, enableHardwareOutput: Bool = true) -> Bool {
+    func start(channels: Int? = nil, enableHardwareOutput: Bool = true) -> Bool {
         everStarted.set(true)
         let desired = Self.sanitizedChannels(channels ?? activeChannels)
         let epoch = controlEpoch.wrappingAdd(1, ordering: .acquiringAndReleasing).newValue
@@ -252,7 +232,7 @@ package final class ScreenAudioPlayer: Sendable {
         return outcome.get()
     }
 
-    package func startAsync(channels: Int? = nil, enableHardwareOutput: Bool = true) {
+    func startAsync(channels: Int? = nil, enableHardwareOutput: Bool = true) {
         everStarted.set(true)
         let desired = Self.sanitizedChannels(channels ?? activeChannels)
         let epoch = controlEpoch.wrappingAdd(1, ordering: .acquiringAndReleasing).newValue
@@ -295,7 +275,7 @@ package final class ScreenAudioPlayer: Sendable {
         onSystemAudioStop()
     }
 
-    package func stop() {
+    func stop() {
         running.set(false)
         controlEpoch.wrappingAdd(1, ordering: .acquiringAndReleasing)
         guard everStarted.get() else {
@@ -307,7 +287,7 @@ package final class ScreenAudioPlayer: Sendable {
         }
     }
 
-    package func stopAsync() {
+    func stopAsync() {
         running.set(false)
         controlEpoch.wrappingAdd(1, ordering: .acquiringAndReleasing)
         screenAudioControlQueue.async {
@@ -315,25 +295,7 @@ package final class ScreenAudioPlayer: Sendable {
         }
     }
 
-    package static func invokeRenderCallbackForTesting(
-        ring: AudioRingBuffer,
-        frameCount: UInt32,
-        bufferList: UnsafeMutablePointer<AudioBufferList>?
-    ) -> OSStatus {
-        guard let storagePtr = ring.rawStoragePointer else { return kAudioUnitErr_Uninitialized }
-        var flags = AudioUnitRenderActionFlags()
-        var timestamp = AudioTimeStamp()
-        return screenAudioRenderCallback(
-            inRefCon: storagePtr,
-            ioActionFlags: &flags,
-            inTimeStamp: &timestamp,
-            inBusNumber: 0,
-            inNumberFrames: frameCount,
-            ioData: bufferList
-        )
-    }
-
-    func performStopOnControlThread() {
+    internal func performStopOnControlThread() {
         closeProducer()
         teardownOutputUnlocked()
         ring.reset()

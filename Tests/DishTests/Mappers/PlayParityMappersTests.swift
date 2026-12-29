@@ -158,7 +158,7 @@ final class PlayParityMappersTests: XCTestCase {
         XCTAssertEqual(dest.chromecastOptions[0].title, "Bedroom Chromecast")
         XCTAssertTrue(dest.chromecastOptions[0].selected)
         XCTAssertNotNil(dest.firewallWarning)
-        XCTAssertEqual(dest.pullHereTitle, "Pull to this device")
+        XCTAssertEqual(dest.pullHereTitle, "Pull here")
 
         let remote = castCompanionRemoteState(pcs: [pc], pcId: "den")
         XCTAssertEqual(remote.overlayOptions.map(\.title), ["Off", "Intro", "Always"])

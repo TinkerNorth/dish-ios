@@ -126,29 +126,17 @@ package enum ScreenHardwareCaps {
     }
 
     private static func probeHardwareHevc444() -> Bool {
-        guard VTIsHardwareDecodeSupported(kCMVideoCodecType_HEVC) else { return false }
-        var formatDesc: CMVideoFormatDescription?
-        let status = CMVideoFormatDescriptionCreate(
-            allocator: kCFAllocatorDefault,
-            codecType: kCMVideoCodecType_HEVC,
-            width: 1920,
-            height: 1080,
-            extensions: nil,
-            formatDescriptionOut: &formatDesc
-        )
-        guard status == noErr, let formatDesc else { return false }
+        guard VTIsHardwareDecodeSupported(kCMVideoCodecType_HEVC),
+              let formatDesc = makeHevcRext444FormatDescription() else { return false }
         let spec: [CFString: Any] = [
             kVTVideoDecoderSpecification_RequireHardwareAcceleratedVideoDecoder: true
-        ]
-        let attrs: [CFString: Any] = [
-            kCVPixelBufferPixelFormatTypeKey: kCVPixelFormatType_444YpCbCr8BiPlanarVideoRange
         ]
         var session: VTDecompressionSession?
         let createRc = VTDecompressionSessionCreate(
             allocator: kCFAllocatorDefault,
             formatDescription: formatDesc,
             decoderSpecification: spec as CFDictionary,
-            imageBufferAttributes: attrs as CFDictionary,
+            imageBufferAttributes: nil,
             outputCallback: nil,
             decompressionSessionOut: &session
         )
@@ -156,6 +144,42 @@ package enum ScreenHardwareCaps {
             VTDecompressionSessionInvalidate(session)
         }
         return createRc == noErr
+    }
+
+    /// Minimal valid 16×16 HEVC Main 4:4:4 8-bit RExt (`profile_idc = 4, chroma_format_idc = 3`)
+    /// VPS/SPS/PPS format description used for real hardware 4:4:4 capability probing (`APP-EDGE-21`).
+    package static func makeHevcRext444FormatDescription() -> CMVideoFormatDescription? {
+        let vps: [UInt8] = [
+            0x40, 0x01, 0x0C, 0x01, 0xFF, 0xFF, 0x04, 0x08, 0x00, 0x00, 0x03, 0x00,
+            0x90, 0x00, 0x00, 0x03, 0x00, 0x00, 0x03, 0x00, 0x3C, 0x95, 0x98, 0x09
+        ]
+        let sps: [UInt8] = [
+            0x42, 0x01, 0x01, 0x04, 0x08, 0x00, 0x00, 0x03, 0x00, 0x90, 0x00, 0x00,
+            0x03, 0x00, 0x00, 0x03, 0x00, 0x3C, 0xA0, 0x10, 0x80, 0x40, 0x41, 0xFE, 0x4D, 0x90
+        ]
+        let pps: [UInt8] = [0x44, 0x01, 0xC1, 0x73, 0xD1, 0x89]
+        var formatDesc: CMVideoFormatDescription?
+        let status: OSStatus = vps.withUnsafeBufferPointer { vBuf in
+            sps.withUnsafeBufferPointer { sBuf in
+                pps.withUnsafeBufferPointer { pBuf in
+                    guard let vBase = vBuf.baseAddress, let sBase = sBuf.baseAddress, let pBase = pBuf.baseAddress else {
+                        return kCMFormatDescriptionError_InvalidParameter
+                    }
+                    let ptrs: [UnsafePointer<UInt8>] = [vBase, sBase, pBase]
+                    let sizes = [vBuf.count, sBuf.count, pBuf.count]
+                    return CMVideoFormatDescriptionCreateFromHEVCParameterSets(
+                        allocator: kCFAllocatorDefault,
+                        parameterSetCount: 3,
+                        parameterSetPointers: ptrs,
+                        parameterSetSizes: sizes,
+                        nalUnitHeaderLength: 4,
+                        extensions: nil,
+                        formatDescriptionOut: &formatDesc
+                    )
+                }
+            }
+        }
+        return status == noErr ? formatDesc : nil
     }
 
     /// True when VideoToolbox exposes 10-bit hardware decode for `codec` (AV1 / HEVC Main10).
@@ -190,8 +214,17 @@ package enum ScreenHardwareCaps {
     }
 
     /// Maximum discrete output channels reported by `AVAudioSession` (`8`, `6`, or `2`).
+    /// Reads current hardware cap first and falls back to `.playback` with `.mixWithOthers`
+    /// so probing tvOS HDMI eARC never pauses background music when no stream is active
+    /// (`AUD-6`, `APP-EDGE-10`).
     package static func maxAudioOutputChannels() -> Int {
-        let maxCh = AVAudioSession.sharedInstance().maximumOutputNumberOfChannels
+        let session = AVAudioSession.sharedInstance()
+        var maxCh = session.maximumOutputNumberOfChannels
+        if maxCh < 6, session.category != .playback {
+            try? session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
+            try? session.setActive(true)
+            maxCh = session.maximumOutputNumberOfChannels
+        }
         if maxCh >= 8 {
             return 8
         }
@@ -252,7 +285,7 @@ package enum ScreenHardwareCaps {
             hasHevc: hasHevc,
             hevc444HardwareDecode: hevc444HardwareDecode
         )
-        let hwAudio = max(maxAudioChannels ?? maxAudioOutputChannels(), 2)
+        let preferredHwAudio = min(max(maxAudioChannels ?? maxAudioOutputChannels(), 2), 8)
         return ScreenViewerDescription(
             port: Int(port),
             salt: hexEncodeLower(viewerSalt),
@@ -264,11 +297,18 @@ package enum ScreenHardwareCaps {
                 hdr10: allowHdr10,
                 maxLuminanceNits: allowHdr10 ? estimatedMaxLuminanceNits(for: display) : nil
             ),
-            audio: ScreenViewerAudioCapability(codecs: ["opus"], maxChannels: hwAudio),
+            // ERR-WIRE-01: always advertise maxChannels = 8 (BS.775 fold-down ready),
+            // preferredChannels = probed endpoint default, and top-level liveAudioSwitch = true.
+            audio: ScreenViewerAudioCapability(
+                codecs: ["opus"],
+                maxChannels: 8,
+                preferredChannels: preferredHwAudio
+            ),
             aead: supportedAeads(),
             link: link.wireName,
             cursor: cursor,
-            liveCodecSwitch: true
+            liveCodecSwitch: true,
+            liveAudioSwitch: true
         )
     }
 

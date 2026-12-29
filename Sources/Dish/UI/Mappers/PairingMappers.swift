@@ -108,9 +108,11 @@ func pairSheetFeedback(
 ) -> PairFeedbackTriggers {
     switch state {
     case let .card(card):
-        let requestFailed = pairing?.attempt.phase == .declined
-            || pairing?.attempt.phase == .identityChanged
-            || pairing?.attempt.phase == .versionMismatch
+        let phase = pairing?.attempt.phase
+        let requestFailed = switch phase {
+        case .declined, .pairingWindowClosed, .rateLimited, .identityChanged, .versionMismatch: true
+        case .idle, .awaiting, .approved, .timedOut, nil: false
+        }
         let errorKey = card.pinError ?? (requestFailed ? card.request?.status : nil)
         return PairFeedbackTriggers(errorKey: errorKey, paired: pairing?.attempt.phase == .approved)
     case let .moonlight(moonlight):
@@ -238,6 +240,15 @@ private func requestStatusLine(_ phase: ReversePairingPhase, name: String, left:
         RequestStatusLine(text: words.operatorDeclined, color: DishTheme.error, waiting: false, offersNewCode: true)
     case .timedOut:
         RequestStatusLine(text: words.codeExpired, color: DishTheme.muted, waiting: false, offersNewCode: true)
+    case .pairingWindowClosed:
+        RequestStatusLine(text: words.pairingWindowClosed(name), color: DishTheme.error, waiting: false, offersNewCode: true)
+    case let .rateLimited(seconds):
+        RequestStatusLine(
+            text: seconds > 0 ? words.pairingRateLimitedWait(name, seconds) : words.pairingRateLimitedMoment(name),
+            color: DishTheme.error,
+            waiting: false,
+            offersNewCode: true
+        )
     case .identityChanged:
         RequestStatusLine(text: words.identityChanged, color: DishTheme.error, waiting: false, offersNewCode: false)
     case .versionMismatch:

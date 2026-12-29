@@ -6,6 +6,28 @@ import Foundation
 /// Protocol 8 multi-stream and Chromecast overlay REST routes on `HTTPClient`.
 extension HTTPClient {
 
+    /// `GET /api/screen/streams` — lists active multi-stream roster (`ERR-WIRE-09`).
+    func getScreenStreams(
+        ip: String,
+        port: Int,
+        deviceId: String,
+        hmacProof: String
+    ) async -> ScreenStreamsRosterResponseDto {
+        let raw = await perform(
+            path: "/api/screen/streams",
+            ip: ip,
+            port: port,
+            method: "GET",
+            body: nil,
+            deviceId: deviceId,
+            hmacProof: hmacProof
+        )
+        var out = decode(ScreenStreamsRosterResponseDto.self, from: raw) ?? ScreenStreamsRosterResponseDto()
+        out.httpStatus = raw.status
+        out.reachable = raw.reachable
+        return out
+    }
+
     /// `GET /api/screen/displays` — lists host physical & virtual displays.
     func getScreenDisplays(
         ip: String,
@@ -87,7 +109,7 @@ extension HTTPClient {
         acceptLanguage: String? = nil
     ) async -> MultiStreamActionResponseDto {
         let encodedId = encodePathSegment(streamId)
-        let query = stopApp ? "?stopApp=true" : ""
+        let query = stopApp ? "?stopApp=true" : "?stopApp=false"
         let raw = await perform(
             path: "/api/screen/streams/\(encodedId)\(query)",
             ip: ip,

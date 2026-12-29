@@ -18,21 +18,45 @@ struct SetupCover: View {
 
     var body: some View {
         let inputs = setupInputs(controllers: model.controllersFacts, connections: model.connectionsFacts)
-        let cover = setupCoverState(setup: model.setup, inputs: inputs, width: window.width)
+        let cover = setupCoverState(setup: model.setup, inputs: inputs, width: window.width, widthClass: window.widthClass)
         if let cover {
-            NavigationStack {
-                step(cover.step)
-                    .scrollContentBackground(.hidden)
-                    .frame(maxWidth: cover.column)
-                    .frame(maxWidth: .infinity)
-                    .background(DishTheme.background)
-                    .modifier(SetupTitles(title: cover.chrome.title, subtitle: cover.chrome.subtitle))
-                    .toolbar { toolbar(cover.chrome) }
+            NavigationStack(path: pathBinding(current: cover.navigationPath)) {
+                stepChrome(
+                    stepState: setupStepState(for: cover.rootStep, draft: cover.draft, inputs: inputs),
+                    cover: cover
+                )
+                .navigationDestination(for: SetupStep.self) { pushedStep in
+                    stepChrome(
+                        stepState: setupStepState(for: pushedStep, draft: cover.draft, inputs: inputs),
+                        cover: cover
+                    )
+                }
             }
             .sheet(item: navigation.setupSheet) { ShellSheet(sheet: $0) }
             .modifier(DirtyLeaveGuardModifier(host: .setup))
             .dimLayer()
         }
+    }
+
+    private func pathBinding(current: [SetupStep]) -> Binding<[SetupStep]> {
+        Binding(
+            get: { current },
+            set: { next in
+                if next.count < current.count {
+                    model.setupBack()
+                }
+            }
+        )
+    }
+
+    private func stepChrome(stepState: SetupStepState, cover: SetupCoverState) -> some View {
+        step(stepState)
+            .scrollContentBackground(.hidden)
+            .frame(maxWidth: cover.column)
+            .frame(maxWidth: .infinity)
+            .background(DishTheme.background)
+            .modifier(SetupTitles(title: cover.chrome.title, subtitle: cover.chrome.subtitle))
+            .toolbar { toolbar(cover.chrome) }
     }
 
     @ViewBuilder
@@ -49,11 +73,6 @@ struct SetupCover: View {
 
     @ToolbarContentBuilder
     private func toolbar(_ chrome: SetupChromeState) -> some ToolbarContent {
-        if chrome.showsBack {
-            ToolbarItem(placement: .topBarLeading) {
-                Button(chrome.back, systemImage: DishSymbol.back, action: model.setupBack)
-            }
-        }
         ToolbarItem(placement: .topBarTrailing) {
             Button(chrome.skip, action: skip)
         }

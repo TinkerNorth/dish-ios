@@ -158,10 +158,25 @@ package struct ScreenViewerDisplay: Encodable, Equatable, Sendable {
 package struct ScreenViewerAudioCapability: Encodable, Equatable, Sendable {
     package let codecs: [String]
     package let maxChannels: Int
+    package let preferredChannels: Int?
 
-    package init(codecs: [String] = ["opus"], maxChannels: Int = 2) {
+    package init(codecs: [String] = ["opus"], maxChannels: Int = 8, preferredChannels: Int? = nil) {
         self.codecs = codecs
         self.maxChannels = maxChannels
+        self.preferredChannels = preferredChannels
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case codecs, maxChannels, preferredChannels
+    }
+
+    package func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(codecs, forKey: .codecs)
+        try container.encode(maxChannels, forKey: .maxChannels)
+        if let preferredChannels {
+            try container.encode(preferredChannels, forKey: .preferredChannels)
+        }
     }
 }
 
@@ -175,6 +190,7 @@ package struct ScreenViewerDescription: Encodable, Equatable, Sendable {
     package let link: String
     package let cursor: Bool?
     package let liveCodecSwitch: Bool
+    package let liveAudioSwitch: Bool
 
     package init(
         port: Int,
@@ -185,7 +201,8 @@ package struct ScreenViewerDescription: Encodable, Equatable, Sendable {
         aead: [String],
         link: String = "wifi",
         cursor: Bool? = nil,
-        liveCodecSwitch: Bool = true
+        liveCodecSwitch: Bool = true,
+        liveAudioSwitch: Bool = true
     ) {
         self.port = port
         self.salt = salt
@@ -196,10 +213,11 @@ package struct ScreenViewerDescription: Encodable, Equatable, Sendable {
         self.link = link
         self.cursor = cursor
         self.liveCodecSwitch = liveCodecSwitch
+        self.liveAudioSwitch = liveAudioSwitch
     }
 
     private enum CodingKeys: String, CodingKey {
-        case port, salt, video, display, audio, aead, link, cursor, liveCodecSwitch
+        case port, salt, video, display, audio, aead, link, cursor, liveCodecSwitch, liveAudioSwitch
     }
 
     package func encode(to encoder: Encoder) throws {
@@ -215,5 +233,6 @@ package struct ScreenViewerDescription: Encodable, Equatable, Sendable {
             try container.encode(cursor, forKey: .cursor)
         }
         try container.encode(liveCodecSwitch, forKey: .liveCodecSwitch)
+        try container.encode(liveAudioSwitch, forKey: .liveAudioSwitch)
     }
 }

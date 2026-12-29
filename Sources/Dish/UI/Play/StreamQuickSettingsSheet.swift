@@ -38,6 +38,7 @@ struct StreamQuickSettingsSheet: View {
                 }
             }
         }
+        .preferredColorScheme(state.isLiveSession ? .dark : nil)
     }
 
     private var saveSessionSection: some View {
@@ -86,7 +87,10 @@ struct StreamSettingsKnobSections: View {
 
     var body: some View {
         videoAndBitrateSection
-        codecAudioAndModeSection
+        codecAndDisplaySection
+        if !state.isLiveSession {
+            audioSection
+        }
     }
 
     private var videoAndBitrateSection: some View {
@@ -116,6 +120,10 @@ struct StreamSettingsKnobSections: View {
                 selection: pacingBinding,
                 options: state.pacingModes
             )
+        } header: {
+            if !state.isLiveSession {
+                SectionEyebrow(title: state.videoSectionTitle, color: DishTheme.muted)
+            }
         } footer: {
             SettingsFooter(text: state.autoSummary)
         }
@@ -160,7 +168,7 @@ struct StreamSettingsKnobSections: View {
         }
     }
 
-    private var codecAudioAndModeSection: some View {
+    private var codecAndDisplaySection: some View {
         Section {
             knobPicker(
                 title: state.codecLabel,
@@ -175,24 +183,36 @@ struct StreamSettingsKnobSections: View {
                 options: state.colorModes
             )
             knobPicker(
-                title: state.audioLabel,
-                knob: .audio,
-                selection: audioBinding,
-                options: state.audioModes
-            )
-            soundStrategyPickerBlock
-            knobPicker(
                 title: state.displayStrategyLabel,
                 knob: .displayStrategy,
                 selection: displayStrategyBinding,
                 options: state.displayStrategies
             )
+            if state.isSatellite {
+                knobPicker(
+                    title: state.sessionModeLabel,
+                    knob: .sessionMode,
+                    selection: sessionModeBinding,
+                    options: state.sessionModes
+                )
+            }
+        }
+        .listRowBackground(DishTheme.surface)
+    }
+
+    private var audioSection: some View {
+        Section {
             knobPicker(
-                title: state.sessionModeLabel,
-                knob: .sessionMode,
-                selection: sessionModeBinding,
-                options: state.sessionModes
+                title: state.audioLabel,
+                knob: .audio,
+                selection: audioBinding,
+                options: state.audioModes
             )
+            if state.isSatellite {
+                soundStrategyPickerBlock
+            }
+        } header: {
+            SectionEyebrow(title: state.audioSectionTitle, color: DishTheme.muted)
         }
         .listRowBackground(DishTheme.surface)
     }

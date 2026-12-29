@@ -25,18 +25,15 @@ struct DeviceSection: View {
     }
 }
 
-/// STREAM DEFAULTS › Global 10-knob stream defaults + Telemetry HUD (`D-103`).
+/// STREAM DEFAULTS › Global stream defaults + Telemetry HUD (`D-103`, `NAV-IOS-9`).
 struct StreamDefaultsSection: View {
     let state: StreamDefaultsSectionState
-    let updateStream: @MainActor (@escaping (inout StreamQuickSettings) -> Void) -> Void
-    let resetStream: @MainActor () -> Void
+    let openQuickSettings: @MainActor () -> Void
     let setTelemetry: @MainActor (TelemetryHudMode) -> Void
-
-    @State private var sheetOpen = false
 
     var body: some View {
         Section {
-            RowButton(action: openSheet) {
+            RowButton(action: openQuickSettings) {
                 HStack(spacing: DishSpace.s6) {
                     RowGlyph(symbol: DishSymbol.quality)
                     SettingsLinkRow(title: state.qualityTitle, value: nil)
@@ -53,26 +50,10 @@ struct StreamDefaultsSection: View {
             SettingsFooter(text: state.autoSummary)
         }
         .listRowBackground(DishTheme.surface)
-        .sheet(isPresented: $sheetOpen) {
-            StreamQuickSettingsSheet(
-                state: state.quickSettings,
-                update: updateStream,
-                reset: resetStream,
-                dismiss: closeSheet
-            )
-        }
     }
 
     private var telemetryBinding: Binding<TelemetryHudMode> {
         Binding(get: { state.telemetryMode }, set: { setTelemetry($0) })
-    }
-
-    private func openSheet() {
-        sheetOpen = true
-    }
-
-    private func closeSheet() {
-        sheetOpen = false
     }
 }
 

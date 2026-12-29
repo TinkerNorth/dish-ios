@@ -19,12 +19,13 @@ package extension ScreenSessionManager {
         fastPath: StreamReconfigureFastPath,
         on pcId: String
     ) async -> ScreenStateResponse {
-        guard fastPath != .none,
-              let state = snapshots[pcId]?.state,
-              state.video.placement == .selfDevice || state.audio.location == .selfDevice else
-        {
-            return ScreenStateResponse()
-        }
+        guard fastPath != .none else { return ScreenStateResponse() }
+        let state = snapshots[pcId]?.state
+        let v8Id = activeV8StreamId(for: pcId)
+        let isLocalActive = (state?.video.placement == .selfDevice)
+            || (state?.audio.location == .selfDevice)
+            || (v8Id != nil && mediaClients[pcId] != nil)
+        guard isLocalActive else { return ScreenStateResponse() }
         let pillStatus: PictureReconfigureStatus? = switch fastPath {
         case .none, .fastPath1: nil
         case .fastPath2: .applying
@@ -39,9 +40,13 @@ package extension ScreenSessionManager {
             }
         }
         bumpStateGeneration(for: pcId)
+        if wifi.speaksProtocol8(for: pcId), let v8Id {
+            return await applyLiveQuickSettingsV8(resolved, fastPath: fastPath, streamId: v8Id, on: pcId)
+        }
+        let keepDeviceAudio = state?.audio.location == .selfDevice && state?.audio.parsedRoute == .device
         let request = ScreenWriteRequest(
-            video: state.video.placement == .selfDevice ? "self" : nil,
-            audio: state.audio.location == .selfDevice ? "self" : nil,
+            video: state?.video.placement == .selfDevice ? "self" : nil,
+            audio: keepDeviceAudio ? "self" : nil,
             keep: activeStreamIds[pcId],
             viewer: nil,
             sessionMode: resolved.sessionMode,
@@ -100,5 +105,68 @@ package extension ScreenSessionManager {
         telemetryTimerTask?.cancel()
         telemetryTimerTask = nil
         telemetry.reset()
+    }
+
+    /// Dismisses the `<App> is still running.` escalation banner without force-closing.
+    func dismissStillRunningNotice(on pcId: String) {
+        updateSnapshot(for: pcId) { snap in
+            snap.stillRunningAppId = nil
+            snap.stillRunningAppName = nil
+            snap.stillRunningNoticeUntil = nil
+        }
+    }
+
+    func startTargetPolling(for pcId: String) {
+        cancelTargetPolling(for: pcId)
+        targetPollTasks[pcId] = wifi.startScreenTargetsPolling(for: pcId) { [weak self] targets in
+            self?.updateSnapshot(for: pcId) { $0.targets = targets }
+        }
+    }
+
+    func cancelTargetPolling(for pcId: String) {
+        targetPollTasks[pcId]?.cancel()
+        targetPollTasks.removeValue(forKey: pcId)
+    }
+
+    internal func cancelAllTargetPolling() {
+        for task in targetPollTasks.values {
+            task.cancel()
+        }
+        targetPollTasks.removeAll()
+    }
+
+    // MARK: - Now Playing
+
+    internal func wireNowPlaying() {
+        nowPlaying.setHandlers(
+            onPlay: { [weak self] in
+                guard let self, let pcId = nowPlayingPausedPcId ?? activeSoundPcId ?? lastPausedSoundPcId else { return }
+                nowPlayingPausedPcId = nil
+                lastPausedSoundPcId = nil
+                Task { [weak self] in
+                    await self?.resumeSoundFromNowPlaying(on: pcId)
+                }
+            },
+            onPause: { [weak self] in
+                guard let self, let pcId = activeSoundPcId else { return }
+                nowPlayingPausedPcId = pcId
+                lastPausedSoundPcId = pcId
+                nowPlaying.update(title: nowPlayingTitle, playing: false)
+                Task { [weak self] in
+                    await self?.pauseSoundFromSystem(on: pcId, keepNowPlayingPaused: true)
+                }
+            }
+        )
+    }
+
+    internal func syncNowPlaying() {
+        if let activePc = activeSoundPcId, let conn = wifi.get(activePc), conn.hasLiveSession {
+            nowPlaying.update(title: nowPlayingTitle, playing: true)
+        } else if let pausedPc = nowPlayingPausedPcId, let conn = wifi.get(pausedPc), conn.hasLiveSession, conn.screenGranted {
+            nowPlaying.update(title: nowPlayingTitle, playing: false)
+        } else {
+            nowPlayingPausedPcId = nil
+            nowPlaying.clear()
+        }
     }
 }

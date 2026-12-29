@@ -42,7 +42,11 @@ final class PairingClient: Sendable {
         /// Path B accepted: poll `/api/pair/status` for the operator's decision.
         case pendingApproval
         case authRequired
-        /// 429 or `pinBurned` lockout: wait for `retryAfterSec` before retrying.
+        /// HTTP 403 `pairingWindowClosed`: Path B pairing window is closed on Satellite.
+        case pairingWindowClosed
+        /// HTTP 429 `rateLimited`: too many pairing requests; wait `retryAfterSec`.
+        case rateLimited(retryAfterSec: Int?)
+        /// 429 `pinBurned` lockout: wait for `retryAfterSec` before retrying.
         case pinBurned(retryAfterSec: Int?)
         /// 409 with the satellite's range; `settleRejected` decides whether
         /// a lower offer can still open a session (contract §Versioning).
@@ -61,8 +65,14 @@ final class PairingClient: Sendable {
         if response.httpStatus == 409 {
             return .versionMismatch(supported: response.supportedProtocol, supportedMin: response.supportedProtocolMin)
         }
-        if response.httpStatus == 429 || response.pinBurned || response.error == ProtocolConstants.pairErrorPinBurned {
+        if response.httpStatus == 403 || response.error == ProtocolConstants.pairErrorPairingWindowClosed {
+            return .pairingWindowClosed
+        }
+        if response.pinBurned || response.error == ProtocolConstants.pairErrorPinBurned {
             return .pinBurned(retryAfterSec: response.retryAfterSec)
+        }
+        if response.httpStatus == 429 || response.error == ProtocolConstants.pairErrorRateLimited {
+            return .rateLimited(retryAfterSec: response.retryAfterSec)
         }
         if response.pending {
             return .pendingApproval
@@ -164,13 +174,17 @@ final class PairingClient: Sendable {
             let status = httpResponse?.statusCode ?? 0
             let headerRetry = httpResponse?.value(forHTTPHeaderField: "Retry-After").flatMap(Int.init)
             guard !data.isEmpty, var parsed = try? JSONDecoder().decode(PairResponse.self, from: data) else {
+                let isKnownErrorStatus = status == 403 || status == 429
+                let fallbackError = status == 403
+                    ? ProtocolConstants.pairErrorPairingWindowClosed
+                    : (status == 429 ? ProtocolConstants.pairErrorRateLimited : "malformed response")
                 return PairResponse(
                     ok: false,
-                    pinBurned: status == 429,
+                    pinBurned: false,
                     retryAfterSec: headerRetry,
-                    error: "malformed response",
+                    error: fallbackError,
                     httpStatus: status,
-                    reachable: status == 429
+                    reachable: isKnownErrorStatus
                 )
             }
             if parsed.retryAfterSec == nil {
@@ -199,13 +213,20 @@ final class PairingClient: Sendable {
         guard let url = comps.url else { return PairStatusResponse() }
         do {
             let (data, response) = try await session.data(from: url)
-            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            let httpResponse = response as? HTTPURLResponse
+            let status = httpResponse?.statusCode ?? 0
+            let headerRetry = httpResponse?.value(forHTTPHeaderField: "Retry-After").flatMap(Int.init)
             guard !data.isEmpty,
                   var parsed = try? JSONDecoder().decode(PairStatusResponse.self, from: data) else
             {
                 var failed = PairStatusResponse()
                 failed.httpStatus = status
+                failed.retryAfterSec = headerRetry
+                failed.reachable = status == 403 || status == 429
                 return failed
+            }
+            if parsed.retryAfterSec == nil {
+                parsed.retryAfterSec = headerRetry
             }
             parsed.httpStatus = status
             parsed.reachable = true

@@ -72,13 +72,19 @@ struct HomePage: View {
         case let .closeApp(pcId, appId):
             model.closeScreenApp(appId, on: pcId)
         case let .pressTile(pcId, appId, cardStaysInView):
-            if model.needsMultiStreamJoinChoice(on: pcId) {
-                navigation.send(.openSheet(.multiStreamJoin(pcId: pcId, appId: appId)))
-            } else {
-                model.pressPlayAppTile(appId: appId, on: pcId, cardStaysInView: cardStaysInView)
+            if case let .openJoinChoice(joinPcId, joinAppId) = model.requestPlay(
+                appId: appId,
+                on: pcId,
+                cardStaysInView: cardStaysInView
+            ) {
+                navigation.send(.openSheet(.multiStreamJoin(pcId: joinPcId, appId: joinAppId)))
             }
         case let .showHere(pcId):
-            model.showScreenHere(on: pcId)
+            if case let .openJoinChoice(joinPcId, joinAppId) = model.requestPlay(appId: nil, on: pcId) {
+                navigation.send(.openSheet(.multiStreamJoin(pcId: joinPcId, appId: joinAppId)))
+            }
+        case let .joinStream(pcId):
+            navigation.send(.openSheet(.multiStreamJoin(pcId: pcId, appId: nil)))
         case let .soundHere(pcId, enabled):
             model.setScreenSoundHere(enabled, on: pcId)
         case let .soundWithScreen(pcId):

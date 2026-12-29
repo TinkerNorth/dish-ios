@@ -83,6 +83,8 @@ struct CastCompanionRemoteSheetBody: View {
 
                 if state.soundSupported {
                     Section {
+                        LabeledContent(state.audioStreamLabel, value: state.audioStreamSummary)
+                            .foregroundStyle(DishTheme.onSurface)
                         Picker(state.soundSectionTitle, selection: soundBinding) {
                             ForEach(state.soundChoices) { choice in
                                 Text(choice.title).tag(choice.value)

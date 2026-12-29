@@ -114,13 +114,18 @@ package enum StreamBitratePreset: String, Codable, Equatable, Sendable, CaseIter
         return !allCases.contains { $0.mbps == mbps }
     }
 
-    /// Maps raw JSON string (including retired `"mbps120"`, `"mbps160"`, `"mbps180"`)
-    /// to a canonical stop plus any preserved legacy Mbps cap.
+    /// Maps raw JSON string (including retired legacy bitrate stops) to a
+    /// canonical stop plus any preserved legacy Mbps cap (`DRIFT-008`).
     package static func decodeLossless(_ raw: String) -> (preset: StreamBitratePreset, legacyMbps: Int?)? {
         if let exact = StreamBitratePreset(rawValue: raw) {
             return (exact, nil)
         }
         switch raw {
+        case "mbps15": return (.mbps10, 15)
+        case "mbps25": return (.mbps20, 25)
+        case "mbps30": return (.mbps35, 30)
+        case "mbps40": return (.mbps35, 40)
+        case "mbps65": return (.mbps50, 65)
         case "mbps120": return (.mbps100, 120)
         case "mbps160": return (.mbps150, 160)
         case "mbps180": return (.mbps150, 180)
@@ -206,7 +211,9 @@ package enum StreamHdrPreset: String, Codable, Equatable, Sendable, CaseIterable
     case off
 }
 
-/// Sound format override (`D-103`: `Auto`, `Stereo`, `5.1 surround`, `7.1 surround`, `Mute`).
+/// Sound format override (`D-103`, `D-110`): `Auto`, `Stereo`, `5.1 surround`, `7.1 surround`.
+/// `.mute` is retired from user-selectable pickers (`selectableCases`) and retained
+/// strictly for backward-compatible JSON decoding so `audioChannels: 0` is never emitted as mute.
 package enum StreamAudioPreset: String, Codable, Equatable, Sendable, CaseIterable {
     case auto
     case stereo
@@ -214,13 +221,15 @@ package enum StreamAudioPreset: String, Codable, Equatable, Sendable, CaseIterab
     case surround71
     case mute
 
+    /// The 4 canonical user-selectable sound format presets (`DRIFT-007`, `APP-EDGE-10`).
+    package static let selectableCases: [StreamAudioPreset] = [.auto, .stereo, .surround51, .surround71]
+
     package var channels: Int? {
         switch self {
-        case .auto: nil
+        case .auto, .mute: nil
         case .stereo: 2
         case .surround51: 6
         case .surround71: 8
-        case .mute: 0
         }
     }
 }

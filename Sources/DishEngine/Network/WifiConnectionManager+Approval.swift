@@ -100,7 +100,12 @@ extension WifiConnectionManager {
                 supported: supported,
                 supportedMin: supportedMin
             )
-        case .authRequired, .pinBurned:
+        case .pairingWindowClosed:
+            endApproval(conn, phase: .pairingWindowClosed, failure: .pairingWindowClosed)
+        case let .rateLimited(retryAfterSec), let .pinBurned(retryAfterSec):
+            let sec = max(0, retryAfterSec ?? 0)
+            endApproval(conn, phase: .rateLimited(retryAfterSec: sec), failure: .pairingRateLimited(retryAfterSec: sec))
+        case .authRequired:
             endApproval(conn, phase: .timedOut, failure: .pairingRejected(detail: submitted.error))
         case let .unreachable(detail):
             endUnreachableApproval(conn, server: server, detail: detail)
@@ -168,6 +173,15 @@ extension WifiConnectionManager {
     ) async -> PollStep {
         if !status.reachable, pinMismatches.consume(server.ip) {
             endApproval(conn, phase: .identityChanged, failure: .identityChanged)
+            return .finished
+        }
+        if status.httpStatus == 403 || status.error == ProtocolConstants.pairErrorPairingWindowClosed {
+            endApproval(conn, phase: .pairingWindowClosed, failure: .pairingWindowClosed)
+            return .finished
+        }
+        if status.httpStatus == 429 || status.error == ProtocolConstants.pairErrorRateLimited {
+            let sec = max(0, status.retryAfterSec ?? 0)
+            endApproval(conn, phase: .rateLimited(retryAfterSec: sec), failure: .pairingRateLimited(retryAfterSec: sec))
             return .finished
         }
         let reply = PairingClient.approvalReply(status)

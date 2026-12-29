@@ -155,30 +155,38 @@ private func resolvePlacementStatus(
     suffix: String?,
     words: L10n
 ) -> PlayCardStatusState {
+    if let liveText = multiStreamStatusText(placement: placement, pc: pc, words: words) {
+        return PlayCardStatusState(
+            mark: .dot(DishTheme.success),
+            text: liveText,
+            textColor: DishTheme.onSurface,
+            soundOffSuffix: suffix
+        )
+    }
     switch placement {
     case let .cast(_, targetName, _):
-        PlayCardStatusState(
+        return PlayCardStatusState(
             mark: .dot(DishTheme.success),
             text: words.onTarget(targetName),
             textColor: DishTheme.onSurface,
             soundOffSuffix: suffix
         )
     case .otherDevice:
-        PlayCardStatusState(
+        return PlayCardStatusState(
             mark: .dot(DishTheme.success),
             text: words.onAnotherDevice,
             textColor: DishTheme.onSurface,
             soundOffSuffix: suffix
         )
     case .selfDevice:
-        PlayCardStatusState(
+        return PlayCardStatusState(
             mark: .dot(DishTheme.success),
             text: words.onTarget(words.thisPhone),
             textColor: DishTheme.onSurface,
             soundOffSuffix: suffix
         )
     case .none:
-        resolvePictureEndingStatus(pc, words: words)
+        return resolvePictureEndingStatus(pc, words: words)
     }
 }
 

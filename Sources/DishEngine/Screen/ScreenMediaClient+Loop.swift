@@ -161,18 +161,12 @@ extension MediaReceiveRunner {
         {
             urgentReport = applyVideoToggle(update, nowUs: nowUs)
         }
-        if update.audioEnabled != audioEnabled || update.audioChannels != audioChannels {
-            audioEnabled = update.audioEnabled
-            audioChannels = update.audioChannels
-            if audioEnabled {
-                if let existing = opusDecoder, existing.channelCount == ScreenAudioPlayer.sanitizedChannels(audioChannels) {
-                    existing.resetStream()
-                } else {
-                    opusDecoder = Opus5msDecoder(channels: audioChannels)
-                }
-            } else {
-                opusDecoder = nil
-            }
+        let targetChannels = ScreenAudioPlayer.sanitizedChannels(update.audioChannels)
+        let audioNeedsReconcile = update.audioEnabled != audioEnabled
+            || targetChannels != audioChannels
+            || (update.audioEnabled && (client.audioPlayer.isProducerPaused || client.audioPlayer.activeChannels != targetChannels))
+        if audioNeedsReconcile {
+            applyAudioToggleUpdate(update)
         }
         return urgentReport
     }
@@ -474,10 +468,7 @@ extension MediaReceiveRunner {
         previous: UnsafeRawBufferPointer?,
         arrivalUs: UInt64
     ) {
-        frameStore.recordEcho(sendTimeUs: span.sendTimeUs, arrivalUs: arrivalUs)
-        guard audioEnabled, let opusDecoder else { return }
-        let isPcm16 = (span.flags & MediaFlags.audioPcm16) != 0
-        opusDecoder.ingest(seq: span.seq, primary: primary, previous: previous, isPcm16: isPcm16, into: client.audioPlayer)
+        handleAudioSpanWithSwitch(span, primary: primary, previous: previous, arrivalUs: arrivalUs)
     }
 
     private func handleIdle(_ idle: MediaIdlePacket, arrivalUs: UInt64) -> Bool {

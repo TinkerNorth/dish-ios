@@ -81,24 +81,15 @@ package final class TVDisplayModeController {
     private let center: NotificationCenter
     private var switchObservers: [NSObjectProtocol] = []
 
-    /// True when `formatDescription` explicitly signals HDR10 PQ / HLG or >= 10-bit
-    /// dynamic range so a stale PQ format description is NEVER applied during SDR mode.
+    /// True when `formatDescription` explicitly signals HDR10 PQ / HLG transfer
+    /// (`APP-EDGE-18`): 10-bit BT.709 SDR is never misclassified as HDR10.
     package static func isFormatDescriptionHdr10(_ formatDescription: CMVideoFormatDescription) -> Bool {
         if let transfer = CMFormatDescriptionGetExtension(
             formatDescription,
             extensionKey: kCMFormatDescriptionExtension_TransferFunction
         ) as? String {
-            if transfer == (kCMFormatDescriptionTransferFunction_SMPTE_ST_2084_PQ as String)
+            return transfer == (kCMFormatDescriptionTransferFunction_SMPTE_ST_2084_PQ as String)
                 || transfer == (kCMFormatDescriptionTransferFunction_ITU_R_2100_HLG as String)
-            {
-                return true
-            }
-        }
-        if let bits = CMFormatDescriptionGetExtension(
-            formatDescription,
-            extensionKey: kCMFormatDescriptionExtension_BitsPerComponent
-        ) as? NSNumber, bits.intValue >= 10 {
-            return true
         }
         return false
     }

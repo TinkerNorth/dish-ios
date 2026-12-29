@@ -34,12 +34,14 @@ package enum TVModal: Equatable, Identifiable {
     case pair(serverId: String)
     case addPc
     case linkQR(PageLink)
+    case multiStreamJoin(pcId: String, appId: String?)
 
     package var id: String {
         switch self {
         case let .pair(serverId): "pair:\(serverId)"
         case .addPc: "addPc"
         case let .linkQR(link): "qr:\(link.url?.absoluteString ?? link.title)"
+        case let .multiStreamJoin(pcId, appId): "join:\(pcId):\(appId ?? "")"
         }
     }
 }
@@ -167,8 +169,20 @@ package final class TVShellState {
         activeModal = .addPc
     }
 
+    package func openMultiStreamJoin(pcId: String, appId: String?) {
+        activeModal = .multiStreamJoin(pcId: pcId, appId: appId)
+    }
+
     package func dismissModal() {
         activeModal = nil
+    }
+
+    /// Dismisses `activeModal` only if it still matches `expected` (`NAV-TVOS-5`),
+    /// preventing an async `TVAddPcSheet` dismissal from clobbering `.pair`.
+    package func dismissModal(if expected: TVModal) {
+        if activeModal == expected {
+            activeModal = nil
+        }
     }
 
     package func showToast(_ message: TVToastMessage) {
@@ -187,5 +201,25 @@ package final class TVShellState {
     package func openGameDetail(pcId: String, appId: String) {
         selectedTab = .home
         homePath = [.gameDetail(pcId: pcId, appId: appId)]
+    }
+}
+
+/// Reusable main-actor debouncer keeping `Task.sleep` out of SwiftUI views (`V3`).
+@MainActor
+final class TVDebounceController {
+    private var task: Task<Void, Never>?
+
+    func schedule(delayNs: UInt64, action: @escaping @MainActor () -> Void) {
+        task?.cancel()
+        task = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: delayNs)
+            guard !Task.isCancelled else { return }
+            action()
+        }
+    }
+
+    func cancel() {
+        task?.cancel()
+        task = nil
     }
 }

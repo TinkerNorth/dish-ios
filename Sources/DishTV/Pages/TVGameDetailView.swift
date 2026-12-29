@@ -13,6 +13,7 @@ package struct TVGameDetailView: View {
     let appId: String
 
     @Environment(AppModel.self) private var model
+    @Environment(TVShellState.self) private var shell
     @State private var confirmCloseApp = false
 
     private let words = L10n.app
@@ -20,6 +21,7 @@ package struct TVGameDetailView: View {
 
     package var body: some View {
         let pc = model.pairedConnectionsWithoutLatency.first { $0.id == pcId }
+        let screen = model.screenPlayFacts.pcs.first { $0.id == pcId }
         let apps = model.libraryApps(for: pcId)
         let app = apps.first(where: { $0.id == appId })
         let pcName = pc?.name.isEmpty == false ? (pc?.name ?? words.pc) : words.pc
@@ -29,11 +31,12 @@ package struct TVGameDetailView: View {
         let resolved = model.resolvedStreamSettings(for: pcId, appId: appId, includeLiveSession: false)
         let sparse = model.perGameSparseSettings(for: pcId, appId: appId)
         let inherited = model.inheritedStreamSettings(for: pcId, appId: appId)
+        let playTitle = tvResolvePlayCta(screen: screen, appId: appId, words: words)
 
         ScrollView {
             VStack(alignment: .leading, spacing: DishSpace.s12) {
                 heroBanner(app: app, title: title, pcName: pcName, isDesktop: isDesktop)
-                actionButtons(isRunning: isRunning)
+                actionButtons(playTitle: playTitle, isRunning: isRunning)
                 metadataSection(app: app)
                 VStack(alignment: .leading, spacing: DishSpace.s5) {
                     TVSectionHeader(title: words.gameSettingsTitle, detail: words.appliesOnNextLaunch)
@@ -43,6 +46,7 @@ package struct TVGameDetailView: View {
                         capabilities: model.streamCapabilityGate(for: pcId),
                         sparseOverrides: sparse,
                         inherited: inherited,
+                        isMoonlight: pc?.kind == .moonlight,
                         onUpdate: updatePerGameSettings,
                         onReset: { model.resetPerGameSettings(for: pcId, appId: appId) }
                     )
@@ -62,7 +66,7 @@ package struct TVGameDetailView: View {
             }
             Button(words.cancel, role: .cancel) {}
         } message: {
-            Text(words.closeAppConfirmBody)
+            Text(tvCloseAppConfirmMessage(appName: title, screen: screen, words: words))
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("tv.gameDetail.\(appId)")
@@ -115,12 +119,14 @@ package struct TVGameDetailView: View {
         )
     }
 
-    private func actionButtons(isRunning: Bool) -> some View {
+    private func actionButtons(playTitle: String, isRunning: Bool) -> some View {
         HStack(spacing: DishSpace.s5) {
             Button {
-                model.pressPlayAppTile(appId: appId, on: pcId, cardStaysInView: false)
+                if case let .openJoinChoice(joinPcId, joinAppId) = model.requestPlay(appId: appId, on: pcId) {
+                    shell.openMultiStreamJoin(pcId: joinPcId, appId: joinAppId)
+                }
             } label: {
-                Label(words.playSection, systemImage: DishSymbol.resume)
+                Label(playTitle, systemImage: DishSymbol.resume)
             }
             .buttonStyle(TVActionButtonStyle(emphasis: .filled))
             .accessibilityIdentifier("tv.gameDetail.play")

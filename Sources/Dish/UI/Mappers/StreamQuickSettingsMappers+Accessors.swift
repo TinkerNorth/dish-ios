@@ -7,6 +7,14 @@ import DishCore
 /// bindings concise while keeping `streamQuickSettingsState` under the SwiftLint
 /// function-length budget.
 extension StreamQuickSettingsState {
+    var showsAudioSection: Bool {
+        !isLiveSession
+    }
+
+    var showsSessionMode: Bool {
+        isSatellite
+    }
+
     var resolutionLabel: String {
         labels.resolution
     }

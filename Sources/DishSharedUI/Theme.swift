@@ -55,6 +55,14 @@ package enum DishTheme {
     package static let padOverlayStroke = DishColor.padOverlayStroke
     package static let padOverlayHalo = DishColor.padOverlayHalo
     package static let padOverlayActiveFill = DishColor.padOverlayActiveFill
+    package static let qrQuietZone = DishColor.qrQuietZone
+    package static let playPillSurface = DishPlayPillColors.surface
+    package static let playPillText = DishPlayPillColors.text
+    package static let playPillMuted = DishPlayPillColors.muted
+    package static let playPillSuccess = DishPlayPillColors.success
+    package static let playPillDisabled = DishPlayPillColors.disabled
+    package static let playPillKeySurface = DishPlayPillColors.keySurface
+    package static let playPillBorder = DishPlayPillColors.border
 
     package static let padGreen = DishColor.padFaceGreen
     package static let padRed = DishColor.padFaceRed

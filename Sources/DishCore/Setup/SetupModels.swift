@@ -6,7 +6,7 @@ import Foundation
 /// The pages of the setup cover, in walking order. The primer and Pick your
 /// PC are both the Destination step; the primer stands in while iOS has not
 /// been asked about the Local Network.
-public enum SetupStep: Equatable, Sendable {
+public enum SetupStep: Hashable, Sendable {
     case welcome
     case input
     case bluetoothPairing

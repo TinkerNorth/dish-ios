@@ -4,6 +4,13 @@
 import DishCore
 import Foundation
 
+/// Decision returned by unified `AppModel.requestPlay(appId:on:)` (`MS-IOS-05`).
+package enum PlayRequestOutcome: Equatable, Sendable {
+    case started
+    case returnedToStream
+    case openJoinChoice(pcId: String, appId: String?)
+}
+
 /// Live audio stream routing, independent client-side mute, Moonlight Home Play
 /// card synthesis, Protocol 8 multi-stream, and Chromecast companion intents.
 package extension AppModel {
@@ -12,8 +19,10 @@ package extension AppModel {
 
     func updateClientFormFactor(isTablet: Bool) {
         #if os(tvOS)
+        platformFamily = .tvOS
         network.wifi.setClientFormFactor("tv")
         #else
+        platformFamily = isTablet ? .iPad : .iPhone
         network.wifi.setClientFormFactor(isTablet ? "tablet" : "phone")
         #endif
     }
@@ -144,20 +153,40 @@ package extension AppModel {
             setLocalAudioMuted(choice == .off, for: pcId)
             return
         }
+        let isV8Active = network.wifi.speaksProtocol8(for: pcId) && screen.activeV8StreamId(for: pcId) != nil
         switch choice {
-        case .withScreen:
-            setScreenSoundWithPicture(on: pcId)
-        case .off:
-            setScreenSoundOff(on: pcId)
-        case .bringHere:
+        case .withScreen, .bringHere:
             setLocalAudioMuted(false, for: pcId)
-            setScreenSoundWithPicture(on: pcId)
+            if isV8Active {
+                Task { [weak self] in _ = await self?.screen.patchV8AudioRoute(.withStream, on: pcId) }
+            } else {
+                setScreenSoundWithPicture(on: pcId)
+            }
+        case .both:
+            setLocalAudioMuted(false, for: pcId)
+            if isV8Active {
+                Task { [weak self] in _ = await self?.screen.patchV8AudioRoute(.both, on: pcId) }
+            } else {
+                setScreenSoundWithPicture(on: pcId)
+            }
+        case .pcOnly, .off:
+            let route: StreamAudioRouteV8 = choice == .pcOnly ? .pcOnly : .off
+            if isV8Active {
+                Task { [weak self] in _ = await self?.screen.patchV8AudioRoute(route, on: pcId) }
+            } else {
+                setScreenSoundOff(on: pcId)
+            }
         }
     }
 
     // MARK: - Protocol 8 Multi-Stream & Chromecast Companion (`D-106`, `D-107`)
 
+    func clearMultiStreamConflict(for pcId: String) {
+        screen.clearMultiStreamConflict(for: pcId)
+    }
+
     func joinMultiStream(mode: MultiStreamJoinMode, appId: String?, on pcId: String) {
+        screen.clearMultiStreamConflict(for: pcId)
         Task { [weak self] in
             _ = await self?.screen.joinMultiStream(mode: mode, appId: appId, on: pcId)
         }
@@ -197,6 +226,12 @@ package extension AppModel {
         }
     }
 
+    func refreshStreamsRoster(for pcId: String) {
+        Task { [weak self] in
+            _ = await self?.screen.refreshStreamsRoster(for: pcId)
+        }
+    }
+
     func setCastOverlayMode(_ mode: CastOverlayMode, on pcId: String) {
         Task { [weak self] in
             _ = await self?.screen.setCastOverlayMode(mode, on: pcId)
@@ -204,13 +239,54 @@ package extension AppModel {
     }
 
     /// True when `pcId` has an active stream owned by another viewer on a v8 host,
-    /// so tapping Play should present the "Watch or play together" vs "My own virtual screen" choice.
+    /// including Guest-scoped responses where `roster` is empty (`MS-IOS-03`).
     func needsMultiStreamJoinChoice(on pcId: String) -> Bool {
         guard !ConnectionHub.isMoonlight(pcId),
               network.wifi.speaksProtocol8(for: pcId),
               let state = screen.snapshot(for: pcId).state,
-              state.multiStream?.enabled == true else { return false }
-        return state.video.placement == .otherDevice || state.roster.contains { !$0.isSelf }
+              let meta = state.multiStream,
+              meta.enabled else { return false }
+        let selfAttached = state.video.placement == .selfDevice || screen.activePicturePcId == pcId
+        if (meta.otherActiveVideoStreams ?? 0) > 0 {
+            return true
+        }
+        if state.video.placement == .otherDevice || state.roster.contains(where: { !$0.isSelf }) {
+            return true
+        }
+        if !selfAttached, state.displays.contains(where: { $0.attachCount > 0 }) {
+            return true
+        }
+        return meta.sessions.contains { !$0.isOwn && $0.viewerCount > 0 }
+    }
+
+    /// Unified Play entrypoint across ALL iOS & tvOS surfaces (`MS-IOS-05`):
+    /// returns to self stream if already active, 1-tap joins when tapping the
+    /// already-live app on a v8 host, opens Join Choice UI when another app or
+    /// screen option is needed, or launches directly when idle.
+    @discardableResult
+    func requestPlay(appId: String?, on pcId: String, cardStaysInView: Bool = false) -> PlayRequestOutcome {
+        if activePictureStreamPcId == pcId, appId == nil || activePictureStreamAppId == appId {
+            screen.emitEvent(.openPictureSurface(pcId: pcId))
+            return .returnedToStream
+        }
+        if needsMultiStreamJoinChoice(on: pcId) {
+            refreshHostDisplays(for: pcId)
+            refreshStreamsRoster(for: pcId)
+            let ms = multiStreamFacts(for: pcId)
+            let state = screen.snapshot(for: pcId).state
+            let liveAppId = state?.app?.id ?? ms.sessions.first?.appId
+            if let appId, let liveAppId, appId == liveAppId, let attachId = ms.preferredAttachDisplayId {
+                joinMultiStream(mode: .watchTogether(displayId: attachId), appId: nil, on: pcId)
+                return .started
+            }
+            return .openJoinChoice(pcId: pcId, appId: appId)
+        }
+        if let appId {
+            pressPlayAppTile(appId: appId, on: pcId, cardStaysInView: cardStaysInView)
+        } else {
+            showScreenHere(on: pcId)
+        }
+        return .started
     }
 
     // MARK: - Fact Builders
@@ -248,24 +324,36 @@ package extension AppModel {
 
     internal func buildSatelliteAudioStreamFacts(for pcId: String, fact: PcScreenFact?) -> AudioStreamFacts {
         let streamAudio = fact?.state?.stream?.audio
+        let selfRoster = fact?.state?.roster.first(where: \.isSelf)
         let audioLoc = fact?.state?.audio.location ?? .none
+        let health = screen.audioPlayerHealth(for: pcId)
         let castTarget: String? = if case let .cast(_, name, _) = fact?.state?.video.placement {
             name
         } else {
             nil
         }
+        let routeV8 = screen.activeAudioRouteByPc[pcId] ?? selfRoster?.audioRoute
+        let sourceV8 = screen.activeAudioSourceByPc[pcId] ?? selfRoster?.audioSource
         return AudioStreamFacts(
             pcId: pcId,
             hostSupportsSound: fact?.soundSupported ?? false,
+            speaksProtocol8: fact?.speaksProtocol8 ?? network.wifi.speaksProtocol8(for: pcId),
             audioOn: audioLoc,
             audioRoute: fact?.state?.audio.parsedRoute,
-            receivingSound: audioLoc == .selfDevice,
+            audioRouteV8: routeV8,
+            audioSourceV8: sourceV8,
+            receivingSound: audioLoc == .selfDevice || (health.isRunning && health.isPlaying),
             locallyMuted: isLocalAudioMuted(for: pcId),
-            activeStrategy: streamAudio?.soundStrategy ?? fact?.hostSoundCapabilities.strategyActive,
+            activeStrategy: streamAudio?.soundStrategy ?? selfRoster?.soundStrategy ?? fact?.hostSoundCapabilities.strategyActive,
             strategyLockedByHost: streamAudio?.soundStrategyLocked ?? false,
             hostPeriodMs: streamAudio?.hostSoundPeriodMs,
             bitrateKbps: streamAudio?.bitrateKbps,
-            channels: streamAudio?.channels ?? 2,
+            channels: streamAudio?.channels ?? selfRoster?.audioChannels ?? 2,
+            capturedChannels: streamAudio?.capturedChannels ?? fact?.state?.multiStream?.capturedAudioChannels,
+            recovering: streamAudio?.recovering ?? false,
+            outputDeviceName: health.outputDeviceName,
+            hardwareMaxOutputChannels: health.hardwareMaxOutputChannels,
+            frameDurationMs: health.frameDurationMs,
             castTargetName: castTarget,
             isMoonlight: false
         )
@@ -319,21 +407,21 @@ package extension AppModel {
     }
 
     var hasPhysicalControllerConnected: Bool {
-        !pads.slots.isEmpty
+        pads.slots.contains(where: \.readable)
     }
 
     func resolvedPlayControlMode(for pcId: String, appId: String?, isDesktop: Bool) -> PlayControlMode {
         let appKey = "\(pcId)::\(appId ?? "default")"
-        if let saved = padArrange.rememberedControlMode(forAppKey: appKey) {
-            return saved
-        }
-        if hasPhysicalControllerConnected {
-            return .none
-        }
-        if isDesktop {
-            return .trackpad
-        }
-        return network.hub.bindings[onScreenSlotId] == pcId ? .gamepad : .none
+        let plan = resolveInputOwnership(InputOwnershipFacts(
+            platform: platformFamily,
+            isPlaySurfaceActive: true,
+            isSceneActive: true,
+            sessionMode: isDesktop ? .desktop : .game,
+            hasPhysicalController: hasPhysicalControllerConnected,
+            hasOnScreenPadBound: network.hub.bindings[onScreenSlotId] == pcId,
+            rememberedTouchMode: padArrange.rememberedControlMode(forAppKey: appKey)
+        ))
+        return plan.resolvedTouchControlMode
     }
 
     func rememberPlayControlMode(_ mode: PlayControlMode, for pcId: String, appId: String?) {
@@ -356,19 +444,35 @@ package extension AppModel {
         }
         let mine = state.roster.first(where: \.isSelf)
         let cap = state.capacity
+        let activeVideo = meta.activeVideoStreams ?? state.roster.count
+        let otherVideo = meta.otherActiveVideoStreams ?? state.roster.count(where: { !$0.isSelf })
+        let conflict = fact.flatMap { screen.pcSessionStates[$0.id]?.joinConflict }
         return MultiStreamFacts(
             enabled: true,
+            callerRole: meta.callerRole,
             isAdmin: meta.isAdmin,
             panicMuted: meta.panicMuted,
-            activeStreams: cap?.activeStreams ?? state.roster.count,
+            activeStreams: meta.activeStreamCount ?? cap?.activeStreams ?? state.roster.count,
+            activeViewerCount: meta.activeViewerCount,
+            activeVideoStreams: activeVideo,
+            otherActiveVideoStreams: otherVideo,
             maxStreams: cap?.maxStreams ?? meta.maxConcurrentStreams,
             activeVirtualDisplays: cap?.activeVirtualDisplays ?? state.displays.filter(\.isVirtual).count,
             maxVirtualDisplays: cap?.maxVirtualDisplays ?? meta.maxVirtualDisplays,
+            canJoinActiveStream: meta.canJoinActiveStream ?? (otherVideo > 0),
+            canStartSeparateScreen: meta.canStartSeparateScreen,
+            canCreateVirtualDisplayFlag: meta.canCreateVirtualDisplay,
+            hasUnusedPhysicalDisplay: meta.hasUnusedPhysicalDisplay,
+            separateScreenReason: meta.separateScreenReason,
+            virtualDisplayUnavailableReason: meta.virtualDisplayUnavailableReason,
+            virtualDisplayDriver: state.virtualDisplayDriver,
             displays: state.displays,
             roster: state.roster,
+            sessions: meta.sessions,
             myStreamId: state.myStreamId ?? mine?.streamId,
             myInputPolicy: mine?.inputPolicy,
-            myPendingApproval: mine?.pendingApproval ?? false
+            myPendingApproval: mine?.pendingApproval ?? false,
+            joinConflict: conflict
         )
     }
 }

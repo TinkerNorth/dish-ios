@@ -118,10 +118,18 @@ package extension AppModel {
         customMoonlightCompleted = false
     }
 
+    /// Records a one-shot Path A PIN carried from `dish://pair-relay` so once
+    /// the user confirms Connect and `PairSheet` opens, the PIN submits automatically (`DRIFT-052`).
+    func setPendingRelayPin(_ pin: String) {
+        let trimmed = pin.trimmingCharacters(in: .whitespacesAndNewlines)
+        pendingRelayPin = trimmed.isEmpty ? nil : trimmed
+    }
+
     /// Cancels any in-flight Custom connection probe (Moonlight or Satellite) and
     /// clears transient progress so closing or swiping `AddByAddressSheet` never
     /// leaves a spinner running or opens `PairSheet` after dismissal.
     func cancelCustomConnection() {
+        pendingRelayPin = nil
         customMoonlightTask?.cancel()
         customMoonlightTask = nil
         addingCustomMoonlight = false
@@ -159,9 +167,10 @@ package extension AppModel {
     /// A PC typed by unified `host[:port]` (IPv4, DNS/mDNS, or bracketed IPv6)
     /// plus an optional custom UDP port (D-68). False when the text is invalid.
     @discardableResult
-    func addByAddress(_ text: String, udpPort: String = "") -> Bool {
+    func addByAddress(_ text: String, udpPort: String = "", prefillPin: String = "") -> Bool {
         guard let manual = DiscoveredServer.manual(from: text, udpPortText: udpPort) else { return false }
         cancelCustomConnection()
+        setPendingRelayPin(prefillPin)
         let server = existingRememberedServer(matching: manual) ?? manual
         clearNotice(server.id)
         addedByAddress = server

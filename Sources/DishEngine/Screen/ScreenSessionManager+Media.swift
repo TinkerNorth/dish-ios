@@ -13,19 +13,48 @@ package extension ScreenSessionManager {
     // MARK: - D-96 Command Overlay (Zero Chrome At Rest, 4 s Auto-Dismiss)
 
     internal func emitEvent(_ event: ScreenUiEvent) {
-        pendingUiEvent = ScreenEventEnvelope(event: event)
+        if pendingUiEvent == nil {
+            pendingUiEvent = ScreenEventEnvelope(event: event)
+        } else {
+            queuedUiEvents.append(event)
+        }
         onEvent?(event)
     }
 
     func consumeUiEvent(_ id: UUID) {
         if pendingUiEvent?.id == id {
-            pendingUiEvent = nil
+            if queuedUiEvents.isEmpty {
+                pendingUiEvent = nil
+            } else {
+                pendingUiEvent = ScreenEventEnvelope(event: queuedUiEvents.removeFirst())
+            }
+        }
+    }
+
+    private func applyOverlayEvent(_ event: PlayOverlayEvent) {
+        var stack = playOverlayStack
+        let effect = reducePlayOverlay(&stack, event)
+        if stack != playOverlayStack {
+            playOverlayStack = stack
+        }
+        if pictureOverlayVisible != stack.isCommandBarVisible {
+            pictureOverlayVisible = stack.isCommandBarVisible
+        }
+        switch effect {
+        case .armAutoHide:
+            armOverlayAutoHideIfEligible()
+        case .cancelAutoHide:
+            overlayTimerGeneration &+= 1
+            overlayHideTask?.cancel()
+            overlayHideTask = nil
+        case .none:
+            break
         }
     }
 
     /// Tapping unobstructed video ground toggles the command overlay on/off.
     func togglePictureOverlay() {
-        if pictureOverlayVisible {
+        if playOverlayStack.isCommandBarVisible {
             dismissPictureOverlay()
         } else {
             summonPictureOverlay()
@@ -33,29 +62,44 @@ package extension ScreenSessionManager {
     }
 
     /// Explicitly summons the translucent command overlay and arms the 4 s timer.
-    func summonPictureOverlay() {
-        if !pictureOverlayVisible {
-            pictureOverlayVisible = true
-        }
-        armOverlayAutoHideIfEligible()
+    func summonPictureOverlay(initialFocus: PlayOverlayControlID? = nil) {
+        applyOverlayEvent(.summonCommandBar(initialFocus: initialFocus))
     }
 
     /// Immediately dismisses the command overlay back to clean zero-chrome video.
     func dismissPictureOverlay() {
-        overlayTimerGeneration &+= 1
-        overlayHideTask?.cancel()
-        overlayHideTask = nil
         overlayPaused = false
-        if pictureOverlayVisible {
-            pictureOverlayVisible = false
-        }
+        applyOverlayEvent(.dismissAll)
+    }
+
+    func openPlayOverlaySubmenu(_ submenu: PlayOverlaySubmenu, from opener: PlayOverlayControlID?) {
+        applyOverlayEvent(.openSubmenu(submenu, from: opener))
+    }
+
+    func closePlayOverlaySubmenu(_ submenu: PlayOverlaySubmenu) {
+        applyOverlayEvent(.closeSubmenu(submenu))
+    }
+
+    func openPlayOverlayConfirmation(_ confirmation: PlayOverlayConfirmation) {
+        applyOverlayEvent(.openConfirmation(confirmation))
+    }
+
+    func dismissPlayOverlayConfirmation() {
+        applyOverlayEvent(.dismissConfirmation)
+    }
+
+    func handlePlayOverlayBack(summonWhenEmpty: Bool = false) {
+        applyOverlayEvent(.popBack(summonWhenEmpty: summonWhenEmpty))
+    }
+
+    func setPlayOverlayHold(_ hold: OverlayAutoHideHold, active: Bool) {
+        applyOverlayEvent(.setHold(hold, active: active))
     }
 
     /// Resets the 4 s inactivity timer when the user interacts inside the overlay
     /// (e.g., toggling Telemetry or Sound) without closing it.
     func notePictureOverlayInteraction() {
-        guard pictureOverlayVisible else { return }
-        armOverlayAutoHideIfEligible()
+        applyOverlayEvent(.noteInteraction)
     }
 
     /// Legacy alias: summons/toggles overlay on surface touch.
@@ -64,19 +108,11 @@ package extension ScreenSessionManager {
     }
 
     /// Pauses or resumes the 4 s auto-hide timer while a confirmation dialog
-    /// (`Close app` / `Force close`) or Controls submenu is open.
+    /// (`Close app` / `Force close`) or submenu is open (`NAV-IOS-5`, `NAV-TVOS-4`:
+    /// NEVER fabricates `pictureOverlayVisible = true` when hidden!).
     func setPictureOverlayPaused(_ paused: Bool) {
         overlayPaused = paused
-        if paused {
-            if !pictureOverlayVisible {
-                pictureOverlayVisible = true
-            }
-            overlayTimerGeneration &+= 1
-            overlayHideTask?.cancel()
-            overlayHideTask = nil
-        } else {
-            armOverlayAutoHideIfEligible()
-        }
+        applyOverlayEvent(.setHold(.modalSheet, active: paused))
     }
 
     /// Alias kept for existing callers/tests.
@@ -87,13 +123,7 @@ package extension ScreenSessionManager {
     /// VoiceOver active pauses auto-hide while the overlay is open (D-96).
     func setPictureVoiceOverActive(_ active: Bool) {
         voiceOverActive = active
-        if active {
-            overlayTimerGeneration &+= 1
-            overlayHideTask?.cancel()
-            overlayHideTask = nil
-        } else {
-            armOverlayAutoHideIfEligible()
-        }
+        applyOverlayEvent(.setHold(.voiceOver, active: active))
     }
 
     internal func armOverlayAutoHideIfEligible() {
@@ -102,16 +132,18 @@ package extension ScreenSessionManager {
         overlayHideTask?.cancel()
         overlayHideTask = nil
         let hasActivePicture = activePicturePcId != nil || hasExternalActivePicture()
-        guard hasActivePicture, pictureOverlayVisible, !overlayPaused, !voiceOverActive else {
-            return
-        }
+        guard hasActivePicture,
+              playOverlayStack.isCommandBarVisible,
+              !playOverlayStack.isAutoHideHeld,
+              !overlayPaused,
+              !voiceOverActive else { return }
         let delayNs = UInt64(max(overlayAutoHideDuration, 0.05) * 1_000_000_000)
         overlayHideTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: delayNs)
             guard !Task.isCancelled, let self, overlayTimerGeneration == generation else { return }
             let stillActive = activePicturePcId != nil || hasExternalActivePicture()
-            if stillActive, pictureOverlayVisible, !overlayPaused, !voiceOverActive {
-                pictureOverlayVisible = false
+            if stillActive, playOverlayStack.isCommandBarVisible, !playOverlayStack.isAutoHideHeld, !overlayPaused, !voiceOverActive {
+                applyOverlayEvent(.autoHideFired)
             }
         }
     }
@@ -123,6 +155,7 @@ package extension ScreenSessionManager {
         bannerNoticeTask?.cancel()
         bannerNoticeTask = nil
         overlayPaused = false
+        playOverlayStack = PlayOverlayStack()
         if pictureOverlayVisible {
             pictureOverlayVisible = false
         }
@@ -184,32 +217,15 @@ package extension ScreenSessionManager {
     internal func syncMediaLane(_ response: ScreenStateResponse, for pcId: String) {
         let videoHere = response.video.placement == .selfDevice
         let audioHere = response.audio.location == .selfDevice
-
-        if videoHere {
-            if activePicturePcId != pcId {
-                activePicturePcId = pcId
-                // D-96 zero-chrome-at-rest: overlay starts hidden when streaming begins.
-                resetOverlayState()
-                startStillPictureWatch()
-            }
-        } else if activePicturePcId == pcId {
-            closeActivePicture(pcId: pcId)
+        let preserveV8 = !videoHere && response.stream == nil && shouldPreserveV8MediaLane(response, for: pcId)
+        updateActivePictureAndSoundFlags(pcId: pcId, videoHere: videoHere, audioHere: audioHere, preserveV8: preserveV8)
+        if preserveV8 {
+            return
         }
-
-        if audioHere {
-            activeSoundPcId = pcId
-            if nowPlayingPausedPcId == pcId {
-                nowPlayingPausedPcId = nil
-            }
-        } else if activeSoundPcId == pcId {
-            activeSoundPcId = nil
-        }
-
         guard videoHere || audioHere, let stream = response.stream else {
             teardownMediaClient(for: pcId)
             return
         }
-
         if activeStreamIds[pcId] == stream.id, let client = mediaClients[pcId] {
             let conn = wifi.get(pcId)
             client.publishDescriptorMetadata(
@@ -230,29 +246,23 @@ package extension ScreenSessionManager {
         openMediaLane(stream: stream, videoHere: videoHere, audioEnabled: audioHere, for: pcId)
     }
 
-    private func openMediaLane(stream: ScreenStreamDto, videoHere: Bool, audioEnabled: Bool, for pcId: String) {
-        guard let conn = wifi.get(pcId) else { return }
-        let hostIP = conn.server.ip
-        let client = mediaClients[pcId] ?? prepareMediaClient(for: pcId)
-        guard let client else { return }
-        mediaClients[pcId] = client
-        let opened = client.openStreamAsync(
-            hostIP: hostIP,
-            stream: stream,
-            videoEnabled: videoHere,
-            audioEnabled: audioEnabled,
-            enableAudioHardware: enableAudioHardware
-        )
-        if opened {
-            client.publishDescriptorMetadata(
-                from: stream,
-                hostScreen: conn.hostScreenCapabilities,
-                hostSound: conn.hostSoundCapabilities
-            )
-            activeStreamIds[pcId] = stream.id
-            startTelemetryTimerIfNeeded()
-        } else {
-            teardownMediaClient(for: pcId)
+    private func updateActivePictureAndSoundFlags(pcId: String, videoHere: Bool, audioHere: Bool, preserveV8: Bool) {
+        if videoHere {
+            if activePicturePcId != pcId {
+                activePicturePcId = pcId
+                resetOverlayState()
+                startStillPictureWatch()
+            }
+        } else if activePicturePcId == pcId, !preserveV8 {
+            closeActivePicture(pcId: pcId)
+        }
+        if audioHere {
+            activeSoundPcId = pcId
+            if nowPlayingPausedPcId == pcId {
+                nowPlayingPausedPcId = nil
+            }
+        } else if activeSoundPcId == pcId, !preserveV8 {
+            activeSoundPcId = nil
         }
     }
 
@@ -264,9 +274,9 @@ package extension ScreenSessionManager {
             return flag
         }()
         let callbacks = ScreenMediaCallbacks(
-            onStreamEnded: { [weak self] _ in
+            onStreamEnded: { [weak self] reason in
                 Task { @MainActor [weak self] in
-                    self?.scheduleRefresh(for: pcId)
+                    self?.handleMediaStreamEnded(reason: reason, for: pcId)
                 }
             },
             onStatsUpdated: { [weak self] in
@@ -353,6 +363,9 @@ package extension ScreenSessionManager {
 
     internal func teardownMediaClient(for pcId: String) {
         activeStreamIds.removeValue(forKey: pcId)
+        activeV8StreamIds.removeValue(forKey: pcId)
+        activeAudioRouteByPc.removeValue(forKey: pcId)
+        activeAudioSourceByPc.removeValue(forKey: pcId)
         statsPullPending.removeValue(forKey: pcId)
         cachedFormatDescriptions.removeValue(forKey: pcId)
         if let existing = mediaClients.removeValue(forKey: pcId) {

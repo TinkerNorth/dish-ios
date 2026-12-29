@@ -41,7 +41,9 @@ package final class GamepadInputProcessor {
     private var feeds: [DeviceId: PadFeed] = [:]
     private var deadzones: [DeviceId: Deadzones] = [:]
     private var resolve: RouteResolver = { _ in nil }
-    private var gamepadForwardingSuppressed = false
+    private var ownershipMode: PadFeedOwnershipMode = .bridgePassThrough
+    private var playChordCallbacks: PlayChordCallbacks?
+    private var startHoldWatchTask: Task<Void, Never>?
     /// What a pad no one tuned reads, from its first report.
     private let untunedZones: Deadzones
 
@@ -58,24 +60,98 @@ package final class GamepadInputProcessor {
         }
         let feed = PadFeed(deviceId: deviceId, lastInputMs: lastInputMs, sent: sent)
         feed.useDeadzones(deadzones[deviceId] ?? untunedZones)
-        feed.setGamepadForwardingSuppressed(gamepadForwardingSuppressed)
+        feed.setOwnershipMode(ownershipMode)
+        feed.setPlayChordCallbacks(playChordCallbacks)
         feed.post(route: resolve(deviceId))
         feeds[deviceId] = feed
         return feed
     }
 
-    /// Suppresses or restores raw gamepad forwarding across all feeds (used
-    /// when toggling between Game Mode and Desktop Mode Virtual Mouse). Sends a
-    /// neutral released report on suppression so no button remains stuck held.
-    package func setGamepadForwardingSuppressed(_ suppressed: Bool) {
-        guard gamepadForwardingSuppressed != suppressed else { return }
-        gamepadForwardingSuppressed = suppressed
-        for feed in feeds.values {
-            feed.setGamepadForwardingSuppressed(suppressed)
+    /// Current ownership mode across all feeds.
+    package var currentOwnershipMode: PadFeedOwnershipMode {
+        ownershipMode
+    }
+
+    /// True whenever raw gamepad/motion/touchpad wire forwarding is suppressed.
+    package var isGamepadForwardingSuppressed: Bool {
+        ownershipMode == .suppressedForUi || ownershipMode == .playDesktopVirtualMouse
+    }
+
+    /// Applies a pure `PadFeedOwnershipMode` across all feeds atomically,
+    /// flushing neutral `.released` reports whenever entering a suppressed mode.
+    package func setOwnershipMode(_ mode: PadFeedOwnershipMode) {
+        guard ownershipMode != mode else { return }
+        let wasSuppressed = isGamepadForwardingSuppressed
+        ownershipMode = mode
+        if mode != .playGameWithChords, mode != .playDesktopVirtualMouse {
+            startHoldWatchTask?.cancel()
+            startHoldWatchTask = nil
         }
-        if suppressed {
+        for feed in feeds.values {
+            feed.setOwnershipMode(mode)
+        }
+        if !wasSuppressed, isGamepadForwardingSuppressed {
             zeroAndSendAll()
         }
+    }
+
+    /// Suppresses or restores raw gamepad forwarding across all feeds.
+    package func setGamepadForwardingSuppressed(_ suppressed: Bool) {
+        setOwnershipMode(suppressed ? .suppressedForUi : .bridgePassThrough)
+    }
+
+    /// Installs Play chord handlers (overlay chord, Hold Start 800 ms watchdog,
+    /// and 0-Hz-idle Desktop Virtual Mouse activity wake) across all feeds.
+    package func setPlayChordHandlers(
+        onOverlayChord: (@MainActor @Sendable () -> Void)?,
+        onModeToggleChord: (@MainActor @Sendable () -> Void)?,
+        onDesktopActivity: (@MainActor @Sendable () -> Void)? = nil
+    ) {
+        guard let onOverlayChord, let onModeToggleChord else {
+            playChordCallbacks = nil
+            startHoldWatchTask?.cancel()
+            startHoldWatchTask = nil
+            for feed in feeds.values {
+                feed.setPlayChordCallbacks(nil)
+            }
+            return
+        }
+        let callbacks = PlayChordCallbacks(
+            onOverlayChord: {
+                Task { @MainActor in onOverlayChord() }
+            },
+            onModeToggleChord: {
+                Task { @MainActor in onModeToggleChord() }
+            },
+            onStartHoldArmed: { [weak self] in
+                Task { @MainActor [weak self] in self?.armStartHoldWatchdog() }
+            },
+            onDesktopActivity: {
+                guard let onDesktopActivity else { return }
+                Task { @MainActor in onDesktopActivity() }
+            }
+        )
+        playChordCallbacks = callbacks
+        for feed in feeds.values {
+            feed.setPlayChordCallbacks(callbacks)
+        }
+    }
+
+    private func armStartHoldWatchdog() {
+        startHoldWatchTask?.cancel()
+        startHoldWatchTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: HoldStartSuppressor.holdThresholdNs + 20_000_000)
+            guard !Task.isCancelled, let self else { return }
+            let now = uptimeNs()
+            for feed in feeds.values {
+                feed.pollPlayStartHold(nowNs: now)
+            }
+        }
+    }
+
+    /// Active feeds snapshot for `DesktopVirtualMouseDriver`.
+    package func activeFeeds() -> [(deviceId: DeviceId, feed: PadFeed)] {
+        feeds.map { (deviceId: $0.key, feed: $0.value) }
     }
 
     /// Every feed's route from now on, and the route of every feed made later.
@@ -91,11 +167,20 @@ package final class GamepadInputProcessor {
         feeds[deviceId]?.useDeadzones(zones)
     }
 
-    /// The pad left: its feed routes nowhere, and a pad that comes back gets
-    /// a fresh one whose counts start over. Its stored zones stay, since the
-    /// stores, not the pad, own them.
+    /// The pad left: conditionally flush `.released` ONLY when its last sent
+    /// report was non-neutral (`APP-EDGE-05`), then clear its route so a pad
+    /// that comes back gets a fresh feed.
     package func remove(deviceId: DeviceId) {
-        feeds.removeValue(forKey: deviceId)?.post(route: nil)
+        guard let feed = feeds.removeValue(forKey: deviceId) else { return }
+        if let latest = feed.record.read(),
+           let filtered = latest.filtered,
+           filtered != .released,
+           let route = resolve(deviceId)
+        {
+            sent.increment()
+            route.sink.send(.released, slot: route.slot)
+        }
+        feed.post(route: nil)
     }
 
     // MARK: - Off the hot path

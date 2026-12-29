@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // Copyright (C) 2026 Dish contributors.
 
+import DishCore
 import DishEngine
 import DishSharedUI
 import SwiftUI
@@ -101,8 +102,11 @@ private struct ShellObserversLayer: View {
             if isPlayCover(navigation.state.cover) {
                 navigation.send(.closePlay)
             }
-        case let .soundEnded(_, _, reason):
-            navigation.showToast(ToastMessage(message: soundEndedMessage(for: reason), tone: .notice))
+        case let .soundEnded(_, pcName, reason):
+            let msg = reason == .adminStopped
+                ? L10n.app.stoppedOnPcMessage(pcName)
+                : soundEndedMessage(for: reason)
+            navigation.showToast(ToastMessage(message: msg, tone: .notice))
         case let .controllersAutoBound(_, pcName, slotIds):
             let names = model.controllerNames(for: slotIds)
             navigation.showToast(ToastMessage(
@@ -117,6 +121,27 @@ private struct ShellObserversLayer: View {
             navigation.showToast(ToastMessage(message: L10n.app.couldntPlayTheSound, tone: .notice))
         case let .castTargetGone(_, _, targetName):
             navigation.showToast(ToastMessage(message: L10n.app.castTargetUnavailable(targetName), tone: .notice))
+        case let .multiStreamFailed(pcId, code, fallbackDisplayId, _):
+            if fallbackDisplayId != nil {
+                navigation.send(.openSheet(.multiStreamJoin(pcId: pcId, appId: nil)))
+            } else {
+                navigation.showToast(ToastMessage(message: multiStreamErrorToast(code: code), tone: .notice))
+            }
+        }
+    }
+
+    private func multiStreamErrorToast(code: String) -> String {
+        switch code {
+        case ProtocolConstants.v8ErrorVirtualDisplayDriverOutdated:
+            L10n.app.startNewScreenDriverOutdated
+        case ProtocolConstants.v8ErrorVirtualDisplayDriverUnavailable:
+            L10n.app.startNewScreenDriverMissing
+        case ProtocolConstants.v8ErrorVirtualDisplayLimitReached,
+             ProtocolConstants.v8ErrorStreamLimitReached,
+             ProtocolConstants.v8ErrorCastLimitReached:
+            L10n.app.virtualDisplayLimitReached
+        default:
+            L10n.app.couldntShowTheScreen
         }
     }
 }
@@ -280,6 +305,7 @@ private struct SessionAccessoryContent: View {
                 reconnect: model.reconnectAllFailed,
                 reconnectSession: model.reconnectSession,
                 openMouse: openMouse,
+                openControlsSheet: { navigation.send(.openSheet(.sessionControls)) },
                 dimHint: hintState(.dim),
                 isCompactHeight: window.isCompactHeight
             )

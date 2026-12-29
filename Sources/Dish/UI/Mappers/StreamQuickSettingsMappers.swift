@@ -61,9 +61,13 @@ struct QuickSettingsOptions: Equatable {
 /// across Global defaults, Per-PC overrides, Per-Game overrides, and Live Session.
 struct StreamQuickSettingsState: Equatable {
     let title: String
+    let videoSectionTitle: String
+    let audioSectionTitle: String
     let doneTitle: String
     let resetTitle: String
     let canReset: Bool
+    let isLiveSession: Bool
+    let isSatellite: Bool
     let autoSummary: String
     let scopeFooter: String?
     let saveForGameTitle: String?
@@ -85,6 +89,28 @@ struct StreamQuickSettingsState: Equatable {
     }
 }
 
+func pcQuickSettingsSheetState(
+    pcId: String,
+    paired: [ConnectionFact],
+    current: StreamQuickSettings,
+    display: ScreenDisplayMetrics,
+    capabilities: StreamCapabilityGate?,
+    sparseOverrides: SparseStreamSettings,
+    inherited: StreamQuickSettings,
+    words: L10n = .app
+) -> StreamQuickSettingsState {
+    let isSatellite = paired.first(where: { $0.id == pcId })?.kind != .moonlight
+    return streamQuickSettingsState(
+        current: current,
+        display: display,
+        capabilities: capabilities,
+        sparseOverrides: sparseOverrides,
+        inherited: inherited,
+        isSatellite: isSatellite,
+        words: words
+    )
+}
+
 func streamQuickSettingsState(
     current: StreamQuickSettings,
     display: ScreenDisplayMetrics = ScreenDisplayMetrics(),
@@ -101,17 +127,26 @@ func streamQuickSettingsState(
 ) -> StreamQuickSettingsState {
     let gate = capabilities ?? StreamCapabilityGate.resolve(display: display)
     let canReset = quickSettingsCanReset(current: current, sparse: sparseOverrides, isLiveSession: isLiveSession, hasLive: hasLiveOverrides)
-    let resetTitle = (sparseOverrides != nil || isLiveSession) ? words.resetToDefault : words.resetToAuto
+    let resetTitle: String = if isLiveSession {
+        words.resetVideoToDefault
+    } else {
+        sparseOverrides != nil ? words.resetToDefault : words.resetToAuto
+    }
     let bitInfo = resolveBitrateGuidance(current: current, display: display, isSatellite: isSatellite, words: words)
+    let defaultTitle = isLiveSession ? words.videoStreamTitle : words.streamQualityTitle
     return StreamQuickSettingsState(
-        title: titleOverride ?? words.streamQualityTitle,
+        title: titleOverride ?? defaultTitle,
+        videoSectionTitle: words.videoSectionTitle,
+        audioSectionTitle: words.audioSectionTitle,
         doneTitle: words.done,
         resetTitle: resetTitle,
         canReset: canReset,
+        isLiveSession: isLiveSession,
+        isSatellite: isSatellite,
         autoSummary: StreamSettingsFormatting.resolvedAutoSummary(display: display, words: words),
         scopeFooter: isLiveSession ? words.thisSessionScope : nil,
-        saveForGameTitle: (isLiveSession && canSaveForGame) ? words.saveForThisGame : nil,
-        saveForPcTitle: isLiveSession ? words.saveForThisPc : nil,
+        saveForGameTitle: (isLiveSession && canSaveForGame) ? words.saveVideoForThisGame : nil,
+        saveForPcTitle: isLiveSession ? words.saveVideoForThisPc : nil,
         canSaveSession: isLiveSession && hasLiveOverrides,
         soundStrategyLocked: soundStrategyLocked,
         soundStrategyLockedNote: soundStrategyLocked ? words.soundStrategyLockedNote : nil,
@@ -284,7 +319,7 @@ private func quickColorOptions(allowed: [StreamColorPreset]) -> [QuickSettingOpt
 }
 
 private func quickAudioOptions(words: L10n) -> [QuickSettingOption<StreamAudioPreset>] {
-    StreamAudioPreset.allCases.map {
+    StreamAudioPreset.selectableCases.map {
         QuickSettingOption(value: $0, title: StreamSettingsFormatting.audioLabel($0, words: words))
     }
 }

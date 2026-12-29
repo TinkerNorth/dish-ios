@@ -42,8 +42,6 @@ struct ControllerPage: View {
 
     @Environment(AppModel.self) private var model
     @Environment(NavigationStore.self) private var navigation
-    @Environment(\.windowFacts) private var window
-    @State private var arranging = false
 
     var body: some View {
         ControllerPageBody(
@@ -53,7 +51,6 @@ struct ControllerPage: View {
         )
         .onAppear { model.pageAppeared(.controller) }
         .onDisappear { model.pageDisappeared(.controller) }
-        .fullScreenCover(isPresented: $arranging) { arrangeCover }
     }
 
     private var currentPageState: ControllerPageState {
@@ -80,30 +77,6 @@ struct ControllerPage: View {
             openBench: openBench,
             rename: rename,
             forgetController: forgetController
-        )
-    }
-
-    private var arrangeCover: some View {
-        let orientation: PadArrangeOrientation = window.isCompactHeight ? .landscape : .upright
-        let arrangeState = onScreenPadArrangeState(preferences: model.onScreenPadPreferences, orientation: orientation)
-        return PadArrangeView(
-            state: arrangeState,
-            selectSkin: model.setPadSkin,
-            updateCluster: { cluster, layout in updatePadCluster(arrangeState, cluster: cluster, layout: layout) },
-            reset: { model.resetPadArrange(skin: arrangeState.skin, orientation: arrangeState.orientation) },
-            done: closeArrange
-        )
-    }
-
-    private func updatePadCluster(_ arrange: PadArrangeState, cluster: PadCluster, layout: PadClusterLayout) {
-        model.updatePadCluster(
-            skin: arrange.skin,
-            orientation: arrange.orientation,
-            cluster: cluster,
-            offsetX: layout.offsetX,
-            offsetY: layout.offsetY,
-            scale: layout.scale,
-            visible: layout.visible
         )
     }
 
@@ -136,11 +109,7 @@ struct ControllerPage: View {
     }
 
     private func openArrange() {
-        arranging = true
-    }
-
-    private func closeArrange() {
-        arranging = false
+        navigation.send(.openSheet(.padArrange))
     }
 
     private func openDeadZones() {
@@ -157,7 +126,7 @@ struct ControllerPage: View {
 
     private func forgetController() {
         model.forgetController(slotId: id)
-        navigation.send(.pop)
+        navigation.send(.removePagesForController(id: id))
     }
 }
 

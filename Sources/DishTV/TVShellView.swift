@@ -30,10 +30,12 @@ package struct TVShellView: View {
     package var body: some View {
         let isStreaming = model.screenPlayFacts.activePicturePcId != nil
         ZStack(alignment: .bottom) {
+            rootTabView
+                .opacity(isStreaming ? 0 : 1)
+                .allowsHitTesting(!isStreaming)
+                .disabled(isStreaming)
             if isStreaming {
                 TVPlayCover()
-            } else {
-                rootTabView
             }
             if let toast = shell.toast, !isStreaming {
                 TVToastBanner(
@@ -49,6 +51,18 @@ package struct TVShellView: View {
         }
         .sheet(item: modalBinding) { modal in
             modalContent(modal)
+        }
+        .onAppear {
+            model.setTvOverlayOrShellFocused(!isStreaming || shell.activeModal != nil)
+        }
+        .onChange(of: isStreaming) { _, streaming in
+            if streaming {
+                shell.dismissModal()
+            }
+            model.setTvOverlayOrShellFocused(!streaming || shell.activeModal != nil)
+        }
+        .onChange(of: shell.activeModal) { _, modal in
+            model.setTvOverlayOrShellFocused(!isStreaming || modal != nil)
         }
         .onChange(of: model.activePairingSheetId) { _, activeId in
             syncPairingModal(activeId)
@@ -116,11 +130,17 @@ package struct TVShellView: View {
     private func modalContent(_ modal: TVModal) -> some View {
         switch modal {
         case let .pair(serverId):
-            TVPairSheet(serverId: serverId, onDismiss: shell.dismissModal)
+            TVPairSheet(serverId: serverId, onDismiss: { shell.dismissModal(if: .pair(serverId: serverId)) })
         case .addPc:
-            TVAddPcSheet(onDismiss: shell.dismissModal)
+            TVAddPcSheet(onDismiss: { shell.dismissModal(if: .addPc) })
         case let .linkQR(link):
-            TVLinkQRModal(link: link, onDismiss: shell.dismissModal)
+            TVLinkQRModal(link: link, onDismiss: { shell.dismissModal(if: .linkQR(link)) })
+        case let .multiStreamJoin(pcId, appId):
+            TVMultiStreamJoinDrawer(
+                pcId: pcId,
+                appId: appId,
+                onDismiss: { shell.dismissModal(if: .multiStreamJoin(pcId: pcId, appId: appId)) }
+            )
         }
     }
 
@@ -169,14 +189,24 @@ package struct TVShellView: View {
                 ? words.controllerBoundToPC(names[0], pcName)
                 : words.controllersBoundToPC(names.count, pcName)
             shell.showToast(TVToastMessage(message: msg, undoTitle: words.undo, undoSlotIds: slotIds))
-        case let .soundEnded(_, _, reason):
-            let text: String = switch ScreenDecisions.soundEnding(for: reason) {
-            case .anotherDeviceTookSound: words.anotherDeviceTookTheSound
-            case .couldntPlaySound: words.couldntPlayTheSound
-            case .soundConnectionLost: words.soundConnectionLost
-            case .soundStopped: words.soundStopped
+        case let .soundEnded(_, pcName, reason):
+            if reason == .adminStopped {
+                shell.showToast(TVToastMessage(message: words.stoppedOnPcMessage(pcName)))
+            } else {
+                let text: String = switch ScreenDecisions.soundEnding(for: reason) {
+                case .anotherDeviceTookSound: words.anotherDeviceTookTheSound
+                case .couldntPlaySound: words.couldntPlayTheSound
+                case .soundConnectionLost: words.soundConnectionLost
+                case .soundStopped: words.soundStopped
+                }
+                shell.showToast(TVToastMessage(message: text))
             }
-            shell.showToast(TVToastMessage(message: text))
+        case let .multiStreamFailed(pcId, code, fallbackDisplayId, _):
+            if fallbackDisplayId != nil {
+                shell.openMultiStreamJoin(pcId: pcId, appId: nil)
+            } else {
+                shell.showToast(TVToastMessage(message: multiStreamErrorMessage(code: code)))
+            }
         case .pictureFailed:
             shell.showToast(TVToastMessage(message: words.couldntShowTheScreen))
         case .soundFailed:
@@ -187,6 +217,21 @@ package struct TVShellView: View {
             shell.showToast(TVToastMessage(message: words.castTargetUnavailable(targetName)))
         case .openPictureSurface, .closePictureSurface:
             break
+        }
+    }
+
+    private func multiStreamErrorMessage(code: String) -> String {
+        switch code.uppercased() {
+        case ProtocolConstants.v8ErrorVirtualDisplayLimitReached,
+             ProtocolConstants.v8ErrorStreamLimitReached,
+             ProtocolConstants.v8ErrorCastLimitReached:
+            words.virtualDisplayLimitReached
+        case ProtocolConstants.v8ErrorVirtualDisplayDriverOutdated:
+            words.startNewScreenDriverOutdated
+        case ProtocolConstants.v8ErrorVirtualDisplayDriverUnavailable:
+            words.startNewScreenDriverMissing
+        default:
+            words.couldntShowTheScreen
         }
     }
 }

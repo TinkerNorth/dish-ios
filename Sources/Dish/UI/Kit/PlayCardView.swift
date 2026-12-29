@@ -21,7 +21,13 @@ struct PlayCardView: View, Equatable {
     }
 
     private var hasActionBar: Bool {
-        state.soundButton != nil || state.secondaryButton != nil
+        state.primaryButton != nil || state.soundButton != nil || state.secondaryButton != nil
+    }
+
+    private var actionBarCount: Int {
+        (state.primaryButton != nil ? 1 : 0)
+            + (state.soundButton != nil ? 1 : 0)
+            + (state.secondaryButton != nil ? 1 : 0)
     }
 
     var body: some View {
@@ -188,7 +194,7 @@ struct PlayCardView: View, Equatable {
     }
 
     @ViewBuilder private var actionBar: some View {
-        if state.soundButton != nil, state.secondaryButton != nil {
+        if actionBarCount > 1 {
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: DishSpace.s4) {
                     actionBarButtons
@@ -203,6 +209,14 @@ struct PlayCardView: View, Equatable {
     }
 
     @ViewBuilder private var actionBarButtons: some View {
+        if let primary = state.primaryButton {
+            Button { act(primary.action) } label: {
+                Label(primary.title, systemImage: primary.symbol)
+            }
+            .buttonStyle(DishCardActionStyle(emphasis: primary.emphasis))
+            .disabled(primary.disabled)
+            .accessibilityHint(Text(primary.accessibilityHint))
+        }
         if let sound = state.soundButton {
             SoundHereToggleButton(state: sound) { act(sound.action) }
         }

@@ -17,7 +17,7 @@ import VideoToolbox
 /// `PictureFrameMailbox` and `onDecoded`.
 package final class VideoToolboxDecoder {
 
-    private let codec: ScreenVideoCodec
+    let codec: ScreenVideoCodec
     private let streamHdr10Flag: AtomicBool
     private let streamChroma444Flag: AtomicBool
     private let explicitSdrFlag = AtomicBool(false)
@@ -36,6 +36,7 @@ package final class VideoToolboxDecoder {
     var lastAv1SeqHeader: Data?
     private var scannedScratch = ScannedAnnexBFrame()
     private var awaitingKeyframe = true
+    private var badDataBurst = 0
     private var fatalNotified = false
 
     package init(
@@ -57,11 +58,16 @@ package final class VideoToolboxDecoder {
     }
 
     /// Lock-free runtime HDR10 state update (`D-103` zero one-way HDR10 latch):
-    /// flipping `true -> false` cleanly tears down P010 surfaces on the next
-    /// decoded frame and reverts to 8-bit NV12 BT.709 SDR.
+    /// flipping `true -> false` cleanly tears down P010 surfaces, waits for a fresh
+    /// SDR keyframe, and reverts to 8-bit NV12 BT.709 SDR.
     package func setStreamHdr10(_ enabled: Bool) {
+        let wasHdr10 = streamHdr10Flag.get() || sessionIsHdr10
         streamHdr10Flag.set(enabled)
         explicitSdrFlag.set(!enabled)
+        if !enabled, wasHdr10 {
+            teardownSession()
+            awaitingKeyframe = true
+        }
     }
 
     /// Lock-free runtime YUV 4:4:4 toggle.
@@ -88,6 +94,7 @@ package final class VideoToolboxDecoder {
         lastPPS = []
         lastAv1SeqHeader = nil
         awaitingKeyframe = true
+        badDataBurst = 0
     }
 
     /// Drains all in-flight async callbacks and releases the session permanently.
@@ -152,20 +159,11 @@ package final class VideoToolboxDecoder {
               scannedScratch.sampleByteCount > 0,
               let formatDescription,
               !awaitingKeyframe || keyframe else { return false }
-        if isHdr10 {
-            explicitSdrFlag.set(false)
-        } else if keyframe, !formatIndicatesHdr10, !scannedScratch.sps.isEmpty || codec == .av1 {
-            streamHdr10Flag.set(false)
-        }
-        let wantsHdr10: Bool = if explicitSdrFlag.get(), !isHdr10 {
-            false
-        } else {
-            isHdr10 || streamHdr10Flag.get() || formatIndicatesHdr10
-        }
+        let wantsHdr10 = resolveFrameHdr10(isHdr10: isHdr10, keyframe: keyframe)
         let wants444 = isChroma444 || streamChroma444Flag.get()
         guard ensureSession(formatDescription: formatDescription, isHdr10: wantsHdr10, isChroma444: wants444),
               let session,
-              let sampleBuffer = makeSampleBuffer(from: annexB, scanned: scannedScratch, format: formatDescription, frame: frame),
+              let sampleBuffer = makeSampleBuffer(from: annexB, scanned: scannedScratch, format: formatDescription, submitUs: submitUs),
               let frameRef = callbackContext.storeMeta(
                   frame: frame,
                   isKeyframe: keyframe,
@@ -178,6 +176,18 @@ package final class VideoToolboxDecoder {
                   submitUs: submitUs
               ) else { return false }
         return dispatchDecode(sampleBuffer: sampleBuffer, on: session, frameRef: frameRef)
+    }
+
+    private func resolveFrameHdr10(isHdr10: Bool, keyframe: Bool) -> Bool {
+        if isHdr10 {
+            explicitSdrFlag.set(false)
+        } else if keyframe, !formatIndicatesHdr10, !scannedScratch.sps.isEmpty || codec == .av1 {
+            streamHdr10Flag.set(false)
+        }
+        if explicitSdrFlag.get(), !isHdr10 {
+            return false
+        }
+        return isHdr10 || streamHdr10Flag.get() || formatIndicatesHdr10
     }
 
     // MARK: - Format & Session
@@ -209,14 +219,33 @@ package final class VideoToolboxDecoder {
         if status != noErr {
             callbackContext.releaseMeta(frameRef)
         }
-        if status == kVTInvalidSessionErr {
+        if Self.shouldResetSession(for: status, badDataBurst: &badDataBurst) {
             reset()
         }
         let accepted = status == noErr
         if accepted {
             awaitingKeyframe = false
+            badDataBurst = 0
         }
         return accepted
+    }
+
+    package static func shouldResetSession(for status: OSStatus, badDataBurst: inout Int) -> Bool {
+        if status == kVTInvalidSessionErr
+            || status == kVTVideoDecoderMalfunctionErr
+            || status == kVTVideoDecoderNotAvailableNowErr
+        {
+            badDataBurst = 0
+            return true
+        }
+        if status == kVTVideoDecoderBadDataErr {
+            badDataBurst += 1
+            if badDataBurst >= 3 {
+                badDataBurst = 0
+                return true
+            }
+        }
+        return false
     }
 
     private func teardownSession() {
@@ -268,8 +297,10 @@ package final class VideoToolboxDecoder {
             teardownSession()
         }
     }
+}
 
-    private func buildFormatDescription(vps: [Data], sps: [Data], pps: [Data]) -> CMVideoFormatDescription? {
+extension VideoToolboxDecoder {
+    func buildFormatDescription(vps: [Data], sps: [Data], pps: [Data]) -> CMVideoFormatDescription? {
         let sets: [Data] = codec == .hevc ? (vps + sps + pps) : (sps + pps)
         let sizes = sets.map(\.count)
         var format: CMVideoFormatDescription?
@@ -354,93 +385,18 @@ package extension VideoToolboxDecoder {
             : kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange
     }
 
+    /// Strict HDR10/HLG transfer-function detection (`APP-EDGE-18`): 10-bit BT.709
+    /// SDR streams MUST NOT be misclassified as HDR10 PQ.
     static func formatDescriptionIndicatesHdr10(_ formatDescription: CMVideoFormatDescription?) -> Bool {
         guard let formatDescription else { return false }
-        if let bits = CMFormatDescriptionGetExtension(
-            formatDescription,
-            extensionKey: kCMFormatDescriptionExtension_BitsPerComponent
-        ) as? NSNumber, bits.intValue >= 10 {
-            return true
-        }
         if let transfer = CMFormatDescriptionGetExtension(
             formatDescription,
             extensionKey: kCMFormatDescriptionExtension_TransferFunction
-        ) as? String, transfer == (kCMFormatDescriptionTransferFunction_SMPTE_ST_2084_PQ as String) {
-            return true
+        ) as? String {
+            return transfer == (kCMFormatDescriptionTransferFunction_SMPTE_ST_2084_PQ as String)
+                || transfer == (kCMFormatDescriptionTransferFunction_ITU_R_2100_HLG as String)
         }
         return false
-    }
-}
-
-extension VideoToolboxDecoder {
-
-    func makeSampleBuffer(
-        from annexB: UnsafeRawBufferPointer,
-        scanned: ScannedAnnexBFrame,
-        format: CMVideoFormatDescription,
-        frame: UInt32
-    ) -> CMSampleBuffer? {
-        guard let blockBuffer = makeBlockBuffer(from: annexB, scanned: scanned) else { return nil }
-        var timing = CMSampleTimingInfo(
-            duration: CMTime.invalid,
-            presentationTimeStamp: CMTime(value: CMTimeValue(frame), timescale: 90000),
-            decodeTimeStamp: CMTime.invalid
-        )
-        var sampleSize = scanned.sampleByteCount
-        var sampleBuffer: CMSampleBuffer?
-        let status = CMSampleBufferCreateReady(
-            allocator: kCFAllocatorDefault,
-            dataBuffer: blockBuffer,
-            formatDescription: format,
-            sampleCount: 1,
-            sampleTimingEntryCount: 1,
-            sampleTimingArray: &timing,
-            sampleSizeEntryCount: 1,
-            sampleSizeArray: &sampleSize,
-            sampleBufferOut: &sampleBuffer
-        )
-        return status == noErr ? sampleBuffer : nil
-    }
-
-    private func makeBlockBuffer(from annexB: UnsafeRawBufferPointer, scanned: ScannedAnnexBFrame) -> CMBlockBuffer? {
-        var blockBuffer: CMBlockBuffer?
-        let length = scanned.sampleByteCount
-        var status = CMBlockBufferCreateWithMemoryBlock(
-            allocator: kCFAllocatorDefault,
-            memoryBlock: nil,
-            blockLength: length,
-            blockAllocator: kCFAllocatorDefault,
-            customBlockSource: nil,
-            offsetToData: 0,
-            dataLength: length,
-            flags: 0,
-            blockBufferOut: &blockBuffer
-        )
-        guard status == kCMBlockBufferNoErr, let blockBuffer, CMBlockBufferAssureBlockMemory(blockBuffer) == kCMBlockBufferNoErr else {
-            return nil
-        }
-        var dataPointer: UnsafeMutablePointer<Int8>?
-        var totalLength = 0
-        status = CMBlockBufferGetDataPointer(
-            blockBuffer,
-            atOffset: 0,
-            lengthAtOffsetOut: nil,
-            totalLengthOut: &totalLength,
-            dataPointerOut: &dataPointer
-        )
-        guard status == kCMBlockBufferNoErr, let dataPointer, totalLength >= length else { return nil }
-        if codec == .av1 {
-            if let srcBase = annexB.baseAddress {
-                UnsafeMutableRawPointer(dataPointer).copyMemory(from: srcBase, byteCount: length)
-            }
-        } else {
-            AnnexBParser.writeLengthPrefixedSlices(
-                from: annexB,
-                ranges: scanned.sliceRanges,
-                into: UnsafeMutableRawPointer(dataPointer)
-            )
-        }
-        return blockBuffer
     }
 }
 
@@ -461,9 +417,4 @@ private func withParameterSetPointers<R>(
         }
         return withParameterSetPointers(sets, accumulated: accumulated + [typed], body: body)
     }
-}
-
-/// Monotonic uptime clock in microseconds matching `CLOCK_UPTIME_RAW`.
-package func monotonicMicrosNow() -> UInt64 {
-    clock_gettime_nsec_np(CLOCK_UPTIME_RAW) / 1000
 }

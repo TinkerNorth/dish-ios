@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Dish contributors.
 
 import CoreVideo
+import DishCore
 import DishEngine
 import Foundation
 import Metal
@@ -21,17 +22,23 @@ package struct PictureSurfaceView: UIViewRepresentable {
     package let frameSource: PictureFrameSource?
     package let takeLatestFrame: @MainActor () -> (buffer: CVPixelBuffer, isHdr10: Bool)?
     package let maxFps: Int
+    package let streamFps: Int
+    package let pacingMode: StreamPacingMode
     package let isActive: Bool
 
     package init(
         frameSource: PictureFrameSource? = nil,
         takeLatestFrame: @escaping @MainActor () -> (buffer: CVPixelBuffer, isHdr10: Bool)? = { nil },
         maxFps: Int,
+        streamFps: Int = 0,
+        pacingMode: StreamPacingMode = .balanced,
         isActive: Bool
     ) {
         self.frameSource = frameSource
         self.takeLatestFrame = takeLatestFrame
         self.maxFps = maxFps
+        self.streamFps = streamFps
+        self.pacingMode = pacingMode
         self.isActive = isActive
     }
 
@@ -40,6 +47,8 @@ package struct PictureSurfaceView: UIViewRepresentable {
             frameSource: frameSource,
             takeLatestPictureFrame: takeLatestFrame,
             maxFps: maxFps,
+            streamFps: streamFps,
+            pacingMode: pacingMode,
             active: isActive
         )
     }
@@ -47,7 +56,7 @@ package struct PictureSurfaceView: UIViewRepresentable {
     package func updateUIView(_ view: PictureMetalUIView, context: Context) {
         view.takeLatestPictureFrame = takeLatestFrame
         view.updateFrameSource(frameSource)
-        view.updateDisplayRate(maxFps: maxFps, active: isActive)
+        view.updateDisplayRate(maxFps: maxFps, streamFps: streamFps, pacingMode: pacingMode, active: isActive)
     }
 }
 
@@ -68,6 +77,8 @@ package final class PictureMetalUIView: UIView {
     private var lastFrame: (buffer: CVPixelBuffer, isHdr10: Bool)?
     private var lastDrawableSize: CGSize = .zero
     private var currentMaxFps: Int
+    private var currentStreamFps: Int
+    private var currentPacingMode: StreamPacingMode
     private var isActive: Bool
     package private(set) var currentSurfaceMode: PictureMetalSurfaceMode = .sdr
     private var currentHdrMetadata: HdrLuminanceMetadata?
@@ -80,11 +91,15 @@ package final class PictureMetalUIView: UIView {
         frameSource: PictureFrameSource? = nil,
         takeLatestPictureFrame: @escaping @MainActor () -> (buffer: CVPixelBuffer, isHdr10: Bool)? = { nil },
         maxFps: Int,
+        streamFps: Int = 0,
+        pacingMode: StreamPacingMode = .balanced,
         active: Bool = true
     ) {
         self.frameSource = frameSource
         self.takeLatestPictureFrame = takeLatestPictureFrame
         currentMaxFps = max(maxFps, 24)
+        currentStreamFps = max(streamFps, 0)
+        currentPacingMode = pacingMode
         isActive = active
         renderer = PictureMetalRenderer()
         super.init(frame: .zero)
@@ -196,14 +211,27 @@ package final class PictureMetalUIView: UIView {
         }
     }
 
-    package func updateDisplayRate(maxFps: Int, active: Bool) {
+    package func updateDisplayRate(
+        maxFps: Int,
+        streamFps: Int = 0,
+        pacingMode: StreamPacingMode = .balanced,
+        active: Bool
+    ) {
         isActive = active
         let clamped = max(maxFps, 24)
-        if clamped != currentMaxFps {
+        let clampedStream = max(streamFps, 0)
+        if clamped != currentMaxFps || clampedStream != currentStreamFps {
             currentMaxFps = clamped
+            currentStreamFps = clampedStream
             applyPreferredFrameRate()
         }
-        renderDriver?.update(maxFps: currentMaxFps, edrHeadroom: currentEdrHeadroom)
+        currentPacingMode = pacingMode
+        renderDriver?.update(
+            maxFps: currentMaxFps,
+            streamFps: currentStreamFps,
+            pacingMode: currentPacingMode,
+            edrHeadroom: currentEdrHeadroom
+        )
         if active, isAttachedToWindow {
             startPresentationIfNeeded()
         } else if !active {
@@ -217,7 +245,12 @@ package final class PictureMetalUIView: UIView {
     package func updateHdrDisplayCriteria(active: Bool) {
         guard hdrDisplayCriteriaActive != active else { return }
         hdrDisplayCriteriaActive = active
-        renderDriver?.update(maxFps: currentMaxFps, edrHeadroom: currentEdrHeadroom)
+        renderDriver?.update(
+            maxFps: currentMaxFps,
+            streamFps: currentStreamFps,
+            pacingMode: currentPacingMode,
+            edrHeadroom: currentEdrHeadroom
+        )
     }
 
     package func pollFrameForTesting() {
@@ -256,6 +289,8 @@ package final class PictureMetalUIView: UIView {
                     renderer: renderer,
                     frameSource: frameSource,
                     maxFps: currentMaxFps,
+                    streamFps: currentStreamFps,
+                    pacingMode: currentPacingMode,
                     edrHeadroom: currentEdrHeadroom,
                     initialMode: currentSurfaceMode,
                     onRequestSurfaceMode: { [weak self] mode, metadata in

@@ -110,4 +110,25 @@ final class TVParityTests: XCTestCase {
         }
         XCTAssertEqual(sat.pathAError, "Too many PIN attempts. Try again in 15 seconds.")
     }
+
+    func testTvMultiStreamJoinSurfacesConflictFallbackAndCanonicalReasonCopy() {
+        let conflict = MultiStreamConflictNotice(
+            code: ProtocolConstants.v8ErrorVirtualDisplayDriverOutdated,
+            message: "outdated",
+            fallbackAttachDisplayId: "disp-0"
+        )
+        let facts = MultiStreamFacts(
+            enabled: true,
+            canCreateVirtualDisplayFlag: false,
+            separateScreenReason: "single_display_only",
+            joinConflict: conflict
+        )
+        let state = tvMultiStreamJoinState(pcName: "Living Room PC", facts: facts)
+        XCTAssertEqual(state.conflictFallbackDisplayId, "disp-0")
+        XCTAssertEqual(state.conflictMessage, "Update the virtual display driver on this PC to start a separate screen.")
+        XCTAssertEqual(
+            state.startNewDisabledNote,
+            "This PC has one monitor and no virtual display driver installed."
+        )
+    }
 }

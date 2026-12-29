@@ -60,6 +60,7 @@ struct MediaLoopConfig: Sendable {
     let maxFrameBytes: Int
     let videoEnabled: Bool
     let audioEnabled: Bool
+    let enableAudioHardware: Bool
     let audioChannels: Int
     let reportEveryFrames: Int
     let customVideoSink: VideoFrameSink?
@@ -79,6 +80,7 @@ struct MediaLoopConfig: Sendable {
             maxFrameBytes: maxFrameBytes,
             videoEnabled: videoEnabled,
             audioEnabled: enabled,
+            enableAudioHardware: enableAudioHardware,
             audioChannels: audioChannels,
             reportEveryFrames: reportEveryFrames,
             customVideoSink: customVideoSink

@@ -165,18 +165,14 @@ package final class ScreenMediaClient: Sendable {
         if needsDrain {
             drainPriorStreamLoop()
         }
+        let channels = stream.audio?.channels ?? AudioRingBuffer.channels
         guard let effectiveAudio = startAudioForOpen(
             videoEnabled: videoEnabled,
             audioEnabled: audioEnabled,
-            channels: stream.audio?.channels ?? AudioRingBuffer.channels,
+            channels: channels,
             enableAudioHardware: enableAudioHardware
         ) else {
-            lifecycle.withLock { state in
-                state.opening = false
-                if state.pendingStreamId == stream.id {
-                    state.pendingStreamId = nil
-                }
-            }
+            abortOpenStream(streamId: stream.id)
             return false
         }
         let config = makeLoopConfig(
@@ -184,6 +180,7 @@ package final class ScreenMediaClient: Sendable {
             validated: validated,
             videoEnabled: videoEnabled,
             audioEnabled: effectiveAudio,
+            enableAudioHardware: enableAudioHardware,
             customVideoSink: customVideoSink
         )
         publishDescriptorMetadata(from: stream)
@@ -198,6 +195,15 @@ package final class ScreenMediaClient: Sendable {
         }
         launchReceiveThread(config: config, wakeReadFd: readFd, drained: drained)
         return true
+    }
+
+    private func abortOpenStream(streamId: UInt32) {
+        lifecycle.withLock { state in
+            state.opening = false
+            if state.pendingStreamId == streamId {
+                state.pendingStreamId = nil
+            }
+        }
     }
 
     func beginOpenStream(streamId: UInt32, reserveImmediately: Bool = false) -> Bool? {
@@ -381,8 +387,9 @@ extension ScreenMediaClient {
         audioChannels: Int,
         enableAudioHardware: Bool
     ) -> Bool? {
-        if audioEnabled, !prevAudio || audioPlayer.activeChannels != ScreenAudioPlayer.sanitizedChannels(audioChannels) {
-            if !audioPlayer.start(channels: audioChannels, enableHardwareOutput: enableAudioHardware) {
+        let desired = ScreenAudioPlayer.sanitizedChannels(audioChannels)
+        if audioEnabled, !prevAudio {
+            if !audioPlayer.start(channels: desired, enableHardwareOutput: enableAudioHardware) {
                 callbacks.onAudioSystemStop()
                 return videoEnabled ? false : nil
             }

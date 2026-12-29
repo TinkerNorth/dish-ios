@@ -73,8 +73,9 @@ func learnedHint(_ event: NavigationEvent, from before: NavigationState, to afte
     case .openSetup(.addController): return .addController
     case .setupEnded(.bound): return coverMoved ? .addController : nil
     case .dim: return after.dimmed && !before.dimmed ? .dim : nil
-    case .select, .push, .show, .pop, .pathChanged, .openSetup, .setupEnded, .openPlay, .closePlay, .wake, .coverDismissed,
-         .openSheet, .closeSheet, .collapsePairSheet, .addByAddressCompleted, .pairingChanged, .connectTo:
+    case .select, .switchTab, .push, .show, .pop, .pathChanged, .openSetup, .setupEnded, .openPlay, .closePlay, .wake,
+         .coverDismissed, .openSheet, .closeSheet, .collapsePairSheet, .addByAddressCompleted, .pairingChanged, .connectTo,
+         .rebindConnectionId, .removePagesForController, .removePagesForConnection:
         return nil
     }
 }

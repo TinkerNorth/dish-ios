@@ -15,9 +15,9 @@ final class CloseNotifyTests: XCTestCase {
         XCTAssertEqual(closeActionForReason(.unpaired), .dropKeyAndStale)
         // replaced: a newer PUT owns the session — stay down.
         XCTAssertEqual(closeActionForReason(.replaced), .stayDown)
-        // shutdown / kicked: transient — reconnect on the backoff curve.
+        // shutdown: transient — reconnect on the backoff curve; kicked: stay down (APP-EDGE-06).
         XCTAssertEqual(closeActionForReason(.shutdown), .backoffRetry)
-        XCTAssertEqual(closeActionForReason(.kicked), .backoffRetry)
+        XCTAssertEqual(closeActionForReason(.kicked), .stayDown)
     }
 
     func testAnUnknownFutureReasonByteDegradesToATransientRetry() {
@@ -26,7 +26,7 @@ final class CloseNotifyTests: XCTestCase {
 
     func testRawReasonBytesRouteThroughTheSameLadder() {
         XCTAssertEqual(closeAction(forReasonByte: 0), .backoffRetry)
-        XCTAssertEqual(closeAction(forReasonByte: 1), .backoffRetry)
+        XCTAssertEqual(closeAction(forReasonByte: 1), .stayDown)
         XCTAssertEqual(closeAction(forReasonByte: 2), .stayDown)
         XCTAssertEqual(closeAction(forReasonByte: 3), .dropKeyAndStale)
     }

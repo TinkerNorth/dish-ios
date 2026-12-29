@@ -53,12 +53,14 @@ struct DesktopTouchOverlay: View {
                 zoomResetPill
                     .padding(.top, DishSpace.s12)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                    .transition(.opacity)
             }
             mouseActionDock
                 .opacity(mouseDockOpacity(base: overlayOpacity, dragLocked: dragLocked))
                 .padding(.trailing, DishSpace.s4)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing)
         }
+        .animation(.easeOut(duration: 0.2), value: zoomDisplayScale > 1.01)
         .onAppear(perform: syncEngineMode)
         .onChange(of: state.isDirectTouch) { _, _ in syncEngineMode() }
         .onChange(of: nativeMultiTouch) { _, _ in syncEngineMode() }

@@ -5,6 +5,7 @@ import CDishSimd
 import CoreFoundation
 import CoreVideo
 import Darwin
+import DishCore
 import DishEngine
 import Foundation
 import Metal
@@ -83,6 +84,8 @@ package enum PictureRenderModePolicy {
 package final class PictureRenderControl: Sendable {
     let running = Atomic<Bool>(true)
     let maxFps = Atomic<Int>(60)
+    let streamFps = Atomic<Int>(0)
+    let pacingModeRaw = Atomic<Int>(1)
     let edrHeadroomBits = Atomic<UInt64>(Double(1.0).bitPattern)
     let appliedModeMask = Atomic<UInt64>(SurfaceModeMask.encode(.sdr))
     let requestedModeMask = Atomic<UInt64>(SurfaceModeMask.encode(.sdr))
@@ -93,16 +96,37 @@ package final class PictureRenderControl: Sendable {
 
     package init(
         maxFps: Int,
+        streamFps: Int = 0,
+        pacingMode: StreamPacingMode = .balanced,
         edrHeadroom: CGFloat,
         initialMode: PictureMetalSurfaceMode,
         onRequestSurfaceMode: @escaping @MainActor @Sendable (PictureMetalSurfaceMode, HdrLuminanceMetadata?) -> Void
     ) {
         self.maxFps.store(max(maxFps, 24), ordering: .relaxed)
+        self.streamFps.store(max(streamFps, 0), ordering: .relaxed)
+        pacingModeRaw.store(Self.encodePacing(pacingMode), ordering: .relaxed)
         edrHeadroomBits.store(Double(edrHeadroom).bitPattern, ordering: .relaxed)
         let mask = SurfaceModeMask.encode(initialMode)
         appliedModeMask.store(mask, ordering: .releasing)
         requestedModeMask.store(mask, ordering: .releasing)
         self.onRequestSurfaceMode = onRequestSurfaceMode
+    }
+
+    static func encodePacing(_ mode: StreamPacingMode) -> Int {
+        switch mode {
+        case .lowestLatency: 0
+        case .balanced: 1
+        case .smooth: 2
+        }
+    }
+
+    var effectiveTargetFps: Int {
+        let displayCeiling = max(maxFps.load(ordering: .relaxed), 24)
+        let activeStream = streamFps.load(ordering: .relaxed)
+        if activeStream >= 24 {
+            return min(activeStream, displayCeiling)
+        }
+        return displayCeiling
     }
 
     var edrHeadroom: CGFloat {
@@ -140,6 +164,8 @@ final class PictureRenderDriver {
         renderer: PictureMetalRenderer,
         frameSource: PictureFrameSource,
         maxFps: Int,
+        streamFps: Int = 0,
+        pacingMode: StreamPacingMode = .balanced,
         edrHeadroom: CGFloat,
         initialMode: PictureMetalSurfaceMode,
         onRequestSurfaceMode: @escaping @MainActor @Sendable (PictureMetalSurfaceMode, HdrLuminanceMetadata?) -> Void
@@ -147,6 +173,8 @@ final class PictureRenderDriver {
         guard let renderState = renderer.makeRenderState() else { return nil }
         let control = PictureRenderControl(
             maxFps: maxFps,
+            streamFps: streamFps,
+            pacingMode: pacingMode,
             edrHeadroom: edrHeadroom,
             initialMode: initialMode,
             onRequestSurfaceMode: onRequestSurfaceMode
@@ -175,8 +203,10 @@ final class PictureRenderDriver {
         thread = tid
     }
 
-    func update(maxFps: Int, edrHeadroom: CGFloat) {
+    func update(maxFps: Int, streamFps: Int = 0, pacingMode: StreamPacingMode = .balanced, edrHeadroom: CGFloat) {
         control.maxFps.store(max(maxFps, 24), ordering: .relaxed)
+        control.streamFps.store(max(streamFps, 0), ordering: .relaxed)
+        control.pacingModeRaw.store(PictureRenderControl.encodePacing(pacingMode), ordering: .relaxed)
         let newBits = Double(edrHeadroom).bitPattern
         let prevBits = control.edrHeadroomBits.exchange(newBits, ordering: .acquiringAndReleasing)
         if prevBits != newBits {
@@ -269,7 +299,10 @@ private final class PictureRenderThreadContext: NSObject {
         if let wakeCfFd {
             CFFileDescriptorEnableCallBacks(wakeCfFd, kCFFileDescriptorReadCallBack)
         }
-        tick()
+        let pacing = control.pacingModeRaw.load(ordering: .relaxed)
+        if pacing == 0 || lastFrame == nil || frameSource.cursor.updateSequence != lastCursorSeq {
+            tick()
+        }
     }
 
     func tick() {
@@ -341,7 +374,7 @@ private final class PictureRenderThreadContext: NSObject {
     }
 
     private func syncFrameRateIfChanged() {
-        let target = max(control.maxFps.load(ordering: .relaxed), 24)
+        let target = control.effectiveTargetFps
         guard target != appliedMaxFps, let displayLink else { return }
         appliedMaxFps = target
         let high = Float(target)

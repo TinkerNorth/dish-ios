@@ -83,6 +83,14 @@ Fills derived from the palette, named so no view multiplies an alpha itself
 | `DishTheme.padOverlayStroke` | `0xE6ECFF` @ 78 % | `0xE6ECFF` @ 78 % | Translucent glass outline for superimposed virtual controls (`D-107`) |
 | `DishTheme.padOverlayHalo` | `0x000000` @ 50 % | `0x000000` @ 50 % | Outer dark contrast halo behind superimposed controls over bright frames (`D-107`) |
 | `DishTheme.padOverlayActiveFill` | `0x4FE3FF` @ 40 % | `0x4FE3FF` @ 40 % | Pressed fill tint for superimposed virtual controls (`D-107`) |
+| `DishTheme.qrQuietZone` | `0xFFFFFF` | `0xFFFFFF` | Theme-invariant pure white QR code quiet-zone backing across dark and light modes (`DRIFT-016`) |
+| `DishTheme.playPillSurface` | `0x0C1027` @ 92 % (HC 98 %) | `0x0C1027` @ 92 % (HC 98 %) | Dark-cinema invariant Play Pill and live overlay chrome surface (`D-110`) |
+| `DishTheme.playPillText` | `0xE6ECFF` | `0xE6ECFF` | Dark-cinema invariant primary ink on Play Pill and live overlays (`D-110`) |
+| `DishTheme.playPillMuted` | `0x93A0C8` (HC `0xE6ECFF`) | `0x93A0C8` (HC `0xE6ECFF`) | Dark-cinema invariant secondary ink on Play Pill and live overlays (`D-110`) |
+| `DishTheme.playPillSuccess` | `0x4ADE80` | `0x4ADE80` | Dark-cinema invariant live/active status accent on Play overlays (`D-110`) |
+| `DishTheme.playPillDisabled` | `0x6C7799` (HC `0x93A0C8`) | `0x6C7799` (HC `0x93A0C8`) | Dark-cinema invariant disabled ink on Play chrome (`D-110`) |
+| `DishTheme.playPillKeySurface` | `0x242B3D` | `0x242B3D` | Dark-cinema invariant keycap fill on virtual keyboard accessory bars (`D-110`) |
+| `DishTheme.playPillBorder` | `0x6C7799` (HC `0xE6ECFF`) | `0x6C7799` (HC `0xE6ECFF`) | Dark-cinema invariant hairline border on Play Pill and overlays (`D-110`) |
 
 The brand glyphs use the brand book's colour, not the accent:
 

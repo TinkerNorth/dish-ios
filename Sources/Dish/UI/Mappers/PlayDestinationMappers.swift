@@ -94,6 +94,8 @@ struct CastCompanionRemoteState: Equatable {
     let title: String
     let statusLine: String
     let soundSectionTitle: String
+    let audioStreamLabel: String
+    let audioStreamSummary: String
     let soundChoices: [QuickSettingOption<Bool>]
     let isPrivateListening: Bool
     let soundSupported: Bool
@@ -221,24 +223,21 @@ func castCompanionRemoteState(
     words: L10n = .app
 ) -> CastCompanionRemoteState {
     let fact = pcs.first { $0.id == pcId }
-    let tvName: String = if case let .cast(_, name, _) = fact?.state?.video.placement {
-        name
-    } else {
-        words.tvGeneric
-    }
-    let appName = fact?.state?.app.flatMap { current in
-        fact?.state?.apps.first { $0.id == current.id }?.name
-    }
-    let statusLine = appName.map { "\($0) · \(words.audioPlayingOnTarget(tvName))" }
-        ?? words.audioPlayingOnTarget(tvName)
+    let tvName = castTargetDisplayName(fact: fact, words: words)
+    let appName = fact?.state?.app.flatMap { current in fact?.state?.apps.first { $0.id == current.id }?.name }
+    let statusLine = appName.map { "\($0) · \(words.audioPlayingOnTarget(tvName))" } ?? words.audioPlayingOnTarget(tvName)
     let isPrivate = fact?.state?.audio.location == .selfDevice
-    let overlayMode = fact?.castOverlayMode ?? .intro
-
+    let audioSummary = [
+        isPrivate ? words.castPrivateListening : words.castTvSpeakers,
+        audioChannelLayoutText(fact?.state?.stream?.audio?.channels ?? 2)
+    ].joined(separator: lineSeparator)
     return CastCompanionRemoteState(
         pcId: pcId,
         title: words.castCompanionRemoteTitle,
         statusLine: statusLine,
         soundSectionTitle: words.soundLabel,
+        audioStreamLabel: words.audioStreamTitle,
+        audioStreamSummary: audioSummary,
         soundChoices: [
             QuickSettingOption(value: false, title: words.castTvSpeakers),
             QuickSettingOption(value: true, title: words.castPrivateListening)
@@ -246,7 +245,7 @@ func castCompanionRemoteState(
         isPrivateListening: isPrivate,
         soundSupported: fact?.soundSupported ?? false,
         overlayLabel: words.castOverlayHudLabel,
-        overlayMode: overlayMode,
+        overlayMode: fact?.castOverlayMode ?? .intro,
         overlayOptions: [
             QuickSettingOption(value: CastOverlayMode.off, title: words.castOverlayOff),
             QuickSettingOption(value: CastOverlayMode.intro, title: words.castOverlayIntro),
@@ -259,4 +258,11 @@ func castCompanionRemoteState(
         stopTvTitle: words.stopTvStreamAction,
         doneTitle: words.done
     )
+}
+
+private func castTargetDisplayName(fact: PcScreenFact?, words: L10n) -> String {
+    if case let .cast(_, name, _) = fact?.state?.video.placement {
+        return name
+    }
+    return words.tvGeneric
 }

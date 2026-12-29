@@ -3,6 +3,7 @@
 
 import DishCore
 import Foundation
+import Synchronization
 
 /// One pad's input on its way out. It is published on the one thread the
 /// pad's handlers run on, its GameController queue, which alone moves the
@@ -37,9 +38,25 @@ package final class PadFeed: Sendable {
     private let latched = AtomicWord()
     private let lastMotionNs = AtomicWord(noMotionYet)
     private let fingers = AtomicWord()
-    /// Lock-free gate suppressing raw gamepad forwarding while Desktop Mode's
-    /// Virtual Mouse owns the controller's sticks and face buttons (`D-99`).
-    private let gamepadForwardingSuppressed = AtomicBool(false)
+    /// Packed `PadFeedOwnershipMode` word: bit 0 = play chords active,
+    /// bit 1 = raw gamepad/motion/touchpad forwarding suppressed (`LH-XPLAT-10`).
+    let playModeWord = Atomic<UInt64>(0)
+    /// Start-hold press timestamp in uptime nanoseconds (`0` when not pressed).
+    let chordStartSinceNs = Atomic<UInt64>(0)
+    /// Packed chord flags: bit 0 = Start hold fired, bit 1 = overlay chord latched.
+    let chordFlags = Atomic<UInt64>(0)
+    /// Wait-free callback target notified strictly on rare chord trigger edges.
+    let chordCallbacks = WaitFreeBox<PlayChordCallbacks>(nil, name: "input.playChords")
+    /// Edge-latch waking `DesktopVirtualMouseDriver` once per neutral -> active transition (`N3`).
+    let desktopActivityArmed = AtomicBool(false)
+
+    var isRawGamepadSuppressed: Bool {
+        (playModeWord.load(ordering: .acquiring) & 2) != 0
+    }
+
+    var arePlayChordsEnabled: Bool {
+        (playModeWord.load(ordering: .acquiring) & 1) != 0
+    }
 
     package init(deviceId: String, lastInputMs: AtomicInt, sent: AtomicCounter) {
         self.deviceId = deviceId
@@ -54,7 +71,36 @@ package final class PadFeed: Sendable {
     }
 
     package func setGamepadForwardingSuppressed(_ suppressed: Bool) {
-        gamepadForwardingSuppressed.set(suppressed)
+        while true {
+            let current = playModeWord.load(ordering: .acquiring)
+            let next = suppressed ? (current | 2) : (current & ~2)
+            let (exchanged, _) = playModeWord.compareExchange(
+                expected: current,
+                desired: next,
+                ordering: .acquiringAndReleasing
+            )
+            if exchanged {
+                break
+            }
+        }
+    }
+
+    package func setOwnershipMode(_ mode: PadFeedOwnershipMode) {
+        let word: UInt64 = switch mode {
+        case .bridgePassThrough: 0
+        case .playGameWithChords: 1
+        case .playDesktopVirtualMouse: 3
+        case .suppressedForUi: 2
+        }
+        playModeWord.store(word, ordering: .releasing)
+        desktopActivityArmed.set(false)
+        if (word & 1) == 0 {
+            resetPlayChordState()
+        }
+    }
+
+    package func setPlayChordCallbacks(_ callbacks: PlayChordCallbacks?) {
+        chordCallbacks.store(callbacks)
     }
 
     /// The pad's route from now on; nil sends nothing.
@@ -69,14 +115,12 @@ package final class PadFeed: Sendable {
     // MARK: - The publishing thread's side
 
     /// Filter a full-state report through the dead zones, record it, stamp
-    /// the moment and send it.
-    package func publish(_ state: GamepadReport) {
+    /// the moment, apply zero-leak Play chords when enabled, and send it.
+    package func publish(_ state: GamepadReport, nowNs: UInt64 = uptimeNs()) {
         let filtered = applyDeadzones(state, GamepadInputProcessor.Deadzones(packed: deadzones.loadRelaxed()))
         record.write(raw: state, filtered: filtered)
-        lastInputMs.set(Int(uptimeNs() / 1_000_000))
-        guard !gamepadForwardingSuppressed.get(), let route = currentRoute() else { return }
-        sent.increment()
-        route.sink.send(filtered, slot: route.slot)
+        lastInputMs.set(Int(nowNs / 1_000_000))
+        publishFiltered(filtered, nowNs: nowNs)
     }
 
     /// GameController calls a pad's handler for each element that moves, so
@@ -95,19 +139,21 @@ package final class PadFeed: Sendable {
 
     /// Forward a wire-scaled sample, thinned to the rate limit, measured
     /// from the last emitted sample so a stream of drops never pushes the
-    /// deadline forward.
+    /// deadline forward. Suppressed whenever UI or Desktop Virtual Mouse owns input (`LH-XPLAT-10`).
     package func publishMotion(_ sample: MotionSample, nowNs: UInt64 = uptimeNs()) {
         guard let deltaUs = admitMotion(nowNs: nowNs) else { return }
         record.write(motion: sample)
-        guard let route = currentMotionRoute(), route.flags.motion else { return }
+        guard !isRawGamepadSuppressed, let route = currentMotionRoute(), route.flags.motion else { return }
         route.sink.send(sample, timestampDeltaUs: deltaUs, slot: route.slot)
     }
 
     /// Hardware controller touchpad path (`ThreadRole.input`): strictly isolated
-    /// from `@MainActor` lent touchpad / mouse touches.
+    /// from `@MainActor` lent touchpad / mouse touches, and gated by `isRawGamepadSuppressed`.
     package func publishTouchpad(_ sample: TouchpadSample, nowNs: UInt64 = uptimeNs()) {
         record.write(touch: sample)
-        guard let route = currentTouchRoute(), route.flags.touchpad || route.flags.phoneSurface != nil else { return }
+        guard !isRawGamepadSuppressed,
+              let route = currentTouchRoute(),
+              route.flags.touchpad || route.flags.phoneSurface != nil else { return }
         route.sink.send(sample, eventTimeMs: UInt32(truncatingIfNeeded: nowNs / 1_000_000), slot: route.slot)
     }
 
@@ -129,11 +175,17 @@ package final class PadFeed: Sendable {
         return (next.finger0.id, next.finger1.id)
     }
 
-    private func currentRoute() -> Route? {
+    func currentRoute() -> Route? {
         if let fresh = routeMail.take() {
             route.replace(with: fresh)
         }
         return route.current?.route
+    }
+
+    func sendOnCurrentRoute(_ report: GamepadReport) {
+        guard let route = currentRoute() else { return }
+        sent.increment()
+        route.sink.send(report, slot: route.slot)
     }
 
     private func currentMotionRoute() -> Route? {

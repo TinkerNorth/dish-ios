@@ -119,7 +119,7 @@ final class NavigationStoreTests: XCTestCase {
         store.send(.openSetup(.guide))
         store.cover.wrappedValue = nil
         XCTAssertNil(store.state.cover, "a system dismissal is a skip")
-        XCTAssertEqual(store.state.tab, .home)
+        XCTAssertEqual(store.state.tab, .settings, "NAV-IOS-6: dismissing Setup guide returns to caller tab")
     }
 
     func testPlayOpensAndClosesTheModelsScreens() throws {

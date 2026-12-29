@@ -42,9 +42,11 @@ package enum TelemetryAudioState: Equatable, Sendable {
     case noSound
 }
 
-/// User route intent inside the rich `Audio stream` sheet & tvOS drawer (`D-105`).
+/// User route intent inside the rich `Audio stream` sheet & tvOS drawer (`D-105`, `D-110`).
 package enum PlayAudioRouteChoice: String, Equatable, Hashable, Sendable, CaseIterable {
     case withScreen
+    case both
+    case pcOnly
     case off
     case bringHere
 }
@@ -53,8 +55,11 @@ package enum PlayAudioRouteChoice: String, Equatable, Hashable, Sendable, CaseIt
 package struct AudioStreamFacts: Equatable, Sendable {
     package var pcId: String
     package var hostSupportsSound: Bool
+    package var speaksProtocol8: Bool
     package var audioOn: ScreenAudioLocation
     package var audioRoute: ScreenAudioRoute?
+    package var audioRouteV8: StreamAudioRouteV8?
+    package var audioSourceV8: ScreenAudioSourceV8?
     package var receivingSound: Bool
     package var locallyMuted: Bool
     package var activeStrategy: String?
@@ -62,14 +67,22 @@ package struct AudioStreamFacts: Equatable, Sendable {
     package var hostPeriodMs: Double?
     package var bitrateKbps: Int?
     package var channels: Int
+    package var capturedChannels: Int?
+    package var recovering: Bool
+    package var outputDeviceName: String
+    package var hardwareMaxOutputChannels: Int
+    package var frameDurationMs: Double
     package var castTargetName: String?
     package var isMoonlight: Bool
 
     package init(
         pcId: String = "",
         hostSupportsSound: Bool = false,
+        speaksProtocol8: Bool = false,
         audioOn: ScreenAudioLocation = .none,
         audioRoute: ScreenAudioRoute? = nil,
+        audioRouteV8: StreamAudioRouteV8? = nil,
+        audioSourceV8: ScreenAudioSourceV8? = nil,
         receivingSound: Bool = false,
         locallyMuted: Bool = false,
         activeStrategy: String? = nil,
@@ -77,13 +90,21 @@ package struct AudioStreamFacts: Equatable, Sendable {
         hostPeriodMs: Double? = nil,
         bitrateKbps: Int? = nil,
         channels: Int = 2,
+        capturedChannels: Int? = nil,
+        recovering: Bool = false,
+        outputDeviceName: String = "",
+        hardwareMaxOutputChannels: Int = 2,
+        frameDurationMs: Double = 5.0,
         castTargetName: String? = nil,
         isMoonlight: Bool = false
     ) {
         self.pcId = pcId
         self.hostSupportsSound = hostSupportsSound
+        self.speaksProtocol8 = speaksProtocol8
         self.audioOn = audioOn
         self.audioRoute = audioRoute
+        self.audioRouteV8 = audioRouteV8
+        self.audioSourceV8 = audioSourceV8
         self.receivingSound = receivingSound
         self.locallyMuted = locallyMuted
         self.activeStrategy = activeStrategy
@@ -91,61 +112,124 @@ package struct AudioStreamFacts: Equatable, Sendable {
         self.hostPeriodMs = hostPeriodMs
         self.bitrateKbps = bitrateKbps
         self.channels = channels
+        self.capturedChannels = capturedChannels
+        self.recovering = recovering
+        self.outputDeviceName = outputDeviceName
+        self.hardwareMaxOutputChannels = hardwareMaxOutputChannels
+        self.frameDurationMs = frameDurationMs
         self.castTargetName = castTargetName
         self.isMoonlight = isMoonlight
     }
 }
 
 /// Protocol 8 multi-stream facts exposed on `ScreenPlayFacts` for the Play overlay,
-/// Join choice sheet, and Admin Roster drawer/sheet (`D-106`).
+/// Join choice sheet, and Admin Roster drawer/sheet (`D-106`, `D-112`, `MS-IOS-01..08`).
 package struct MultiStreamFacts: Equatable, Sendable {
     package var enabled: Bool
+    package var callerRole: String
     package var isAdmin: Bool
     package var panicMuted: Bool
     package var activeStreams: Int
+    package var activeViewerCount: Int
+    package var activeVideoStreams: Int
+    package var otherActiveVideoStreams: Int
     package var maxStreams: Int
     package var activeVirtualDisplays: Int
     package var maxVirtualDisplays: Int
+    package var canJoinActiveStream: Bool
+    package var canStartSeparateScreen: Bool
+    package var canCreateVirtualDisplayFlag: Bool?
+    package var hasUnusedPhysicalDisplay: Bool
+    package var separateScreenReason: String?
+    package var virtualDisplayUnavailableReason: String?
+    package var virtualDisplayDriver: VirtualDisplayDriverDto?
     package var displays: [HostDisplayDto]
     package var roster: [StreamRosterEntryDto]
+    package var sessions: [MultiStreamSessionSummaryDto]
     package var myStreamId: String?
     package var myInputPolicy: StreamInputPolicyDto?
     package var myPendingApproval: Bool
+    package var joinConflict: MultiStreamConflictNotice?
 
     package var canCreateVirtualDisplay: Bool {
-        maxVirtualDisplays > 0 && activeVirtualDisplays < maxVirtualDisplays
+        if let explicit = canCreateVirtualDisplayFlag {
+            return explicit
+        }
+        return maxVirtualDisplays > 0 && activeVirtualDisplays < maxVirtualDisplays
     }
 
     package var hasOtherActiveViewers: Bool {
-        roster.contains { !$0.isSelf }
+        otherActiveVideoStreams > 0
+            || roster.contains { !$0.isSelf }
+            || sessions.contains { !$0.isOwn && $0.viewerCount > 0 }
+    }
+
+    package var unusedPhysicalDisplays: [HostDisplayDto] {
+        displays.filter { !$0.isVirtual && $0.attachCount == 0 }
+    }
+
+    package var preferredAttachDisplayId: String? {
+        sessions.first(where: { $0.joinable && !$0.displayId.isEmpty })?.displayId
+            ?? displays.first(where: { $0.attachCount > 0 })?.id
+            ?? displays.first(where: \.primary)?.id
+            ?? displays.first?.id
     }
 
     package init(
         enabled: Bool = false,
+        callerRole: String = "guest",
         isAdmin: Bool = false,
         panicMuted: Bool = false,
         activeStreams: Int = 0,
+        activeViewerCount: Int? = nil,
+        activeVideoStreams: Int = 0,
+        otherActiveVideoStreams: Int = 0,
         maxStreams: Int = 1,
         activeVirtualDisplays: Int = 0,
         maxVirtualDisplays: Int = 0,
+        canJoinActiveStream: Bool = false,
+        canStartSeparateScreen: Bool? = nil,
+        canCreateVirtualDisplayFlag: Bool? = nil,
+        hasUnusedPhysicalDisplay: Bool? = nil,
+        separateScreenReason: String? = nil,
+        virtualDisplayUnavailableReason: String? = nil,
+        virtualDisplayDriver: VirtualDisplayDriverDto? = nil,
         displays: [HostDisplayDto] = [],
         roster: [StreamRosterEntryDto] = [],
+        sessions: [MultiStreamSessionSummaryDto] = [],
         myStreamId: String? = nil,
         myInputPolicy: StreamInputPolicyDto? = nil,
-        myPendingApproval: Bool = false
+        myPendingApproval: Bool = false,
+        joinConflict: MultiStreamConflictNotice? = nil
     ) {
         self.enabled = enabled
-        self.isAdmin = isAdmin
+        self.callerRole = callerRole
+        self.isAdmin = isAdmin || callerRole == "admin"
         self.panicMuted = panicMuted
         self.activeStreams = activeStreams
+        let attachedTotal = displays.reduce(0) { $0 + $1.attachCount }
+        self.activeViewerCount = activeViewerCount ?? max(activeVideoStreams, max(attachedTotal, roster.count))
+        self.activeVideoStreams = activeVideoStreams
+        self.otherActiveVideoStreams = otherActiveVideoStreams
         self.maxStreams = maxStreams
         self.activeVirtualDisplays = activeVirtualDisplays
         self.maxVirtualDisplays = maxVirtualDisplays
+        self.canJoinActiveStream = canJoinActiveStream
+        let unusedPhysical = hasUnusedPhysicalDisplay ?? displays.contains { !$0.isVirtual && $0.attachCount == 0 }
+        self.hasUnusedPhysicalDisplay = unusedPhysical
+        self.canCreateVirtualDisplayFlag = canCreateVirtualDisplayFlag
+        let canCreateVd = canCreateVirtualDisplayFlag ?? (maxVirtualDisplays > 0 && activeVirtualDisplays < maxVirtualDisplays)
+        self.canStartSeparateScreen = canStartSeparateScreen ?? (unusedPhysical || canCreateVd)
+        self.separateScreenReason = separateScreenReason
+        self.virtualDisplayUnavailableReason = virtualDisplayUnavailableReason
+        self.virtualDisplayDriver = virtualDisplayDriver
         self.displays = displays
         self.roster = roster
+        self.sessions = sessions
         self.myStreamId = myStreamId
         self.myInputPolicy = myInputPolicy
         self.myPendingApproval = myPendingApproval
+        self.joinConflict = joinConflict
     }
 }
 
@@ -287,6 +371,7 @@ package struct ScreenPlayFacts: Equatable {
     package var activePicturePcName: String?
     package var pictureStats: ScreenStreamStats
     package var pictureOverlayVisible: Bool
+    package var picturePlayOverlayStack: PlayOverlayStack
     package var pictureTelemetryHudEnabled: Bool
     package var pictureTelemetryHudMode: TelemetryHudMode
     package var pictureAppId: String?
@@ -305,6 +390,8 @@ package struct ScreenPlayFacts: Equatable {
     package var pictureApps: [ScreenAppDto]
     package var pictureQuickSettings: StreamQuickSettings
     package var pictureHasLiveSessionOverrides: Bool
+    package var pictureHasLiveVideoOverrides: Bool
+    package var pictureHasLiveAudioOverrides: Bool
     package var pictureDiagnosticFix: StreamDiagnosticFix?
     package var displayMetrics: ScreenDisplayMetrics
     package var pictureCapabilityGate: StreamCapabilityGate?
@@ -324,6 +411,7 @@ package struct ScreenPlayFacts: Equatable {
         activePicturePcName: String? = nil,
         pictureStats: ScreenStreamStats = ScreenStreamStats(),
         pictureOverlayVisible: Bool = false,
+        picturePlayOverlayStack: PlayOverlayStack = PlayOverlayStack(),
         picturePillHidden: Bool? = nil,
         pictureTelemetryHudEnabled: Bool = false,
         pictureTelemetryHudMode: TelemetryHudMode? = nil,
@@ -343,6 +431,8 @@ package struct ScreenPlayFacts: Equatable {
         pictureApps: [ScreenAppDto] = [],
         pictureQuickSettings: StreamQuickSettings = .defaults,
         pictureHasLiveSessionOverrides: Bool = false,
+        pictureHasLiveVideoOverrides: Bool? = nil,
+        pictureHasLiveAudioOverrides: Bool? = nil,
         pictureDiagnosticFix: StreamDiagnosticFix? = nil,
         displayMetrics: ScreenDisplayMetrics = ScreenDisplayMetrics(),
         pictureCapabilityGate: StreamCapabilityGate? = nil,
@@ -356,6 +446,7 @@ package struct ScreenPlayFacts: Equatable {
         self.activePicturePcName = activePicturePcName
         self.pictureStats = pictureStats
         self.pictureOverlayVisible = picturePillHidden.map { !$0 } ?? pictureOverlayVisible
+        self.picturePlayOverlayStack = picturePlayOverlayStack
         let resolvedHudMode = pictureTelemetryHudMode ?? (pictureTelemetryHudEnabled ? .full : .off)
         self.pictureTelemetryHudMode = resolvedHudMode
         self.pictureTelemetryHudEnabled = resolvedHudMode.isVisible
@@ -375,6 +466,8 @@ package struct ScreenPlayFacts: Equatable {
         self.pictureApps = pictureApps
         self.pictureQuickSettings = pictureQuickSettings
         self.pictureHasLiveSessionOverrides = pictureHasLiveSessionOverrides
+        self.pictureHasLiveVideoOverrides = pictureHasLiveVideoOverrides ?? pictureHasLiveSessionOverrides
+        self.pictureHasLiveAudioOverrides = pictureHasLiveAudioOverrides ?? false
         self.pictureDiagnosticFix = pictureDiagnosticFix
         self.displayMetrics = displayMetrics
         self.pictureCapabilityGate = pictureCapabilityGate

@@ -74,7 +74,7 @@ struct PictureBannerView: View {
                 Button(action: dismiss) {
                     Image(systemName: DishSymbol.close)
                         .font(DishFont.detail)
-                        .foregroundStyle(DishTheme.muted)
+                        .foregroundStyle(DishTheme.playPillMuted)
                 }
                 .buttonStyle(.round)
                 .accessibilityLabel(Text(dismissTitle))
@@ -83,8 +83,8 @@ struct PictureBannerView: View {
         }
         .padding(.vertical, DishSpace.s3)
         .padding(.horizontal, DishSpace.s6)
-        .background(Capsule().fill(DishTheme.surfaceFloating))
-        .overlay(Capsule().strokeBorder(DishTheme.outlineStrong, lineWidth: DishSize.contrastStroke))
+        .background(Capsule().fill(DishTheme.playPillSurface))
+        .overlay(Capsule().strokeBorder(DishTheme.playPillBorder, lineWidth: DishSize.contrastStroke))
         .shadow(
             color: DishTheme.floatingShadow.color,
             radius: DishTheme.floatingShadow.radius,
@@ -150,8 +150,8 @@ struct PictureDiagnosticBannerView: View {
         }
         .padding(.vertical, DishSpace.s3)
         .padding(.horizontal, DishSpace.s6)
-        .background(Capsule().fill(DishTheme.surfaceFloating))
-        .overlay(Capsule().strokeBorder(DishTheme.outlineStrong, lineWidth: DishSize.contrastStroke))
+        .background(Capsule().fill(DishTheme.playPillSurface))
+        .overlay(Capsule().strokeBorder(DishTheme.playPillBorder, lineWidth: DishSize.contrastStroke))
         .accessibilityIdentifier("play.diagnosticFix")
     }
 }

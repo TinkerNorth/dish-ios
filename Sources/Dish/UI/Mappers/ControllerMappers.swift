@@ -91,8 +91,13 @@ func leaveGuardDialogState(for host: SheetHost, words: L10n = .app) -> DiscardCh
     }
 }
 
-func showsControllerBackGuard(_ shouldGuardLeave: Bool, tab: Tab, window: WindowFacts) -> Bool {
-    shouldGuardLeave && tabLayout(tab, window: window) == .stack
+func showsControllerBackGuard(
+    _ shouldGuardLeave: Bool,
+    tab: Tab,
+    window: WindowFacts,
+    detailPathNotEmpty: Bool = false
+) -> Bool {
+    shouldGuardLeave && (tabLayout(tab, window: window) == .stack || detailPathNotEmpty)
 }
 
 /// One capability badge in the non-interactive `What reaches your game` flow (F1-F3, D-66, D-82).

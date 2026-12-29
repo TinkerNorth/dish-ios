@@ -68,11 +68,15 @@ final class NavigationMachineTests: XCTestCase {
         XCTAssertEqual(after(.dim, .openSetup(.guide)).state.cover, .setup(.guide), "setup rises under the dim")
     }
 
-    func testSkippingSetupLandsOnHomeAndCompletesTheWelcome() {
-        let step = after(.select(.settings), .openSetup(.guide), .setupEnded(.skipped))
-        XCTAssertNil(step.state.cover)
-        XCTAssertEqual(step.state.tab, .home)
-        XCTAssertEqual(step.effects, [.startSetup(.guide), .endSetup, .markWelcomeComplete])
+    func testSkippingSetupPreservesCallerTabForGuideAndLandsOnHomeForFirstRun() {
+        let fromGuide = after(.select(.settings), .openSetup(.guide), .setupEnded(.skipped))
+        XCTAssertNil(fromGuide.state.cover)
+        XCTAssertEqual(fromGuide.state.tab, .settings, "NAV-IOS-6: Setup guide returns to caller tab")
+        XCTAssertEqual(fromGuide.effects, [.startSetup(.guide), .endSetup, .markWelcomeComplete])
+
+        let fromFirstRun = after(.select(.settings), .openSetup(.firstRun), .setupEnded(.skipped))
+        XCTAssertNil(fromFirstRun.state.cover)
+        XCTAssertEqual(fromFirstRun.state.tab, .home, "First-run onboarding lands on Home")
     }
 
     func testBindingLandsOnHomeAndCompletesTheWelcome() {

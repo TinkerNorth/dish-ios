@@ -20,6 +20,7 @@ package struct TVSettingsView: View {
 
     @State private var editingName = false
     @State private var nameDraft = ""
+    @FocusState private var deviceNameFocused: Bool
 
     private let words = L10n.app
 
@@ -55,29 +56,39 @@ package struct TVSettingsView: View {
                         .onSubmit(saveDeviceName)
                     Button(words.save, action: saveDeviceName)
                         .buttonStyle(TVActionButtonStyle(emphasis: .filled, compact: true))
-                    Button(words.cancel) { editingName = false }
+                    Button(words.cancel, action: cancelDeviceNameEdit)
                         .buttonStyle(TVActionButtonStyle(emphasis: .subtle, compact: true))
                 }
+                #if os(tvOS)
+                .onExitCommand(perform: cancelDeviceNameEdit)
+                #endif
             } else {
-                Button {
-                    nameDraft = prefs.deviceName
-                    editingName = true
-                } label: {
-                    HStack {
-                        Text(words.nameOnYourPC)
-                            .font(DishFont.headline)
-                            .foregroundStyle(DishTheme.onSurface)
-                        Spacer(minLength: 0)
-                        Text(displayedName)
-                            .font(DishFont.subheadline)
-                            .foregroundStyle(DishTheme.primary)
-                    }
+                Button { beginEditingName(prefs.deviceName) } label: {
+                    deviceNameRowLabel(displayedName)
                 }
                 .buttonStyle(TVRowButtonStyle())
+                .focused($deviceNameFocused)
                 .accessibilityIdentifier("tv.settings.deviceName")
             }
         }
         .focusSection()
+    }
+
+    private func beginEditingName(_ current: String) {
+        nameDraft = current
+        editingName = true
+    }
+
+    private func deviceNameRowLabel(_ displayedName: String) -> some View {
+        HStack {
+            Text(words.nameOnYourPC)
+                .font(DishFont.headline)
+                .foregroundStyle(DishTheme.onSurface)
+            Spacer(minLength: 0)
+            Text(displayedName)
+                .font(DishFont.subheadline)
+                .foregroundStyle(DishTheme.primary)
+        }
     }
 
     private var streamDefaultsSection: some View {
@@ -230,5 +241,11 @@ package struct TVSettingsView: View {
     private func saveDeviceName() {
         model.setDeviceName(nameDraft)
         editingName = false
+        deviceNameFocused = true
+    }
+
+    private func cancelDeviceNameEdit() {
+        editingName = false
+        deviceNameFocused = true
     }
 }

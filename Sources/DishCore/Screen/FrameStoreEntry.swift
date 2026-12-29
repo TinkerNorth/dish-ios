@@ -14,6 +14,8 @@ struct FrameSlab: Sendable {
     private static let initialDataCapacity = 256 * 1024
     private static let initialParityCapacity = 32 * 1024
     private static let initialParitySlotCapacity = 32
+    static let maxRetainedDataSlab = 512 * 1024
+    static let maxRetainedParitySlab = 64 * 1024
 
     var active = false
     var frame: UInt32 = 0
@@ -110,6 +112,22 @@ struct FrameSlab: Sendable {
         newerSeenAtUs = nil
         parityCount = 0
         parityBytesUsed = 0
+    }
+
+    /// Trims slabs grown past the steady-state ceiling strictly on cold reset/teardown
+    /// (`ERR-WIRE-16`, `APP-EDGE-24`) — NEVER invoked mid-stream on `mediaReceive`.
+    mutating func trimOversizedSlabs() {
+        if dataSlab.count > Self.maxRetainedDataSlab {
+            dataSlab = [UInt8](repeating: 0, count: Self.maxRetainedDataSlab)
+        }
+        if paritySlab.count > Self.maxRetainedParitySlab {
+            paritySlab = [UInt8](repeating: 0, count: Self.maxRetainedParitySlab)
+        }
+        if parityKeys.count > Self.initialParitySlotCapacity {
+            parityKeys = [Int](repeating: 0, count: Self.initialParitySlotCapacity)
+            parityOffsets = [Int](repeating: 0, count: Self.initialParitySlotCapacity)
+            parityLengths = [Int](repeating: 0, count: Self.initialParitySlotCapacity)
+        }
     }
 
     func writeNeededPerBlock(into buffer: inout [UInt8]) {

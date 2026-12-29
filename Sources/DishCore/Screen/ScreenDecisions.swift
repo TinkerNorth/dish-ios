@@ -169,7 +169,7 @@ package enum ScreenDecisions {
         case .launchFailed: .couldntStart
         case .captureFailed, .encoderFailed, .viewerFailed: .couldntShowScreen
         case .viewerLost, .sessionClosed: .connectionLost
-        case .stopped, .disabledByHost: .stopped
+        case .stopped, .disabledByHost, .adminStopped: .stopped
         case .takenOver, .shutdown, .restarted: nil
         }
     }
@@ -180,7 +180,7 @@ package enum ScreenDecisions {
         case .takenOver: .anotherDeviceTookSound
         case .captureFailed, .encoderFailed, .viewerFailed: .couldntPlaySound
         case .viewerLost, .sessionClosed: .soundConnectionLost
-        case .appExited, .launchFailed, .closed, .stopped, .disabledByHost, .shutdown, .restarted: .soundStopped
+        case .appExited, .launchFailed, .closed, .stopped, .disabledByHost, .shutdown, .restarted, .adminStopped: .soundStopped
         }
     }
 

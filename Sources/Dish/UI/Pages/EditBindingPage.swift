@@ -80,7 +80,12 @@ struct EditBindingPage: View {
         EditBindingPageBody(
             state: pageState,
             actions: pageActions,
-            showsBackGuardButton: showsControllerBackGuard(pageState.shouldGuardLeave, tab: navigation.state.tab, window: window),
+            showsBackGuardButton: showsControllerBackGuard(
+                pageState.shouldGuardLeave,
+                tab: navigation.state.tab,
+                window: window,
+                detailPathNotEmpty: navigation.state.path(of: navigation.state.tab).count > 1
+            ),
             useLiveLatency: true
         )
         .sensoryFeedback(.selection, trigger: selectionPickCount)
@@ -111,6 +116,7 @@ struct EditBindingPage: View {
             hasDraftOverride: draftInitializedForKey == seedKey,
             userEditedDraft: userEditedDraft,
             rememberedEmulations: model.rememberedEmulations(slotId: controllerId),
+            isCompactHeight: window.isCompactHeight,
             now: model.clockNow
         )
     }
@@ -240,7 +246,7 @@ struct EditBindingPage: View {
     }
 
     private func manageConnections() {
-        navigation.send(.select(.connections))
+        navigation.send(.switchTab(.connections))
     }
 
     private func customConnection() {
@@ -314,6 +320,7 @@ struct EditBindingPageBody: View {
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(backButtonGuardVisible)
         .interactiveDismissDisabled(state.shouldGuardLeave)
+        .toolbar(state.hidesTabBar ? .hidden : .automatic, for: .tabBar)
         .toolbar {
             if backButtonGuardVisible {
                 ToolbarItem(placement: .topBarLeading) {
@@ -476,25 +483,4 @@ struct EditBindingPageBody: View {
 private struct EditBindingSeedKey: Equatable {
     let controllerId: String
     let preselectedPcId: String?
-}
-
-private struct EditBindingUnbindDialog: ViewModifier {
-    let control: UnbindControlState?
-    @Binding var isPresented: Bool
-    let confirm: @MainActor () -> Void
-
-    func body(content: Content) -> some View {
-        if let control {
-            content
-                .confirmationDialog(control.confirmTitle, isPresented: $isPresented, titleVisibility: .visible) {
-                    Button(control.confirmButton, role: .destructive, action: confirm)
-                    Button(control.cancelButton, role: .cancel) {}
-                } message: {
-                    Text(control.confirmMessage)
-                }
-                .sensoryFeedback(.warning, trigger: isPresented) { _, shown in shown }
-        } else {
-            content
-        }
-    }
 }

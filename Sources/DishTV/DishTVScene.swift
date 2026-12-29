@@ -45,7 +45,7 @@ public struct DishTVScene: Scene {
             .environment(model)
             .environment(shell)
             .preferredColorScheme(tvColorScheme(for: model.preferencesFacts.appearance))
-            .onChange(of: model.pictureHoldingScreenAwake, initial: true) { _, awake in
+            .onChange(of: model.pictureHoldingScreenAwake || model.hasLiveBoundController, initial: true) { _, awake in
                 UIApplication.shared.isIdleTimerDisabled = awake
             }
             .onChange(of: scenePhase, initial: true) { _, phase in
@@ -139,13 +139,20 @@ public struct DishTVScene: Scene {
 
     private func handleOpenURL(_ url: URL) {
         guard let route = parseTVDishURL(url) else { return }
+        shell.activeModal = nil
         switch route {
         case let .play(pcId, appId):
             shell.selectedTab = .home
             model.pressPlayAppTile(appId: appId, on: pcId, cardStaysInView: false)
         case let .app(pcId, appId):
+            if model.screenPlayFacts.activePicturePcId != nil {
+                model.leavePlayCover()
+            }
             shell.openGameDetail(pcId: pcId, appId: appId)
         case let .pc(pcId):
+            if model.screenPlayFacts.activePicturePcId != nil {
+                model.leavePlayCover()
+            }
             shell.openPcDetail(pcId)
         }
     }

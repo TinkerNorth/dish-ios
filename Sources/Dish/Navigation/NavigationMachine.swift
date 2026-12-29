@@ -76,6 +76,10 @@ enum Sheet: Hashable {
     case multiStreamJoin(pcId: String, appId: String?)
     case streamRoster(pcId: String)
     case pairRelay(PairRelayPayload)
+    case pcQuickSettings(pcId: String)
+    case globalQuickSettings
+    case sessionControls
+    case padArrange
 }
 
 /// Who presents the sheet: the tabs while no cover is up, the setup cover
@@ -87,6 +91,14 @@ enum SheetHost: Equatable {
 
 enum NavigationEvent: Equatable {
     case select(Tab)
+    /// Switch to `tab` without unwinding its stack (`NAV-IOS-12`).
+    case switchTab(Tab)
+    /// Rewrite connection IDs in-place across all tab stacks (`NAV-IOS-8`).
+    case rebindConnectionId(from: String, to: String)
+    /// Scrub stale controller pages across all tab stacks (`NAV-IOS-13`).
+    case removePagesForController(id: String)
+    /// Scrub stale connection pages across all tab stacks (`NAV-IOS-13`).
+    case removePagesForConnection(id: String)
     /// Push onto the tab on screen.
     case push(Page)
     /// A tab's list opens one of its pages, alone on the tab's stack: the
@@ -179,6 +191,10 @@ struct NavigationStep: Equatable {
 func reduceNavigation(_ state: NavigationState, _ event: NavigationEvent) -> NavigationStep {
     switch event {
     case let .select(tab): selected(state, tab)
+    case let .switchTab(tab): tabSwitched(state, tab)
+    case let .rebindConnectionId(oldId, newId): connectionIdRebound(state, from: oldId, to: newId)
+    case let .removePagesForController(id): controllerPagesRemoved(state, id: id)
+    case let .removePagesForConnection(id): connectionPagesRemoved(state, id: id)
     case let .push(page): pushed(state, page)
     case let .show(page, tab): shown(state, page, in: tab)
     case .pop: popped(state)
@@ -222,7 +238,8 @@ func shouldBlockNavigation(from state: NavigationState, guardedControllerId: Str
         return state.path(of: state.tab).last.map { isGuardedEditBinding($0, controllerId: id) } ?? false
     case .connectTo:
         return state.cover == nil && containsGuarded(state.path(of: .connections))
-    case .push, .openSetup, .setupEnded, .openPlay, .closePlay, .dim, .wake,
+    case .push, .switchTab, .rebindConnectionId, .removePagesForController, .removePagesForConnection,
+         .openSetup, .setupEnded, .openPlay, .closePlay, .dim, .wake,
          .coverDismissed, .openSheet, .closeSheet, .collapsePairSheet, .addByAddressCompleted, .pairingChanged:
         return false
     }
@@ -348,14 +365,16 @@ private func ended(_ cover: Cover?, by next: Cover) -> [NavigationEffect] {
     }
 }
 
-/// Both roads out of setup land on Home and complete the welcome, or
-/// it would rise again on the next launch; a sheet over the cover goes too.
+/// Leaving first-run setup lands on Home; leaving `.guide` or `.addController`
+/// returns to the caller's tab (`NAV-IOS-6`).
 private func setupLeft(_ state: NavigationState, _ ending: SetupEnding) -> NavigationStep {
-    guard case .setup = state.cover else { return NavigationStep(state: state, effects: []) }
+    guard case let .setup(entry) = state.cover else { return NavigationStep(state: state, effects: []) }
     let lowered = sheetDropped(state)
     var next = lowered.state
     next.cover = nil
-    next.tab = .home
+    if entry == .firstRun {
+        next.tab = .home
+    }
     switch ending {
     case .bound, .skipped: return NavigationStep(state: next, effects: lowered.effects + [.endSetup, .markWelcomeComplete])
     }
@@ -400,12 +419,13 @@ private func begun(_ sheet: Sheet) -> [NavigationEffect] {
     switch sheet {
     case let .pair(serverId): [.beginPairing(serverId: serverId)]
     case .addByAddress, .addByAddressPrefilled, .lightningAdapter, .gameDetail,
-         .playDestination, .castRemote, .multiStreamJoin, .streamRoster, .pairRelay: []
+         .playDestination, .castRemote, .multiStreamJoin, .streamRoster, .pairRelay,
+         .pcQuickSettings, .globalQuickSettings, .sessionControls, .padArrange: []
     }
 }
 
 /// The sheet goes, and a pair sheet's pairing is cancelled with it.
-private func sheetDropped(_ state: NavigationState) -> NavigationStep {
+func sheetDropped(_ state: NavigationState) -> NavigationStep {
     var next = state
     next.sheet = nil
     return NavigationStep(state: next, effects: cancelled(state.sheet))
@@ -418,80 +438,4 @@ private func pairSheetCollapsed(_ state: NavigationState) -> NavigationStep {
     var next = state
     next.sheet = nil
     return NavigationStep(state: next, effects: [])
-}
-
-/// Custom connection succeeded for an already-paired host; drops `.addByAddress` without disturbing any other sheet.
-private func addByAddressDismissed(_ state: NavigationState) -> NavigationStep {
-    switch state.sheet {
-    case .addByAddress, .addByAddressPrefilled:
-        var next = state
-        next.sheet = nil
-        return NavigationStep(state: next, effects: [])
-    case .pair, .lightningAdapter, .gameDetail, .playDestination, .castRemote, .multiStreamJoin, .streamRoster, .pairRelay, nil:
-        return NavigationStep(state: state, effects: [])
-    }
-}
-
-private func cancelled(_ sheet: Sheet?) -> [NavigationEffect] {
-    switch sheet {
-    case let .pair(serverId): [.cancelPairing(serverId: serverId)]
-    case .addByAddress, .addByAddressPrefilled: [.cancelCustomConnection]
-    case .lightningAdapter, .gameDetail, .playDestination, .castRemote, .multiStreamJoin, .streamRoster, .pairRelay, nil: []
-    }
-}
-
-/// The model's card opened: the pair sheet shows it, in place of an address
-/// sheet whose PC asked for a PIN. The card closed, paired or cancelled in
-/// the model: the pair sheet lowers with nothing left to cancel.
-private func pairingChanged(_ state: NavigationState, _ serverId: String?) -> NavigationStep {
-    var next = state
-    switch serverId {
-    case let serverId?: next.sheet = pairSheetRaised(state, serverId: serverId)
-    case nil: next.sheet = pairSheetLowered(state.sheet)
-    }
-    return NavigationStep(state: next, effects: [])
-}
-
-private func pairSheetRaised(_ state: NavigationState, serverId: String) -> Sheet? {
-    sheetHost(state) == nil ? state.sheet : .pair(serverId: serverId)
-}
-
-private func pairSheetLowered(_ sheet: Sheet?) -> Sheet? {
-    switch sheet {
-    case .pair: nil
-    case .addByAddress, .addByAddressPrefilled, .lightningAdapter, .gameDetail,
-         .playDestination, .castRemote, .multiStreamJoin, .streamRoster, .pairRelay, nil: sheet
-    }
-}
-
-/// An intent's Connect to PC: the model reaches for the PC, and while the
-/// tabs are on screen the PC's page shows alone on Connections, the dim
-/// lifting and a sheet going. Under play or setup nothing moves.
-private func connectedTo(_ state: NavigationState, _ id: String) -> NavigationStep {
-    let reach = NavigationEffect.connect(id: id)
-    switch state.cover {
-    case .setup, .play: return NavigationStep(state: state, effects: [reach])
-    case nil: return pcPageShown(state, id, then: reach)
-    }
-}
-
-/// The PC's page alone on Connections, the dim lifted and any unrelated sheet
-/// dropped. An active `.pair` sheet for this exact PC stays raised so navigating
-/// to `PcDetailPage` never tears down the user's visible 4-digit pairing code.
-private func pcPageShown(_ state: NavigationState, _ id: String, then reach: NavigationEffect) -> NavigationStep {
-    if case let .pair(serverId) = state.sheet, serverId == id {
-        var next = state
-        next.cover = nil
-        next.dimmed = false
-        next.tab = .connections
-        next.paths[.connections] = [.pcDetail(id: id)]
-        return NavigationStep(state: next, effects: [reach])
-    }
-    let lowered = sheetDropped(state)
-    var next = lowered.state
-    next.cover = nil
-    next.dimmed = false
-    next.tab = .connections
-    next.paths[.connections] = [.pcDetail(id: id)]
-    return NavigationStep(state: next, effects: lowered.effects + [reach])
 }

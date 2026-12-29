@@ -237,7 +237,7 @@ private struct ImeAccessoryBarView: View {
                 .padding(.trailing, DishSpace.s3)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(DishTheme.surfaceFloating)
+        .background(DishTheme.playPillSurface)
     }
 
     private func modifierChip(_ key: StickyModifierKey, label: String) -> some View {
@@ -253,16 +253,19 @@ private struct ImeKeyStyle: ButtonStyle {
     let active: Bool
     let locked: Bool
 
+    @Environment(\.isEnabled) private var isEnabled
+
     func makeBody(configuration: Configuration) -> some View {
-        let fill = locked ? DishTheme.primary : (active ? DishTheme.primaryFill : DishTheme.surfaceDim)
-        let ink = locked ? DishTheme.onPrimary : (active ? DishTheme.onPrimaryFill : DishTheme.onSurface)
+        let fill = locked ? DishTheme.primary : (active ? DishTheme.primaryFill : DishTheme.playPillKeySurface)
+        let activeInk = locked ? DishTheme.onPrimary : (active ? DishTheme.playPillSuccess : DishTheme.playPillText)
+        let ink = isEnabled ? activeInk : DishTheme.playPillDisabled
         configuration.label
             .font(DishFont.monoDetail)
             .foregroundStyle(ink)
             .padding(.horizontal, DishSpace.s4)
             .frame(minHeight: DishSize.quickPillHeight)
             .background(Capsule().fill(fill))
-            .overlay(Capsule().strokeBorder(DishTheme.outlineStrong, lineWidth: DishSize.contrastStroke))
+            .overlay(Capsule().strokeBorder(DishTheme.playPillBorder, lineWidth: DishSize.contrastStroke))
             .scaleEffect(configuration.isPressed ? DishMotion.pressScale : 1)
     }
 }

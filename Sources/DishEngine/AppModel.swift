@@ -84,6 +84,21 @@ package final class AppModel {
     let liveSessionStreamOverrides = StateSource<[String: SparseStreamSettings]>(initial: [:])
     /// Hardware keyboard (`GCKeyboard`) & iPadOS mouse (`GCMouse`) bridge (D-99).
     @ObservationIgnored package let hardwareInput = HardwareKeyboardMouseInput()
+    /// Zero-Hz-idle tvOS Desktop Mode virtual mouse driver (`D-99`, `arch/03`).
+    @ObservationIgnored package let desktopVirtualMouse: DesktopVirtualMouseDriver
+    /// Optional tvOS hook invoked when virtual mouse `Y` button toggles keyboard.
+    @ObservationIgnored package var onDesktopVirtualMouseToggleKeyboard: (@MainActor () -> Void)?
+    /// Current Apple form-factor family (`D-113`, `LH-XPLAT-11`).
+    @ObservationIgnored package internal(set) var platformFamily: DishPlatformFamily = {
+        #if os(tvOS)
+        .tvOS
+        #else
+        .iPhone
+        #endif
+    }()
+
+    /// True while tvOS shell/overlay/modal owns Focus Engine (`LH-XPLAT-10`).
+    @ObservationIgnored var tvOverlayOrShellFocused = true
     /// Per-PC cached `DesktopInputTarget` preserving Moonlight multi-button state.
     @ObservationIgnored var desktopTargetsByPc: [String: DesktopInputTarget] = [:]
     /// Per-PC Game Mode vs Desktop Mode state (D-99).
@@ -140,6 +155,8 @@ package final class AppModel {
     @ObservationIgnored var pendingApplyRollback: ApplyRollback?
     /// The PC the person typed by its address this run.
     package internal(set) var addedByAddress: DiscoveredServer?
+    /// One-shot Path A PIN carried from `dish://pair-relay` once the user confirms Connect (`DRIFT-052`).
+    @ObservationIgnored var pendingRelayPin: String?
     var pendingCustomSatelliteId: String?
     package internal(set) var customSatelliteCompleted = false
     /// The Moonlight host address submitted from the Custom connection sheet.
@@ -229,6 +246,7 @@ package final class AppModel {
         moonlightFeedback = MoonlightFeedbackRouter(feedback: pads.source.feedback)
         onScreen = OnScreenPad(feed: pads.source.processor.feed(for: onScreenSlotId), ticker: resendTicker, sensor: motionSensor)
         onScreenBattery = DeviceBatteryCadence(ticker: batteryTicker, device: deviceBattery, processor: pads.source.processor)
+        desktopVirtualMouse = DesktopVirtualMouseDriver(processor: pads.source.processor)
         wireStartup()
     }
 
@@ -236,6 +254,7 @@ package final class AppModel {
         DishSignpost.interval("AppModel.wireStartup") {
             applyStoredDeadzones()
             pads.source.processor.setDeadzones(deviceId: onScreenSlotId, GamepadInputProcessor.Deadzones())
+            wireDesktopVirtualMouse()
             wireNetwork()
             wireScreen()
             followReaching()
@@ -251,6 +270,16 @@ package final class AppModel {
         }
     }
 
+    /// Dedicated serial queue for blocking RSA-2048 Keychain identity creation so
+    /// synchronous `SecKeyCreateRandomKey` never blocks Swift Concurrency's
+    /// cooperative thread pool or starves `.utility` / teardown tasks.
+    private static let moonlightIdentityQueue = DispatchQueue(
+        label: "com.tinkernorth.dish.moonlight-identity",
+        qos: .utility
+    )
+}
+
+extension AppModel {
     /// Every store over the same defaults, the wall clock, the pads iOS
     /// sees and the Steam Controllers over Bluetooth (each weighed against
     /// the device's battery the scene hands in; the Bluetooth radio made only
@@ -367,14 +396,6 @@ package final class AppModel {
             ticker: ticker
         )
     }
-
-    /// Dedicated serial queue for blocking RSA-2048 Keychain identity creation so
-    /// synchronous `SecKeyCreateRandomKey` never blocks Swift Concurrency's
-    /// cooperative thread pool or starves `.utility` / teardown tasks.
-    private static let moonlightIdentityQueue = DispatchQueue(
-        label: "com.tinkernorth.dish.moonlight-identity",
-        qos: .utility
-    )
 
     /// The dish's Moonlight identity, RSA-2048 born in the keychain: minted
     /// off the main actor and off the Swift Concurrency cooperative pool, then

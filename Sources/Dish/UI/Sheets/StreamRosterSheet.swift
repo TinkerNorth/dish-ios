@@ -13,6 +13,9 @@ struct StreamRosterSheet: View {
     let updatePolicy: @MainActor (String, StreamInputPolicyDto) -> Void
     let kickViewer: @MainActor (String) -> Void
     let togglePanicMute: @MainActor () -> Void
+    var leaveSelfStream: (@MainActor () -> Void)?
+    var onRefresh: (@MainActor () -> Void)?
+    var isLiveOverlay = false
     let dismiss: @MainActor () -> Void
 
     var body: some View {
@@ -22,6 +25,16 @@ struct StreamRosterSheet: View {
                     displaysSection
                 }
                 rosterSection
+                if let leaveSelfStream {
+                    Section {
+                        RowButton(action: leaveSelfStream) {
+                            Text(state.leaveStreamTitle)
+                                .font(DishFont.body)
+                                .foregroundStyle(DishTheme.error)
+                        }
+                    }
+                    .listRowBackground(DishTheme.surface)
+                }
                 if state.isAdmin {
                     panicSection
                 }
@@ -37,6 +50,8 @@ struct StreamRosterSheet: View {
                 }
             }
         }
+        .preferredColorScheme(isLiveOverlay ? .dark : nil)
+        .onAppear { onRefresh?() }
         .presentationDetents([.medium, .large])
     }
 

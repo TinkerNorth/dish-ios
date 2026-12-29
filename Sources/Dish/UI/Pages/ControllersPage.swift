@@ -43,7 +43,7 @@ struct ControllersPage: View {
     }
 
     private func act(_ action: ControllerAction) {
-        ControllerActionRouter(model: model, navigation: navigation).perform(action)
+        ControllerActionRouter(model: model, navigation: navigation, openRoot: open).perform(action)
     }
 
     private func addController() {

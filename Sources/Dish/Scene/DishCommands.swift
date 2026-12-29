@@ -12,35 +12,42 @@ import SwiftUI
 struct DishCommands: Commands {
     let model: AppModel
     let navigation: NavigationStore
+    var isSplitTab = false
     var words: L10n = .app
 
     var body: some Commands {
         CommandGroup(replacing: .appSettings) {
             Button(words.settings) { navigation.send(.select(.settings)) }
                 .keyboardShortcut(",", modifiers: .command)
+                .disabled(coverBlocksTabCommands)
         }
         CommandGroup(replacing: .newItem) {
             Button(words.addAController) { navigation.send(.openSetup(.addController)) }
                 .keyboardShortcut("n", modifiers: .command)
+                .disabled(coverBlocksTabCommands)
             Button(words.customConnection) { navigation.send(.openSheet(.addByAddress)) }
                 .keyboardShortcut("n", modifiers: [.command, .shift])
                 .disabled(sheetHost(navigation.state) == nil)
             Divider()
             Button(words.scanAgain) { model.startScan() }
                 .keyboardShortcut("r", modifiers: .command)
-                .disabled(!model.canScanLocalNetwork)
+                .disabled(coverBlocksTabCommands || !model.canScanLocalNetwork)
         }
         CommandMenu(words.navigate) {
             Button(words.home) { navigation.send(.select(.home)) }
                 .keyboardShortcut("1", modifiers: .command)
+                .disabled(coverBlocksTabCommands)
             Button(words.controllers) { navigation.send(.select(.controllers)) }
                 .keyboardShortcut("2", modifiers: .command)
+                .disabled(coverBlocksTabCommands)
             Button(words.connections) { navigation.send(.select(.connections)) }
                 .keyboardShortcut("3", modifiers: .command)
+                .disabled(coverBlocksTabCommands)
             Button(words.settings) { navigation.send(.select(.settings)) }
                 .keyboardShortcut("4", modifiers: .command)
+                .disabled(coverBlocksTabCommands)
             Divider()
-            Button(words.back) { navigation.send(.pop) }
+            Button(words.back, action: goBack)
                 .keyboardShortcut("[", modifiers: .command)
                 .disabled(!canGoBack)
         }
@@ -54,8 +61,42 @@ struct DishCommands: Commands {
         }
     }
 
+    private var coverBlocksTabCommands: Bool {
+        navigation.state.cover != nil
+    }
+
     private var canGoBack: Bool {
-        let state = navigation.state
-        return state.cover == nil && state.sheet == nil && !state.path(of: state.tab).isEmpty
+        dishCommandsCanGoBack(
+            state: navigation.state,
+            setupCanGoBack: model.setup?.canGoBack ?? false,
+            isSplitTab: isSplitTab
+        )
+    }
+
+    private func goBack() {
+        if case .setup = navigation.state.cover {
+            model.setupBack()
+        } else {
+            navigation.send(.pop)
+        }
+    }
+}
+
+/// Pure back-command eligibility (`NAV-IOS-10`): disabled over PlayCover and
+/// at the root of an iPad split detail column, routed to Setup back during Setup.
+func dishCommandsCanGoBack(
+    state: NavigationState,
+    setupCanGoBack: Bool,
+    isSplitTab: Bool = false
+) -> Bool {
+    guard state.sheet == nil else { return false }
+    switch state.cover {
+    case .play:
+        return false
+    case .setup:
+        return setupCanGoBack
+    case nil:
+        let depth = state.path(of: state.tab).count
+        return isSplitTab ? depth > 1 : depth > 0
     }
 }

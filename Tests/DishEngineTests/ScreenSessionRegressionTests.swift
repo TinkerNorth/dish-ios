@@ -156,7 +156,8 @@ final class ScreenSessionRegressionTests: XCTestCase {
         fixture.model.openPlay(.picture)
         XCTAssertEqual(fixture.network.wifi.get(fixture.serverId)?.sessionPointerActive, false)
 
-        // Pill menu open prevents auto-hide until dismissed.
+        // Pill menu open prevents auto-hide of a summoned overlay until dismissed.
+        fixture.model.summonPictureOverlay()
         fixture.model.setPicturePillMenuOpen(true)
         XCTAssertFalse(fixture.model.screen.picturePillHidden)
         fixture.model.setPicturePillMenuOpen(false)

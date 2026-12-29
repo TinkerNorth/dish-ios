@@ -154,50 +154,60 @@ package struct ScreenStreamVideoDto: Decodable, Equatable, Sendable {
     }
 }
 
-/// Audio format inside `stream.audio` (with additive D-95 `soundStrategy` & D-105 `bitrateKbps`).
+/// Audio format inside `stream.audio` (with additive D-95 `soundStrategy`,
+/// D-105 `bitrateKbps`, and Round-3 `capturedChannels` / `recovering` `ERR-WIRE-12`).
 package struct ScreenStreamAudioDto: Decodable, Equatable, Sendable {
     package var codec: String
     package var channels: Int
+    package var capturedChannels: Int?
     package var sampleRate: Int
     package var frameUs: Int
     package var bitrateKbps: Int?
     package var soundStrategy: String?
     package var soundStrategyLocked: Bool
+    package var recovering: Bool
     package var hostSoundPeriodMs: Double?
 
     package init(
         codec: String = "opus",
         channels: Int = 2,
+        capturedChannels: Int? = nil,
         sampleRate: Int = 48000,
         frameUs: Int = 5000,
         bitrateKbps: Int? = nil,
         soundStrategy: String? = nil,
         soundStrategyLocked: Bool = false,
+        recovering: Bool = false,
         hostSoundPeriodMs: Double? = nil
     ) {
         self.codec = codec
         self.channels = channels
+        self.capturedChannels = capturedChannels
         self.sampleRate = sampleRate
         self.frameUs = frameUs
         self.bitrateKbps = bitrateKbps
         self.soundStrategy = soundStrategy
         self.soundStrategyLocked = soundStrategyLocked
+        self.recovering = recovering
         self.hostSoundPeriodMs = hostSoundPeriodMs
     }
 
     private enum CodingKeys: String, CodingKey {
-        case codec, channels, sampleRate, frameUs, bitrateKbps, soundStrategy, soundStrategyLocked, hostSoundPeriodMs
+        case codec, channels, capturedChannels, sampleRate, frameUs, bitrateKbps
+        case soundStrategy, soundStrategyLocked, recovering, hostSoundPeriodMs
     }
 
     package init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         codec = try container.decodeIfPresent(String.self, forKey: .codec) ?? ""
         channels = try container.decodeIfPresent(Int.self, forKey: .channels) ?? 2
+        capturedChannels = try container.decodeIfPresent(Int.self, forKey: .capturedChannels)
         sampleRate = try container.decodeIfPresent(Int.self, forKey: .sampleRate) ?? 48000
         frameUs = try container.decodeIfPresent(Int.self, forKey: .frameUs) ?? 5000
         bitrateKbps = try container.decodeIfPresent(Int.self, forKey: .bitrateKbps)
         soundStrategy = try nonEmpty(container.decodeIfPresent(String.self, forKey: .soundStrategy))
         soundStrategyLocked = try container.decodeIfPresent(Bool.self, forKey: .soundStrategyLocked) ?? false
+        recovering = try container.decodeIfPresent(Bool.self, forKey: .recovering) ?? false
         hostSoundPeriodMs = try container.decodeIfPresent(Double.self, forKey: .hostSoundPeriodMs)
     }
 }
@@ -315,6 +325,7 @@ package struct ScreenStateResponse: Decodable, Equatable, Sendable, RestStamped 
     /// Protocol 8 additive multi-stream fields (`D-106`).
     package var multiStream: MultiStreamMetaDto?
     package var capacity: MultiStreamCapacityDto?
+    package var virtualDisplayDriver: VirtualDisplayDriverDto?
     package var displays: [HostDisplayDto] = []
     package var roster: [StreamRosterEntryDto] = []
     package var myStreamId: String?
@@ -327,8 +338,10 @@ package struct ScreenStateResponse: Decodable, Equatable, Sendable, RestStamped 
         isTerminalAuthCode(code)
     }
 
+    /// Strict `SCREEN_NOT_GRANTED` check (`MS-IOS-04`): policy 403 (`FORBIDDEN`)
+    /// MUST NEVER revoke the device's screen grant!
     package var screenNotGranted: Bool {
-        httpStatus == 403 || code == ProtocolConstants.authCodeScreenNotGranted
+        code == ProtocolConstants.authCodeScreenNotGranted
     }
 
     package init() {}

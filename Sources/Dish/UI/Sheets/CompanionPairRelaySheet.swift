@@ -63,7 +63,8 @@ struct CompanionPairRelaySheet: View {
     private func proceedToAddress() {
         let prefill = CustomConnectionPrefill(
             transport: payload.transport,
-            address: payload.hostAddress
+            address: payload.hostAddress,
+            pin: payload.pin
         )
         navigation.send(.openSheet(.addByAddressPrefilled(prefill)))
     }

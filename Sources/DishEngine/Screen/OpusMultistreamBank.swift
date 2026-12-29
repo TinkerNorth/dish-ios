@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Dish contributors.
 
 import AudioToolbox
+import DishCore
 import Foundation
 
 /// Clean-room RFC 6716 Appendix B + RFC 7845 multistream Opus decoder bank
@@ -25,21 +26,12 @@ final class OpusMultistreamBank {
     private var streamPcmScratch: [Float]
 
     init?(channels: Int) {
-        let layout: [(Int, Int, Int)]
-        switch channels {
-        case 6:
-            // RFC 7845 5.1 (streams=4, coupled=2, map=[0,4,1,2,3,5]) -> MPEG_5_1_A [FL, FR, FC, LFE, RL, RR]
-            layout = [(2, 0, 1), (2, 4, 5), (1, 2, -1), (1, 3, -1)]
-        case 8:
-            // RFC 7845 7.1 (streams=5, coupled=3, map=[0,6,1,2,3,4,5,7]) -> MPEG_7_1_C [FL, FR, FC, LFE, RL, RR, SL, SR]
-            layout = [(2, 0, 1), (2, 6, 7), (2, 4, 5), (1, 2, -1), (1, 3, -1)]
-        default:
-            return nil
-        }
+        let scatterMap = AudioChannelLayoutMath.opusMultistreamScatterMap(channels: channels)
+        guard !scatterMap.isEmpty else { return nil }
         var built: [ElementaryStream] = []
-        built.reserveCapacity(layout.count)
-        for (chCount, dst0, dst1) in layout {
-            guard let conv = Opus5msDecoder.makeAudioConverter(channels: chCount) else {
+        built.reserveCapacity(scatterMap.count)
+        for entry in scatterMap {
+            guard let conv = Opus5msDecoder.makeAudioConverter(channels: entry.streamChannels) else {
                 for existing in built {
                     AudioConverterDispose(existing.converter)
                 }
@@ -47,10 +39,10 @@ final class OpusMultistreamBank {
             }
             built.append(ElementaryStream(
                 converter: conv,
-                inputState: OpusInputState(channels: chCount),
-                streamChannels: chCount,
-                coreAudioDest0: dst0,
-                coreAudioDest1: dst1
+                inputState: OpusInputState(channels: entry.streamChannels),
+                streamChannels: entry.streamChannels,
+                coreAudioDest0: entry.leftOutputIndex,
+                coreAudioDest1: entry.rightOutputIndex
             ))
         }
         outputChannels = channels
@@ -76,7 +68,8 @@ final class OpusMultistreamBank {
     func decode(_ rawIn: UnsafeRawBufferPointer, into outputPcm: inout [Float]) -> Int? {
         var offset = 0
         var decodedFrames = 0
-        for idx in streams.indices {
+        var idx = 0
+        while idx < streams.count {
             let isLast = (idx == streams.count - 1)
             let stream = streams[idx]
             let packetLen: Int?
@@ -93,13 +86,16 @@ final class OpusMultistreamBank {
                 decodedFrames = frames
                 let totalSamples = decodedFrames * outputChannels
                 if totalSamples <= outputPcm.count {
-                    for sIdx in 0 ..< totalSamples {
+                    var sIdx = 0
+                    while sIdx < totalSamples {
                         outputPcm[sIdx] = 0
+                        sIdx += 1
                     }
                 }
             }
             let copyFrames = min(frames, decodedFrames)
             scatter(stream: stream, frames: copyFrames, into: &outputPcm)
+            idx += 1
         }
         return decodedFrames
     }
@@ -145,14 +141,18 @@ final class OpusMultistreamBank {
         if stream.streamChannels == 2 {
             let dst0 = stream.coreAudioDest0
             let dst1 = stream.coreAudioDest1
-            for frame in 0 ..< frames {
+            var frame = 0
+            while frame < frames {
                 outputPcm[frame * outputChannels + dst0] = streamPcmScratch[frame * 2]
                 outputPcm[frame * outputChannels + dst1] = streamPcmScratch[frame * 2 + 1]
+                frame += 1
             }
         } else {
             let dst0 = stream.coreAudioDest0
-            for frame in 0 ..< frames {
+            var frame = 0
+            while frame < frames {
                 outputPcm[frame * outputChannels + dst0] = streamPcmScratch[frame]
+                frame += 1
             }
         }
     }

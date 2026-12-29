@@ -98,17 +98,14 @@ package extension AppModel {
         let activeAppId = activeFact?.state?.app?.id
         let activeApp = activeAppId.flatMap { id in activeFact?.state?.apps.first { $0.id == id } }
         let activeIsDesktop = activeApp?.kind == "desktop" || activeAppId == ScreenDecisions.desktopAppId
-        let activeInputMode: SessionInputMode = activePcId.flatMap { sessionInputModes.state[$0] }
-            ?? activeFact?.state?.sessionMode
-            ?? (activeIsDesktop ? .desktop : .game)
         let audioFacts = activePcId.map { buildSatelliteAudioStreamFacts(for: $0, fact: activeFact) } ?? AudioStreamFacts()
-        let multiStreamFacts = buildMultiStreamFacts(from: activeFact)
         return ScreenPlayFacts(
             pcs: pcs,
             activePicturePcId: activePcId,
             activePicturePcName: activeFact?.pcName,
             pictureStats: activeFact?.stats ?? ScreenStreamStats(),
             pictureOverlayVisible: screen.pictureOverlayVisible,
+            picturePlayOverlayStack: screen.playOverlayStack,
             pictureTelemetryHudEnabled: streaming.state.playTelemetryHudEnabled,
             pictureTelemetryHudMode: streaming.state.telemetryHudMode,
             pictureAppId: activeAppId,
@@ -122,19 +119,25 @@ package extension AppModel {
             pictureStatus: screen.currentPictureStatus(),
             displayMaxFps: screen.displayMetrics.maxFps,
             onScreenBoundToPicturePc: activePcId != nil && network.hub.bindings[onScreenSlotId] == activePcId,
-            pictureSessionInputMode: activeInputMode,
+            pictureSessionInputMode: resolveSatelliteInputMode(pcId: activePcId, fact: activeFact, isDesktop: activeIsDesktop),
             pictureDesktopTouchStyle: desktopTouchStyleSource.state,
             pictureApps: (activeFact?.state?.apps ?? []).filter { !$0.hidden },
             pictureQuickSettings: activePcId.map { resolvedStreamSettings(for: $0, appId: activeAppId) } ?? .defaults,
             pictureHasLiveSessionOverrides: activePcId.map(hasActiveLiveSessionOverrides) ?? false,
+            pictureHasLiveVideoOverrides: activePcId.map(hasActiveLiveVideoOverrides) ?? false,
+            pictureHasLiveAudioOverrides: activePcId.map(hasActiveLiveAudioOverrides) ?? false,
             pictureDiagnosticFix: activeFact.flatMap { activeStreamDiagnosticFix(for: $0) },
             displayMetrics: screen.displayMetrics,
             pictureCapabilityGate: activePcId.map { streamCapabilityGate(for: $0) },
             moonlightAppsByPc: moonlightAppsByPc,
             pictureAudioStreamFacts: audioFacts,
-            pictureMultiStreamFacts: multiStreamFacts,
+            pictureMultiStreamFacts: buildMultiStreamFacts(from: activeFact),
             pictureIsSatellite: true
         )
+    }
+
+    private func resolveSatelliteInputMode(pcId: String?, fact: PcScreenFact?, isDesktop: Bool) -> SessionInputMode {
+        pcId.flatMap { sessionInputModes.state[$0] } ?? fact?.state?.sessionMode ?? (isDesktop ? .desktop : .game)
     }
 
     private func buildMoonlightAppsByPc() -> [String: [ScreenAppDto]] {
@@ -164,6 +167,7 @@ package extension AppModel {
             activePicturePcName: hostName,
             pictureStats: network.moonlight.liveVideoStats(),
             pictureOverlayVisible: screen.pictureOverlayVisible,
+            picturePlayOverlayStack: screen.playOverlayStack,
             pictureTelemetryHudEnabled: streaming.state.playTelemetryHudEnabled,
             pictureTelemetryHudMode: streaming.state.telemetryHudMode,
             pictureAppId: appId,
@@ -180,6 +184,8 @@ package extension AppModel {
             pictureApps: moonlightAppsByPc[hostId] ?? moonlightLibraryApps(for: hostId),
             pictureQuickSettings: resolvedStreamSettings(for: hostId, appId: appId),
             pictureHasLiveSessionOverrides: hasActiveLiveSessionOverrides(for: hostId),
+            pictureHasLiveVideoOverrides: hasActiveLiveVideoOverrides(for: hostId),
+            pictureHasLiveAudioOverrides: hasActiveLiveAudioOverrides(for: hostId),
             pictureDiagnosticFix: nil,
             displayMetrics: screen.displayMetrics,
             pictureCapabilityGate: streamCapabilityGate(for: hostId),
@@ -378,7 +384,10 @@ package extension AppModel {
     /// Unified leave action for `PlayCover`: stops an active picture (leaving
     /// the app running on the PC) or stops the on-screen controller.
     func leavePlayCover() {
-        pads.source.processor.setGamepadForwardingSuppressed(false)
+        desktopVirtualMouse.stop()
+        pads.source.processor.setPlayChordHandlers(onOverlayChord: nil, onModeToggleChord: nil)
+        tvOverlayOrShellFocused = true
+        _ = reconcileInputOwnership(tvOverlayOrShellFocused: true)
         hardwareInput.targetBox.store(nil)
         desktopTargetsByPc.removeAll()
         if let mlHostId = network.moonlight.activeVideoHostId {
@@ -407,12 +416,28 @@ package extension AppModel {
         screen.togglePictureOverlay()
     }
 
-    func summonPictureOverlay() {
-        screen.summonPictureOverlay()
+    func summonPictureOverlay(initialFocus: PlayOverlayControlID? = nil) {
+        screen.summonPictureOverlay(initialFocus: initialFocus)
     }
 
     func dismissPictureOverlay() {
         screen.dismissPictureOverlay()
+    }
+
+    func openPlayOverlaySubmenu(_ submenu: PlayOverlaySubmenu, from opener: PlayOverlayControlID?) {
+        screen.openPlayOverlaySubmenu(submenu, from: opener)
+    }
+
+    func openPlayOverlayConfirmation(_ confirmation: PlayOverlayConfirmation) {
+        screen.openPlayOverlayConfirmation(confirmation)
+    }
+
+    func handlePlayOverlayBack(summonWhenEmpty: Bool = false) {
+        screen.handlePlayOverlayBack(summonWhenEmpty: summonWhenEmpty)
+    }
+
+    func setPlayOverlayHold(_ hold: OverlayAutoHideHold, active: Bool) {
+        screen.setPlayOverlayHold(hold, active: active)
     }
 
     func notePictureOverlayInteraction() {
@@ -446,8 +471,15 @@ package extension AppModel {
     }
 
     private func autoBindPhysicalControllersIfUnbound(to pcId: String) -> [String] {
+        let remainingSlots: Int = if let pc = pairedFacts.first(where: { $0.id == pcId }) {
+            max(0, pc.maxControllers - (pc.boundControllerIds.count + pc.otherSlots))
+        } else {
+            4
+        }
+        guard remainingSlots > 0 else { return [] }
         var newlyBound: [String] = []
-        for slot in pads.slots where network.hub.bindings[slot.id] == nil {
+        for slot in pads.slots where slot.readable && network.hub.bindings[slot.id] == nil {
+            guard newlyBound.count < remainingSlots else { break }
             bind(slotId: slot.id, to: pcId)
             if network.hub.bindings[slot.id] == pcId {
                 newlyBound.append(slot.id)

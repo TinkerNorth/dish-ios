@@ -72,23 +72,8 @@ package struct TVControllerDetailView: View {
             } else {
                 ForEach(pcs) { pc in
                     let isBound = controller.destination?.id == pc.id
-                    Button {
-                        if isBound {
-                            model.unbind(slotId: slotId)
-                        } else {
-                            model.bind(slotId: slotId, to: pc.id)
-                        }
-                    } label: {
-                        HStack {
-                            Text(pc.name.isEmpty ? pc.address : pc.name)
-                                .font(DishFont.headline)
-                                .foregroundStyle(DishTheme.onSurface)
-                            Spacer(minLength: 0)
-                            if isBound {
-                                Image(systemName: DishSymbol.check)
-                                    .foregroundStyle(DishTheme.primary)
-                            }
-                        }
+                    Button { toggleDestination(pcId: pc.id, isBound: isBound) } label: {
+                        destinationRowLabel(pc: pc, isBound: isBound)
                     }
                     .buttonStyle(TVRowButtonStyle())
                 }
@@ -120,23 +105,46 @@ package struct TVControllerDetailView: View {
         VStack(alignment: .leading, spacing: DishSpace.s5) {
             TVSectionHeader(title: words.functions)
             ForEach(controller.features, id: \.feature) { item in
-                Button {
-                    model.setControllerFeature(slotId: slotId, item.feature, enabled: !item.enabled)
-                } label: {
-                    HStack {
-                        Text(switchLabel(item.feature))
-                            .font(DishFont.headline)
-                            .foregroundStyle(DishTheme.onSurface)
-                        Spacer(minLength: 0)
-                        Text(item.enabled ? words.capabilityActive : words.off)
-                            .font(DishFont.detail)
-                            .foregroundStyle(item.enabled ? DishTheme.primary : DishTheme.muted)
-                    }
+                Button { model.setControllerFeature(slotId: slotId, item.feature, enabled: !item.enabled) } label: {
+                    featureRowLabel(item)
                 }
                 .buttonStyle(TVRowButtonStyle())
             }
         }
         .focusSection()
+    }
+
+    private func toggleDestination(pcId: String, isBound: Bool) {
+        if isBound {
+            model.unbind(slotId: slotId)
+        } else {
+            model.bind(slotId: slotId, to: pcId)
+        }
+    }
+
+    private func destinationRowLabel(pc: ConnectionFact, isBound: Bool) -> some View {
+        HStack {
+            Text(pc.name.isEmpty ? pc.address : pc.name)
+                .font(DishFont.headline)
+                .foregroundStyle(DishTheme.onSurface)
+            Spacer(minLength: 0)
+            if isBound {
+                Image(systemName: DishSymbol.check)
+                    .foregroundStyle(DishTheme.primary)
+            }
+        }
+    }
+
+    private func featureRowLabel(_ item: ControllerFeatureFact) -> some View {
+        HStack {
+            Text(switchLabel(item.feature))
+                .font(DishFont.headline)
+                .foregroundStyle(DishTheme.onSurface)
+            Spacer(minLength: 0)
+            Text(item.enabled ? words.capabilityActive : words.off)
+                .font(DishFont.detail)
+                .foregroundStyle(item.enabled ? DishTheme.primary : DishTheme.muted)
+        }
     }
 
     private func deadzoneSection(_ zones: DeadzoneSetting) -> some View {

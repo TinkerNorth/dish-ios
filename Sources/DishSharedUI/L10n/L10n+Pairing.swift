@@ -51,6 +51,30 @@ package extension L10n {
         catalog.text("The code expired before your PC answered.")
     }
 
+    func pairingWindowClosed(_ name: String) -> String {
+        catalog.format("Click Open pairing window in Satellite on %@ first, or enter its PIN above.", name)
+    }
+
+    func pairingRateLimitedWait(_ name: String, _ seconds: Int) -> String {
+        catalog.format("Too many pairing requests on %@. Wait %lld seconds and try again.", name, seconds)
+    }
+
+    func pairingRateLimitedMoment(_ name: String) -> String {
+        catalog.format("Too many pairing requests on %@. Wait a moment and try again.", name)
+    }
+
+    var pairingWindowClosedFailure: String {
+        catalog.text("Click Open pairing window in Satellite on the PC first, or pair with its PIN.")
+    }
+
+    func pairingRateLimitedFailureWait(_ seconds: Int) -> String {
+        catalog.format("Too many pairing requests. Wait %lld seconds and try again.", seconds)
+    }
+
+    var pairingRateLimitedFailureMoment: String {
+        catalog.text("Too many pairing requests. Wait a moment and try again.")
+    }
+
     var identityChanged: String {
         catalog.text("This satellite's security identity changed. If it was reinstalled, forget it here and pair again.")
     }
