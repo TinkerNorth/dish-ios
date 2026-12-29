@@ -23,24 +23,25 @@ struct PairActions {
 struct PairSheet: View {
     let serverId: String
 
-    @Environment(AppModel.self) private var model
+    @Environment(ConnectionsStore.self) private var connectionsStore
+    @Environment(SettingsStore.self) private var settingsStore
     @Environment(NavigationStore.self) private var navigation
     @Environment(\.windowFacts) private var window
     @State private var typed = ""
 
     var body: some View {
         let state = pairSheetState(
-            pairing: model.openPairing,
-            moonlightPairing: model.openMoonlightPairing,
+            pairing: connectionsStore.openPairing,
+            moonlightPairing: connectionsStore.openMoonlightPairing,
             serverId: serverId,
-            deviceName: model.preferencesFacts.deviceName,
+            deviceName: settingsStore.preferencesFacts.deviceName,
             typed: typed
         )
         let feedback = pairSheetFeedback(
             state,
-            pairing: model.openPairing,
+            pairing: connectionsStore.openPairing,
             serverId: serverId,
-            paired: model.pairedConnectionsWithoutLatency
+            paired: connectionsStore.pairedConnectionsWithoutLatency
         )
         PairSheetBody(
             state: state,
@@ -55,15 +56,15 @@ struct PairSheet: View {
     }
 
     private func submit(_ pin: String) {
-        model.submitPin(serverId, pin: pin)
+        connectionsStore.submitPin(serverId, pin: pin)
     }
 
     private func tryAgain() {
-        model.newCode(serverId)
+        connectionsStore.newCode(serverId)
     }
 
     private func rename(_ name: String) {
-        model.renameThisIPhone(serverId, to: name)
+        connectionsStore.renameThisIPhone(serverId, to: name)
     }
 
     private func cancel() {
@@ -100,14 +101,14 @@ struct PairSheetBody: View {
                             .keyboardShortcut(.cancelAction)
                     }
                 }
-            case let .moonlight(moonlight):
-                MoonlightPairSheetCard(state: moonlight, tryAgain: actions.tryAgain)
+            case let .moonlight(card):
+                MoonlightPairSheetCard(state: card, tryAgain: actions.tryAgain)
                     .background(DishTheme.background)
-                    .navigationTitle(moonlight.title)
+                    .navigationTitle(card.title)
                     .navigationBarTitleDisplayMode(.inline)
                     .toolbar {
                         ToolbarItem(placement: .topBarLeading) {
-                            Button(moonlight.cancel, systemImage: DishSymbol.close, action: actions.cancel)
+                            Button(card.cancel, systemImage: DishSymbol.close, action: actions.cancel)
                                 .keyboardShortcut(.cancelAction)
                         }
                     }

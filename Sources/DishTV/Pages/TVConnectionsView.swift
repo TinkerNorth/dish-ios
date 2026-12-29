@@ -12,14 +12,18 @@ import SwiftUI
 /// - Single-field `Add PC` (`< 800 ms` parallel auto-probe) + `Scan again`.
 /// - Inline Local Network primer when not yet primed / denied notice.
 package struct TVConnectionsView: View {
-    @Environment(AppModel.self) private var model
+    @Environment(ConnectionsStore.self) private var connectionsStore
+    @Environment(DiagnosticsStore.self) private var diagnosticsStore
     @Environment(TVShellState.self) private var shell
 
     private let words = L10n.app
 
     package var body: some View {
-        let facts = model.connectionsFacts
-        let deduplicatedFound = filterDeduplicatedFound(facts: facts)
+        let facts = connectionsStore.connectionsFacts
+        let deduplicatedFound = tvDeduplicatedFoundConnections(
+            found: facts.found,
+            deduplicated: connectionsStore.deduplicatedDiscoveredHosts()
+        )
 
         ScrollView {
             VStack(alignment: .leading, spacing: DishSpace.s12) {
@@ -51,7 +55,7 @@ package struct TVConnectionsView: View {
             .buttonStyle(TVActionButtonStyle(emphasis: .filled))
             .accessibilityIdentifier("tv.connections.addPc")
 
-            Button { model.startScan() } label: {
+            Button { connectionsStore.startScan() } label: {
                 Label(scanning ? words.searching : words.scanAgain, systemImage: DishSymbol.rescan)
             }
             .buttonStyle(TVActionButtonStyle(emphasis: .tonal))
@@ -71,8 +75,8 @@ package struct TVConnectionsView: View {
             actionTitle: words.scanAgain,
             actionIdentifier: "tv.connections.primeLocalNetwork",
             action: {
-                model.primeLocalNetwork()
-                model.startScan()
+                connectionsStore.primeLocalNetwork()
+                connectionsStore.startScan()
             }
         )
         .focusSection()
@@ -98,7 +102,7 @@ package struct TVConnectionsView: View {
 
     private func pairedRow(_ pc: ConnectionFact) -> some View {
         let status = tvConnectionStatus(pc, words: words)
-        let pcName = pc.name.isEmpty ? pc.address : pc.name
+        let pcName = tvConnectionRowName(pc)
         return HStack(spacing: DishSpace.s5) {
             Button { shell.connectionsPath.append(.pcDetail(id: pc.id)) } label: {
                 HStack(spacing: DishSpace.s5) {
@@ -140,7 +144,7 @@ package struct TVConnectionsView: View {
     }
 
     private func foundRow(_ pc: ConnectionFact) -> some View {
-        let pcName = pc.name.isEmpty ? pc.address : pc.name
+        let pcName = tvConnectionRowName(pc)
         return HStack(spacing: DishSpace.s5) {
             Button { startPairing(pc.id) } label: {
                 HStack(spacing: DishSpace.s5) {
@@ -166,26 +170,16 @@ package struct TVConnectionsView: View {
         }
     }
 
-    private func filterDeduplicatedFound(facts: ConnectionsFacts) -> [ConnectionFact] {
-        let deduplicated = model.deduplicatedDiscoveredHosts()
-        let allowedIds = Set(deduplicated.map(\.id))
-        let coveredIps = Set(deduplicated.map(\.ip))
-        guard !allowedIds.isEmpty else { return facts.found }
-        return facts.found.filter { host in
-            allowedIds.contains(host.id) || !coveredIps.contains(host.address)
-        }
-    }
-
     private func startPairing(_ pcId: String) {
-        model.beginPairing(serverId: pcId)
+        connectionsStore.beginPairing(serverId: pcId)
         shell.openPair(serverId: pcId)
     }
 
     private func handleAppear() {
-        _ = model.pageAppeared(.connections)
+        _ = diagnosticsStore.pageAppeared(.connections)
     }
 
     private func handleDisappear() {
-        model.pageDisappeared(.connections)
+        diagnosticsStore.pageDisappeared(.connections)
     }
 }

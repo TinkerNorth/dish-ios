@@ -11,7 +11,7 @@ import TVServices
 import UIKit
 
 /// Root tvOS `Scene` composition root (`D-97`):
-/// - Wires `AppModel` with Apple TV durable storage laws: Keychain `CertPins`,
+/// - Wires `AppContainer` with Apple TV durable storage laws: Keychain `CertPins`,
 ///   `NSCachesDirectory` `ControllerDbCache`, `DeviceKind.tv`, `InertMotionSensor`,
 ///   `InertNowPlayingController`, `InertPasteboard`, `InertDeviceBattery`, and
 ///   `InertDiagnosticsMailer`.
@@ -28,8 +28,24 @@ public struct DishTVScene: Scene {
         _root = State(initialValue: TVOnFirstUse { TVSceneRoot() })
     }
 
-    private var model: AppModel {
-        root.value.model
+    private var container: AppContainer {
+        root.value.container
+    }
+
+    private var playStore: PlaySessionStore {
+        container.playStore
+    }
+
+    private var connectionsStore: ConnectionsStore {
+        container.connectionsStore
+    }
+
+    private var libraryStore: LibraryStore {
+        container.libraryStore
+    }
+
+    private var settingsStore: SettingsStore {
+        container.settingsStore
     }
 
     private var shell: TVShellState {
@@ -42,10 +58,13 @@ public struct DishTVScene: Scene {
                 appVersion: root.value.appVersion,
                 thirdPartyNoticeText: root.value.thirdPartyNoticeText
             )
-            .environment(model)
+            .dishStores(container)
             .environment(shell)
-            .preferredColorScheme(tvColorScheme(for: model.preferencesFacts.appearance))
-            .onChange(of: model.pictureHoldingScreenAwake || model.hasLiveBoundController, initial: true) { _, awake in
+            .preferredColorScheme(tvColorScheme(for: settingsStore.preferencesFacts.appearance))
+            .onChange(
+                of: playStore.pictureHoldingScreenAwake || connectionsStore.hasLiveBoundController,
+                initial: true
+            ) { _, awake in
                 UIApplication.shared.isIdleTimerDisabled = awake
             }
             .onChange(of: scenePhase, initial: true) { _, phase in
@@ -74,9 +93,9 @@ public struct DishTVScene: Scene {
     }
 
     private var topShelfSnapshot: TVTopShelfSnapshot {
-        let cards = model.homePlayCardsFacts
+        let cards = playStore.homePlayCardsFacts
         return TVTopShelfStore.makeSnapshot(
-            paired: model.pairedConnectionsWithoutLatency,
+            paired: connectionsStore.pairedConnectionsWithoutLatency,
             screenPcs: cards.pcs,
             moonlightAppsByPc: cards.moonlightAppsByPc,
             desktopName: L10n.app.desktopApp
@@ -97,7 +116,7 @@ public struct DishTVScene: Scene {
             return
         }
         var files: [String: String] = [:]
-        let modelRef = model
+        let library = libraryStore
         for pc in snapshot.pcs {
             for app in pc.apps where app.kind != "desktop" {
                 let kind: AppArtKind = app.kind == "launcher" ? .hero : .cover
@@ -108,7 +127,7 @@ public struct DishTVScene: Scene {
                     kind: kind,
                     etag: nil,
                     maxPixelSize: maxPx,
-                    fetch: { etag in await modelRef.fetchAppArtworkBytes(pcId: pc.id, appId: app.id, kind: kind, ifNoneMatch: etag) }
+                    fetch: { etag in await library.fetchAppArtworkBytes(pcId: pc.id, appId: app.id, kind: kind, ifNoneMatch: etag) }
                 )
                 if let rawData = await AppArtworkCache.shared.cachedRawBytes(pcId: pc.id, appId: app.id, kind: kind) {
                     let hash = AppArtworkCache.stableHashKey(pcId: pc.id, appId: app.id, kind: kind)
@@ -126,11 +145,11 @@ public struct DishTVScene: Scene {
         }
         AppArtworkCache.pruneTopShelfDirectory(artDir, keeping: Set(files.values))
         guard !files.isEmpty, !Task.isCancelled else { return }
-        let screenPlay = model.screenPlayFacts
+        let cards = playStore.homePlayCardsFacts
         let enriched = TVTopShelfStore.makeSnapshot(
-            paired: model.pairedConnectionsWithoutLatency,
-            screenPcs: screenPlay.pcs,
-            moonlightAppsByPc: screenPlay.moonlightAppsByPc,
+            paired: connectionsStore.pairedConnectionsWithoutLatency,
+            screenPcs: cards.pcs,
+            moonlightAppsByPc: cards.moonlightAppsByPc,
             desktopName: L10n.app.desktopApp,
             artFiles: files
         )
@@ -143,15 +162,15 @@ public struct DishTVScene: Scene {
         switch route {
         case let .play(pcId, appId):
             shell.selectedTab = .home
-            model.pressPlayAppTile(appId: appId, on: pcId, cardStaysInView: false)
+            playStore.pressPlayAppTile(appId: appId, on: pcId, cardStaysInView: false)
         case let .app(pcId, appId):
-            if model.screenPlayFacts.activePicturePcId != nil {
-                model.leavePlayCover()
+            if playStore.hasActivePictureStream {
+                playStore.leavePlayCover()
             }
             shell.openGameDetail(pcId: pcId, appId: appId)
         case let .pc(pcId):
-            if model.screenPlayFacts.activePicturePcId != nil {
-                model.leavePlayCover()
+            if playStore.hasActivePictureStream {
+                playStore.leavePlayCover()
             }
             shell.openPcDetail(pcId)
         }
@@ -163,16 +182,16 @@ public struct DishTVScene: Scene {
             let app = UIApplication.shared
             let bgTask = root.value.backgroundTask
             bgTask.begin(on: app)
-            model.enteredBackground {
+            container.enteredBackground {
                 bgTask.end(on: app)
             }
         case .active:
             root.value.backgroundTask.end(on: UIApplication.shared)
             syncDisplayAndStorageDiagnostics(limitExceeded: shell.displayDiagnostics.storageLimitExceeded)
-            model.updateAcceptLanguage(Locale.preferredLanguages.first)
-            model.enteredForeground()
+            settingsStore.updateAcceptLanguage(Locale.preferredLanguages.first)
+            container.enteredForeground()
         case .inactive:
-            model.enteredInactive()
+            container.enteredInactive()
         @unknown default:
             break
         }
@@ -195,7 +214,7 @@ public struct DishTVScene: Scene {
                 displayCriteriaMatchingEnabled: criteriaMatching,
                 hdrModes: ScreenHardwareCaps.availableHdrModes()
             )
-            model.updateDisplayMetrics(metrics)
+            settingsStore.updateDisplayMetrics(metrics)
         }
         let calibratedMs: Int? = if let latency = screen?.calibratedLatency, latency > 0 {
             Int((latency * 1000.0).rounded())
@@ -254,7 +273,7 @@ private final class TVBackgroundCloseTask {
 
 @MainActor
 private struct TVSceneRoot {
-    let model: AppModel
+    let container: AppContainer
     let shell: TVShellState
     let defaults: UserDefaults
     let appVersion: String
@@ -274,8 +293,7 @@ private struct TVSceneRoot {
             model: hardware,
             systemVersion: UIDevice.current.systemVersion
         )
-        let model = Self.makeModel(defaults: resolvedDefaults, harness: harness, identity: identity)
-        self.model = model
+        container = Self.makeContainer(defaults: resolvedDefaults, harness: harness, identity: identity)
         shell = TVShellState()
         defaults = resolvedDefaults
         appVersion = version
@@ -286,38 +304,41 @@ private struct TVSceneRoot {
         }
     }
 
-    private static func makeModel(
+    private static func makeContainer(
         defaults: UserDefaults,
         harness: TVUITestHarness?,
         identity: DeviceIdentity
-    ) -> AppModel {
+    ) -> AppContainer {
         let gateway: any ControllerDbGateway = URL(string: ControllerDbSchedule.baseURLString)
             .map { ControllerDbHTTPClient(base: $0) } ?? OfflineControllerDbGateway()
-        let model = AppModel(
-            defaults: defaults,
-            keyStore: harness?.keyStore ?? KeychainKeyStore(),
-            pins: harness?.pins ?? CertPins.defaultPins(),
-            networkOptions: harness?.networkOptions ?? .live,
-            motionSensor: InertMotionSensor(),
+        let seams = AppContainerSeams(
             pasteboard: InertPasteboard(),
-            deviceBattery: InertDeviceBattery(),
-            deviceKind: .tv,
             devicePort: .usbC,
             reachability: LiveNetworkReachability(),
-            controllerDbGateway: gateway,
-            controllerDbCache: ControllerDbCache(directory: ControllerDbCache.defaultDirectory()),
+            deviceBattery: InertDeviceBattery(),
             identity: identity,
             mailer: InertDiagnosticsMailer(),
             deviceConditions: SystemDeviceConditions(process: ProcessInfo.processInfo),
             nowPlaying: InertNowPlayingController()
         )
-        harness?.apply(to: model)
-        model.updateClientFormFactor(isTablet: false)
-        model.onHostForgotten = { pcId in
+        let container = AppContainer(
+            defaults: defaults,
+            keyStore: harness?.keyStore ?? KeychainKeyStore(),
+            pins: harness?.pins ?? CertPins.defaultPins(),
+            networkOptions: harness?.networkOptions ?? .live,
+            motionSensor: InertMotionSensor(),
+            deviceKind: .tv,
+            controllerDbGateway: gateway,
+            controllerDbCache: ControllerDbCache(directory: ControllerDbCache.defaultDirectory()),
+            seams: seams
+        )
+        harness?.apply(to: container)
+        container.settingsStore.updateClientFormFactor(isTablet: false)
+        container.onHostForgotten = { pcId in
             Task { await AppArtworkCache.shared.evictHost(pcId: pcId) }
         }
-        model.updateAcceptLanguage(Locale.preferredLanguages.first)
-        return model
+        container.settingsStore.updateAcceptLanguage(Locale.preferredLanguages.first)
+        return container
     }
 }
 
@@ -405,13 +426,13 @@ private struct TVUITestHarness {
     }
 
     @MainActor
-    func apply(to model: AppModel) {
-        model.screen.enableAudioHardware = false
+    func apply(to container: AppContainer) {
+        container.screen.enableAudioHardware = false
         if let closeWatchSeconds {
-            model.screen.closeAppWatchDuration = closeWatchSeconds
+            container.screen.closeAppWatchDuration = closeWatchSeconds
         }
         if let overlayHideSeconds {
-            model.playOverlay.autoHideDuration = overlayHideSeconds
+            container.playOverlay.autoHideDuration = overlayHideSeconds
         }
     }
 }

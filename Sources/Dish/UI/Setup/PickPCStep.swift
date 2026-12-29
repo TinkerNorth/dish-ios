@@ -14,7 +14,9 @@ import SwiftUI
 struct PickPCStep: View {
     let state: PickPCStepState
 
-    @Environment(AppModel.self) private var model
+    @Environment(ControllersStore.self) private var controllersStore
+    @Environment(ConnectionsStore.self) private var connectionsStore
+    @Environment(DiagnosticsStore.self) private var diagnosticsStore
     @Environment(NavigationStore.self) private var navigation
     @Environment(\.openURL) private var openURL
     @Environment(\.settingsURL) private var settingsURL
@@ -31,9 +33,9 @@ struct PickPCStep: View {
             Section {
                 MoonlightRow(section: state.moonlight)
                 ForEach(state.moonlight.hosts) { host in
-                    SetupPCRowView(row: host, pick: model.pickSetupDestination, pair: openPair)
+                    SetupPCRowView(row: host, pick: controllersStore.pickSetupDestination, pair: openPair)
                 }
-                RowButton(action: model.startScan) {
+                RowButton(action: connectionsStore.startScan) {
                     Label(state.rescan, systemImage: DishSymbol.rescan).font(DishFont.body).foregroundStyle(DishTheme.primary)
                 }
                 RowButton(action: addByAddress) {
@@ -51,8 +53,8 @@ struct PickPCStep: View {
         }
         .listStyle(.insetGrouped)
         .discoveryProgress(state.searching)
-        .onAppear { model.pageAppeared(.setupPickPC) }
-        .onDisappear { model.pageDisappeared(.setupPickPC) }
+        .onAppear { diagnosticsStore.pageAppeared(.setupPickPC) }
+        .onDisappear { diagnosticsStore.pageDisappeared(.setupPickPC) }
     }
 
     @ViewBuilder
@@ -60,7 +62,7 @@ struct PickPCStep: View {
         switch list {
         case let .rows(rows):
             ForEach(rows) { row in
-                SetupPCRowView(row: row, pick: model.pickSetupDestination, pair: openPair)
+                SetupPCRowView(row: row, pick: controllersStore.pickSetupDestination, pair: openPair)
             }
         case let .nothingYet(text):
             Text(text)
@@ -186,18 +188,18 @@ private struct SetupRefusalView: View {
 
 #Preview("Nothing heard") {
     PickPCStep(state: pickPCStepState(PreviewSetup.nothingSeen))
-        .environment(PreviewSetup.emptyModel())
+        .dishStores(PreviewSetup.emptyContainer())
         .environment(PreviewSetup.navigation())
 }
 
 #Preview("Searching, two PCs") {
     PickPCStep(state: pickPCStepState(PreviewSetup.padsAndPCs))
-        .environment(PreviewSetup.emptyModel())
+        .dishStores(PreviewSetup.emptyContainer())
         .environment(PreviewSetup.navigation())
 }
 
 #Preview("Local Network off") {
     PickPCStep(state: pickPCStepState(PreviewSetup.refused))
-        .environment(PreviewSetup.emptyModel())
+        .dishStores(PreviewSetup.emptyContainer())
         .environment(PreviewSetup.navigation())
 }

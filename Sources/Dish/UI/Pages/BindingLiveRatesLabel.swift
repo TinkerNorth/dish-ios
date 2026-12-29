@@ -13,10 +13,15 @@ struct BindingLiveRatesLabel: View {
     let connectionId: String
     let kind: BindingRateKind
 
-    @Environment(AppModel.self) private var model
+    @Environment(DiagnosticsStore.self) private var diagnosticsStore
+    @Environment(ConnectionsStore.self) private var connectionsStore
 
     var body: some View {
-        let reading = bindingRates(kind, model.livePadRates(for: slotId), latencyMs: model.liveLatencyMs(for: connectionId))
+        let reading = bindingRates(
+            kind,
+            diagnosticsStore.livePadRates(for: slotId),
+            latencyMs: connectionsStore.liveLatencyMs(for: connectionId)
+        )
         Group {
             if reading.items.isEmpty {
                 Text(reading.text)

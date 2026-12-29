@@ -23,12 +23,12 @@ struct ShellView: View {
 /// Isolates `TabView` root observation to structural session presence and badge counts,
 /// preventing 1 Hz heartbeat latency ticks from invalidating active tabs while scrolling (D-82).
 private struct ShellTabsHost: View {
-    @Environment(AppModel.self) private var model
+    @Environment(ConnectionsStore.self) private var connectionsStore
     @Environment(NavigationStore.self) private var navigation
 
     var body: some View {
         TabView(selection: navigation.tab) {
-            ForEach(shellTabItems(connectionsBadge: model.connectionsBadgeCount)) { item in
+            ForEach(shellTabItems(connectionsBadge: connectionsStore.connectionsBadgeCount)) { item in
                 SwiftUI.Tab(item.title, systemImage: item.symbol, value: item.tab) {
                     TabStack(tab: item.tab)
                 }
@@ -36,7 +36,7 @@ private struct ShellTabsHost: View {
             }
         }
         .tabViewStyle(.sidebarAdaptable)
-        .modifier(SessionAccessoryHost(hasLiveSession: model.hasLiveSession))
+        .modifier(SessionAccessoryHost(hasLiveSession: connectionsStore.hasLiveSession))
         .modifier(DirtyLeaveGuardModifier(host: .tabs))
         .tabBarMinimizeBehavior(.onScrollDown)
     }
@@ -44,7 +44,7 @@ private struct ShellTabsHost: View {
 
 /// Leaf observer for transient D-71 notification toasts.
 private struct ToastHostLayer: View {
-    @Environment(AppModel.self) private var model
+    @Environment(ControllersStore.self) private var controllersStore
     @Environment(NavigationStore.self) private var navigation
 
     var body: some View {
@@ -55,37 +55,39 @@ private struct ToastHostLayer: View {
     private func undoToast(_ toast: ToastMessage) {
         navigation.dismissToast()
         if !toast.undoAutoBoundSlotIds.isEmpty {
-            model.undoAutoBoundControllers(toast.undoAutoBoundSlotIds)
+            controllersStore.undoAutoBoundControllers(toast.undoAutoBoundSlotIds)
             return
         }
         if let slotId = toast.undoSlotId, let connectionId = toast.undoConnectionId {
-            model.bind(slotId: slotId, to: connectionId)
+            controllersStore.bind(slotId: slotId, to: connectionId)
         }
     }
 }
 
 /// Leaf observer for sheets, covers, pairing prompts, screen events, and low-power dim trigger.
 private struct ShellObserversLayer: View {
-    @Environment(AppModel.self) private var model
+    @Environment(ConnectionsStore.self) private var connectionsStore
+    @Environment(ControllersStore.self) private var controllersStore
+    @Environment(PlaySessionStore.self) private var playStore
     @Environment(NavigationStore.self) private var navigation
 
     var body: some View {
         EmptyView()
             .sheet(item: navigation.tabsSheet) { ShellSheet(sheet: $0) }
             .fullScreenCover(item: navigation.cover) { _ in ShellCover() }
-            .onChange(of: model.activePairingSheetId, initial: true) { _, serverId in pairingChanged(serverId) }
-            .onChange(of: model.lowPowerDue) { _, due in lowPowerMoved(due) }
-            .onChange(of: model.pendingScreenEvent) { _, envelope in handleScreenEvent(envelope) }
-            .onChange(of: dimAllowed(navigation.state), initial: true) { _, allowed in model.setDimAllowed(allowed) }
-            .onChange(of: navigation.state.dimmed, initial: true) { _, dimmed in model.setDimCoverActive(dimmed) }
-            .onChange(of: isPlayCover(navigation.state.cover), initial: true) { _, active in model.setPlayCoverActive(active) }
+            .onChange(of: connectionsStore.activePairingSheetId, initial: true) { _, serverId in pairingChanged(serverId) }
+            .onChange(of: connectionsStore.lowPowerDue) { _, due in lowPowerMoved(due) }
+            .onChange(of: playStore.pendingScreenEvent) { _, envelope in handleScreenEvent(envelope) }
+            .onChange(of: dimAllowed(navigation.state), initial: true) { _, allowed in connectionsStore.setDimAllowed(allowed) }
+            .onChange(of: navigation.state.dimmed, initial: true) { _, dimmed in connectionsStore.setDimCoverActive(dimmed) }
+            .onChange(of: isPlayCover(navigation.state.cover), initial: true) { _, active in connectionsStore.setPlayCoverActive(active) }
             .sensoryFeedback(.impact(flexibility: .soft), trigger: navigation.state.dimmed)
     }
 
     private func lowPowerMoved(_ due: Bool) {
         guard due else { return }
         navigation.send(.dim)
-        model.lowPowerHandled()
+        connectionsStore.lowPowerHandled()
     }
 
     private func pairingChanged(_ serverId: String?) {
@@ -94,10 +96,10 @@ private struct ShellObserversLayer: View {
 
     private func handleScreenEvent(_ envelope: ScreenEventEnvelope?) {
         guard let envelope else { return }
-        model.consumeScreenEvent(envelope.id)
+        playStore.consumeScreenEvent(envelope.id)
         switch envelope.event {
         case let .openPictureSurface(pcId):
-            navigation.send(.openPlay(model.defaultPlayScreenForPicture(on: pcId)))
+            navigation.send(.openPlay(playStore.defaultPlayScreenForPicture(on: pcId)))
         case .closePictureSurface:
             if isPlayCover(navigation.state.cover) {
                 navigation.send(.closePlay)
@@ -108,7 +110,7 @@ private struct ShellObserversLayer: View {
                 : soundEndedMessage(for: reason)
             navigation.showToast(ToastMessage(message: msg, tone: .notice))
         case let .controllersAutoBound(_, pcName, slotIds):
-            let names = model.controllerNames(for: slotIds)
+            let names = controllersStore.controllerNames(for: slotIds)
             navigation.showToast(ToastMessage(
                 message: autoBoundToastMessage(names: names, pcName: pcName),
                 tone: .success,
@@ -193,7 +195,8 @@ private struct TabStack: View {
 private struct TabDetail: View {
     let tab: Tab
 
-    @Environment(AppModel.self) private var model
+    @Environment(ControllersStore.self) private var controllersStore
+    @Environment(ConnectionsStore.self) private var connectionsStore
     @Environment(NavigationStore.self) private var navigation
 
     var body: some View {
@@ -202,8 +205,8 @@ private struct TabDetail: View {
             TabDetailRoot(state: tabDetailState(
                 tab,
                 opened: opened,
-                controllers: model.controllersFacts.controllers,
-                paired: model.pairedConnectionsWithoutLatency
+                controllers: controllersStore.controllersFacts.controllers,
+                paired: connectionsStore.pairedConnectionsWithoutLatency
             ))
             .id(opened)
             .navigationDestination(for: Page.self) { PageView(page: $0) }
@@ -292,18 +295,19 @@ private struct SessionAccessoryHost: ViewModifier {
 
 /// Leaf observer reading volatile `sessionFacts` solely inside the accessory glass.
 private struct SessionAccessoryContent: View {
-    @Environment(AppModel.self) private var model
+    @Environment(ConnectionsStore.self) private var connectionsStore
+    @Environment(PlaySessionStore.self) private var playStore
     @Environment(NavigationStore.self) private var navigation
     @Environment(\.windowFacts) private var window
 
     var body: some View {
-        let state = sessionBarState(sessions: model.sessionFacts.sessions, lowPower: model.sessionFacts.lowPower)
+        let state = sessionBarState(sessions: connectionsStore.sessionFacts.sessions, lowPower: connectionsStore.sessionFacts.lowPower)
         if let state {
             SessionBar(
                 state: state,
                 dim: dim,
-                reconnect: model.reconnectAllFailed,
-                reconnectSession: model.reconnectSession,
+                reconnect: connectionsStore.reconnectAllFailed,
+                reconnectSession: connectionsStore.reconnectSession,
                 openMouse: openMouse,
                 openControlsSheet: { navigation.send(.openSheet(.sessionControls)) },
                 dimHint: hintState(.dim),
@@ -317,7 +321,7 @@ private struct SessionAccessoryContent: View {
     }
 
     private func openMouse(_ connectionId: String) {
-        model.openMouse(for: connectionId)
+        playStore.openMouse(for: connectionId)
         navigation.send(.openPlay(.mouse))
     }
 }
@@ -422,7 +426,7 @@ private struct ShellPreviewOnAnIPad: View {
             .modifier(WindowReader())
             .environment(\.horizontalSizeClass, .regular)
             .environment(\.verticalSizeClass, .regular)
-            .environment(PreviewSetup.emptyModel())
+            .dishStores(PreviewSetup.emptyContainer())
             .environment(PreviewSetup.tabsNavigation())
     }
 }

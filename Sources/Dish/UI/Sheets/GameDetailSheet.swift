@@ -14,22 +14,25 @@ struct GameDetailSheet: View {
     let pcId: String
     let appId: String
 
-    @Environment(AppModel.self) private var model
+    @Environment(ConnectionsStore.self) private var connectionsStore
+    @Environment(LibraryStore.self) private var libraryStore
+    @Environment(SettingsStore.self) private var settingsStore
+    @Environment(PlaySessionStore.self) private var playStore
     @Environment(NavigationStore.self) private var navigation
 
     var body: some View {
         let state = gameDetailSheetState(
             pcId: pcId,
             appId: appId,
-            paired: model.pairedConnectionsWithoutLatency,
-            apps: model.libraryApps(for: pcId),
-            resolvedSettings: model.resolvedStreamSettings(for: pcId, appId: appId, includeLiveSession: false),
-            sparseOverrides: model.perGameSparseSettings(for: pcId, appId: appId),
-            inheritedSettings: model.inheritedStreamSettings(for: pcId, appId: appId),
-            displayMetrics: model.displayMetrics,
-            capabilities: model.streamCapabilityGate(for: pcId),
-            screenPcs: model.screenPlayFacts.pcs,
-            now: model.clockNow
+            paired: connectionsStore.pairedConnectionsWithoutLatency,
+            apps: libraryStore.libraryApps(for: pcId),
+            resolvedSettings: settingsStore.resolvedStreamSettings(for: pcId, appId: appId, includeLiveSession: false),
+            sparseOverrides: settingsStore.perGameSparseSettings(for: pcId, appId: appId),
+            inheritedSettings: settingsStore.inheritedStreamSettings(for: pcId, appId: appId),
+            displayMetrics: settingsStore.displayMetrics,
+            capabilities: settingsStore.streamCapabilityGate(for: pcId),
+            screenPcs: playStore.homePlayCardsFacts.pcs,
+            now: connectionsStore.clockNow
         )
         GameDetailSheetBody(
             state: state,
@@ -45,25 +48,25 @@ struct GameDetailSheet: View {
 
     private func playGame() {
         navigation.send(.closeSheet)
-        if case let .openJoinChoice(joinPcId, joinAppId) = model.requestPlay(appId: appId, on: pcId) {
+        if case let .openJoinChoice(joinPcId, joinAppId) = playStore.requestPlay(appId: appId, on: pcId) {
             navigation.send(.openSheet(.multiStreamJoin(pcId: joinPcId, appId: joinAppId)))
         }
     }
 
     private func closeGame() {
-        model.closeScreenApp(appId, on: pcId)
+        playStore.performScreen(.closeApp(appId), on: pcId)
     }
 
     private func updatePerGameSettings(_ mutate: (inout StreamQuickSettings) -> Void) {
-        let base = model.inheritedStreamSettings(for: pcId, appId: appId)
-        var next = model.resolvedStreamSettings(for: pcId, appId: appId, includeLiveSession: false)
+        let base = settingsStore.inheritedStreamSettings(for: pcId, appId: appId)
+        var next = settingsStore.resolvedStreamSettings(for: pcId, appId: appId, includeLiveSession: false)
         mutate(&next)
         let diff = SparseStreamSettings.diff(from: base, to: next)
-        model.updatePerGameSparseSettings(for: pcId, appId: appId) { $0 = diff }
+        settingsStore.updatePerGameSparseSettings(for: pcId, appId: appId) { $0 = diff }
     }
 
     private func resetPerGameSettings() {
-        model.resetPerGameSettings(for: pcId, appId: appId)
+        settingsStore.resetPerGameSettings(for: pcId, appId: appId)
     }
 
     private func dismissSheet() {
@@ -71,9 +74,9 @@ struct GameDetailSheet: View {
     }
 
     private func makeArtworkFetcher() -> DishArtworkFetcher {
-        let appModel = model
+        let store = libraryStore
         return { request, etag in
-            await appModel.fetchAppArtworkBytes(
+            await store.fetchAppArtworkBytes(
                 pcId: request.pcId,
                 appId: request.appId,
                 kind: request.kind,

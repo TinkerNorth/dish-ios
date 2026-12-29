@@ -223,10 +223,10 @@ private struct PlayAudioHealthObserver: View {
     let pcId: String
     let facts: AudioStreamFacts
 
-    @Environment(AppModel.self) private var model
+    @Environment(PlaySessionStore.self) private var playStore
 
     var body: some View {
-        let rows = playAudioStreamLiveRows(facts: facts, health: model.audioStreamHealth(for: pcId))
+        let rows = playAudioStreamLiveRows(facts: facts, health: playStore.audioStreamHealth(for: pcId))
         ForEach(rows) { row in
             HStack(spacing: DishSpace.s4) {
                 Text(row.label)

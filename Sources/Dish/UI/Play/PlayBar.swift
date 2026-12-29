@@ -7,7 +7,7 @@ import DishSharedUI
 import SwiftUI
 
 /// Sheet actions anchored inside `PictureCommandOverlay` so the overlay stays
-/// decoupled from `@Environment(AppModel.self)` in previews and unit tests.
+/// decoupled from store environments in previews and unit tests.
 struct PlayOverlaySheetActions {
     var setLocalAudioMuted: @MainActor (Bool) -> Void = { _ in }
     var setAudioStreamRoute: @MainActor (PlayAudioRouteChoice) -> Void = { _ in }
@@ -40,16 +40,17 @@ struct PlayOverlaySheetActions {
 struct PlayLivePillObserver: View {
     let buttonSize: CGFloat
 
-    @Environment(AppModel.self) private var model
+    @Environment(PlaySessionStore.self) private var playStore
+    @Environment(ConnectionsStore.self) private var connectionsStore
 
     var body: some View {
-        let play = model.playFacts
-        let session = playTargetSession(play: play, sessions: model.sessionFacts.sessions)
+        let play = playStore.playFacts
+        let session = playTargetSession(play: play, sessions: connectionsStore.sessionFacts.sessions)
         let pill = effectivePlayPill(
-            screenPlay: model.screenPlayFacts,
+            screenPlay: playStore.screenPlayFacts,
             session: session,
             destination: play?.destination,
-            lowPower: model.sessionFacts.lowPower
+            lowPower: connectionsStore.sessionFacts.lowPower
         )
         StaticPlayPill(pill: pill, buttonSize: buttonSize)
     }
@@ -60,14 +61,14 @@ struct PlayLivePillObserver: View {
 struct PlayTelemetryHudObserver: View {
     let picture: PictureCoverState
 
-    @Environment(AppModel.self) private var model
+    @Environment(PlaySessionStore.self) private var playStore
 
     var body: some View {
         let hud = telemetryHudState(
-            stats: model.livePictureTelemetry(for: picture.pcId),
-            snapshot: model.screenTelemetrySnapshot(for: picture.pcId),
-            audioHealth: model.audioStreamHealth(for: picture.pcId),
-            audioFacts: model.screenPlayFacts.pictureAudioStreamFacts,
+            stats: playStore.livePictureTelemetry(for: picture.pcId),
+            snapshot: playStore.screenTelemetrySnapshot(for: picture.pcId),
+            audioHealth: playStore.audioStreamHealth(for: picture.pcId),
+            audioFacts: playStore.playOverlayFacts.audioStreamFacts,
             audioState: picture.telemetryAudioState,
             condensed: picture.telemetryCondensed
         )

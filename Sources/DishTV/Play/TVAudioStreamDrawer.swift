@@ -60,17 +60,22 @@ package struct TVAudioStreamDrawer: View {
         self.onSaveForPc = onSaveForPc
         self.onResetAudio = onResetAudio
         self.onDismiss = onDismiss
-        let safeAudio = currentSettings.audio == .mute ? .auto : currentSettings.audio
-        _draftAudio = State(initialValue: safeAudio)
+        _draftAudio = State(initialValue: tvAudioNormalizedPreset(currentSettings.audio))
         _draftStrategy = State(initialValue: currentSettings.soundStrategy)
     }
 
-    private var hasPendingAudioApply: Bool {
-        let baseAudio = currentSettings.audio == .mute ? .auto : currentSettings.audio
-        return draftAudio != baseAudio
+    private var drawerState: TVAudioStreamDrawerState {
+        tvAudioStreamDrawerState(
+            facts: facts,
+            currentSettings: currentSettings,
+            draftAudio: draftAudio,
+            draftStrategy: draftStrategy,
+            words: words
+        )
     }
 
     package var body: some View {
+        let state = drawerState
         VStack(alignment: .leading, spacing: DishSpace.s5) {
             Text(words.audioStreamTitle)
                 .font(DishFont.headline)
@@ -78,11 +83,11 @@ package struct TVAudioStreamDrawer: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: DishSpace.s4) {
                     TVAudioHealthLeaf(pcId: pcId, facts: facts, requestedAudio: draftAudio)
-                    actionRows
+                    actionRows(state)
                     scopeRows
                 }
             }
-            footerRow
+            footerRow(hasPendingApply: state.hasPendingApply)
         }
         .padding(DishSpace.s8)
         .frame(width: TVMetrics.drawerWidth)
@@ -96,8 +101,8 @@ package struct TVAudioStreamDrawer: View {
                 .strokeBorder(DishTheme.outlineStrong, lineWidth: DishSize.contrastStroke)
         )
         .onChange(of: currentSettings) { _, updated in
-            if !hasPendingAudioApply {
-                draftAudio = updated.audio == .mute ? .auto : updated.audio
+            if !drawerState.hasPendingApply {
+                draftAudio = tvAudioNormalizedPreset(updated.audio)
             }
             draftStrategy = updated.soundStrategy
         }
@@ -109,8 +114,9 @@ package struct TVAudioStreamDrawer: View {
         .accessibilityIdentifier("play.audioStreamDrawer")
     }
 
-    @ViewBuilder private var actionRows: some View {
-        if !facts.isMoonlight, facts.audioOn == .otherDevice {
+    @ViewBuilder
+    private func actionRows(_ state: TVAudioStreamDrawerState) -> some View {
+        if state.showBringHere {
             Button(words.bringSoundHereAction, action: bringSoundHere)
                 .buttonStyle(TVActionButtonStyle(emphasis: .filled, compact: true))
                 .accessibilityIdentifier("tv.audioStream.bringHere")
@@ -118,46 +124,56 @@ package struct TVAudioStreamDrawer: View {
         stepRow(
             id: "tv.audioStream.localMute",
             label: words.audioLocalMuteLabel,
-            value: facts.locallyMuted ? words.audioMutedLocallyStatus : words.soundOn,
-            valueColor: facts.locallyMuted ? DishTheme.warning : DishTheme.onSurface,
+            value: state.localMuteValue,
+            valueColor: state.localMuteColor,
             step: { _ in toggleLocalMute() }
         )
-        if !facts.isMoonlight, facts.hostSupportsSound {
+        routingRows(state)
+        formatAndCaptureRows(state)
+    }
+
+    @ViewBuilder
+    private func routingRows(_ state: TVAudioStreamDrawerState) -> some View {
+        if state.showSatelliteRouting {
             stepRow(
                 id: "tv.audioStream.route",
                 label: words.whereSoundPlaysSection,
-                value: routeLabel(currentRouteChoice),
-                step: stepRoute
+                value: state.routeValue,
+                step: { stepRoute($0, current: state.currentRoute) }
             )
-            if facts.speaksProtocol8 {
+            if state.showAudioSource {
                 stepRow(
                     id: "tv.audioStream.source",
                     label: words.audioSourceLabel,
-                    value: audioSourceLabel(currentAudioSource),
-                    step: stepAudioSource
+                    value: state.audioSourceValue,
+                    step: { stepAudioSource($0, current: state.currentSource) }
                 )
             }
-        } else if facts.isMoonlight {
+        } else if state.showMoonlightNote {
             Text(words.audioMoonlightRoutingNote)
                 .font(DishFont.caption)
                 .foregroundStyle(DishTheme.muted)
         }
+    }
+
+    @ViewBuilder
+    private func formatAndCaptureRows(_ state: TVAudioStreamDrawerState) -> some View {
         stepRow(
             id: "tv.audioStream.format",
             label: words.soundFormatLabel,
-            value: soundFormatValueLabel,
+            value: state.soundFormatValue,
             step: stepSoundFormat
         )
-        if !facts.isMoonlight {
+        if state.showCaptureRow {
             stepRow(
                 id: "tv.audioStream.capture",
                 label: words.soundCaptureLabel,
-                value: StreamSettingsFormatting.soundStrategyLabel(draftStrategy, words: words),
-                valueColor: facts.strategyLockedByHost ? DishTheme.disabled : DishTheme.onSurface,
-                disabled: facts.strategyLockedByHost,
+                value: state.captureValue,
+                valueColor: state.captureColor,
+                disabled: state.captureLocked,
                 step: stepSoundStrategy
             )
-            if facts.strategyLockedByHost {
+            if state.captureLocked {
                 Text(words.soundStrategyLockedNote)
                     .font(DishFont.caption)
                     .foregroundStyle(DishTheme.muted)
@@ -185,8 +201,9 @@ package struct TVAudioStreamDrawer: View {
         }
     }
 
-    @ViewBuilder private var footerRow: some View {
-        if hasPendingAudioApply {
+    @ViewBuilder
+    private func footerRow(hasPendingApply: Bool) -> some View {
+        if hasPendingApply {
             HStack(spacing: DishSpace.s4) {
                 Button(words.applyChangesAction, action: applyAudioDraft)
                     .buttonStyle(TVActionButtonStyle(emphasis: .filled, compact: true))
@@ -235,49 +252,6 @@ package struct TVAudioStreamDrawer: View {
         .accessibilityIdentifier(id)
     }
 
-    private var soundFormatValueLabel: String {
-        if draftAudio == .auto, !facts.outputDeviceName.isEmpty {
-            return words.audioAutoOutputSummary(
-                tvAudioLayoutText(facts.hardwareMaxOutputChannels),
-                facts.outputDeviceName
-            )
-        }
-        return StreamSettingsFormatting.audioLabel(draftAudio, words: words)
-    }
-
-    private var currentRouteChoice: PlayAudioRouteChoice {
-        if let routeV8 = facts.audioRouteV8 {
-            switch routeV8 {
-            case .withStream, .deviceOnly: return .withScreen
-            case .both: return .both
-            case .pcOnly: return .pcOnly
-            case .off: return .off
-            }
-        }
-        return facts.audioOn == .selfDevice ? .withScreen : .off
-    }
-
-    private var currentAudioSource: ScreenAudioSourceV8 {
-        facts.audioSourceV8 ?? .systemDefault
-    }
-
-    private func routeLabel(_ choice: PlayAudioRouteChoice) -> String {
-        switch choice {
-        case .withScreen, .bringHere: words.audioRouteThisDeviceOnly
-        case .both: words.audioRouteHereAndPc
-        case .pcOnly: words.audioRoutePcSpeakersOnly
-        case .off: words.off
-        }
-    }
-
-    private func audioSourceLabel(_ source: ScreenAudioSourceV8) -> String {
-        switch source {
-        case .systemDefault: words.audioSourceSystem
-        case .appProcess: words.audioSourceApp
-        case .excludeVoice: words.audioSourceExcludeVoice
-        }
-    }
-
     private func bringSoundHere() {
         onSetRoute(.bringHere)
     }
@@ -286,31 +260,20 @@ package struct TVAudioStreamDrawer: View {
         onSetLocalMuted(!facts.locallyMuted)
     }
 
-    private func stepRoute(_ delta: Int) {
-        let idx = routeOptions.firstIndex(of: currentRouteChoice) ?? 0
-        let count = routeOptions.count
-        onSetRoute(routeOptions[((idx + delta) % count + count) % count])
+    private func stepRoute(_ delta: Int, current: PlayAudioRouteChoice) {
+        onSetRoute(tvShiftedOption(current, by: delta, in: routeOptions))
     }
 
-    private func stepAudioSource(_ delta: Int) {
-        let all = ScreenAudioSourceV8.allCases
-        let idx = all.firstIndex(of: currentAudioSource) ?? 0
-        let count = all.count
-        onSetAudioSource?(all[((idx + delta) % count + count) % count])
+    private func stepAudioSource(_ delta: Int, current: ScreenAudioSourceV8) {
+        onSetAudioSource?(tvShiftedOption(current, by: delta, in: ScreenAudioSourceV8.allCases))
     }
 
     private func stepSoundFormat(_ delta: Int) {
-        let all = StreamAudioPreset.selectableCases
-        let idx = all.firstIndex(of: draftAudio) ?? 0
-        let count = all.count
-        draftAudio = all[((idx + delta) % count + count) % count]
+        draftAudio = tvShiftedOption(draftAudio, by: delta, in: StreamAudioPreset.selectableCases)
     }
 
     private func stepSoundStrategy(_ delta: Int) {
-        let all = StreamSoundStrategyPreset.allCases
-        let idx = all.firstIndex(of: draftStrategy) ?? 0
-        let count = all.count
-        let next = all[((idx + delta) % count + count) % count]
+        let next = tvShiftedOption(draftStrategy, by: delta, in: StreamSoundStrategyPreset.allCases)
         draftStrategy = next
         onUpdateSettings { $0.soundStrategy = next }
     }
@@ -321,6 +284,6 @@ package struct TVAudioStreamDrawer: View {
     }
 
     private func discardAudioDraft() {
-        draftAudio = currentSettings.audio == .mute ? .auto : currentSettings.audio
+        draftAudio = tvAudioNormalizedPreset(currentSettings.audio)
     }
 }

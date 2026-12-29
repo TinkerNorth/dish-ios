@@ -103,15 +103,16 @@ package struct TVCommandOverlay: View {
     private let words = L10n.app
 
     package var body: some View {
+        let state = tvCommandOverlayState(screenPlay: screenPlay, showSwitchAppStrip: showSwitchAppStrip, words: words)
         ZStack {
             edgeScrims
             VStack(spacing: DishSpace.s6) {
-                topBar
+                topBar(state)
                 Spacer(minLength: 0)
-                if showSwitchAppStrip, !screenPlay.pictureApps.isEmpty {
-                    switchAppStrip
+                if state.showSwitchAppRows {
+                    switchAppStrip(rows: state.switchApps)
                 }
-                bottomBar
+                bottomBar(state)
             }
             .tvOverscanSafeArea()
         }
@@ -141,16 +142,16 @@ package struct TVCommandOverlay: View {
         .allowsHitTesting(false)
     }
 
-    private var topBar: some View {
+    private func topBar(_ state: TVCommandOverlayState) -> some View {
         HStack(spacing: DishSpace.s6) {
-            Text(overlayTitle)
+            Text(state.overlayTitle)
                 .font(DishFont.title)
                 .foregroundStyle(DishTheme.onSurface)
                 .lineLimit(1)
                 .accessibilityIdentifier("play.overlay.title")
-            if screenPlay.pictureSoundSupported, !screenPlay.pictureSoundHere {
+            if state.showSoundBadge {
                 Button(action: actions.openAudioDrawer) {
-                    Label(soundBadgeTitle, systemImage: DishSymbol.soundOff)
+                    Label(state.soundBadgeTitle, systemImage: DishSymbol.soundOff)
                 }
                 .buttonStyle(TVActionButtonStyle(emphasis: .tonal, compact: true))
                 .accessibilityIdentifier("play.overlay.soundBadge")
@@ -159,12 +160,12 @@ package struct TVCommandOverlay: View {
         }
     }
 
-    private var bottomBar: some View {
+    private func bottomBar(_ state: TVCommandOverlayState) -> some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: DishSpace.s5) {
-                primarySessionButtons
-                modeAndDestinationButtons
-                mediaAndSettingsButtons
+                primarySessionButtons(state)
+                modeAndDestinationButtons(state)
+                mediaAndSettingsButtons(state)
             }
             .padding(.horizontal, DishSpace.s6)
             .padding(.vertical, DishSpace.s4)
@@ -180,7 +181,8 @@ package struct TVCommandOverlay: View {
         .focusSection()
     }
 
-    @ViewBuilder private var primarySessionButtons: some View {
+    @ViewBuilder
+    private func primarySessionButtons(_ state: TVCommandOverlayState) -> some View {
         Button(action: actions.resume) {
             Label(words.resumeAction, systemImage: DishSymbol.resume)
         }
@@ -195,8 +197,8 @@ package struct TVCommandOverlay: View {
         .focused($focusedItem, equals: .leaveStream)
         .accessibilityIdentifier("play.overlay.leaveStream")
 
-        if let appId = closeableAppId {
-            if isForceCloseEscalated {
+        if let appId = state.closeableAppId {
+            if state.isForceCloseEscalated {
                 Button { actions.requestForceCloseApp(appId) } label: {
                     Label(words.forceCloseAction, systemImage: DishSymbol.closeApp)
                 }
@@ -214,11 +216,12 @@ package struct TVCommandOverlay: View {
         }
     }
 
-    @ViewBuilder private var modeAndDestinationButtons: some View {
+    @ViewBuilder
+    private func modeAndDestinationButtons(_ state: TVCommandOverlayState) -> some View {
         Button(action: actions.toggleInputMode) {
-            Label(inputModeTitle, systemImage: DishSymbol.desktopMode)
+            Label(state.inputModeTitle, systemImage: DishSymbol.desktopMode)
         }
-        .buttonStyle(TVActionButtonStyle(emphasis: isDesktopMode ? .tonal : .subtle, compact: true))
+        .buttonStyle(TVActionButtonStyle(emphasis: state.isDesktopMode ? .tonal : .subtle, compact: true))
         .focused($focusedItem, equals: .inputMode)
         .accessibilityIdentifier("play.overlay.inputMode")
 
@@ -229,7 +232,7 @@ package struct TVCommandOverlay: View {
         .focused($focusedItem, equals: .keyboard)
         .accessibilityIdentifier("play.overlay.keyboard")
 
-        if !screenPlay.pictureApps.isEmpty {
+        if state.showSwitchAppButton {
             Button(action: actions.toggleSwitchApp) {
                 Label(words.switchAppAction, systemImage: DishSymbol.switchApp)
             }
@@ -238,7 +241,7 @@ package struct TVCommandOverlay: View {
             .accessibilityIdentifier("play.overlay.switchApp")
         }
 
-        if screenPlay.pictureIsSatellite {
+        if state.showMoveScreen {
             Button(action: actions.openDestinationDrawer) {
                 Label(words.moveScreenAction, systemImage: DishSymbol.moveScreen)
             }
@@ -247,11 +250,9 @@ package struct TVCommandOverlay: View {
             .accessibilityIdentifier("play.overlay.moveScreen")
         }
 
-        if screenPlay.pictureMultiStreamFacts.enabled {
-            let count = max(1, screenPlay.pictureMultiStreamFacts.activeViewerCount)
-            let label = count == 1 ? words.singleViewerCount : words.viewersCount(count)
+        if let viewersLabel = state.viewersLabel {
             Button(action: actions.openRosterDrawer) {
-                Label(label, systemImage: DishSymbol.viewers)
+                Label(viewersLabel, systemImage: DishSymbol.viewers)
             }
             .buttonStyle(TVActionButtonStyle(emphasis: .subtle, compact: true))
             .focused($focusedItem, equals: .viewers)
@@ -259,19 +260,20 @@ package struct TVCommandOverlay: View {
         }
     }
 
-    @ViewBuilder private var mediaAndSettingsButtons: some View {
+    @ViewBuilder
+    private func mediaAndSettingsButtons(_ state: TVCommandOverlayState) -> some View {
         Button(action: actions.openAudioDrawer) {
             Label(words.audioStreamTitle, systemImage: DishSymbol.audioStream)
         }
-        .buttonStyle(TVActionButtonStyle(emphasis: screenPlay.pictureSoundHere ? .tonal : .subtle, compact: true))
-        .disabled(!screenPlay.pictureSoundSupported)
+        .buttonStyle(TVActionButtonStyle(emphasis: state.soundHere ? .tonal : .subtle, compact: true))
+        .disabled(!state.soundSupported)
         .focused($focusedItem, equals: .sound)
         .accessibilityIdentifier("play.overlay.sound")
 
         Button(action: actions.cycleTelemetry) {
-            Label(telemetryButtonTitle, systemImage: DishSymbol.telemetry)
+            Label(state.telemetryTitle, systemImage: DishSymbol.telemetry)
         }
-        .buttonStyle(TVActionButtonStyle(emphasis: screenPlay.pictureTelemetryHudEnabled ? .tonal : .subtle, compact: true))
+        .buttonStyle(TVActionButtonStyle(emphasis: state.telemetryEnabled ? .tonal : .subtle, compact: true))
         .focused($focusedItem, equals: .telemetry)
         .accessibilityIdentifier("play.overlay.telemetry")
 
@@ -283,20 +285,19 @@ package struct TVCommandOverlay: View {
         .accessibilityIdentifier("play.overlay.quality")
     }
 
-    private var switchAppStrip: some View {
+    private func switchAppStrip(rows: [TVCommandOverlayState.SwitchAppRow]) -> some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: DishSpace.s4) {
-                ForEach(screenPlay.pictureApps, id: \.id) { app in
-                    let isCurrent = app.id == screenPlay.pictureAppId
+                ForEach(rows) { app in
                     Button { actions.switchApp(app.id) } label: {
                         HStack(spacing: DishSpace.s3) {
-                            Text(app.name.isEmpty ? app.id : app.name)
-                            if isCurrent {
+                            Text(app.title)
+                            if app.isCurrent {
                                 Image(systemName: DishSymbol.check)
                             }
                         }
                     }
-                    .buttonStyle(TVActionButtonStyle(emphasis: isCurrent ? .tonal : .subtle, compact: true))
+                    .buttonStyle(TVActionButtonStyle(emphasis: app.isCurrent ? .tonal : .subtle, compact: true))
                     .accessibilityIdentifier("play.switchApp.\(app.id)")
                 }
             }
@@ -308,46 +309,6 @@ package struct TVCommandOverlay: View {
                 .fill(DishTheme.surfaceFloating)
         )
         .focusSection()
-    }
-
-    private var overlayTitle: String {
-        let pc = screenPlay.activePicturePcName ?? screenPlay.activePicturePcId ?? words.pc
-        if let app = screenPlay.pictureAppName, !app.isEmpty {
-            return [app, pc].joined(separator: lineSeparator)
-        }
-        return pc
-    }
-
-    private var isDesktopMode: Bool {
-        screenPlay.pictureSessionInputMode == .desktop
-    }
-
-    private var inputModeTitle: String {
-        isDesktopMode ? words.desktopMode : words.gameMode
-    }
-
-    private var closeableAppId: String? {
-        guard !screenPlay.pictureAppIsDesktop,
-              let appId = screenPlay.pictureAppId,
-              appId != ScreenDecisions.desktopAppId else { return nil }
-        return appId
-    }
-
-    private var isForceCloseEscalated: Bool {
-        guard let appId = closeableAppId else { return false }
-        return screenPlay.pictureStillRunningAppId == appId
-    }
-
-    private var soundBadgeTitle: String {
-        screenPlay.pictureAudioState == .soundElsewhere ? words.soundElsewhere : words.soundMutedBadge
-    }
-
-    private var telemetryButtonTitle: String {
-        switch screenPlay.pictureTelemetryHudMode {
-        case .off: words.telemetry
-        case .compact: [words.telemetry, words.telemetryCompact].joined(separator: lineSeparator)
-        case .full: [words.telemetry, words.telemetryFull].joined(separator: lineSeparator)
-        }
     }
 
     private func restoreOverlayFocus() {

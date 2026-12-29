@@ -20,18 +20,21 @@ struct BenchActions {
 struct BenchPage: View {
     let id: String
 
-    @Environment(AppModel.self) private var model
+    @Environment(DiagnosticsStore.self) private var diagnosticsStore
 
     var body: some View {
-        BenchPageBody(state: benchPageState(id: id, facts: model.benchFacts), actions: BenchActions(run: run, answer: answer))
+        BenchPageBody(
+            state: benchPageState(id: id, facts: diagnosticsStore.benchFacts),
+            actions: BenchActions(run: run, answer: answer)
+        )
     }
 
     private func run(_ test: BenchTest) {
-        model.runBenchTest(test, slotId: id)
+        diagnosticsStore.runBenchTest(test, slotId: id)
     }
 
     private func answer(_ worked: Bool) {
-        model.answerBenchTest(slotId: id, worked: worked)
+        diagnosticsStore.answerBenchTest(slotId: id, worked: worked)
     }
 }
 

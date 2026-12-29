@@ -15,12 +15,12 @@ package struct TVTelemetryHudView: View {
     let audioState: TelemetryAudioState
     let overlayVisible: Bool
 
-    @Environment(AppModel.self) private var model
+    @Environment(PlaySessionStore.self) private var playStore
 
     package var body: some View {
-        let stats = model.livePictureTelemetry(for: pcId)
-        let snap = model.screenTelemetrySnapshot(for: pcId)
-        let health = model.audioStreamHealth(for: pcId)
+        let stats = playStore.livePictureTelemetry(for: pcId)
+        let snap = playStore.screenTelemetrySnapshot(for: pcId)
+        let health = playStore.audioStreamHealth(for: pcId)
         let lines = tvTelemetryLines(
             mode: mode,
             stats: stats,
@@ -33,7 +33,7 @@ package struct TVTelemetryHudView: View {
                 ForEach(Array(lines.enumerated()), id: \.offset) { index, line in
                     Text(line)
                         .font(hudFont)
-                        .foregroundStyle(index == 0 ? DishTheme.telemetryHudText : DishTheme.telemetryHudMuted)
+                        .foregroundStyle(tvTelemetryLineColor(index: index))
                         .lineLimit(1)
                 }
             }

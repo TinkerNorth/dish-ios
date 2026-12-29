@@ -23,7 +23,8 @@ package struct TVPairSheet: View {
     let serverId: String
     let onDismiss: @MainActor () -> Void
 
-    @Environment(AppModel.self) private var model
+    @Environment(ConnectionsStore.self) private var connectionsStore
+    @Environment(SettingsStore.self) private var settingsStore
     @FocusState private var sheetFocus: PairFocus?
     @State private var pickerModel = TVPinPickerModel()
     @State private var renaming = false
@@ -39,10 +40,10 @@ package struct TVPairSheet: View {
 
     package var body: some View {
         let viewState = tvPairSheetViewState(
-            pairing: model.openPairing,
-            moonlight: model.openMoonlightPairing,
+            pairing: connectionsStore.openPairing,
+            moonlight: connectionsStore.openMoonlightPairing,
             serverId: serverId,
-            deviceName: model.preferencesFacts.deviceName,
+            deviceName: settingsStore.preferencesFacts.deviceName,
             words: words
         )
         Group {
@@ -67,7 +68,7 @@ package struct TVPairSheet: View {
         }
         .onDisappear {
             if !finished {
-                model.cancelPairing(serverId)
+                connectionsStore.cancelPairing(serverId)
             }
         }
         .accessibilityElement(children: .contain)
@@ -122,7 +123,7 @@ package struct TVPairSheet: View {
                     .accessibilityIdentifier("tv.pair.pathBStatus")
             }
             if let retryTitle = sat.pathBRetryTitle {
-                Button(retryTitle) { model.newCode(serverId) }
+                Button(retryTitle) { connectionsStore.newCode(serverId) }
                     .buttonStyle(TVActionButtonStyle(emphasis: .tonal, compact: true))
                     .focused($sheetFocus, equals: .retry)
                     .accessibilityIdentifier("tv.pair.tryAgain")
@@ -150,7 +151,7 @@ package struct TVPairSheet: View {
                 model: $pickerModel,
                 enabled: sat.pathAEnabled,
                 errorHighlight: sat.pathAError != nil,
-                onSubmit: { pin in model.submitPin(serverId, pin: pin) },
+                onSubmit: { pin in connectionsStore.submitPin(serverId, pin: pin) },
                 onEscapeLeft: { sheetFocus = .rename },
                 onEscapeRight: { sheetFocus = .submitPin }
             )
@@ -163,7 +164,7 @@ package struct TVPairSheet: View {
                     .foregroundStyle(DishTheme.error)
                     .accessibilityIdentifier("tv.pair.pathAError")
             }
-            Button(words.done) { model.submitPin(serverId, pin: pickerModel.pinString) }
+            Button(words.done) { connectionsStore.submitPin(serverId, pin: pickerModel.pinString) }
                 .buttonStyle(TVActionButtonStyle(emphasis: .filled, compact: true))
                 .focused($sheetFocus, equals: .submitPin)
                 .disabled(!sat.pathAEnabled)
@@ -255,7 +256,7 @@ package struct TVPairSheet: View {
             }
             HStack(spacing: DishSpace.s6) {
                 if let retry = ml.retryTitle {
-                    Button(retry) { model.newCode(serverId) }
+                    Button(retry) { connectionsStore.newCode(serverId) }
                         .buttonStyle(TVActionButtonStyle(emphasis: .tonal))
                 }
                 Button(words.cancel, action: cancelPairing)
@@ -291,7 +292,7 @@ package struct TVPairSheet: View {
     }
 
     private func commitRename() {
-        model.renameThisIPhone(serverId, to: nameDraft)
+        connectionsStore.renameThisIPhone(serverId, to: nameDraft)
         renaming = false
         sheetFocus = .rename
     }
@@ -303,7 +304,7 @@ package struct TVPairSheet: View {
 
     private func cancelPairing() {
         finished = true
-        model.cancelPairing(serverId)
+        connectionsStore.cancelPairing(serverId)
         onDismiss()
     }
 }

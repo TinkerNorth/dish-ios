@@ -11,7 +11,7 @@ import SwiftUI
 struct LocalNetworkStep: View {
     let state: LocalNetworkStepState
 
-    @Environment(AppModel.self) private var model
+    @Environment(ControllersStore.self) private var controllersStore
     @Environment(NavigationStore.self) private var navigation
 
     var body: some View {
@@ -31,7 +31,7 @@ struct LocalNetworkStep: View {
         }
         .listStyle(.insetGrouped)
         .safeAreaInset(edge: .bottom) {
-            SetupBottomBar(title: state.primary, action: model.setupNext) {
+            SetupBottomBar(title: state.primary, action: controllersStore.setupNext) {
                 Button(state.byAddress, action: addByAddress)
                     .font(DishFont.body)
                     .tint(DishTheme.primary)
@@ -66,6 +66,6 @@ private struct PrimerIllustration: View {
 
 #Preview {
     LocalNetworkStep(state: localNetworkStepState())
-        .environment(PreviewSetup.emptyModel())
+        .dishStores(PreviewSetup.emptyContainer())
         .environment(PreviewSetup.navigation())
 }

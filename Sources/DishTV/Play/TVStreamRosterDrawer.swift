@@ -21,28 +21,26 @@ struct TVStreamRosterDrawer: View {
     private let words = L10n.app
 
     var body: some View {
+        let state = tvRosterDrawerState(facts: facts, words: words)
         VStack(alignment: .leading, spacing: DishSpace.s5) {
             Text(words.streamRosterTitle)
                 .font(DishFont.headline)
                 .foregroundStyle(DishTheme.onSurface)
             ScrollView {
                 VStack(alignment: .leading, spacing: DishSpace.s5) {
-                    if !facts.displays.isEmpty {
-                        displaysGroup
+                    if !state.displays.isEmpty {
+                        displaysGroup(state.displays)
                     }
-                    rosterGroup
+                    rosterGroup(state.entries)
                     if let onLeaveSelfStream {
                         Button(words.leaveStreamAction, action: onLeaveSelfStream)
                             .buttonStyle(TVActionButtonStyle(emphasis: .subtle, compact: true))
                             .accessibilityIdentifier("tv.roster.leaveStream")
                     }
-                    if facts.isAdmin {
-                        Button(
-                            facts.panicMuted ? words.unmuteGuestsAction : words.panicMuteGuestsAction,
-                            action: onTogglePanicMute
-                        )
-                        .buttonStyle(TVActionButtonStyle(emphasis: facts.panicMuted ? .filled : .destructive, compact: true))
-                        .accessibilityIdentifier("tv.roster.panicMute")
+                    if state.isAdmin {
+                        Button(state.panicButtonTitle, action: onTogglePanicMute)
+                            .buttonStyle(TVActionButtonStyle(emphasis: state.panicMuted ? .filled : .destructive, compact: true))
+                            .accessibilityIdentifier("tv.roster.panicMute")
                     }
                 }
                 .padding(.vertical, DishSpace.s2)
@@ -68,21 +66,19 @@ struct TVStreamRosterDrawer: View {
         .accessibilityIdentifier("play.streamRosterDrawer")
     }
 
-    private var displaysGroup: some View {
+    private func displaysGroup(_ displays: [TVRosterDrawerState.DisplayRow]) -> some View {
         VStack(alignment: .leading, spacing: DishSpace.s3) {
             Text(words.displaysSectionTitle)
                 .font(DishFont.eyebrow)
                 .foregroundStyle(DishTheme.muted)
-            let myDisplayId = facts.roster.first(where: \.isSelf)?.displayId
-            ForEach(facts.displays) { display in
-                let selected = display.id == myDisplayId
+            ForEach(displays) { display in
                 Button { onSwitchDisplay(display.id) } label: {
                     HStack(spacing: DishSpace.s3) {
-                        Text(display.name.isEmpty ? words.virtualDisplay : display.name)
+                        Text(display.title)
                             .font(DishFont.subheadline)
                             .foregroundStyle(DishTheme.onSurface)
                         Spacer(minLength: DishSpace.s2)
-                        if selected {
+                        if display.selected {
                             Image(systemName: DishSymbol.check)
                                 .foregroundStyle(DishTheme.primary)
                         }
@@ -93,32 +89,32 @@ struct TVStreamRosterDrawer: View {
         }
     }
 
-    private var rosterGroup: some View {
+    private func rosterGroup(_ entries: [TVRosterDrawerState.EntryRow]) -> some View {
         VStack(alignment: .leading, spacing: DishSpace.s4) {
-            ForEach(facts.roster) { entry in
+            ForEach(entries) { entry in
                 VStack(alignment: .leading, spacing: DishSpace.s3) {
                     HStack(spacing: DishSpace.s3) {
-                        Text(entry.deviceName.isEmpty ? entry.deviceId : entry.deviceName)
+                        Text(entry.title)
                             .font(DishFont.subheadline.weight(.semibold))
                             .foregroundStyle(DishTheme.onSurface)
                         Spacer(minLength: DishSpace.s2)
-                        Text(policyLabel(entry.inputPolicy, pending: entry.pendingApproval))
+                        Text(entry.policyText)
                             .font(DishFont.detail)
                             .foregroundStyle(DishTheme.muted)
                     }
-                    if facts.isAdmin, !entry.isSelf {
+                    if entry.showAdminControls {
                         HStack(spacing: DishSpace.s2) {
                             ForEach(StreamInputPolicyDto.allCases, id: \.self) { policy in
-                                Button(policyLabel(policy, pending: false)) {
-                                    onUpdatePolicy(entry.streamId, policy)
+                                Button(tvStreamPolicyLabel(policy, pending: false, words: words)) {
+                                    onUpdatePolicy(entry.id, policy)
                                 }
                                 .buttonStyle(TVActionButtonStyle(
-                                    emphasis: entry.inputPolicy == policy ? .filled : .subtle,
+                                    emphasis: entry.policy == policy ? .filled : .subtle,
                                     compact: true
                                 ))
                             }
                         }
-                        Button(words.kickViewerAction) { onKickViewer(entry.streamId) }
+                        Button(words.kickViewerAction) { onKickViewer(entry.id) }
                             .buttonStyle(TVActionButtonStyle(emphasis: .destructive, compact: true))
                     }
                 }
@@ -128,17 +124,6 @@ struct TVStreamRosterDrawer: View {
                         .fill(DishTheme.surfaceDim)
                 )
             }
-        }
-    }
-
-    private func policyLabel(_ policy: StreamInputPolicyDto, pending: Bool) -> String {
-        if pending {
-            return words.inputPolicyPendingApproval
-        }
-        switch policy {
-        case .interactive: return words.inputPolicyInteractive
-        case .gamepadOnly: return words.inputPolicyGamepadOnly
-        case .viewOnly: return words.inputPolicyViewOnly
         }
     }
 }

@@ -13,7 +13,7 @@ import SwiftUI
 struct InputStep: View {
     let state: InputStepState
 
-    @Environment(AppModel.self) private var model
+    @Environment(ControllersStore.self) private var controllersStore
     @Environment(NavigationStore.self) private var navigation
 
     var body: some View {
@@ -22,7 +22,7 @@ struct InputStep: View {
             if let found = state.found {
                 Section {
                     ForEach(found.pads) { pad in
-                        SetupPadRowView(row: pad, pick: model.pickSetupInput)
+                        SetupPadRowView(row: pad, pick: controllersStore.pickSetupInput)
                     }
                 } header: {
                     SectionEyebrow(title: found.title, color: DishTheme.primary)
@@ -31,7 +31,7 @@ struct InputStep: View {
             }
             Section {
                 ForEach(state.choices) { choice in
-                    SetupChoiceRowView(row: choice, pick: model.pickSetupInput)
+                    SetupChoiceRowView(row: choice, pick: controllersStore.pickSetupInput)
                 }
             } header: {
                 SectionEyebrow(title: state.chooseTitle, color: DishTheme.muted)
@@ -60,7 +60,7 @@ struct InputStep: View {
 struct BluetoothPairingStep: View {
     let state: BluetoothPairingStepState
 
-    @Environment(AppModel.self) private var model
+    @Environment(ControllersStore.self) private var controllersStore
     @Environment(\.openURL) private var openURL
     @Environment(\.settingsURL) private var settingsURL
 
@@ -75,7 +75,7 @@ struct BluetoothPairingStep: View {
             if let found = state.found {
                 Section {
                     ForEach(found.pads) { pad in
-                        SetupPadRowView(row: pad, pick: model.pickSetupInput)
+                        SetupPadRowView(row: pad, pick: controllersStore.pickSetupInput)
                     }
                 } header: {
                     SectionEyebrow(title: found.title, color: DishTheme.primary)
@@ -151,18 +151,18 @@ private struct SetupChoiceRowView: View {
 
 #Preview("Nothing seen") {
     InputStep(state: inputStepState(PreviewSetup.nothingSeen))
-        .environment(PreviewSetup.emptyModel())
+        .dishStores(PreviewSetup.emptyContainer())
         .environment(PreviewSetup.navigation())
 }
 
 #Preview("A pad seen") {
     InputStep(state: inputStepState(PreviewSetup.padsAndPCs))
-        .environment(PreviewSetup.emptyModel())
+        .dishStores(PreviewSetup.emptyContainer())
         .environment(PreviewSetup.navigation())
 }
 
 #Preview("Lightning iPhone") {
     InputStep(state: inputStepState(PreviewSetup.lightning))
-        .environment(PreviewSetup.emptyModel())
+        .dishStores(PreviewSetup.emptyContainer())
         .environment(PreviewSetup.navigation())
 }

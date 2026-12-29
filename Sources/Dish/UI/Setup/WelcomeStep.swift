@@ -10,7 +10,7 @@ import SwiftUI
 struct WelcomeStep: View {
     let state: WelcomeStepState
 
-    @Environment(AppModel.self) private var model
+    @Environment(ControllersStore.self) private var controllersStore
     @Environment(\.openURL) private var openURL
 
     var body: some View {
@@ -41,7 +41,7 @@ struct WelcomeStep: View {
         }
         .scrollBounceBehavior(.basedOnSize)
         .safeAreaInset(edge: .bottom) {
-            SetupBottomBar(title: state.primary, action: model.setupNext) {
+            SetupBottomBar(title: state.primary, action: controllersStore.setupNext) {
                 Button(state.getSatellite.title, action: openSatellite)
                     .font(DishFont.body)
                     .tint(DishTheme.primary)
@@ -81,6 +81,6 @@ private struct WelcomeFeatureRow: View {
 
 #Preview {
     WelcomeStep(state: welcomeStepState())
-        .environment(PreviewSetup.emptyModel())
+        .dishStores(PreviewSetup.emptyContainer())
         .background(DishTheme.background)
 }

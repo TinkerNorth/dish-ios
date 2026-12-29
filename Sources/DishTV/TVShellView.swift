@@ -17,7 +17,9 @@ package struct TVShellView: View {
     let appVersion: String
     let thirdPartyNoticeText: String?
 
-    @Environment(AppModel.self) private var model
+    @Environment(PlaySessionStore.self) private var playStore
+    @Environment(ConnectionsStore.self) private var connectionsStore
+    @Environment(ControllersStore.self) private var controllersStore
     @Environment(TVShellState.self) private var shell
 
     private let words = L10n.app
@@ -28,7 +30,7 @@ package struct TVShellView: View {
     }
 
     package var body: some View {
-        let isStreaming = model.hasActivePictureStream
+        let isStreaming = playStore.hasActivePictureStream
         ZStack(alignment: .bottom) {
             rootTabView
                 .opacity(isStreaming ? 0 : 1)
@@ -41,7 +43,7 @@ package struct TVShellView: View {
                 TVToastBanner(
                     toast: toast,
                     onUndo: { slotIds in
-                        model.undoAutoBoundControllers(slotIds)
+                        controllersStore.undoAutoBoundControllers(slotIds)
                         shell.dismissToast()
                     },
                     onDismiss: shell.dismissToast
@@ -53,23 +55,28 @@ package struct TVShellView: View {
             modalContent(modal)
         }
         .onAppear {
-            model.setTvOverlayOrShellFocused(!isStreaming || shell.activeModal != nil)
+            syncShellFocus(isStreaming: isStreaming, hasModal: shell.activeModal != nil)
         }
         .onChange(of: isStreaming) { _, streaming in
             if streaming {
                 shell.dismissModal()
             }
-            model.setTvOverlayOrShellFocused(!streaming || shell.activeModal != nil)
+            syncShellFocus(isStreaming: streaming, hasModal: shell.activeModal != nil)
         }
         .onChange(of: shell.activeModal) { _, modal in
-            model.setTvOverlayOrShellFocused(!isStreaming || modal != nil)
+            syncShellFocus(isStreaming: isStreaming, hasModal: modal != nil)
         }
-        .onChange(of: model.activePairingSheetId) { _, activeId in
+        .onChange(of: connectionsStore.activePairingSheetId) { _, activeId in
             syncPairingModal(activeId)
         }
-        .onChange(of: model.pendingScreenEvent) { _, envelope in
+        .onChange(of: playStore.pendingScreenEvent) { _, envelope in
             handleScreenEvent(envelope)
         }
+    }
+
+    private func syncShellFocus(isStreaming: Bool, hasModal: Bool) {
+        let focused = tvShellOwnsFocus(isStreaming: isStreaming, hasActiveModal: hasModal)
+        playStore.performDesktopInput(.setTvOverlayOrShellFocused(focused))
     }
 
     private var rootTabView: some View {
@@ -181,31 +188,21 @@ package struct TVShellView: View {
 
     private func handleScreenEvent(_ envelope: ScreenEventEnvelope?) {
         guard let envelope else { return }
-        defer { model.consumeScreenEvent(envelope.id) }
+        defer { playStore.consumeScreenEvent(envelope.id) }
         switch envelope.event {
         case let .controllersAutoBound(_, pcName, slotIds):
-            let names = model.controllerNames(for: slotIds)
+            let names = controllersStore.controllerNames(for: slotIds)
             let msg = names.count == 1
                 ? words.controllerBoundToPC(names[0], pcName)
                 : words.controllersBoundToPC(names.count, pcName)
             shell.showToast(TVToastMessage(message: msg, undoTitle: words.undo, undoSlotIds: slotIds))
         case let .soundEnded(_, pcName, reason):
-            if reason == .adminStopped {
-                shell.showToast(TVToastMessage(message: words.stoppedOnPcMessage(pcName)))
-            } else {
-                let text: String = switch ScreenDecisions.soundEnding(for: reason) {
-                case .anotherDeviceTookSound: words.anotherDeviceTookTheSound
-                case .couldntPlaySound: words.couldntPlayTheSound
-                case .soundConnectionLost: words.soundConnectionLost
-                case .soundStopped: words.soundStopped
-                }
-                shell.showToast(TVToastMessage(message: text))
-            }
+            shell.showToast(TVToastMessage(message: tvSoundEndedMessage(pcName: pcName, reason: reason, words: words)))
         case let .multiStreamFailed(pcId, code, fallbackDisplayId, _):
             if fallbackDisplayId != nil {
                 shell.openMultiStreamJoin(pcId: pcId, appId: nil)
             } else {
-                shell.showToast(TVToastMessage(message: multiStreamErrorMessage(code: code)))
+                shell.showToast(TVToastMessage(message: tvMultiStreamErrorMessage(code: code, words: words)))
             }
         case .pictureFailed:
             shell.showToast(TVToastMessage(message: words.couldntShowTheScreen))
@@ -217,21 +214,6 @@ package struct TVShellView: View {
             shell.showToast(TVToastMessage(message: words.castTargetUnavailable(targetName)))
         case .openPictureSurface, .closePictureSurface:
             break
-        }
-    }
-
-    private func multiStreamErrorMessage(code: String) -> String {
-        switch code.uppercased() {
-        case ProtocolConstants.v8ErrorVirtualDisplayLimitReached,
-             ProtocolConstants.v8ErrorStreamLimitReached,
-             ProtocolConstants.v8ErrorCastLimitReached:
-            words.virtualDisplayLimitReached
-        case ProtocolConstants.v8ErrorVirtualDisplayDriverOutdated:
-            words.startNewScreenDriverOutdated
-        case ProtocolConstants.v8ErrorVirtualDisplayDriverUnavailable:
-            words.startNewScreenDriverMissing
-        default:
-            words.couldntShowTheScreen
         }
     }
 }
