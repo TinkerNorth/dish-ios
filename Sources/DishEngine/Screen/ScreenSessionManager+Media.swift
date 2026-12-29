@@ -76,8 +76,16 @@ package extension ScreenSessionManager {
         applyOverlayEvent(.openSubmenu(submenu, from: opener))
     }
 
+    func closePlayOverlaySubmenu(_ submenu: PlayOverlaySubmenu) {
+        applyOverlayEvent(.closeSubmenu(submenu))
+    }
+
     func openPlayOverlayConfirmation(_ confirmation: PlayOverlayConfirmation) {
         applyOverlayEvent(.openConfirmation(confirmation))
+    }
+
+    func dismissPlayOverlayConfirmation() {
+        applyOverlayEvent(.dismissConfirmation)
     }
 
     func handlePlayOverlayBack(summonWhenEmpty: Bool = false) {

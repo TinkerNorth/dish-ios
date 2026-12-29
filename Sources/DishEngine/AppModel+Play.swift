@@ -438,4 +438,12 @@ package extension AppModel {
         let available = playMotion == .available
         onScreen.motion(onGamepad && switchedOn && available)
     }
+
+    func closePlayOverlaySubmenu(_ submenu: PlayOverlaySubmenu) {
+        screen.closePlayOverlaySubmenu(submenu)
+    }
+
+    func dismissPlayOverlayConfirmation() {
+        screen.dismissPlayOverlayConfirmation()
+    }
 }

@@ -23,7 +23,9 @@ struct PlayOverlaySheetActions {
     var setRosterPanicMute: @MainActor (Bool) -> Void = { _ in }
     var refreshStreamsRoster: @MainActor () -> Void = {}
     var openSubmenu: @MainActor (PlayOverlaySubmenu, PlayOverlayControlID?) -> Void = { _, _ in }
+    var closeSubmenu: @MainActor (PlayOverlaySubmenu) -> Void = { _ in }
     var openConfirmation: @MainActor (PlayOverlayConfirmation) -> Void = { _ in }
+    var dismissConfirmation: @MainActor () -> Void = {}
     var popOverlayBack: @MainActor () -> Void = {}
     var saveVideoForGame: @MainActor () -> Void = {}
     var saveVideoForPc: @MainActor () -> Void = {}

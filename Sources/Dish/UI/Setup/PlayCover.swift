@@ -118,7 +118,9 @@ struct PlayCover: View {
             setRosterPanicMute: { model.setRosterPanicMute($0, on: pcId) },
             refreshStreamsRoster: { model.refreshStreamsRoster(for: pcId) },
             openSubmenu: { model.openPlayOverlaySubmenu($0, from: $1) },
+            closeSubmenu: { model.closePlayOverlaySubmenu($0) },
             openConfirmation: { model.openPlayOverlayConfirmation($0) },
+            dismissConfirmation: { model.dismissPlayOverlayConfirmation() },
             popOverlayBack: { model.handlePlayOverlayBack(summonWhenEmpty: false) },
             saveVideoForGame: model.saveActiveVideoSettingsForCurrentGame,
             saveVideoForPc: model.saveActiveVideoSettingsForCurrentPc,
@@ -422,7 +424,7 @@ struct PlayCoverBody<LivePill: View, LiveTelemetryHud: View>: View {
         if shown {
             actions.overlaySheets.openSubmenu(.keyboard, .keyboard)
         } else if picture.overlay.isKeyboardVisible {
-            actions.overlaySheets.popOverlayBack()
+            actions.overlaySheets.closeSubmenu(.keyboard)
         }
     }
 
@@ -432,7 +434,7 @@ struct PlayCoverBody<LivePill: View, LiveTelemetryHud: View>: View {
             return
         }
         if picture.overlay.isKeyboardVisible {
-            actions.overlaySheets.popOverlayBack()
+            actions.overlaySheets.closeSubmenu(.keyboard)
         } else {
             actions.overlaySheets.openSubmenu(.keyboard, .keyboard)
         }
@@ -445,7 +447,7 @@ struct PlayCoverBody<LivePill: View, LiveTelemetryHud: View>: View {
     private func finishArranging() {
         standaloneArranging = false
         if state.picture?.overlay.isArranging == true {
-            actions.overlaySheets.popOverlayBack()
+            actions.overlaySheets.closeSubmenu(.arrange)
         }
     }
 

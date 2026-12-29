@@ -129,6 +129,14 @@ final class NavigationStore {
     func sendSequence(_ events: [NavigationEvent], onComplete: (@MainActor () -> Void)? = nil) -> Bool {
         for index in events.indices {
             let event = events[index]
+            if case let .select(tab) = event,
+               state.tab == tab,
+               index + 1 < events.count,
+               case let .show(_, nextTab) = events[index + 1],
+               nextTab == tab
+            {
+                continue
+            }
             if shouldBlockNavigation(from: state, guardedControllerId: dirtyControllerId, event: event) {
                 pendingNavigation = event
                 pendingContinuation = Array(events[(index + 1)...])

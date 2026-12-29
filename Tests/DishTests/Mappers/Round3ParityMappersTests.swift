@@ -139,6 +139,8 @@ final class Round3ParityMappersTests: XCTestCase {
             pcName: "Den PC",
             speaksProtocol8: true,
             linkState: .connected,
+            screenCapabilityPresent: true,
+            screenSupported: true,
             soundSupported: true,
             screenGranted: true,
             state: state

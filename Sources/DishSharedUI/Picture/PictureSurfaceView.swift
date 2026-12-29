@@ -173,7 +173,7 @@ package final class PictureMetalUIView: UIView {
         metalLayer.framebufferOnly = true
         metalLayer.isOpaque = true
         metalLayer.presentsWithTransaction = false
-        metalLayer.allowsNextDrawableTimeout = true
+        metalLayer.allowsNextDrawableTimeout = false
         metalLayer.backgroundColor = nil
     }
 

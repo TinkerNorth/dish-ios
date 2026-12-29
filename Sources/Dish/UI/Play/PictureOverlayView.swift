@@ -49,7 +49,7 @@ struct PictureCommandOverlay: View {
                 state: state.quickSettings,
                 update: actions.updateQuickSettings,
                 reset: actions.overlaySheets.resetVideoQuickSettings,
-                dismiss: popTopLayer,
+                dismiss: { actions.overlaySheets.closeSubmenu(.quickSettings) },
                 saveForGame: actions.overlaySheets.saveVideoForGame,
                 saveForPc: actions.overlaySheets.saveVideoForPc
             )
@@ -67,7 +67,7 @@ struct PictureCommandOverlay: View {
                 onSaveForGame: actions.overlaySheets.saveAudioForGame,
                 onSaveForPc: actions.overlaySheets.saveAudioForPc,
                 onReset: actions.overlaySheets.resetAudioQuickSettings,
-                onDismiss: popTopLayer
+                onDismiss: { actions.overlaySheets.closeSubmenu(.audioStream) }
             )
             .preferredColorScheme(.dark)
         }
@@ -77,7 +77,7 @@ struct PictureCommandOverlay: View {
                 selectTarget: selectDestinationTarget,
                 pullHere: pullDestinationHere,
                 stopTv: stopDestinationTv,
-                dismiss: popTopLayer
+                dismiss: { actions.overlaySheets.closeSubmenu(.destination) }
             )
             .preferredColorScheme(.dark)
             .onAppear(perform: actions.overlaySheets.startTargetsPolling)
@@ -101,7 +101,7 @@ struct PictureCommandOverlay: View {
             leaveSelfStream: leaveSelfFromRoster,
             onRefresh: actions.overlaySheets.refreshStreamsRoster,
             isLiveOverlay: true,
-            dismiss: popTopLayer
+            dismiss: { actions.overlaySheets.closeSubmenu(.roster) }
         )
     }
 
@@ -109,8 +109,8 @@ struct PictureCommandOverlay: View {
         Binding(
             get: { activeSubmenu == target },
             set: { presented in
-                if !presented, activeSubmenu == target {
-                    actions.overlaySheets.popOverlayBack()
+                if !presented {
+                    actions.overlaySheets.closeSubmenu(target)
                 }
             }
         )
@@ -120,35 +120,31 @@ struct PictureCommandOverlay: View {
         Binding(
             get: { activeCloseConfirm },
             set: { next in
-                if next == nil, activeCloseConfirm != nil {
-                    actions.overlaySheets.popOverlayBack()
+                if next == nil {
+                    actions.overlaySheets.dismissConfirmation()
                 }
             }
         )
     }
 
-    private func popTopLayer() {
-        actions.overlaySheets.popOverlayBack()
-    }
-
     private func leaveSelfFromRoster() {
-        actions.overlaySheets.popOverlayBack()
+        actions.overlaySheets.closeSubmenu(.roster)
         actions.stop()
     }
 
     private func selectDestinationTarget(_ target: String) {
         actions.overlaySheets.selectVideoTarget(target)
-        actions.overlaySheets.popOverlayBack()
+        actions.overlaySheets.closeSubmenu(.destination)
     }
 
     private func pullDestinationHere() {
         actions.overlaySheets.pullScreenHere()
-        actions.overlaySheets.popOverlayBack()
+        actions.overlaySheets.closeSubmenu(.destination)
     }
 
     private func stopDestinationTv() {
         actions.overlaySheets.stopStreamingOnTv()
-        actions.overlaySheets.popOverlayBack()
+        actions.overlaySheets.closeSubmenu(.destination)
     }
 }
 
@@ -256,9 +252,11 @@ private extension PictureCommandOverlay {
                 }
             }
         }
-        .simultaneousGesture(
-            DragGesture(minimumDistance: 2).onChanged { _ in actions.noteOverlayInteraction() }
-        )
+        .onScrollPhaseChange { _, phase in
+            if phase != .idle {
+                actions.noteOverlayInteraction()
+            }
+        }
         .fixedSize(horizontal: false, vertical: true)
     }
 
@@ -273,9 +271,11 @@ private extension PictureCommandOverlay {
                 telemetryButton
             }
         }
-        .simultaneousGesture(
-            DragGesture(minimumDistance: 2).onChanged { _ in actions.noteOverlayInteraction() }
-        )
+        .onScrollPhaseChange { _, phase in
+            if phase != .idle {
+                actions.noteOverlayInteraction()
+            }
+        }
         .fixedSize(horizontal: false, vertical: true)
     }
 
@@ -422,7 +422,7 @@ private extension PictureCommandOverlay {
     }
 
     func openArrangeFromOverlay() {
-        actions.overlaySheets.popOverlayBack()
+        actions.overlaySheets.closeSubmenu(.controls)
         actions.overlaySheets.openSubmenu(.arrange, .controls)
         openArrange()
     }

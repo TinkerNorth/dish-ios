@@ -70,4 +70,20 @@ final class PlayOverlayStackTests: XCTestCase {
         XCTAssertTrue(stack.layers.isEmpty)
         XCTAssertEqual(stack.holds, [.voiceOver])
     }
+
+    func testCloseSubmenuIsIdempotentAndPreservesVisibleCommandBar() {
+        var stack = PlayOverlayStack()
+        _ = reducePlayOverlay(&stack, .summonCommandBar(initialFocus: .leaveStream))
+        _ = reducePlayOverlay(&stack, .openSubmenu(.audioStream, from: .sound))
+        XCTAssertEqual(stack.activeSubmenu, .audioStream)
+
+        // Simulates Done button + SwiftUI sheet `isPresented = false` both firing closeSubmenu.
+        XCTAssertEqual(reducePlayOverlay(&stack, .closeSubmenu(.audioStream)), .armAutoHide)
+        XCTAssertNil(stack.activeSubmenu)
+        XCTAssertTrue(stack.isCommandBarVisible)
+
+        XCTAssertEqual(reducePlayOverlay(&stack, .closeSubmenu(.audioStream)), .armAutoHide)
+        XCTAssertNil(stack.activeSubmenu)
+        XCTAssertTrue(stack.isCommandBarVisible, "Duplicate closeSubmenu must never dismiss the command overlay")
+    }
 }
