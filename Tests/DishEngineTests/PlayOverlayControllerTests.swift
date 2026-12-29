@@ -11,8 +11,7 @@ final class PlayOverlayControllerTests: XCTestCase {
 
     func testSummonAutoHideAndInteractionResetUseTickerDeterministically() {
         let ticker = ManualTicker()
-        var active = true
-        let controller = PlayOverlayController(ticker: ticker, autoHideDuration: 4, isActivePicture: { active })
+        let controller = PlayOverlayController(ticker: ticker, autoHideDuration: 4, isActivePicture: { true })
 
         controller.summon(initialFocus: .leaveStream)
         XCTAssertTrue(controller.isOverlayVisible)
@@ -28,7 +27,7 @@ final class PlayOverlayControllerTests: XCTestCase {
         XCTAssertFalse(ticker.running)
 
         // When no picture is active (neither Satellite nor Moonlight), auto-hide does not arm.
-        active = false
+        controller.bindActivePicture { false }
         controller.summon()
         XCTAssertTrue(controller.isOverlayVisible)
         XCTAssertFalse(ticker.running)
