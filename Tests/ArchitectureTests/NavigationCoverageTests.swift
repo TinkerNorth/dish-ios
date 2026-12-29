@@ -112,7 +112,8 @@ final class NavigationCoverageTests: XCTestCase {
 
     func testEveryCoverHasItsView() throws {
         for name in try covers {
-            let view = "Sources/Dish/UI/Setup/\(Self.capitalized(name))Cover.swift"
+            let folder = name == "play" ? "Play" : "Setup"
+            let view = "Sources/Dish/UI/\(folder)/\(Self.capitalized(name))Cover.swift"
             XCTAssertTrue(Self.exists(view), "Cover.\(name) has no \(view)")
         }
     }

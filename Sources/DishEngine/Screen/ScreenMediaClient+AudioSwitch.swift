@@ -38,13 +38,13 @@ extension MediaReceiveRunner {
         let result = Self.reconcileAudioToggle(
             audioEnabled: update.audioEnabled,
             targetChannels: update.audioChannels,
-            currentChannels: audioChannels,
-            decoder: &opusDecoder,
+            currentChannels: wire.audioChannels,
+            decoder: &pipeline.opusDecoder,
             audioPlayer: client.audioPlayer,
             enableAudioHardware: config.enableAudioHardware
         )
-        audioEnabled = result.audioEnabled
-        audioChannels = result.audioChannels
+        wire.audioEnabled = result.audioEnabled
+        wire.audioChannels = result.audioChannels
     }
 
     /// Pure single-owner channel-switch reconciler shared by `MediaReceiveRunner`
@@ -98,15 +98,15 @@ extension MediaReceiveRunner {
         previous: UnsafeRawBufferPointer?,
         arrivalUs: UInt64
     ) {
-        frameStore.recordEcho(sendTimeUs: span.sendTimeUs, arrivalUs: arrivalUs)
-        guard audioEnabled, let opusDecoder else { return }
+        pipeline.frameStore.recordEcho(sendTimeUs: span.sendTimeUs, arrivalUs: arrivalUs)
+        guard wire.audioEnabled, let opusDecoder = pipeline.opusDecoder else { return }
         var effectivePrevious = previous
         if let wireCh = ScreenWire.audioChannels(fromFlags: span.flags), wireCh != opusDecoder.channelCount {
             // ERR-WIRE-15 + ERR-WIRE-20: O(1) pre-allocated bank switch, drop cross-channel REDUNDANT,
             // pause producer non-blocking, and asynchronously reconfigure output on control queue.
             client.audioPlayer.pauseProducerNonBlocking()
             if opusDecoder.selectChannels(wireCh) {
-                audioChannels = wireCh
+                wire.audioChannels = wireCh
                 effectivePrevious = nil
                 client.audioPlayer.startAsync(channels: wireCh, enableHardwareOutput: config.enableAudioHardware)
             }

@@ -17,7 +17,7 @@ package extension AppModel {
 
     func setTelemetryHudMode(_ mode: TelemetryHudMode) {
         streaming.setTelemetryHudMode(mode)
-        screen.notePictureOverlayInteraction()
+        playOverlay.noteInteraction()
     }
 
     func cyclePictureTelemetryHudMode() {
@@ -33,7 +33,7 @@ package extension AppModel {
     func setDesktopTouchStyle(_ style: DesktopTouchStyle) {
         guard desktopTouchStyleSource.state != style else { return }
         desktopTouchStyleSource.updateState { _ in style }
-        screen.notePictureOverlayInteraction()
+        playOverlay.noteInteraction()
     }
 
     func sessionInputMode(for pcId: String) -> SessionInputMode {
@@ -73,8 +73,8 @@ package extension AppModel {
         let activePcId = activePictureStreamPcId
         let isPlayActive = activePcId != nil
         let mode: SessionInputMode = activePcId.map { sessionInputMode(for: $0) } ?? .game
-        let overlayBlocking = screen.pictureOverlayVisible
-            || !screen.playOverlayStack.isEmpty
+        let overlayBlocking = playOverlay.isOverlayVisible
+            || !playOverlay.stack.isEmpty
             || hardwareInput.overlayVisibleWord.get()
         let plan = resolveInputOwnership(InputOwnershipFacts(
             platform: platformFamily,
@@ -112,7 +112,7 @@ package extension AppModel {
         if let client = network.wifi.get(pcId)?.client {
             client.sendSessionMode(Protocol7Wire.SessionModeMessage(mode: mode))
         }
-        screen.notePictureOverlayInteraction()
+        playOverlay.noteInteraction()
     }
 
     func clearExplicitSessionInputMode(for pcId: String) {
@@ -177,20 +177,20 @@ package extension AppModel {
         refreshHardwareDesktopInputTarget(for: activePcId)
         hardwareInput.onKeyEvent = nil
         hardwareInput.onMouseEvent = nil
-        hardwareInput.setOverlayVisible(screen.pictureOverlayVisible || !screen.playOverlayStack.isEmpty)
+        hardwareInput.setOverlayVisible(playOverlay.isOverlayVisible || !playOverlay.stack.isEmpty)
         hardwareInput.onToggleOverlayChord = { [weak self] in
             Task { @MainActor in
-                self?.screen.togglePictureOverlay()
+                self?.playOverlay.toggle()
             }
         }
         hardwareInput.onEscapePressed = { [weak self] in
             Task { @MainActor in
-                self?.screen.handlePlayOverlayBack(summonWhenEmpty: false)
+                self?.playOverlay.popBack(summonWhenEmpty: false)
             }
         }
         pads.source.processor.setPlayChordHandlers(
             onOverlayChord: { [weak self] in
-                self?.screen.togglePictureOverlay()
+                self?.playOverlay.toggle()
             },
             onModeToggleChord: { [weak self] in
                 self?.toggleSessionInputMode()

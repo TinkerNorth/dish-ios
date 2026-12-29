@@ -208,4 +208,19 @@ final class ImportBoundariesTests: XCTestCase {
             XCTAssertFalse(source.contains("@Bindable"), "\(file) binds to a model")
         }
     }
+
+    /// `DishKernel` holds strictly dataflow & timing primitives (`StateSource`,
+    /// `Repository`, `Clock`/`Ticker`). Pure input/viewport math belongs in `DishCore/Input/`.
+    func testDishKernelContainsOnlyDataflowPrimitives() {
+        let allowedFiles: Set = [
+            "Sources/DishKernel/Repository.swift",
+            "Sources/DishKernel/StateSource.swift",
+            "Sources/DishKernel/Clock.swift",
+            "Sources/DishKernel/Ticker.swift"
+        ]
+        let actual = RepoFiles.swiftFiles(under: "Sources/DishKernel")
+        XCTAssertFalse(actual.isEmpty, "DishKernel must contain dataflow primitives")
+        let unexpected = actual.filter { !allowedFiles.contains($0) }
+        XCTAssertEqual(unexpected, [], "DishKernel must hold dataflow & timing primitives only; move domain math to DishCore")
+    }
 }

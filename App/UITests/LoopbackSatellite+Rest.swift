@@ -150,11 +150,14 @@ extension LoopbackSatellite {
     private func handlePutConnection(_ req: LoopbackHttp.Request) -> Data {
         let json = LoopbackHttp.parseJSON(req.body)
         let controllers = json["controllers"] as? [[String: Any]] ?? []
+        let hostFeatures = json["hostFeatures"] as? [String: Any]
+        let mouseGranted = hostFeatures?["mouseControl"] as? Bool ?? false
         let salt = Data((0 ..< 8).map { UInt8($0 + 0x11) })
         let saltHex = LoopbackCrypto.hex(salt)
         let (token, epoch) = withState { state -> (UInt32, UInt16) in
             state.activeToken &+= 1
             state.controlEpoch &+= 1
+            state.mouseControlGranted = mouseGranted
             state.slotTypes = [:]
             for ctrl in controllers {
                 let idx = ctrl["ctrlIdx"] as? Int ?? 0
@@ -179,7 +182,7 @@ extension LoopbackSatellite {
         let body = """
         {"connectionId":"conn-ui","token":"\(tokenHex)","sessionSalt":"\(saltHex)","epoch":\(epoch),
          "protocolVersion":6,"supportedProtocol":6,"supportedProtocolMin":1,"maxControllers":16,
-         "hostFeatures":{"mouseControl":{"granted":true},"screen":{"granted":true}},
+         "hostFeatures":{"mouseControl":{"granted":\(mouseGranted ? "true" : "false")},"screen":{"granted":true}},
          "controllers":[\(applied)]}
         """
         return LoopbackHttp.json(200, body)
@@ -218,7 +221,7 @@ extension LoopbackSatellite {
             }.joined(separator: ",")
             return """
             {"connectionId":"conn-ui","epoch":\(state.controlEpoch),"controllers":[\(ctrls)],
-             "hostFeatures":{"mouseControl":{"granted":true},"screen":{"granted":true}}}
+             "hostFeatures":{"mouseControl":{"granted":\(state.mouseControlGranted ? "true" : "false")},"screen":{"granted":true}}}
             """
         }
         return LoopbackHttp.json(200, body)

@@ -16,42 +16,44 @@ extension MoonlightVideoReassembler {
         }
         ensureVandermondeMatrix(dataShards: block.dataShards, requiredParityRows: maxRow + 1)
         populateVideoRsSystem(blockIdx: blockIdx, missingCount: missingCount, shardSize: block.shardSize)
-        guard (try? scratch.solveInPlace(order: missingCount, shardSize: block.shardSize)) != nil else { return }
+        guard (try? fecCache.scratch.solveInPlace(order: missingCount, shardSize: block.shardSize)) != nil else { return }
         writeRecoveredVideoBlock(blockIdx: blockIdx, missingCount: missingCount, shardSize: block.shardSize)
     }
 
     private func ensureVandermondeMatrix(dataShards: Int, requiredParityRows: Int) {
-        guard dataShards != cachedDataShards || requiredParityRows > cachedParityRows else { return }
+        guard dataShards != fecCache.cachedDataShards || requiredParityRows > fecCache.cachedParityRows else { return }
         let rows = min(max(requiredParityRows, 1), 256 - dataShards)
         GF256.fillVandermondeParityMatrix(
             dataShards: dataShards,
             parityShards: rows,
-            into: &vandermondeParity,
-            scratch: &vandermondeScratch
+            into: &fecCache.vandermondeParity,
+            scratch: &fecCache.vandermondeScratch
         )
-        cachedDataShards = dataShards
-        cachedParityRows = rows
+        fecCache.cachedDataShards = dataShards
+        fecCache.cachedParityRows = rows
     }
 
     private func populateVideoRsSystem(blockIdx: Int, missingCount: Int, shardSize: Int) {
-        scratch.prepare(order: missingCount, shardSize: shardSize)
-        scratch.missing.removeAll(keepingCapacity: true)
+        fecCache.scratch.prepare(order: missingCount, shardSize: shardSize)
+        fecCache.scratch.missing.removeAll(keepingCapacity: true)
         let dataShards = blocks[blockIdx].dataShards
         for pos in 0 ..< dataShards where !blocks[blockIdx].hasData(pos) {
-            scratch.missing.append(pos)
+            fecCache.scratch.missing.append(pos)
         }
         for eqIdx in 0 ..< missingCount {
             let row = blocks[blockIdx].parityRows[eqIdx]
             fillVideoRhsRow(blockIdx: blockIdx, eqIdx: eqIdx, row: row, dataShards: dataShards, shardSize: shardSize)
             for col in 0 ..< missingCount {
-                scratch.matrix[eqIdx * missingCount + col] = vandermondeParity[row * dataShards + scratch.missing[col]]
+                let missingPos = fecCache.scratch.missing[col]
+                let coeff = fecCache.vandermondeParity[row * dataShards + missingPos]
+                fecCache.scratch.matrix[eqIdx * missingCount + col] = coeff
             }
         }
     }
 
     private func fillVideoRhsRow(blockIdx: Int, eqIdx: Int, row: Int, dataShards: Int, shardSize: Int) {
         let rhsOff = eqIdx * shardSize
-        scratch.rhsSlab.withUnsafeMutableBufferPointer { rhsPtr in
+        fecCache.scratch.rhsSlab.withUnsafeMutableBufferPointer { rhsPtr in
             guard let rhsBase = rhsPtr.baseAddress else { return }
             let dst = rhsBase.advanced(by: rhsOff)
             blocks[blockIdx].paritySlab.withUnsafeBufferPointer { parPtr in
@@ -62,7 +64,7 @@ extension MoonlightVideoReassembler {
             blocks[blockIdx].dataSlab.withUnsafeBufferPointer { dataPtr in
                 guard let dataBase = dataPtr.baseAddress else { return }
                 for pos in 0 ..< dataShards where blocks[blockIdx].hasData(pos) {
-                    let coeff = vandermondeParity[row * dataShards + pos]
+                    let coeff = fecCache.vandermondeParity[row * dataShards + pos]
                     GF256.mulAdd(
                         coefficient: coeff,
                         source: dataBase.advanced(by: pos * Self.shardStride),
@@ -76,8 +78,8 @@ extension MoonlightVideoReassembler {
 
     private func writeRecoveredVideoBlock(blockIdx: Int, missingCount: Int, shardSize: Int) {
         for eqIdx in 0 ..< missingCount {
-            let pos = scratch.missing[eqIdx]
-            scratch.rhsSlab.withUnsafeBufferPointer { srcPtr in
+            let pos = fecCache.scratch.missing[eqIdx]
+            fecCache.scratch.rhsSlab.withUnsafeBufferPointer { srcPtr in
                 blocks[blockIdx].dataSlab.withUnsafeMutableBufferPointer { dstPtr in
                     guard let srcBase = srcPtr.baseAddress, let dstBase = dstPtr.baseAddress else { return }
                     dstBase.advanced(by: pos * Self.shardStride).update(from: srcBase.advanced(by: eqIdx * shardSize), count: shardSize)
@@ -95,14 +97,14 @@ extension MoonlightVideoReassembler {
     func emitAssembledFrame(onFrame: (MoonlightAssembledFrame, UnsafeBufferPointer<UInt8>) -> Void) {
         let (totalBytes, totalRecovered) = copyBlocksToAssembledSlab()
         guard totalBytes > MoonlightVideoPacket.frameHeaderSize else {
-            hasActiveFrame = false
+            frameState.hasActiveFrame = false
             return
         }
         let isKeyframe = detectKeyframe(totalBytes: totalBytes)
-        let completedFrame = activeFrame
-        lastCompletedFrame = completedFrame
-        hasCompletedFrame = true
-        hasActiveFrame = false
+        let completedFrame = frameState.activeFrame
+        frameState.lastCompletedFrame = completedFrame
+        frameState.hasCompletedFrame = true
+        frameState.hasActiveFrame = false
         resetBlocks()
         deliverAssembledFrame(
             completedFrame: completedFrame,
@@ -118,7 +120,7 @@ extension MoonlightVideoReassembler {
         let lastPayloadHint = readLastPayloadLengthHint()
         var totalBytes = 0
         var totalRecovered = 0
-        for bIdx in 0 ..< expectedBlocks {
+        for bIdx in 0 ..< frameState.expectedBlocks {
             totalRecovered += blocks[bIdx].recoveredCount
             let shards = blocks[bIdx].dataShards
             for sIdx in 0 ..< shards {
@@ -134,7 +136,7 @@ extension MoonlightVideoReassembler {
         var writeOffset = 0
         assembledSlab.withUnsafeMutableBufferPointer { dstPtr in
             guard let dstBase = dstPtr.baseAddress else { return }
-            for bIdx in 0 ..< expectedBlocks {
+            for bIdx in 0 ..< frameState.expectedBlocks {
                 let shards = blocks[bIdx].dataShards
                 blocks[bIdx].dataSlab.withUnsafeBufferPointer { srcPtr in
                     guard let srcBase = srcPtr.baseAddress else { return }
@@ -152,7 +154,7 @@ extension MoonlightVideoReassembler {
     }
 
     private func readLastPayloadLengthHint() -> Int {
-        guard expectedBlocks > 0,
+        guard frameState.expectedBlocks > 0,
               blocks[0].dataShards > 0,
               blocks[0].dataLengths[0] >= MoonlightVideoPacket.nvHeaderSize + MoonlightVideoPacket.frameHeaderSize else
         {
@@ -164,7 +166,7 @@ extension MoonlightVideoReassembler {
 
     private func shardPayloadLength(blockIdx: Int, shardIdx: Int, nvSize: Int, lastHint: Int) -> Int {
         let rawLen = max(0, blocks[blockIdx].dataLengths[shardIdx] - nvSize)
-        let isFinalShard = (blockIdx == expectedBlocks - 1) && (shardIdx == blocks[blockIdx].dataShards - 1)
+        let isFinalShard = (blockIdx == frameState.expectedBlocks - 1) && (shardIdx == blocks[blockIdx].dataShards - 1)
         if isFinalShard, blocks[blockIdx].wasRecovered(shardIdx), lastHint > 0, lastHint <= rawLen {
             return lastHint
         }

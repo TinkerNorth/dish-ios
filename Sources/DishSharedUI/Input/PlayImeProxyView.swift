@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Dish contributors.
 
 #if !os(tvOS)
-import DishKernel
+import DishCore
 import SwiftUI
 import UIKit
 

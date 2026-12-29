@@ -23,13 +23,13 @@ package struct TVQuickSettingsDrawer: View {
     let onReset: @MainActor () -> Void
     var onSaveForGame: (@MainActor () -> Void)?
     var onSaveForPc: (@MainActor () -> Void)?
+    var onRequestDiscardConfirm: (@MainActor (@escaping @MainActor () -> Void, @escaping @MainActor () -> Void) -> Void)?
     let onDismiss: @MainActor () -> Void
 
     @State private var draft: StreamQuickSettings
     @State private var debouncer = TVDebounceController()
     @State private var pendingFastPath1Flush = false
     @State private var showBitrateGuide = false
-    @State private var confirmDiscardPending = false
 
     private let words = L10n.app
 
@@ -44,6 +44,7 @@ package struct TVQuickSettingsDrawer: View {
         onReset: @escaping @MainActor () -> Void,
         onSaveForGame: (@MainActor () -> Void)? = nil,
         onSaveForPc: (@MainActor () -> Void)? = nil,
+        onRequestDiscardConfirm: (@MainActor (@escaping @MainActor () -> Void, @escaping @MainActor () -> Void) -> Void)? = nil,
         onDismiss: @escaping @MainActor () -> Void
     ) {
         self.current = current
@@ -56,6 +57,7 @@ package struct TVQuickSettingsDrawer: View {
         self.onReset = onReset
         self.onSaveForGame = onSaveForGame
         self.onSaveForPc = onSaveForPc
+        self.onRequestDiscardConfirm = onRequestDiscardConfirm
         self.onDismiss = onDismiss
         _draft = State(initialValue: current)
     }
@@ -102,23 +104,6 @@ package struct TVQuickSettingsDrawer: View {
             }
         }
         .onDisappear(perform: flushFastPath1OnDismiss)
-        .confirmationDialog(
-            words.discardPendingChangesTitle,
-            isPresented: $confirmDiscardPending,
-            titleVisibility: .visible
-        ) {
-            Button(words.applyChangesAction) {
-                applyDraftNow()
-                onDismiss()
-            }
-            Button(words.discardChangesAction, role: .destructive) {
-                discardDraft()
-                onDismiss()
-            }
-            Button(words.cancel, role: .cancel) {}
-        } message: {
-            Text(words.discardPendingChangesMessage)
-        }
         .focusSection()
         #if os(tvOS)
         .onExitCommand(perform: requestDismiss)
@@ -336,7 +321,18 @@ private extension TVQuickSettingsDrawer {
 
     func requestDismiss() {
         if hasPendingApply {
-            confirmDiscardPending = true
+            if let onRequestDiscardConfirm {
+                onRequestDiscardConfirm(
+                    {
+                        applyDraftNow()
+                        onDismiss()
+                    },
+                    {
+                        discardDraft()
+                        onDismiss()
+                    }
+                )
+            }
             return
         }
         flushFastPath1OnDismiss()

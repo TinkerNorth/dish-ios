@@ -66,8 +66,7 @@ final class MoonlightConnection: Identifiable {
     private(set) var pads: [MoonlightPadTable.Pad] = []
     /// The app the session settled on, so a later binding can say what it
     /// is joining instead of guessing from the remembered pick.
-    private(set) var sessionAppId: String?
-    private(set) var sessionAppName: String?
+    private var activeApp = ActiveAppInfo()
     /// Isolated 1 Hz RTT telemetry observed exclusively by leaf latency views.
     @ObservationIgnored let telemetry = ConnectionTelemetry()
     /// The hot path, read on the controller threads.
@@ -86,18 +85,33 @@ final class MoonlightConnection: Identifiable {
     private nonisolated let feedbackHandlerHeld = ReaderHeld<MoonlightFeedbackHandlerBox>()
     private nonisolated let hdrHandlerMail = Mailbox<MoonlightHdrHandlerBox>()
     private nonisolated let hdrHandlerHeld = ReaderHeld<MoonlightHdrHandlerBox>()
-    /// Runs the effects of an event the link raised itself: the host's
-    /// goodbye, a dead link.
-    @ObservationIgnored private var effectsRunner: (([MoonlightSessionEffect]) -> Void)?
-    @ObservationIgnored private var session: (any MoonlightLiveSession)?
-    @ObservationIgnored private var pinger: MoonlightMediaPinger?
-    @ObservationIgnored private var ticker: (any DispatchSourceTimer)?
+    @ObservationIgnored private var runtime = RuntimeState()
     @ObservationIgnored private let tickQueue = ThreadRole.heartbeat.queue(label: "dish.moonlight.tick", qos: .userInteractive)
+
+    private struct ActiveAppInfo: Equatable {
+        var id: String?
+        var name: String?
+    }
+
+    private struct RuntimeState {
+        var effectsRunner: (([MoonlightSessionEffect]) -> Void)?
+        var session: (any MoonlightLiveSession)?
+        var pinger: MoonlightMediaPinger?
+        var ticker: (any DispatchSourceTimer)?
+    }
 
     init(id: String, host: MoonlightHost, link: MoonlightPadLink = MoonlightPadLink()) {
         self.id = id
         self.host = host
         self.link = link
+    }
+
+    var sessionAppId: String? {
+        activeApp.id
+    }
+
+    var sessionAppName: String? {
+        activeApp.name
     }
 
     var phase: MoonlightSessionPhase {
@@ -123,7 +137,7 @@ final class MoonlightConnection: Identifiable {
     }
 
     var controlRoundTripMs: Int64? {
-        session?.roundTripMs
+        runtime.session?.roundTripMs
     }
 
     func updateHost(_ host: MoonlightHost) {
@@ -144,7 +158,7 @@ final class MoonlightConnection: Identifiable {
     }
 
     func setEffectsRunner(_ runner: @escaping ([MoonlightSessionEffect]) -> Void) {
-        effectsRunner = runner
+        runtime.effectsRunner = runner
     }
 
     // MARK: - The lifecycle
@@ -163,10 +177,9 @@ final class MoonlightConnection: Identifiable {
     /// pad announced on it at rest, its clocks ticking, the media pings
     /// running on.
     func adopt(session: any MoonlightLiveSession, pinger: MoonlightMediaPinger?, appId: String?, appName: String?) {
-        self.session = session
-        self.pinger = pinger
-        sessionAppId = appId
-        sessionAppName = appName
+        runtime.session = session
+        runtime.pinger = pinger
+        activeApp = ActiveAppInfo(id: appId, name: appName)
         idrSessionBox.store(session as? MoonlightControlSession)
         link.install(session)
         startTicking(session)
@@ -174,19 +187,19 @@ final class MoonlightConnection: Identifiable {
 
     /// The `sendTermination` effect: the session is told it is ending (non-blocking on `@MainActor`).
     func sendTermination() {
-        session?.stopAsync()
+        runtime.session?.stopAsync()
     }
 
     /// The `teardown` effect: the clocks and the pings stopped, the session
     /// stopped asynchronously and forgotten, the host-side pad state forgotten.
     /// The pads stay claimed by their bindings.
     func teardown() {
-        ticker?.cancel()
-        ticker = nil
-        pinger?.stop()
-        pinger = nil
-        session?.stopAsync()
-        session = nil
+        runtime.ticker?.cancel()
+        runtime.ticker = nil
+        runtime.pinger?.stop()
+        runtime.pinger = nil
+        runtime.session?.stopAsync()
+        runtime.session = nil
         idrSessionBox.store(nil)
         link.clear()
         resetAllRumbleMixes()
@@ -276,12 +289,12 @@ final class MoonlightConnection: Identifiable {
     private func linkEvent(_ event: MoonlightSessionEvent) {
         let effects = apply(event)
         if !effects.isEmpty {
-            effectsRunner?(effects)
+            runtime.effectsRunner?(effects)
         }
     }
 
     private func startTicking(_ session: any MoonlightLiveSession) {
-        ticker?.cancel()
+        runtime.ticker?.cancel()
         let timer = DispatchSource.makeTimerSource(queue: tickQueue)
         timer.schedule(
             deadline: .now() + .milliseconds(Self.tickIntervalMs),
@@ -289,7 +302,7 @@ final class MoonlightConnection: Identifiable {
             leeway: .milliseconds(5)
         )
         timer.setEventHandler(handler: Self.ticking(session, owner: self))
-        ticker = timer
+        runtime.ticker = timer
         timer.resume()
     }
 

@@ -241,16 +241,16 @@ private func reduceStopOwnership(
     case let .v8(streamId, numericId, _, _):
         if keepSoundAlone {
             next.ownership = .v8(streamId: streamId, numericStreamId: numericId, displayId: nil, audioRoute: .deviceOnly)
-            return (next, [.patchV8StreamToSoundAlone(streamId: streamId), .closePlaySurface])
+            return (next, [.closePlaySurface, .patchV8StreamToSoundAlone(streamId: streamId)])
         }
         next.ownership = .none
-        return (next, [.deleteV8Stream(streamId: streamId, stopApp: false), .teardownMediaLane, .closePlaySurface])
+        return (next, [.teardownMediaLane, .closePlaySurface, .deleteV8Stream(streamId: streamId, stopApp: false)])
     case .legacy:
         next.ownership = .none
-        return (next, [.postLegacyStopVideo(keepSoundAlone: keepSoundAlone), .teardownMediaLane, .closePlaySurface])
+        return (next, [.teardownMediaLane, .closePlaySurface, .postLegacyStopVideo(keepSoundAlone: keepSoundAlone)])
     case .moonlight:
         next.ownership = .none
-        return (next, [.stopMoonlightStream, .closePlaySurface])
+        return (next, [.closePlaySurface, .stopMoonlightStream])
     }
 }
 

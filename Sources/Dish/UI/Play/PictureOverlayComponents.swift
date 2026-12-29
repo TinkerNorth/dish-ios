@@ -52,11 +52,8 @@ struct PictureTelemetryHudView: View {
 /// strictly for abnormal or in-flight states.
 struct PictureBannerView: View {
     let state: PictureBannerState
-    let forceClose: @MainActor (String) -> Void
+    let requestForceClose: @MainActor (CloseAppConfirmState) -> Void
     let dismiss: @MainActor () -> Void
-    let setDialogOpen: @MainActor (Bool) -> Void
-
-    @State private var forceCloseDialog: CloseAppConfirmState?
 
     var body: some View {
         HStack(spacing: DishSpace.s4) {
@@ -66,7 +63,7 @@ struct PictureBannerView: View {
                 .foregroundStyle(state.textColor)
                 .lineLimit(2)
             if let forceConfirm = state.forceCloseConfirm {
-                Button(forceConfirm.buttonTitle, action: askForceClose)
+                Button(forceConfirm.buttonTitle) { requestForceClose(forceConfirm) }
                     .buttonStyle(DishFixButtonStyle(tint: DishTheme.error))
                     .accessibilityIdentifier("play.banner.forceClose")
             }
@@ -92,22 +89,8 @@ struct PictureBannerView: View {
             y: DishTheme.floatingShadow.y
         )
         .allowsHitTesting(state.allowsHitTesting)
-        .onChange(of: forceCloseDialog != nil) { _, open in setDialogOpen(open) }
-        .onDisappear { handleBannerDisappear() }
-        .modifier(CloseAppDialog(state: $forceCloseDialog, confirm: forceClose))
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("play.statusBanner")
-    }
-
-    private func askForceClose() {
-        setDialogOpen(true)
-        forceCloseDialog = state.forceCloseConfirm
-    }
-
-    private func handleBannerDisappear() {
-        if forceCloseDialog != nil {
-            setDialogOpen(false)
-        }
     }
 }
 

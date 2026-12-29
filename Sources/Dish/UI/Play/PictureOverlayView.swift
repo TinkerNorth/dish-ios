@@ -20,8 +20,6 @@ import SwiftUI
 struct PictureCommandOverlay: View {
     let state: PictureOverlayState
     let actions: PlayActions
-    let openArrange: @MainActor () -> Void
-    var toggleKeyboard: @MainActor () -> Void = {}
 
     private var activeSubmenu: PlayOverlaySubmenu? {
         state.playOverlayStack.activeSubmenu
@@ -424,13 +422,11 @@ private extension PictureCommandOverlay {
     func openArrangeFromOverlay() {
         actions.overlaySheets.closeSubmenu(.controls)
         actions.overlaySheets.openSubmenu(.arrange, .controls)
-        openArrange()
     }
 
     func openKeyboardFromOverlay() {
         actions.dismissOverlay()
         actions.overlaySheets.openSubmenu(.keyboard, .keyboard)
-        toggleKeyboard()
     }
 
     func selectSwitchApp(_ appId: String) {

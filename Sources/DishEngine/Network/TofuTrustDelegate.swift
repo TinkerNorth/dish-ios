@@ -18,7 +18,7 @@ import Foundation
 /// false to reject (the handshake is cancelled before any request bytes
 /// flow). Runs on URLSession's delegate queue — implementations must be
 /// thread-safe.
-typealias PinVerifier = @Sendable (_ host: String, _ certDER: Data) -> Bool
+package typealias PinVerifier = @Sendable (_ host: String, _ certDER: Data) -> Bool
 
 /// `URLSessionDelegate` enforcing TOFU pinning on every server-trust
 /// challenge. Installed on the `HTTPClient` / `PairingClient` sessions by the

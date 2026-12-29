@@ -238,4 +238,13 @@ extension SatelliteClient: PadSink {
         guard let wire = wireBattery(battery) else { return }
         sendBattery(controllerIndex: slot.value, level: wire.level, status: wire.status)
     }
+
+    func counters() -> SessionCounters {
+        SessionCounters(
+            sent: UInt64(sendCounter),
+            received: received.current(),
+            dropped: dropped.current(),
+            replayGuard: lastRecvCounter.current()
+        )
+    }
 }

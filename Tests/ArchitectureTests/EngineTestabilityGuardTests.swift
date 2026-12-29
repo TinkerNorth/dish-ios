@@ -1,0 +1,90 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+// Copyright (C) 2026 Dish contributors.
+
+import Foundation
+import XCTest
+
+/// Mechanically guards headless coordinator testability and sub-layer purity:
+/// 1. Zero discarded `ScreenSessionReducer` effect arrays (`_ = applySessionEvent` / `reduceScreenSession`).
+/// 2. Zero uninjected `Date()` calls in `Coordinators/` & `UIState/`.
+/// 3. Zero raw `Task.sleep` in `Coordinators/` & `UIState/` (use `Ticker`).
+/// 4. Strict sub-layer import boundaries for `Coordinators/` & `UIState/`.
+final class EngineTestabilityGuardTests: XCTestCase {
+
+    /// Zero discarded reducer effects (`Wave 2` invariant locked).
+    private static let discardedEffectRatchet: Set<String> = []
+
+    private static let pureEngineSubdirs = [
+        "Sources/DishEngine/Coordinators",
+        "Sources/DishEngine/UIState"
+    ]
+
+    private static let pureEngineAllowedImports: Set = [
+        "Foundation",
+        "Observation",
+        "DishCore",
+        "DishKernel"
+    ]
+
+    func testNoDiscardedScreenSessionReducerEffects() throws {
+        let regex = try NSRegularExpression(pattern: #"_\s*=\s*(applySessionEvent|reduceScreenSession|reduce\w+Session)\("#)
+        var offendingFiles: Set<String> = []
+        var unexpected: [String] = []
+        for file in RepoFiles.swiftFiles(under: "Sources") {
+            let lines = try RepoFiles.offendingLines(in: file) { line in
+                Self.isCode(line) && Self.matches(regex, line)
+            }
+            if !lines.isEmpty {
+                offendingFiles.insert(file)
+                if !Self.discardedEffectRatchet.contains(file) {
+                    unexpected.append(contentsOf: lines)
+                }
+            }
+        }
+        XCTAssertEqual(unexpected, [], "never discard ScreenSessionReducer [ScreenSessionEffect] results")
+        let stale = Self.discardedEffectRatchet.subtracting(offendingFiles).sorted()
+        XCTAssertEqual(stale, [], "remove cleaned files from discardedEffectRatchet")
+    }
+
+    func testCoordinatorsAndUIStateAvoidUninjectedDateAndRawTaskSleep() throws {
+        let defaultDate = try NSRegularExpression(pattern: #"=\s*Date(\(\)|\.init)"#)
+        var dateOffenders: [String] = []
+        var sleepOffenders: [String] = []
+        for dir in Self.pureEngineSubdirs {
+            for file in RepoFiles.swiftFiles(under: dir) {
+                let badDates = try RepoFiles.offendingLines(in: file) { line in
+                    Self.isCode(line) && line.contains("Date()") && !Self.matches(defaultDate, line)
+                }
+                dateOffenders.append(contentsOf: badDates)
+                let badSleeps = try RepoFiles.offendingLines(in: file) { line in
+                    Self.isCode(line) && line.contains("Task.sleep")
+                }
+                sleepOffenders.append(contentsOf: badSleeps)
+            }
+        }
+        XCTAssertEqual(dateOffenders, [], "inject ClockPort or now closure into Coordinators/ and UIState/")
+        XCTAssertEqual(sleepOffenders, [], "inject Ticker instead of calling Task.sleep directly in Coordinators/ and UIState/")
+    }
+
+    func testCoordinatorsAndUIStateRespectPureImportBoundaries() throws {
+        var offenders: [String] = []
+        for dir in Self.pureEngineSubdirs {
+            for file in RepoFiles.swiftFiles(under: dir) {
+                let imports = try RepoFiles.imports(of: RepoFiles.read(file))
+                let forbidden = imports.filter { !Self.pureEngineAllowedImports.contains($0) }
+                if !forbidden.isEmpty {
+                    offenders.append("\(file) imports \(forbidden)")
+                }
+            }
+        }
+        XCTAssertEqual(offenders, [], "Coordinators/ and UIState/ may import only Foundation, Observation, DishCore, DishKernel")
+    }
+
+    private static func isCode(_ line: String) -> Bool {
+        !line.trimmingCharacters(in: .whitespaces).hasPrefix("//")
+    }
+
+    private static func matches(_ regex: NSRegularExpression, _ line: String) -> Bool {
+        regex.firstMatch(in: line, range: NSRange(line.startIndex..., in: line)) != nil
+    }
+}

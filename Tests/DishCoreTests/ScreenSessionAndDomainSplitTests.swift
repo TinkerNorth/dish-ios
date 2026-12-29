@@ -64,7 +64,7 @@ final class ScreenSessionAndDomainSplitTests: XCTestCase {
             ownership: .v8(streamId: "42", numericStreamId: 42, displayId: "disp:0", audioRoute: .withStream)
         )
         let bg = reduceScreenSession(active, .backgrounded)
-        XCTAssertEqual(bg.effects, [.deleteV8Stream(streamId: "42", stopApp: false), .teardownMediaLane, .closePlaySurface])
+        XCTAssertEqual(bg.effects, [.teardownMediaLane, .closePlaySurface, .deleteV8Stream(streamId: "42", stopApp: false)])
         XCTAssertEqual(bg.state.ownership, .none)
 
         let adminEnded = reduceScreenSession(active, .mediaStreamEnded(numericStreamId: 42, reason: .adminStopped))

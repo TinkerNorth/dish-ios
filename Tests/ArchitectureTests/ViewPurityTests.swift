@@ -77,7 +77,8 @@ final class ViewPurityTests: XCTestCase {
         Rule(name: "V1 no clock", pattern: #"Date\(\)|TimelineView"#, scope: .everyView),
         Rule(
             name: "V2 no IO",
-            pattern: #"UIPasteboard|UIApplication|\bUserDefaults\b|URLSession|Bundle\.main|UIDevice"#,
+            pattern: #"UIPasteboard|UIApplication|\bUserDefaults\b|URLSession|Bundle\.main|UIDevice"#
+                + #"|ProcessInfo\.processInfo|\bUIScreen\.main\b"#,
             scope: .everyView
         ),
         Rule(name: "V3 no waiting", pattern: #"Task\.sleep|\bTimer\.|DispatchQueue\."#, scope: .everyView),
@@ -111,13 +112,47 @@ final class ViewPurityTests: XCTestCase {
         source.range(of: #"(struct|extension)\s+\w+(<[^>]*>)?\s*:\s*([\w, ]*,\s*)?View\b"#, options: .regularExpression) != nil
     }
 
+    private static func knownViewNames(under directory: String) throws -> Set<String> {
+        let regex = try NSRegularExpression(pattern: #"\bstruct\s+(\w+)(?:<[^>]*>)?\s*:\s*([\w, ]*,\s*)?View\b"#)
+        var names: Set<String> = []
+        for file in RepoFiles.swiftFiles(under: directory) {
+            let source = try RepoFiles.read(file)
+            for match in regex.matches(in: source, range: NSRange(source.startIndex..., in: source)) {
+                if let range = Range(match.range(at: 1), in: source) {
+                    names.insert(String(source[range]))
+                }
+            }
+        }
+        return names
+    }
+
+    private static func extendsKnownView(_ source: String, knownViews: Set<String>) throws -> Bool {
+        let regex = try NSRegularExpression(pattern: #"\bextension\s+(\w+)\b"#)
+        for match in regex.matches(in: source, range: NSRange(source.startIndex..., in: source)) {
+            if let range = Range(match.range(at: 1), in: source), knownViews.contains(String(source[range])) {
+                return true
+            }
+        }
+        return false
+    }
+
     private static func isNotAView(_ file: String) -> Bool {
         notViews.contains { file.hasPrefix($0) }
     }
 
     private var viewFiles: [String] {
         get throws {
-            try RepoFiles.swiftFiles(under: "Sources/Dish").filter { try Self.declaresAView(RepoFiles.read($0)) }
+            let known = try Self.knownViewNames(under: "Sources/Dish")
+            return try RepoFiles.swiftFiles(under: "Sources/Dish").filter { file in
+                let source = try RepoFiles.read(file)
+                if Self.declaresAView(source) {
+                    return true
+                }
+                guard !Self.isNotAView(file), !file.hasPrefix("Sources/Dish/UI/Mappers/") else {
+                    return false
+                }
+                return try Self.extendsKnownView(source, knownViews: known)
+            }
         }
     }
 
@@ -149,9 +184,17 @@ final class ViewPurityTests: XCTestCase {
 
     private var tvViewFiles: [String] {
         get throws {
-            try RepoFiles.swiftFiles(under: "Sources/DishTV")
+            let known = try Self.knownViewNames(under: "Sources/DishTV")
+            return try RepoFiles.swiftFiles(under: "Sources/DishTV")
                 .filter { file in !Self.tvNotViews.contains { file.hasPrefix($0) } }
-                .filter { try Self.declaresAView(RepoFiles.read($0)) }
+                .filter { file in
+                    let source = try RepoFiles.read(file)
+                    if Self.declaresAView(source) {
+                        return true
+                    }
+                    guard !file.hasPrefix("Sources/DishTV/Mappers/") else { return false }
+                    return try Self.extendsKnownView(source, knownViews: known)
+                }
         }
     }
 

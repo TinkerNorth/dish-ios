@@ -103,6 +103,7 @@ private final class FingerSurfaceView: UIView, UIPencilInteractionDelegate {
     private var cachedHitBounds: CGRect = .null
     private var hitPathDirty = true
     private var ledger = Ledger()
+    private var lastTouchTimestamp: TimeInterval = 0
     private var orderedScratch: [UITouch] = []
     private var liftsScratch: [FingerLift] = []
     private var ringLayers: [CAShapeLayer] = []
@@ -205,50 +206,64 @@ private final class FingerSurfaceView: UIView, UIPencilInteractionDelegate {
     }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        var timestamp = lastTouchTimestamp
         forEachInOrder(touches) { touch in
+            timestamp = touch.timestamp
             ledger.landInPlace(ObjectIdentifier(touch), at: touch.location(in: self), time: touch.timestamp, meta: sampleMeta(touch))
         }
+        lastTouchTimestamp = timestamp
         updateRingLayers()
-        report(lifts: [])
+        report(lifts: [], timestamp: timestamp)
     }
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
         var needsFinalReport = false
+        var timestamp = lastTouchTimestamp
         forEachInOrder(touches) { touch in
             let key = ObjectIdentifier(touch)
             if let coalesced = event?.coalescedTouches(for: touch), coalesced.count > 1 {
                 for sample in coalesced {
+                    timestamp = sample.timestamp
+                    lastTouchTimestamp = timestamp
                     ledger.moveInPlace(key, to: sample.location(in: self), meta: sampleMeta(sample))
-                    report(lifts: [])
+                    report(lifts: [], timestamp: timestamp)
                 }
                 return
             }
+            timestamp = touch.timestamp
             ledger.moveInPlace(key, to: touch.location(in: self), meta: sampleMeta(touch))
             needsFinalReport = true
         }
+        lastTouchTimestamp = timestamp
         updateRingLayers()
         if needsFinalReport {
-            report(lifts: [])
+            report(lifts: [], timestamp: timestamp)
         }
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        var timestamp = lastTouchTimestamp
         liftsScratch.removeAll(keepingCapacity: true)
         forEachInOrder(touches) { touch in
+            timestamp = touch.timestamp
             if let lift = ledger.liftInPlace(ObjectIdentifier(touch), at: touch.location(in: self), time: touch.timestamp) {
                 liftsScratch.append(lift)
             }
         }
+        lastTouchTimestamp = timestamp
         updateRingLayers()
-        report(lifts: liftsScratch)
+        report(lifts: liftsScratch, timestamp: timestamp)
     }
 
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+        var timestamp = lastTouchTimestamp
         forEachInOrder(touches) { touch in
+            timestamp = touch.timestamp
             ledger.cancelInPlace(ObjectIdentifier(touch))
         }
+        lastTouchTimestamp = timestamp
         updateRingLayers()
-        report(lifts: [])
+        report(lifts: [], timestamp: timestamp)
     }
 
     override func willMove(toWindow newWindow: UIWindow?) {
@@ -304,7 +319,7 @@ private final class FingerSurfaceView: UIView, UIPencilInteractionDelegate {
         }
     }
 
-    private func report(lifts: [FingerLift]) {
-        onChange(FingerChange(fingers: ledger.fingers, lifts: lifts, size: bounds.size))
+    private func report(lifts: [FingerLift], timestamp: TimeInterval) {
+        onChange(FingerChange(fingers: ledger.fingers, lifts: lifts, size: bounds.size, timestamp: timestamp))
     }
 }

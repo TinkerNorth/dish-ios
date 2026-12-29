@@ -241,17 +241,12 @@ final class Round3EngineParityTests: XCTestCase {
 
     @MainActor
     func testSetPictureOverlayPausedNeverFabricatesVisibilityWhenHidden() {
-        let suite = "dish.tests.round3.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite) ?? .standard
-        let store = ConnectionStore(defaults: defaults, keyStore: InMemoryKeyStore(), pins: CertPins(file: nil))
-        let wifi = WifiConnectionManager(store: store, deviceName: { "iPhone" })
-        let manager = ScreenSessionManager(wifi: wifi)
-        manager.enableAudioHardware = false
-        XCTAssertFalse(manager.pictureOverlayVisible)
-        manager.setPictureOverlayPaused(true)
-        XCTAssertFalse(manager.pictureOverlayVisible, "NAV-IOS-5 / NAV-TVOS-4: pausing auto-hide must not summon overlay")
-        manager.setPictureOverlayPaused(false)
-        XCTAssertFalse(manager.pictureOverlayVisible)
+        let controller = PlayOverlayController(ticker: ManualTicker(), isActivePicture: { true })
+        XCTAssertFalse(controller.isOverlayVisible)
+        controller.setOverlayPaused(true)
+        XCTAssertFalse(controller.isOverlayVisible, "NAV-IOS-5 / NAV-TVOS-4: pausing auto-hide must not summon overlay")
+        controller.setOverlayPaused(false)
+        XCTAssertFalse(controller.isOverlayVisible)
     }
 
     @MainActor

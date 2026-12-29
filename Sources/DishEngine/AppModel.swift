@@ -26,6 +26,8 @@ package final class AppModel {
     package let network: NetworkStack
     /// Protocol 6 screen & sound sessions, media clients, and Now Playing.
     package let screen: ScreenSessionManager
+    /// Sibling Play command overlay controller shared by Satellite and Moonlight.
+    package let playOverlay: PlayOverlayController
     /// The App Store, for Support Dish.
     let tips: any TipStore
     /// What the Diagnostics page reads, re-read once a second while it shows.
@@ -103,6 +105,8 @@ package final class AppModel {
     @ObservationIgnored var desktopTargetsByPc: [String: DesktopInputTarget] = [:]
     /// Per-PC Game Mode vs Desktop Mode state (D-99).
     let sessionInputModes = StateSource<[String: SessionInputMode]>(initial: [:])
+    /// Per-session `(pcId, appId)` touch control-mode overrides cleared when the picture ends.
+    let sessionControlModes = StateSource<[String: PlayControlMode]>(initial: [:])
     /// Active touch pointer style in Desktop Mode (Trackpad vs Direct touch, D-99).
     let desktopTouchStyleSource = StateSource<DesktopTouchStyle>(initial: .trackpad)
     /// PCs currently in the 35 s Wake-on-LAN / Wake-and-Play window (D-101).
@@ -217,7 +221,8 @@ package final class AppModel {
         self.localNetwork = localNetwork
         self.pads = pads
         self.network = network
-        screen = ScreenSessionManager(wifi: network.wifi, nowPlaying: nowPlaying)
+        screen = ScreenSessionManager(wifi: network.wifi, hostBridge: AppModelScreenHostBridge(), nowPlaying: nowPlaying)
+        playOverlay = PlayOverlayController()
         self.tips = tips
         self.diagnostics = diagnostics
         self.pasteboard = pasteboard

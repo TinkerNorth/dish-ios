@@ -71,15 +71,19 @@ final class NavigationStore {
     @ObservationIgnored private var pendingCompletion: (@MainActor () -> Void)?
 
     @ObservationIgnored private let onboarding: OnboardingPreferenceStore
-    @ObservationIgnored private let startSetup: (SetupEntry) -> Void
-    @ObservationIgnored private let endSetup: () -> Void
-    @ObservationIgnored private let startPlay: (PlayScreen) -> Void
-    @ObservationIgnored private let endPlay: () -> Void
-    @ObservationIgnored private let beginPairing: (String) -> Void
-    @ObservationIgnored private let cancelPairing: (String) -> Void
-    @ObservationIgnored private let cancelCustomConnection: () -> Void
-    @ObservationIgnored private let connect: (String) -> Void
-    @ObservationIgnored private let learned: (Hint) -> Void
+    @ObservationIgnored private let handlers: Handlers
+
+    private struct Handlers {
+        let startSetup: (SetupEntry) -> Void
+        let endSetup: () -> Void
+        let startPlay: (PlayScreen) -> Void
+        let endPlay: () -> Void
+        let beginPairing: (String) -> Void
+        let cancelPairing: (String) -> Void
+        let cancelCustomConnection: () -> Void
+        let connect: (String) -> Void
+        let learned: (Hint) -> Void
+    }
 
     /// `learned` hears which hint the person no longer needs, so TipKit
     /// puts it to rest.
@@ -96,19 +100,21 @@ final class NavigationStore {
         learned: @escaping (Hint) -> Void = { _ in }
     ) {
         self.onboarding = onboarding
-        self.startSetup = startSetup
-        self.endSetup = endSetup
-        self.startPlay = startPlay
-        self.endPlay = endPlay
-        self.beginPairing = beginPairing
-        self.cancelPairing = cancelPairing
-        self.cancelCustomConnection = cancelCustomConnection
-        self.connect = connect
-        self.learned = learned
+        handlers = Handlers(
+            startSetup: startSetup,
+            endSetup: endSetup,
+            startPlay: startPlay,
+            endPlay: endPlay,
+            beginPairing: beginPairing,
+            cancelPairing: cancelPairing,
+            cancelCustomConnection: cancelCustomConnection,
+            connect: connect,
+            learned: learned
+        )
         let firstRun = !onboarding.state.welcomeCompleted
         state = NavigationState(cover: firstRun ? .setup(.firstRun) : nil)
         if firstRun {
-            startSetup(.firstRun)
+            handlers.startSetup(.firstRun)
         }
     }
 
@@ -172,7 +178,7 @@ final class NavigationStore {
         move(to: step.state, from: before)
         step.effects.forEach(run)
         if let hint = learnedHint(event, from: before, to: step.state) {
-            learned(hint)
+            handlers.learned(hint)
         }
         flushDeferredToastIfClear()
     }
@@ -267,14 +273,14 @@ final class NavigationStore {
     private func run(_ effect: NavigationEffect) {
         switch effect {
         case .markWelcomeComplete: onboarding.markWelcomeComplete()
-        case let .startSetup(entry): startSetup(entry)
-        case .endSetup: endSetup()
-        case let .startPlay(screen): startPlay(screen)
-        case .endPlay: endPlay()
-        case let .beginPairing(serverId): beginPairing(serverId)
-        case let .cancelPairing(serverId): cancelPairing(serverId)
-        case .cancelCustomConnection: cancelCustomConnection()
-        case let .connect(id): connect(id)
+        case let .startSetup(entry): handlers.startSetup(entry)
+        case .endSetup: handlers.endSetup()
+        case let .startPlay(screen): handlers.startPlay(screen)
+        case .endPlay: handlers.endPlay()
+        case let .beginPairing(serverId): handlers.beginPairing(serverId)
+        case let .cancelPairing(serverId): handlers.cancelPairing(serverId)
+        case .cancelCustomConnection: handlers.cancelCustomConnection()
+        case let .connect(id): handlers.connect(id)
         }
     }
 

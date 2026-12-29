@@ -5,21 +5,12 @@ import DishCore
 import Foundation
 import GameController
 
-/// The return paths (rumble, light bar, adaptive triggers, player index) of
-/// `GameControllerInput`.
+/// Return-path command entry points and static profile-mapping forwarders
+/// preserving test & actuator seams on `GameControllerInput`.
 extension GameControllerInput {
+    typealias PaddleInputs = GameControllerProfileMapper.PaddleInputs
+    typealias TouchpadInputs = GameControllerProfileMapper.TouchpadInputs
 
-    /// The return paths find a slot's controller by its id: filed here for
-    /// the main actor's own reads, and on the feedback queue by identity,
-    /// where the actuators look the controller up in the framework's own list.
-    func fileController(_ controller: GCController?, for id: String) {
-        controllersById[id] = controller
-        padActuators.file(controller.map(ObjectIdentifier.init), for: id)
-    }
-
-    /// Each command lands on the pad's record, and the feedback queue applies
-    /// the newest of each kind. The switches' gates sit upstream; a pad
-    /// without the hardware ignores the command there.
     package func applyLightbar(deviceId: String, red: UInt8, green: UInt8, blue: UInt8) {
         feedback.pad(for: deviceId).post(lightbarRed: red, green: green, blue: blue)
     }
@@ -36,81 +27,43 @@ extension GameControllerInput {
         feedback.pad(for: deviceId).post(player: player)
     }
 
-    /// One decoded effect onto one trigger, each shape through the framework
-    /// call that renders it.
-    nonisolated static func play(_ effect: DualSenseTriggerEffect, on trigger: GCDualSenseAdaptiveTrigger) {
-        switch effect {
-        case .off:
-            trigger.setModeOff()
-        case let .feedback(startPosition, strength):
-            trigger.setModeFeedbackWithStartPosition(startPosition, resistiveStrength: strength)
-        case let .positionalFeedback(strengths):
-            trigger.setModeFeedback(resistiveStrengths: positionalStrengths(strengths))
-        case let .weapon(startPosition, endPosition, strength):
-            trigger.setModeWeaponWithStartPosition(startPosition, endPosition: endPosition, resistiveStrength: strength)
-        case let .vibration(startPosition, amplitude, frequency):
-            trigger.setModeVibrationWithStartPosition(startPosition, amplitude: amplitude, frequency: frequency)
-        case let .positionalVibration(amplitudes, frequency):
-            trigger.setModeVibration(amplitudes: positionalAmplitudes(amplitudes), frequency: frequency)
-        }
+    nonisolated static func paddleInputs(_ pad: GCExtendedGamepad) -> PaddleInputs? {
+        GameControllerProfileMapper.paddleInputs(pad)
     }
 
-    /// The framework's ten-zone struct from an array; a short array leaves
-    /// the remaining zones at zero.
+    nonisolated static func pushReport(pad: GCExtendedGamepad, paddles: PaddleInputs?, feed: PadFeed) {
+        GameControllerProfileMapper.pushReport(pad: pad, paddles: paddles, feed: feed)
+    }
+
+    nonisolated static func padSample(_ pad: GCExtendedGamepad, paddles: PaddleInputs? = nil) -> PadSample {
+        GameControllerProfileMapper.padSample(pad, paddles: paddles)
+    }
+
+    nonisolated static func heldButtons(_ pad: GCExtendedGamepad) -> WireButtonWord {
+        GameControllerProfileMapper.heldButtons(pad)
+    }
+
+    nonisolated static func play(_ effect: DualSenseTriggerEffect, on trigger: GCDualSenseAdaptiveTrigger) {
+        GameControllerProfileMapper.play(effect, on: trigger)
+    }
+
     nonisolated static func positionalStrengths(_ values: [Float]) -> GCDualSenseAdaptiveTrigger.PositionalResistiveStrengths {
-        var out = GCDualSenseAdaptiveTrigger.PositionalResistiveStrengths()
-        withUnsafeMutableBytes(of: &out.values) { raw in
-            let zones = raw.bindMemory(to: Float.self)
-            for (index, value) in values.prefix(zones.count).enumerated() {
-                zones[index] = value
-            }
-        }
-        return out
+        GameControllerProfileMapper.positionalStrengths(values)
     }
 
     nonisolated static func positionalAmplitudes(_ values: [Float]) -> GCDualSenseAdaptiveTrigger.PositionalAmplitudes {
-        var out = GCDualSenseAdaptiveTrigger.PositionalAmplitudes()
-        withUnsafeMutableBytes(of: &out.values) { raw in
-            let zones = raw.bindMemory(to: Float.self)
-            for (index, value) in values.prefix(zones.count).enumerated() {
-                zones[index] = value
-            }
-        }
-        return out
+        GameControllerProfileMapper.positionalAmplitudes(values)
     }
 
-    /// Players one to four light the framework's four patterns; anything
-    /// else clears them.
     nonisolated static func playerIndex(for player: Int) -> GCControllerPlayerIndex {
-        switch player {
-        case 1: .index1
-        case 2: .index2
-        case 3: .index3
-        case 4: .index4
-        default: .indexUnset
-        }
+        GameControllerProfileMapper.playerIndex(for: player)
     }
 
-    /// The player an index lights, as `playerIndex(for:)` takes it; an
-    /// unset index is no player.
     nonisolated static func player(of index: GCControllerPlayerIndex) -> Int {
-        switch index {
-        case .index1: 1
-        case .index2: 2
-        case .index3: 3
-        case .index4: 4
-        case .indexUnset: 0
-        @unknown default: 0
-        }
+        GameControllerProfileMapper.player(of: index)
     }
 
-    /// A light's colour in the bytes a game writes it in, as the light bar's
-    /// return path divides each by 255.
     nonisolated static func benchColour(_ colour: GCColor) -> BenchColour {
-        BenchColour(red: colourByte(colour.red), green: colourByte(colour.green), blue: colourByte(colour.blue))
-    }
-
-    private nonisolated static func colourByte(_ fraction: Float) -> UInt8 {
-        UInt8((min(max(fraction, 0), 1) * 255).rounded())
+        GameControllerProfileMapper.benchColour(colour)
     }
 }

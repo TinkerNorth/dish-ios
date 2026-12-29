@@ -56,7 +56,7 @@ package extension AppModel {
     }
 
     func togglePicturePlaySound() {
-        screen.notePictureOverlayInteraction()
+        playOverlay.noteInteraction()
         if let mlHostId = network.moonlight.activeVideoHostId {
             setLocalAudioMuted(!isLocalAudioMuted(for: mlHostId), for: mlHostId)
             return
@@ -136,7 +136,7 @@ package extension AppModel {
         } else {
             screen.setLocalAudioMuted(muted, for: pcId)
         }
-        screen.notePictureOverlayInteraction()
+        playOverlay.noteInteraction()
     }
 
     func audioStreamHealth(for pcId: String) -> AudioHealthMetrics {
@@ -148,7 +148,7 @@ package extension AppModel {
     }
 
     func setAudioStreamRoute(_ choice: PlayAudioRouteChoice, for pcId: String) {
-        screen.notePictureOverlayInteraction()
+        playOverlay.noteInteraction()
         guard !ConnectionHub.isMoonlight(pcId) else {
             setLocalAudioMuted(choice == .off, for: pcId)
             return
@@ -193,28 +193,28 @@ package extension AppModel {
     }
 
     func switchMultiStreamDisplay(_ displayId: String, on pcId: String) {
-        screen.notePictureOverlayInteraction()
+        playOverlay.noteInteraction()
         Task { [weak self] in
             _ = await self?.screen.switchMultiStreamDisplay(displayId, on: pcId)
         }
     }
 
     func updateStreamInputPolicy(_ policy: StreamInputPolicyDto, streamId: String, on pcId: String) {
-        screen.notePictureOverlayInteraction()
+        playOverlay.noteInteraction()
         Task { [weak self] in
             _ = await self?.screen.updateStreamInputPolicy(policy, streamId: streamId, on: pcId)
         }
     }
 
     func stopPeerStream(_ streamId: String, on pcId: String) {
-        screen.notePictureOverlayInteraction()
+        playOverlay.noteInteraction()
         Task { [weak self] in
             _ = await self?.screen.stopPeerStream(streamId, stopApp: false, on: pcId)
         }
     }
 
     func setRosterPanicMute(_ muted: Bool, on pcId: String) {
-        screen.notePictureOverlayInteraction()
+        playOverlay.noteInteraction()
         Task { [weak self] in
             _ = await self?.screen.setRosterPanicMute(muted, on: pcId)
         }
@@ -412,6 +412,9 @@ package extension AppModel {
 
     func resolvedPlayControlMode(for pcId: String, appId: String?, isDesktop: Bool) -> PlayControlMode {
         let appKey = "\(pcId)::\(appId ?? "default")"
+        if let override = sessionControlModes.state[appKey] {
+            return override
+        }
         let plan = resolveInputOwnership(InputOwnershipFacts(
             platform: platformFamily,
             isPlaySurfaceActive: true,
@@ -426,6 +429,9 @@ package extension AppModel {
 
     func rememberPlayControlMode(_ mode: PlayControlMode, for pcId: String, appId: String?) {
         let appKey = "\(pcId)::\(appId ?? "default")"
+        var next = sessionControlModes.state
+        next[appKey] = mode
+        sessionControlModes.setState(next)
         padArrange.setRememberedControlMode(mode, forAppKey: appKey)
         if mode.showsGamepad, network.hub.bindings[onScreenSlotId] == nil {
             bind(slotId: onScreenSlotId, to: pcId)

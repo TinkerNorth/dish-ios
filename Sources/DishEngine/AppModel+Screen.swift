@@ -22,31 +22,9 @@ package extension AppModel {
         wifi.onConnectionDropped = { [weak self] pcId in
             self?.screen.handleConnectionDropped(pcId: pcId)
         }
-        screen.isSceneActive = { [weak self] in
-            self?.isSceneActive ?? false
-        }
-        screen.currentLinkKind = { [weak self] in
-            self?.reachability.linkKind ?? .wifi
-        }
-        screen.quickSettingsForPc = { [weak self] pcId in
-            self?.resolvedStreamSettings(for: pcId, appId: nil) ?? .defaults
-        }
-        screen.resolvedSettingsForStream = { [weak self] pcId, appId in
-            self?.resolvedStreamSettings(for: pcId, appId: appId) ?? .defaults
-        }
-        screen.onPictureSessionEnded = { [weak self] pcId in
-            self?.clearLiveSessionOverrides(for: pcId)
-        }
-        screen.hasExternalActivePicture = { [weak self] in
-            self?.network.moonlight.activeVideoHostId != nil
-        }
-        screen.autoBindUnboundControllers = { [weak self] pcId in
-            self?.autoBindPhysicalControllersIfUnbound(to: pcId) ?? []
-        }
-        screen.undoAutoBoundControllers = { [weak self] slotIds in
-            for slotId in slotIds {
-                self?.unbind(slotId: slotId)
-            }
+        (screen.hostBridge as? AppModelScreenHostBridge)?.owner = self
+        playOverlay.bindActivePicture { [weak self] in
+            self?.activePictureStreamPcId != nil
         }
     }
 
@@ -71,22 +49,43 @@ package extension AppModel {
         return screen.telemetry.stats(for: pcId)
     }
 
-    /// Narrow slice for Home Play cards, PC detail `Screen and sound`, and PlayCover.
-    /// Does NOT observe 2 Hz `screen.telemetry` ticks!
-    var screenPlayFacts: ScreenPlayFacts {
-        let now = clockNow
+    /// Narrow slice #0 (`IOS-B3`): coarse boolean preventing root `TVShellView`
+    /// invalidation on minute ticks, overlay toggles, or per-PC snapshot updates.
+    var hasActivePictureStream: Bool {
+        screen.activePicturePcId != nil || network.moonlight.activeVideoHostId != nil
+    }
+
+    /// Narrow slice #1 (`IOS-B3`): Home Play cards & Top Shelf snapshot with
+    /// zero dependency on `clockNow` or `PlayOverlayController`.
+    var homePlayCardsFacts: HomePlayCardsFacts {
         let pcs = network.hub.connectionsWithoutLatency.compactMap { row -> PcScreenFact? in
             switch row.kind {
-            case .satellite: buildPcScreenFact(for: row, now: now)
+            case .satellite: buildPcScreenFact(for: row)
             case .moonlight: buildMoonlightPcScreenFact(for: row)
             case .bluetooth: nil
             }
         }
-        let moonlightApps = buildMoonlightAppsByPc()
+        return HomePlayCardsFacts(pcs: pcs, moonlightAppsByPc: buildMoonlightAppsByPc())
+    }
+
+    /// Narrow slice #2 (`IOS-B3`): active picture stream metadata without overlay stack churn.
+    var activePictureFacts: ActivePictureFacts {
+        ActivePictureFacts(from: screenPlayFacts)
+    }
+
+    /// Narrow slice #3 (`IOS-B3`): Play command overlay stack, banners, and sheets.
+    var playOverlayFacts: PlayOverlayFacts {
+        PlayOverlayFacts(from: screenPlayFacts)
+    }
+
+    /// Composite Play slice (zero `clockNow` dependency; transient 3 s banners
+    /// clear via `ScreenAppCloseAndWatchCoordinator`'s dedicated banner timer).
+    var screenPlayFacts: ScreenPlayFacts {
+        let cards = homePlayCardsFacts
         if let mlHostId = network.moonlight.activeVideoHostId {
-            return buildMoonlightActiveScreenPlayFacts(pcs: pcs, moonlightAppsByPc: moonlightApps, hostId: mlHostId)
+            return buildMoonlightActiveScreenPlayFacts(pcs: cards.pcs, moonlightAppsByPc: cards.moonlightAppsByPc, hostId: mlHostId)
         }
-        return buildSatelliteScreenPlayFacts(pcs: pcs, moonlightAppsByPc: moonlightApps)
+        return buildSatelliteScreenPlayFacts(pcs: cards.pcs, moonlightAppsByPc: cards.moonlightAppsByPc)
     }
 
     private func buildSatelliteScreenPlayFacts(
@@ -104,8 +103,8 @@ package extension AppModel {
             activePicturePcId: activePcId,
             activePicturePcName: activeFact?.pcName,
             pictureStats: activeFact?.stats ?? ScreenStreamStats(),
-            pictureOverlayVisible: screen.pictureOverlayVisible,
-            picturePlayOverlayStack: screen.playOverlayStack,
+            pictureOverlayVisible: playOverlay.isOverlayVisible,
+            picturePlayOverlayStack: playOverlay.stack,
             pictureTelemetryHudEnabled: streaming.state.playTelemetryHudEnabled,
             pictureTelemetryHudMode: streaming.state.telemetryHudMode,
             pictureAppId: activeAppId,
@@ -166,8 +165,8 @@ package extension AppModel {
             activePicturePcId: hostId,
             activePicturePcName: hostName,
             pictureStats: network.moonlight.liveVideoStats(),
-            pictureOverlayVisible: screen.pictureOverlayVisible,
-            picturePlayOverlayStack: screen.playOverlayStack,
+            pictureOverlayVisible: playOverlay.isOverlayVisible,
+            picturePlayOverlayStack: playOverlay.stack,
             pictureTelemetryHudEnabled: streaming.state.playTelemetryHudEnabled,
             pictureTelemetryHudMode: streaming.state.telemetryHudMode,
             pictureAppId: appId,
@@ -208,7 +207,7 @@ package extension AppModel {
         )
     }
 
-    private func buildPcScreenFact(for row: ConnectionSummary, now: Date) -> PcScreenFact {
+    private func buildPcScreenFact(for row: ConnectionSummary) -> PcScreenFact {
         let conn = network.wifi.get(row.id)
         let snap = screen.snapshot(for: row.id)
         let grants = network.wifi.screenGrants
@@ -243,11 +242,11 @@ package extension AppModel {
             castOverlayMode: screen.castOverlayModeByPc[row.id] ?? .intro,
             pendingAppId: snap.pendingAppId,
             closingAppIds: snap.closingAppIds,
-            stillRunningNotice: snap.stillRunningAppId != nil || (snap.stillRunningNoticeUntil.map { $0 > now } ?? false),
+            stillRunningNotice: snap.stillRunningAppId != nil || snap.stillRunningNoticeUntil != nil,
             stillRunningAppId: snap.stillRunningAppId,
             stillRunningAppName: snap.stillRunningAppName,
-            soundErrorNotice: snap.soundErrorNoticeUntil.map { $0 > now } ?? false,
-            soundOffNotice: snap.soundOffNoticeUntil.map { $0 > now } ?? false,
+            soundErrorNotice: snap.soundErrorNoticeUntil != nil,
+            soundOffNotice: snap.soundOffNoticeUntil != nil,
             pictureFailedNotice: snap.pictureFailedNotice
         )
     }
@@ -362,13 +361,13 @@ package extension AppModel {
 
     func closeActivePictureApp(_ appId: String) {
         guard let pcId = activePictureStreamPcId else { return }
-        screen.dismissPictureOverlay()
+        playOverlay.dismiss()
         closeScreenApp(appId, on: pcId)
     }
 
     func forceCloseActivePictureApp(_ appId: String) {
         guard let pcId = activePictureStreamPcId else { return }
-        screen.dismissPictureOverlay()
+        playOverlay.dismiss()
         if ConnectionHub.isMoonlight(pcId) {
             closeScreenApp(appId, on: pcId)
             return
@@ -392,6 +391,8 @@ package extension AppModel {
         desktopTargetsByPc.removeAll()
         if let mlHostId = network.moonlight.activeVideoHostId {
             clearLiveSessionOverrides(for: mlHostId)
+            clearSessionControlModes(for: mlHostId)
+            playOverlay.resetForSessionEnd()
             network.moonlight.stopVideoStream(hostId: mlHostId)
             return
         }
@@ -413,55 +414,57 @@ package extension AppModel {
     }
 
     func togglePictureOverlay() {
-        screen.togglePictureOverlay()
+        playOverlay.toggle()
     }
 
     func summonPictureOverlay(initialFocus: PlayOverlayControlID? = nil) {
-        screen.summonPictureOverlay(initialFocus: initialFocus)
+        playOverlay.summon(initialFocus: initialFocus)
     }
 
     func dismissPictureOverlay() {
-        screen.dismissPictureOverlay()
+        playOverlay.dismiss()
     }
 
     func openPlayOverlaySubmenu(_ submenu: PlayOverlaySubmenu, from opener: PlayOverlayControlID?) {
-        screen.openPlayOverlaySubmenu(submenu, from: opener)
+        playOverlay.openSubmenu(submenu, from: opener)
     }
 
     func openPlayOverlayConfirmation(_ confirmation: PlayOverlayConfirmation) {
-        screen.openPlayOverlayConfirmation(confirmation)
+        playOverlay.openConfirmation(confirmation)
     }
 
     func handlePlayOverlayBack(summonWhenEmpty: Bool = false) {
-        screen.handlePlayOverlayBack(summonWhenEmpty: summonWhenEmpty)
+        playOverlay.popBack(summonWhenEmpty: summonWhenEmpty)
     }
 
     func setPlayOverlayHold(_ hold: OverlayAutoHideHold, active: Bool) {
-        screen.setPlayOverlayHold(hold, active: active)
+        playOverlay.setHold(hold, active: active)
     }
 
     func notePictureOverlayInteraction() {
-        screen.notePictureOverlayInteraction()
+        playOverlay.noteInteraction()
     }
 
     func notePictureSurfaceTouched() {
-        screen.notePictureSurfaceTouched()
+        playOverlay.toggle()
     }
 
     func setPictureOverlayPaused(_ paused: Bool) {
-        screen.setPictureOverlayPaused(paused)
+        playOverlay.setOverlayPaused(paused)
     }
 
     func setPicturePillMenuOpen(_ open: Bool) {
-        screen.setPicturePillMenuOpen(open)
+        playOverlay.setOverlayPaused(open)
     }
 
     func setPictureVoiceOverActive(_ active: Bool) {
-        screen.setPictureVoiceOverActive(active)
+        playOverlay.setVoiceOverActive(active)
     }
 
     func undoAutoBoundControllers(_ slotIds: [String]) {
-        screen.undoAutoBoundControllers(slotIds)
+        for slotId in slotIds {
+            unbind(slotId: slotId)
+        }
     }
 
     /// Preferred default PlayScreen when opening a live picture: Gamepad if
@@ -470,7 +473,7 @@ package extension AppModel {
         network.hub.bindings[onScreenSlotId] == pcId ? .gamepad : .picture
     }
 
-    private func autoBindPhysicalControllersIfUnbound(to pcId: String) -> [String] {
+    internal func autoBindPhysicalControllersIfUnbound(to pcId: String) -> [String] {
         let remainingSlots: Int = if let pc = pairedFacts.first(where: { $0.id == pcId }) {
             max(0, pc.maxControllers - (pc.boundControllerIds.count + pc.otherSlots))
         } else {

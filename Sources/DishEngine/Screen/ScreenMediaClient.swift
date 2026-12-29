@@ -80,13 +80,7 @@ package final class ScreenMediaClient: Sendable {
     let running = AtomicBool(false)
     let wakeWriteFd = AtomicWord(-1)
     let threadDrained = DispatchGroup()
-    let descriptorCodecWord = AtomicWord(0)
-    let descriptorDisplayModeWord = AtomicWord(0)
-    let descriptorStrategyWord = AtomicWord(0)
-    let descriptorSoundStrategyWord = AtomicWord(0)
-    let descriptorRefreshHzWord = AtomicWord(0)
-    let descriptorSoftwareEncoderWord = AtomicWord(0)
-    let descriptorStreamHdrWord = AtomicWord(0)
+    let descriptors = ScreenDescriptorAtomics()
 
     /// Lifecycle-only state guarded by `TrackedLock` (never touched by hot roles).
     let lifecycle = TrackedLock(LifecycleState(), "screen.lifecycle")
