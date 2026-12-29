@@ -6,6 +6,27 @@ import Foundation
 import XCTest
 @testable import DishEngine
 
+@MainActor
+private final class SpyNowPlaying: NowPlayingControlling {
+    private(set) var updates: [(title: String, playing: Bool)] = []
+    private(set) var clearCount = 0
+    var onPlay: (@MainActor () -> Void)?
+    var onPause: (@MainActor () -> Void)?
+
+    func update(title: String, playing: Bool) {
+        updates.append((title, playing))
+    }
+
+    func setHandlers(onPlay: @escaping @MainActor () -> Void, onPause: @escaping @MainActor () -> Void) {
+        self.onPlay = onPlay
+        self.onPause = onPause
+    }
+
+    func clear() {
+        clearCount += 1
+    }
+}
+
 /// Sub-millisecond headless unit tests for Wave-2 Screen Engine collaborators
 /// over `FakeScreenRestGateway` (zero real sockets, TLS, or timers).
 @MainActor
@@ -39,26 +60,6 @@ final class ScreenCoordinatorsUnitTests: XCTestCase {
 
         func supportedVideoCodecs() -> [String] {
             codecs
-        }
-    }
-
-    private final class SpyNowPlaying: NowPlayingControlling {
-        private(set) var updates: [(title: String, playing: Bool)] = []
-        private(set) var clearCount = 0
-        var onPlay: (@MainActor () -> Void)?
-        var onPause: (@MainActor () -> Void)?
-
-        func update(title: String, playing: Bool) {
-            updates.append((title, playing))
-        }
-
-        func setHandlers(onPlay: @escaping @MainActor () -> Void, onPause: @escaping @MainActor () -> Void) {
-            self.onPlay = onPlay
-            self.onPause = onPause
-        }
-
-        func clear() {
-            clearCount += 1
         }
     }
 
@@ -279,7 +280,12 @@ final class ScreenCoordinatorsUnitTests: XCTestCase {
         XCTAssertEqual(displays.displays.count, 1)
         XCTAssertEqual(mgr.pcSessionStates["pc-v8"]?.displays.first?.id, "d0")
     }
+}
 
+/// Protocol 8 open-failure, watch-task deallocation, and dropped-host teardown
+/// regression tests for `ScreenSessionManager` and `ScreenSessionExecutor`.
+@MainActor
+final class ScreenSessionLifecycleRegressionTests: XCTestCase {
     private final class CountingHostBridge: ScreenHostBridge {
         var isSceneActive = true
         var currentLinkKind: ViewerLinkKind = .wifi
