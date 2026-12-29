@@ -86,7 +86,7 @@ final class ScreenCoordinatorsUnitTests: XCTestCase {
         await coordinator.dispatch(.leaveRequested(keepSoundAlone: false), for: "pc-1", executor: spy)
         XCTAssertEqual(
             Array(spy.events.suffix(3)),
-            ["deleteV8:pc-1:77:false", "teardown:pc-1", "closePlay:pc-1"]
+            ["teardown:pc-1", "closePlay:pc-1", "deleteV8:pc-1:77:false"]
         )
 
         var err403 = MultiStreamActionResponseDto()
@@ -278,5 +278,33 @@ final class ScreenCoordinatorsUnitTests: XCTestCase {
         let displays = await mgr.refreshDisplays(for: "pc-v8")
         XCTAssertEqual(displays.displays.count, 1)
         XCTAssertEqual(mgr.pcSessionStates["pc-v8"]?.displays.first?.id, "d0")
+    }
+
+    func testFailedMediaOpenNeverOpensDeadPlaySurface() async {
+        let gw = FakeScreenRestGateway()
+        gw.v8ByPc["pc-no-ip"] = true
+        gw.linkInfoByPc["pc-no-ip"] = ScreenHostLinkInfo(hasLiveSession: true, screenGranted: true, hostIp: "", pcName: "EmptyHost")
+        let mgr = ScreenSessionManager(restGateway: gw)
+        var events: [ScreenUiEvent] = []
+        mgr.onEvent = { events.append($0) }
+
+        let offer = ScreenStreamOfferInfo(
+            streamId: "88",
+            numericStreamId: 88,
+            port: 9880,
+            salt: String(repeating: "aa", count: 16),
+            viewerTag: "0011223344556677",
+            aead: "chacha20poly1305"
+        )
+        await mgr.multiStream.dispatch(
+            .http201StreamCreated(offer: offer, displayId: "d0", audioRoute: .withStream),
+            for: "pc-no-ip",
+            executor: mgr.executor
+        )
+        XCTAssertNil(mgr.activePicturePcId, "failed media open must not strand activePicturePcId")
+        XCTAssertFalse(
+            events.contains(.openPictureSurface(pcId: "pc-no-ip")),
+            "failed media open must never emit openPictureSurface"
+        )
     }
 }

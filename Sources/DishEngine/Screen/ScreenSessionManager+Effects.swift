@@ -195,9 +195,9 @@ package extension ScreenSessionManager {
         if restGateway.speaksProtocol8(for: pcId), let streamId = activeV8StreamId(for: pcId) {
             await multiStream.dispatch(.leaveRequested(keepSoundAlone: false), for: pcId, executor: executor)
             if mediaHost.hasClient(for: pcId) {
-                await executor.deleteV8Stream(streamId: streamId, stopApp: false, for: pcId)
                 executor.teardownMediaLane(for: pcId)
                 executor.closePlaySurface(for: pcId)
+                await executor.deleteV8Stream(streamId: streamId, stopApp: false, for: pcId)
             }
             return
         }

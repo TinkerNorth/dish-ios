@@ -67,16 +67,20 @@ package final class ScreenSessionExecutor: ScreenEffectExecuting, ScreenSyncEffe
             viewerTag: offer.viewerTag,
             aead: offer.aead
         )
-        activatePictureIfNeeded(for: pcId)
         let audioEnabled = offer.audioChannels > 0
+        guard openStream(stream, videoHere: true, audioEnabled: audioEnabled, for: pcId) else {
+            multiStream.removeActiveStream(for: pcId)
+            return
+        }
+        activatePictureIfNeeded(for: pcId)
         if audioEnabled {
             audioRoute.setActiveSound(pcId)
         }
-        openStream(stream, videoHere: true, audioEnabled: audioEnabled, for: pcId)
     }
 
     package func openPlaySurface(for pcId: String) {
-        owner?.emitEvent(.openPictureSurface(pcId: pcId))
+        guard let owner, owner.activePicturePcId == pcId, mediaHost.hasClient(for: pcId) else { return }
+        owner.emitEvent(.openPictureSurface(pcId: pcId))
     }
 
     package func closePlaySurface(for pcId: String) {
@@ -262,7 +266,8 @@ package extension ScreenSessionExecutor {
         audioRoute.syncNowPlaying()
     }
 
-    func openStream(_ stream: ScreenStreamDto, videoHere: Bool, audioEnabled: Bool, for pcId: String) {
+    @discardableResult
+    func openStream(_ stream: ScreenStreamDto, videoHere: Bool, audioEnabled: Bool, for pcId: String) -> Bool {
         let opened = mediaHost.openMediaLane(
             stream: stream,
             videoHere: videoHere,
@@ -275,6 +280,7 @@ package extension ScreenSessionExecutor {
         } else {
             teardownMediaLane(for: pcId)
         }
+        return opened
     }
 
     func makeMediaClient(for pcId: String) -> ScreenMediaClient? {
@@ -299,9 +305,9 @@ package extension ScreenSessionExecutor {
         {
             multiStream.dispatchSync(.backgrounded, for: pcId, executor: self)
             if mediaHost.hasClient(for: pcId) {
-                queueBackgroundDeleteV8Stream(streamId: streamId, stopApp: false, for: pcId)
                 teardownMediaLane(for: pcId)
                 closePlaySurface(for: pcId)
+                queueBackgroundDeleteV8Stream(streamId: streamId, stopApp: false, for: pcId)
             }
             audioRoute.clearActiveSoundIfMatching(pcId)
             return
@@ -402,6 +408,7 @@ package extension ScreenSessionExecutor {
             startTelemetryWatchIfNeeded()
         } else {
             teardownMediaLane(for: pcId)
+            closePlaySurface(for: pcId)
         }
     }
 
