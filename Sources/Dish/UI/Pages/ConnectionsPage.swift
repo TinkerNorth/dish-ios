@@ -34,7 +34,9 @@ struct ConnectionsActions {
 /// (Satellite + Moonlight unified) and PCs found on Wi-Fi, with NWPathMonitor
 /// offline/cellular banner and Local Network denied blocker.
 struct ConnectionsPage: View {
-    @Environment(AppModel.self) private var model
+    @Environment(ConnectionsStore.self) private var connectionsStore
+    @Environment(PlaySessionStore.self) private var playStore
+    @Environment(DiagnosticsStore.self) private var diagnosticsStore
     @Environment(NavigationStore.self) private var navigation
     @Environment(\.settingsURL) private var settingsURL
     @Environment(\.openURL) private var openURL
@@ -42,10 +44,10 @@ struct ConnectionsPage: View {
 
     var body: some View {
         let layout = tabLayout(.connections, window: window)
-        let dedupIds = Set(model.deduplicatedDiscoveredHosts().map(\.id))
+        let dedupIds = Set(connectionsStore.deduplicatedDiscoveredHosts().map(\.id))
         ConnectionsPageBody(
             state: connectionsPageState(
-                facts: model.connectionsFacts,
+                facts: connectionsStore.connectionsFacts,
                 settingsURL: settingsURL,
                 deduplicatedFoundIds: dedupIds
             ),
@@ -58,14 +60,14 @@ struct ConnectionsPage: View {
                 open: open,
                 act: act,
                 add: addByAddress,
-                primeLocalNetwork: model.primeLocalNetwork,
+                primeLocalNetwork: connectionsStore.primeLocalNetwork,
                 refresh: refresh,
-                rescan: model.startScan,
+                rescan: connectionsStore.startScan,
                 openExternal: openExternal
             )
         )
-        .onAppear { model.pageAppeared(.connections) }
-        .onDisappear { model.pageDisappeared(.connections) }
+        .onAppear { diagnosticsStore.pageAppeared(.connections) }
+        .onDisappear { diagnosticsStore.pageDisappeared(.connections) }
     }
 
     private func open(_ page: Page) {
@@ -78,7 +80,13 @@ struct ConnectionsPage: View {
     }
 
     private func act(_ action: ConnectionRowAction) {
-        ConnectionActionRouter(model: model, navigation: navigation, open: open, openURL: openURL).perform(action)
+        ConnectionActionRouter(
+            connectionsStore: connectionsStore,
+            playStore: playStore,
+            navigation: navigation,
+            open: open,
+            openURL: openURL
+        ).perform(action)
     }
 
     private func addByAddress() {
@@ -86,7 +94,7 @@ struct ConnectionsPage: View {
     }
 
     private func refresh() async {
-        await model.refreshConnections()
+        await connectionsStore.refreshConnections()
     }
 }
 

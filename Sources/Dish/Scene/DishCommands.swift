@@ -10,7 +10,8 @@ import SwiftUI
 /// action respects `N-14` dirty guards and the `D-67`/`D-83.1` Local Network primer.
 @MainActor
 struct DishCommands: Commands {
-    let model: AppModel
+    let connectionsStore: ConnectionsStore
+    let controllersStore: ControllersStore
     let navigation: NavigationStore
     var isSplitTab = false
     var words: L10n = .app
@@ -29,9 +30,9 @@ struct DishCommands: Commands {
                 .keyboardShortcut("n", modifiers: [.command, .shift])
                 .disabled(sheetHost(navigation.state) == nil)
             Divider()
-            Button(words.scanAgain) { model.startScan() }
+            Button(words.scanAgain) { connectionsStore.startScan() }
                 .keyboardShortcut("r", modifiers: .command)
-                .disabled(coverBlocksTabCommands || !model.canScanLocalNetwork)
+                .disabled(coverBlocksTabCommands || !connectionsStore.canScanLocalNetwork)
         }
         CommandMenu(words.navigate) {
             Button(words.home) { navigation.send(.select(.home)) }
@@ -55,8 +56,8 @@ struct DishCommands: Commands {
             Button(words.dimTheScreen) { navigation.send(.dim) }
                 .keyboardShortcut("d", modifiers: .command)
                 .disabled(!dimAllowed(navigation.state))
-            if model.hasTroubledSession {
-                Button(words.reconnect) { model.reconnectAllFailed() }
+            if connectionsStore.hasTroubledSession {
+                Button(words.reconnect) { connectionsStore.reconnectAllFailed() }
             }
         }
     }
@@ -68,14 +69,14 @@ struct DishCommands: Commands {
     private var canGoBack: Bool {
         dishCommandsCanGoBack(
             state: navigation.state,
-            setupCanGoBack: model.setup?.canGoBack ?? false,
+            setupCanGoBack: controllersStore.setup?.canGoBack ?? false,
             isSplitTab: isSplitTab
         )
     }
 
     private func goBack() {
         if case .setup = navigation.state.cover {
-            model.setupBack()
+            controllersStore.setupBack()
         } else {
             navigation.send(.pop)
         }

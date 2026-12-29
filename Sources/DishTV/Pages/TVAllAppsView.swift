@@ -16,7 +16,9 @@ import SwiftUI
 package struct TVAllAppsView: View {
     let pcId: String
 
-    @Environment(AppModel.self) private var model
+    @Environment(ConnectionsStore.self) private var connectionsStore
+    @Environment(PlaySessionStore.self) private var playStore
+    @Environment(LibraryStore.self) private var libraryStore
     @Environment(TVShellState.self) private var shell
 
     @FocusState private var focusedAppId: String?
@@ -30,73 +32,57 @@ package struct TVAllAppsView: View {
     private let posterColumns = [GridItem(.adaptive(minimum: TVMetrics.posterCardMinWidth), spacing: DishSpace.s6)]
 
     package var body: some View {
-        let pc = model.pairedConnectionsWithoutLatency.first { $0.id == pcId }
-        let screen = model.screenPlayFacts.pcs.first { $0.id == pcId }
-        let rawApps = model.libraryApps(for: pcId)
-        let customIds = model.customSettingsAppIds(for: pcId)
-        let filtered = GameLibraryFormatting.filterAndSort(
-            rawApps,
-            searchQuery: searchQuery,
-            filter: selectedFilter,
-            sort: selectedSort,
-            customAppIds: customIds
-        )
-        let pcName = pc?.name.isEmpty == false ? (pc?.name ?? words.libraryTitle) : (screen?.pcName ?? words.libraryTitle)
-        let online = pc.map {
-            if case .offline = $0.state {
-                return false
-            }
-            return $0.state != .needsPairing
-        } ?? (screen?.linkState == .connected)
-        let currentAppId = (screen?.state?.video.placement ?? .none) != .none ? screen?.state?.app?.id : nil
-        let tiles = tvLibraryTiles(
+        let state = tvAllAppsPageState(
             pcId: pcId,
-            pcName: pcName,
-            apps: filtered,
-            currentAppId: currentAppId,
-            online: online,
-            customAppIds: customIds,
+            paired: connectionsStore.pairedConnectionsWithoutLatency,
+            homeCards: playStore.homePlayCardsFacts,
+            rawApps: libraryStore.libraryApps(for: pcId),
+            customIds: libraryStore.customSettingsAppIds(for: pcId),
+            scanning: libraryStore.isScanningLibrary(for: pcId),
+            query: TVLibraryQuery(
+                searchQuery: searchQuery,
+                filter: selectedFilter,
+                sort: selectedSort,
+                focusedAppId: focusedAppId
+            ),
             words: words
         )
-        let launchers = tiles.filter(\.isWidescreen)
-        let posters = tiles.filter { !$0.isWidescreen }
-        let focusedTile = tiles.first(where: { $0.appId == focusedAppId }) ?? tiles.first
         let fetchArt = makeArtworkFetcher()
 
         ScrollView {
             VStack(alignment: .leading, spacing: DishSpace.s8) {
-                if let focusedTile {
-                    heroBackdrop(for: focusedTile, pcName: pcName, fetchArt: fetchArt)
+                if let focusedTile = state.focusedTile {
+                    heroBackdrop(for: focusedTile, meta: state.heroMeta, fetchArt: fetchArt)
                 }
-                controlsRow(rawApps: rawApps, customIds: customIds)
-                if model.isScanningLibrary(for: pcId) {
+                controlsRow(state: state)
+                if state.scanning {
                     Text(words.scanningLibraryStatus)
                         .font(DishFont.detail)
                         .foregroundStyle(DishTheme.muted)
                 }
-                if !launchers.isEmpty {
+                if !state.launchers.isEmpty {
                     LazyVGrid(columns: launcherColumns, spacing: DishSpace.s6) {
-                        ForEach(launchers) { tile in
-                            libraryCard(tile: tile, screen: screen, aspectRatio: 16.0 / 9.0, fetchArt: fetchArt)
+                        ForEach(state.launchers) { tile in
+                            libraryCard(tile: tile, screen: state.screen, aspectRatio: 16.0 / 9.0, fetchArt: fetchArt)
                         }
                     }
                     .focusSection()
                 }
-                if !posters.isEmpty {
+                if !state.posters.isEmpty {
                     LazyVGrid(columns: posterColumns, spacing: DishSpace.s6) {
-                        ForEach(posters) { tile in
-                            libraryCard(tile: tile, screen: screen, aspectRatio: 2.0 / 3.0, fetchArt: fetchArt)
+                        ForEach(state.posters) { tile in
+                            libraryCard(tile: tile, screen: state.screen, aspectRatio: 2.0 / 3.0, fetchArt: fetchArt)
                         }
                     }
                     .focusSection()
                 }
-                if tiles.isEmpty {
-                    let clearAction: (@MainActor () -> Void)? = selectedFilter == .all ? nil : clearFilter
+                if state.isEmpty {
+                    let clearAction: (@MainActor () -> Void)? = state.clearFilterTitle == nil ? nil : clearFilter
                     TVEmptyStateCard(
                         symbol: DishSymbol.library,
                         title: words.noMatchingApps,
-                        bodyText: pcName,
-                        actionTitle: selectedFilter == .all ? nil : words.clearFiltersAction,
+                        bodyText: state.pcName,
+                        actionTitle: state.clearFilterTitle,
                         action: clearAction
                     )
                 }
@@ -105,37 +91,45 @@ package struct TVAllAppsView: View {
         }
         .background(DishTheme.background.ignoresSafeArea())
         .searchable(text: $searchQuery, prompt: Text(words.searchLibraryPrompt))
-        .navigationTitle(pcName)
-        .onAppear { model.refreshGameLibrary(for: pcId, force: false) }
+        .navigationTitle(state.pcName)
+        .onAppear { libraryStore.refreshGameLibrary(for: pcId, force: false) }
         .confirmationDialog(
-            words.closeAppConfirmTitle(closingApp?.name ?? words.appStillRunning),
-            isPresented: Binding(
-                get: { closingApp != nil },
-                set: {
-                    if !$0 {
-                        closingApp = nil
-                    }
-                }
-            ),
+            words.closeAppConfirmTitle(tvCloseAppFallbackTitle(closingApp?.name, words: words)),
+            isPresented: closingDialogBinding,
             titleVisibility: .visible
         ) {
             if let app = closingApp {
                 Button(words.closeAppAction, role: .destructive) {
-                    model.closeScreenApp(app.id, on: pcId)
+                    playStore.performScreen(.closeApp(app.id), on: pcId)
                     closingApp = nil
                 }
             }
             Button(words.cancel, role: .cancel) { closingApp = nil }
         } message: {
-            Text(tvCloseAppConfirmMessage(appName: closingApp?.name ?? words.appStillRunning, screen: screen, words: words))
+            Text(tvCloseAppConfirmMessage(
+                appName: tvCloseAppFallbackTitle(closingApp?.name, words: words),
+                screen: state.screen,
+                words: words
+            ))
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("tv.allApps")
     }
 
+    private var closingDialogBinding: Binding<Bool> {
+        Binding(
+            get: { closingApp != nil },
+            set: { presented in
+                if !presented {
+                    closingApp = nil
+                }
+            }
+        )
+    }
+
     private func heroBackdrop(
         for tile: TVPlayTileItem,
-        pcName: String,
+        meta: String,
         fetchArt: @escaping DishArtworkFetcher
     ) -> some View {
         ZStack(alignment: .bottomLeading) {
@@ -144,19 +138,12 @@ package struct TVAllAppsView: View {
             }
             .id(tile.id)
             .transition(.opacity)
-            LinearGradient(
-                colors: [.clear, DishTheme.artScrim],
-                startPoint: .top,
-                endPoint: .bottom
-            )
+            LinearGradient(colors: [.clear, DishTheme.artScrim], startPoint: .top, endPoint: .bottom)
             VStack(alignment: .leading, spacing: DishSpace.s2) {
                 Text(tile.title)
                     .font(DishFont.title)
                     .foregroundStyle(DishTheme.artOnScrim)
                     .lineLimit(1)
-                let meta = [pcName, tile.sourceBadge, tile.hdrSupported ? words.hdrLabel : nil]
-                    .compactMap(\.self)
-                    .joined(separator: lineSeparator)
                 Text(meta)
                     .font(DishFont.detail)
                     .foregroundStyle(DishTheme.artOnScrim)
@@ -174,31 +161,16 @@ package struct TVAllAppsView: View {
         .animation(DishMotion.pressOut, value: tile.id)
     }
 
-    private func controlsRow(rawApps: [ScreenAppDto], customIds: Set<String>) -> some View {
-        var filters: [(LibraryFilterKind, String)] = [
-            (.all, words.filterAll),
-            (.installed, words.filterInstalled)
-        ]
-        if rawApps.contains(where: { $0.running && $0.id != ScreenDecisions.desktopAppId }) {
-            filters.append((.running, words.appRunning))
-        }
-        for source in GameLibraryFormatting.distinctSources(in: rawApps) {
-            if let label = GameLibraryFormatting.sourceDisplayName(source, words: words) {
-                filters.append((.source(source), label))
-            }
-        }
-        if !customIds.isEmpty {
-            filters.append((.customSettings, words.filterCustomSettings))
-        }
-        return ScrollView(.horizontal, showsIndicators: false) {
+    private func controlsRow(state: TVAllAppsPageState) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: DishSpace.s4) {
-                ForEach(filters, id: \.0) { kind, title in
-                    Button(title) { selectedFilter = kind }
-                        .buttonStyle(TVActionButtonStyle(emphasis: selectedFilter == kind ? .filled : .subtle, compact: true))
+                ForEach(state.filters) { chip in
+                    Button(chip.title) { selectedFilter = chip.kind }
+                        .buttonStyle(TVActionButtonStyle(emphasis: chip.selected ? .filled : .subtle, compact: true))
                 }
-                Button(sortButtonTitle, action: cycleSort)
+                Button(state.sortButtonTitle, action: cycleSort)
                     .buttonStyle(TVActionButtonStyle(emphasis: .tonal, compact: true))
-                Button(words.refreshLibraryAction) { model.refreshGameLibrary(for: pcId, force: true) }
+                Button(words.refreshLibraryAction) { libraryStore.refreshGameLibrary(for: pcId, force: true) }
                     .buttonStyle(TVActionButtonStyle(emphasis: .subtle, compact: true))
             }
         }
@@ -211,8 +183,7 @@ package struct TVAllAppsView: View {
         aspectRatio: CGFloat,
         fetchArt: @escaping DishArtworkFetcher
     ) -> some View {
-        let canClose = tile.isRunning && tile.appId != ScreenDecisions.desktopAppId
-        let closeAction: (@MainActor () -> Void)? = canClose
+        let closeAction: (@MainActor () -> Void)? = tvTileCanClose(tile)
             ? { @MainActor in closingApp = (id: tile.appId, name: tile.title) }
             : nil
         return TVPlayTileCard(
@@ -229,7 +200,7 @@ package struct TVAllAppsView: View {
     }
 
     private func requestPlay(appId: String) {
-        if case let .openJoinChoice(joinPcId, joinAppId) = model.requestPlay(appId: appId, on: pcId) {
+        if case let .openJoinChoice(joinPcId, joinAppId) = playStore.requestPlay(appId: appId, on: pcId) {
             shell.openMultiStreamJoin(pcId: joinPcId, appId: joinAppId)
         }
     }
@@ -239,20 +210,8 @@ package struct TVAllAppsView: View {
         selectedFilter = .all
     }
 
-    private var sortButtonTitle: String {
-        let name: String = switch selectedSort {
-        case .recommended: words.defaultBadge
-        case .recentlyPlayed: words.sortRecentlyPlayed
-        case .mostPlayed: words.sortMostPlayed
-        case .nameAscending: words.sortNameAscending
-        }
-        return [words.sortLabel, name].joined(separator: lineSeparator)
-    }
-
     private func cycleSort() {
-        let all = LibrarySortOrder.allCases
-        let idx = all.firstIndex(of: selectedSort) ?? 0
-        selectedSort = all[(idx + 1) % all.count]
+        selectedSort = tvNextLibrarySort(after: selectedSort)
     }
 
     private func openDetail(appId: String) {
@@ -264,9 +223,9 @@ package struct TVAllAppsView: View {
     }
 
     private func makeArtworkFetcher() -> DishArtworkFetcher {
-        let appModel = model
+        let store = libraryStore
         return { request, etag in
-            await appModel.fetchAppArtworkBytes(
+            await store.fetchAppArtworkBytes(
                 pcId: request.pcId,
                 appId: request.appId,
                 kind: request.kind,

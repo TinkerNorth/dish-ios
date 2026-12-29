@@ -13,41 +13,40 @@ import SwiftUI
 /// - Automatically collapses empty controller sections when zero gamepads are paired
 ///   to Apple TV, showing one calm footer line while keeping phone co-op seamless.
 package struct TVHomeView: View {
-    @Environment(AppModel.self) private var model
+    @Environment(ConnectionsStore.self) private var connectionsStore
+    @Environment(ControllersStore.self) private var controllersStore
+    @Environment(PlaySessionStore.self) private var playStore
+    @Environment(LibraryStore.self) private var libraryStore
+    @Environment(DiagnosticsStore.self) private var diagnosticsStore
     @Environment(TVShellState.self) private var shell
 
     private let words = L10n.app
     private let tileColumns = Array(repeating: GridItem(.flexible(), spacing: DishSpace.s6), count: 4)
 
     package var body: some View {
-        let paired = model.pairedConnectionsWithoutLatency
-        let screenPlay = model.screenPlayFacts
-        let lanes = tvPlayLanes(
-            paired: paired,
-            screenPcs: screenPlay.pcs,
-            moonlightAppsByPc: screenPlay.moonlightAppsByPc,
-            wakingPcIds: model.wakingPcIds,
-            macResolver: model.pcHasLearnedMac,
+        let state = tvHomePageState(
+            paired: connectionsStore.pairedConnectionsWithoutLatency,
+            homeCards: playStore.homePlayCardsFacts,
+            wakingPcIds: connectionsStore.wakingPcIds,
+            controllers: controllersStore.controllersFacts.controllers,
+            macResolver: connectionsStore.pcHasLearnedMac,
             words: words
         )
-        let controllers = physicalControllers
-        let bound = controllers.filter { $0.destination != nil }
-        let available = controllers.filter { $0.destination == nil && $0.connected }
 
         ScrollView {
             VStack(alignment: .leading, spacing: DishSpace.s12) {
-                if lanes.isEmpty {
+                if state.lanes.isEmpty {
                     emptyHomeSection
                 } else {
-                    playLanesSection(lanes)
+                    playLanesSection(state.lanes)
                 }
-                if !bound.isEmpty {
-                    activeBindingsSection(bound)
+                if !state.boundControllers.isEmpty {
+                    activeBindingsSection(state.boundControllers)
                 }
-                if !available.isEmpty {
-                    availableControllersSection(available)
+                if !state.availableControllers.isEmpty {
+                    availableControllersSection(state.availableControllers)
                 }
-                if bound.isEmpty, available.isEmpty, !lanes.isEmpty {
+                if state.showNoControllersFooter {
                     Text(words.tvConnectControllerOrPhone)
                         .font(DishFont.detail)
                         .foregroundStyle(DishTheme.muted)
@@ -57,14 +56,10 @@ package struct TVHomeView: View {
             .tvOverscanSafeArea()
         }
         .background(DishTheme.background.ignoresSafeArea())
-        .onAppear { _ = model.pageAppeared(.home) }
-        .onDisappear { model.pageDisappeared(.home) }
+        .onAppear { _ = diagnosticsStore.pageAppeared(.home) }
+        .onDisappear { diagnosticsStore.pageDisappeared(.home) }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("tv.home")
-    }
-
-    private var physicalControllers: [ControllerFact] {
-        model.controllersFacts.controllers.filter { $0.id != onScreenSlotId }
     }
 
     private var emptyHomeSection: some View {
@@ -112,9 +107,8 @@ package struct TVHomeView: View {
         let detailAction: (@MainActor () -> Void)? = tile.isAllApps
             ? nil
             : { @MainActor in shell.homePath.append(.gameDetail(pcId: lane.id, appId: tile.appId)) }
-        let canClose = tile.isRunning && tile.appId != ScreenDecisions.desktopAppId
-        let closeAction: (@MainActor () -> Void)? = canClose
-            ? { @MainActor in model.closeScreenApp(tile.appId, on: lane.id) }
+        let closeAction: (@MainActor () -> Void)? = tvTileCanClose(tile)
+            ? { @MainActor in playStore.performScreen(.closeApp(tile.appId), on: lane.id) }
             : nil
         return TVPlayTileCard(
             tile: tile,
@@ -157,7 +151,7 @@ package struct TVHomeView: View {
     private func laneTrailingButton(_ action: TVLaneHeaderAction) -> some View {
         switch action {
         case let .wake(pcId, waking):
-            Button { model.wakePc(pcId) } label: {
+            Button { connectionsStore.wakePc(pcId) } label: {
                 Label(waking ? words.wakingPcStatus : words.wakePcAction, systemImage: DishSymbol.wake)
             }
             .buttonStyle(TVActionButtonStyle(emphasis: .tonal, compact: true))
@@ -173,18 +167,18 @@ package struct TVHomeView: View {
             }
         case let .leaveStream(pcId):
             laneIconButton(words.leaveStreamAction, symbol: DishSymbol.leaveStream, emphasis: .subtle, id: "tv.home.leave.\(pcId)") {
-                model.stopScreenStreaming(on: pcId)
+                playStore.performScreen(.stopStreaming, on: pcId)
             }
         case let .stopCasting(pcId):
             laneIconButton(words.stopCastingAction, symbol: DishSymbol.stop, emphasis: .subtle, id: "tv.home.stop.\(pcId)") {
-                model.stopScreenStreaming(on: pcId)
+                playStore.performScreen(.stopStreaming, on: pcId)
             }
         case let .stop(pcId):
             laneIconButton(words.stopAction, symbol: DishSymbol.stop, emphasis: .subtle, id: "tv.home.stop.\(pcId)") {
-                model.stopScreenStreaming(on: pcId)
+                playStore.performScreen(.stopStreaming, on: pcId)
             }
         case let .reconnect(pcId):
-            Button(words.connect) { model.reconnect(pcId) }
+            Button(words.connect) { connectionsStore.reconnect(pcId) }
                 .buttonStyle(TVActionButtonStyle(emphasis: .tonal, compact: true))
                 .accessibilityIdentifier("tv.home.connect.\(pcId)")
         case let .pair(pcId):
@@ -273,27 +267,27 @@ package struct TVHomeView: View {
             return
         }
         if lane.canWakeOnPlay {
-            model.wakeAndPlay(pcId: lane.id, appId: tile.appId)
+            connectionsStore.wakeAndPlay(pcId: lane.id, appId: tile.appId)
         } else {
             requestPlay(appId: tile.appId, on: lane.id)
         }
     }
 
     private func requestPlay(appId: String?, on pcId: String) {
-        if case let .openJoinChoice(joinPcId, joinAppId) = model.requestPlay(appId: appId, on: pcId) {
+        if case let .openJoinChoice(joinPcId, joinAppId) = playStore.requestPlay(appId: appId, on: pcId) {
             shell.openMultiStreamJoin(pcId: joinPcId, appId: joinAppId)
         }
     }
 
     private func beginPair(_ pcId: String) {
-        model.beginPairing(serverId: pcId)
+        connectionsStore.beginPairing(serverId: pcId)
         shell.openPair(serverId: pcId)
     }
 
     private func makeArtworkFetcher() -> DishArtworkFetcher {
-        let appModel = model
+        let store = libraryStore
         return { request, etag in
-            await appModel.fetchAppArtworkBytes(
+            await store.fetchAppArtworkBytes(
                 pcId: request.pcId,
                 appId: request.appId,
                 kind: request.kind,
@@ -332,11 +326,7 @@ package struct TVPlayTileCard: View {
                             sourceBadge: tile.sourceBadge
                         )
                     }
-                    LinearGradient(
-                        colors: [.clear, DishTheme.artScrim],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
+                    LinearGradient(colors: [.clear, DishTheme.artScrim], startPoint: .top, endPoint: .bottom)
                 }
                 VStack(alignment: .leading, spacing: DishSpace.s4) {
                     HStack {
@@ -351,12 +341,12 @@ package struct TVPlayTileCard: View {
                     Spacer(minLength: 0)
                     Text(tile.title)
                         .font(DishFont.headline)
-                        .foregroundStyle(titleColor(hasArt: hasArt))
+                        .foregroundStyle(tvTileTitleColor(tile, hasArt: hasArt))
                         .lineLimit(2)
                     if let subtitle = tile.subtitle {
                         Text(subtitle)
                             .font(DishFont.caption)
-                            .foregroundStyle(hasArt ? DishTheme.artOnScrim : DishTheme.primary)
+                            .foregroundStyle(tvTileSubtitleColor(hasArt: hasArt))
                             .lineLimit(1)
                     }
                 }
@@ -375,7 +365,7 @@ package struct TVPlayTileCard: View {
 
     @ViewBuilder private var tileContextMenu: some View {
         if !tile.isAllApps {
-            Button(playMenuTitle ?? words.playSection, systemImage: DishSymbol.resume, action: onPlay ?? action)
+            Button(playMenuLabel, systemImage: DishSymbol.resume, action: playMenuAction)
             if let onOpenDetail {
                 Button(words.detailsAndSettingsAction, systemImage: DishSymbol.quality, action: onOpenDetail)
             }
@@ -385,11 +375,18 @@ package struct TVPlayTileCard: View {
         }
     }
 
-    private func titleColor(hasArt: Bool) -> Color {
-        if !tile.isEnabled {
-            return DishTheme.disabled
+    private var playMenuLabel: String {
+        if let playMenuTitle {
+            return playMenuTitle
         }
-        return hasArt ? DishTheme.artOnScrim : DishTheme.onSurface
+        return words.playSection
+    }
+
+    private var playMenuAction: @MainActor () -> Void {
+        if let onPlay {
+            return onPlay
+        }
+        return action
     }
 
     @ViewBuilder
@@ -400,11 +397,11 @@ package struct TVPlayTileCard: View {
                 .resizable()
                 .scaledToFit()
                 .frame(width: TVMetrics.glyphXl, height: TVMetrics.glyphXl)
-                .foregroundStyle(tile.isEnabled ? DishTheme.primary : DishTheme.disabled)
+                .foregroundStyle(tvTileGlyphColor(tile))
         } else {
             Image(systemName: tile.symbol)
                 .font(DishFont.title)
-                .foregroundStyle(tile.isEnabled ? DishTheme.primary : DishTheme.disabled)
+                .foregroundStyle(tvTileGlyphColor(tile))
         }
     }
 }

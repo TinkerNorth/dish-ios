@@ -40,7 +40,8 @@ struct ControllerActions {
 struct ControllerPage: View {
     let id: String
 
-    @Environment(AppModel.self) private var model
+    @Environment(ControllersStore.self) private var controllersStore
+    @Environment(DiagnosticsStore.self) private var diagnosticsStore
     @Environment(NavigationStore.self) private var navigation
 
     var body: some View {
@@ -49,18 +50,18 @@ struct ControllerPage: View {
             actions: pageActions,
             liveTelemetry: { ControllerLiveTelemetryObserver(slotId: id) }
         )
-        .onAppear { model.pageAppeared(.controller) }
-        .onDisappear { model.pageDisappeared(.controller) }
+        .onAppear { diagnosticsStore.pageAppeared(.controller) }
+        .onDisappear { diagnosticsStore.pageDisappeared(.controller) }
     }
 
     private var currentPageState: ControllerPageState {
         controllerPageState(
-            controllers: model.controllersFacts.controllers,
-            apply: model.controllersFacts.apply,
-            port: model.controllersFacts.port,
-            forwarding: model.forwardingFacts,
-            strings: model.controllerDbFacts.strings,
-            onScreenPreferences: model.onScreenPadPreferences,
+            controllers: controllersStore.controllersFacts.controllers,
+            apply: controllersStore.controllersFacts.apply,
+            port: controllersStore.controllersFacts.port,
+            forwarding: controllersStore.forwardingFacts,
+            strings: diagnosticsStore.controllerDbFacts.strings,
+            onScreenPreferences: controllersStore.onScreenPadPreferences,
             id: id
         )
     }
@@ -93,19 +94,19 @@ struct ControllerPage: View {
     }
 
     private func setFeature(_ feature: SlotSwitch, _ enabled: Bool) {
-        model.setControllerFeature(slotId: id, feature, enabled: enabled)
+        controllersStore.setControllerFeature(slotId: id, feature, enabled: enabled)
     }
 
     private func setLightbar(_ mode: LightbarMode) {
-        model.setControllerFeature(slotId: id, .lightbar, enabled: mode == .followGame)
+        controllersStore.setControllerFeature(slotId: id, .lightbar, enabled: mode == .followGame)
     }
 
     private func setTrackpads(_ pick: TouchpadPick) {
-        model.setTrackpadPick(slotId: id, pick)
+        controllersStore.setTrackpadPick(slotId: id, pick)
     }
 
     private func setPadSkin(_ skin: PadSkin) {
-        model.setPadSkin(skin)
+        controllersStore.setPadSkin(skin)
     }
 
     private func openArrange() {
@@ -121,11 +122,11 @@ struct ControllerPage: View {
     }
 
     private func rename(_ name: String) {
-        model.setControllerName(name, for: id)
+        controllersStore.setControllerName(name, for: id)
     }
 
     private func forgetController() {
-        model.forgetController(slotId: id)
+        controllersStore.forgetController(slotId: id)
         navigation.send(.removePagesForController(id: id))
     }
 }
@@ -164,13 +165,14 @@ extension ControllerPageBody where LiveTelemetry == EmptyView {
 private struct ControllerLiveTelemetryObserver: View {
     let slotId: String
 
-    @Environment(AppModel.self) private var model
+    @Environment(ControllersStore.self) private var controllersStore
+    @Environment(DiagnosticsStore.self) private var diagnosticsStore
 
     var body: some View {
         if let telemetry = telemetryState(
             forId: slotId,
-            controllers: model.controllersFacts.controllers,
-            readings: model.diagnosticsFacts.snapshot.pads
+            controllers: controllersStore.controllersFacts.controllers,
+            readings: diagnosticsStore.diagnosticsFacts.snapshot.pads
         ) {
             ControllerTelemetrySection(state: telemetry)
         }

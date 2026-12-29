@@ -23,7 +23,7 @@ private struct TVPendingDiscardActions {
 /// - Strict Focus Engine vs `PadFeed` mutual exclusion (`LH-XPLAT-10`)
 /// - Bluetooth keyboard overlay sync (`NAV-TVOS-10`) and deterministic banner focus (`NAV-TVOS-12`).
 package struct TVPlayCover: View {
-    @Environment(AppModel.self) private var model
+    @Environment(PlaySessionStore.self) private var playStore
 
     @FocusState private var focusTarget: TVPlayFocusTarget?
     @State private var modeSwitchActive = false
@@ -35,88 +35,81 @@ package struct TVPlayCover: View {
     package init() {}
 
     package var body: some View {
-        let screenPlay = model.screenPlayFacts
-        let stack = screenPlay.picturePlayOverlayStack
-        let banner = tvPlayStatusBanner(screenPlay: screenPlay, words: words)
-        let bannerActionable = banner?.isActionable == true
-        let activeSubmenu = stack.activeSubmenu
-        let activeConfirm = stack.activeConfirmation
-        let drawerOrDialogOpen = activeSubmenu != nil || activeConfirm != nil
-        let interactiveChrome = drawerOrDialogOpen || bannerActionable
-        let chromeKey = TVChromeOwnershipKey(
-            overlayVisible: screenPlay.pictureOverlayVisible,
-            interactiveChrome: interactiveChrome,
-            bannerActionable: bannerActionable
-        )
+        let screenPlay = playStore.screenPlayFacts
+        let chrome = tvPlayCoverChromeState(screenPlay: screenPlay, words: words)
         ZStack {
             DishTheme.pictureGround.ignoresSafeArea()
-            videoHost(screenPlay: screenPlay, drawerOrDialogOpen: interactiveChrome)
-            if !screenPlay.pictureOverlayVisible, !interactiveChrome {
+            videoHost(screenPlay: screenPlay, chrome: chrome)
+            if chrome.showFocusSentinel {
                 focusSentinel
             }
             if let pcId = screenPlay.activePicturePcId, screenPlay.pictureTelemetryHudEnabled {
                 telemetryOverlay(pcId: pcId, screenPlay: screenPlay)
             }
-            if let banner {
+            if let banner = chrome.banner {
                 TVPlayBannerOverlay(
                     banner: banner,
-                    onForceClose: { openForceCloseConfirm(screenPlay) },
-                    onApplyFix: model.applyActivePictureDiagnosticFix,
-                    onDismiss: model.dismissActiveStillRunningNotice
+                    onForceClose: { router.openForceCloseConfirm(screenPlay: screenPlay, words: words) },
+                    onApplyFix: playStore.applyActivePictureDiagnosticFix,
+                    onDismiss: playStore.dismissActiveStillRunningNotice
                 )
                 .focused($focusTarget, equals: .banner)
                 #if os(tvOS)
                 .onExitCommand(perform: popTopOverlayLayer)
                 #endif
             }
-            if screenPlay.pictureOverlayVisible {
+            if chrome.overlayVisible {
                 TVCommandOverlay(
                     screenPlay: screenPlay,
-                    returnFocus: stack.returnFocus,
-                    showSwitchAppStrip: activeSubmenu == .switchApp,
-                    isSubmenuOpen: activeSubmenu != nil && activeSubmenu != .switchApp,
-                    actions: overlayActions
+                    returnFocus: screenPlay.picturePlayOverlayStack.returnFocus,
+                    showSwitchAppStrip: chrome.showSwitchAppStrip,
+                    isSubmenuOpen: chrome.isBlockingSubmenuOpen,
+                    actions: router.makeOverlayActions(popTopLayer: popTopOverlayLayer)
                 )
                 #if os(tvOS)
                 .onExitCommand(perform: popTopOverlayLayer)
                 #endif
             }
-            if let submenu = activeSubmenu, submenu != .switchApp {
-                submenuOverlay(submenu, screenPlay: screenPlay)
+            if chrome.showNonSwitchSubmenu, let submenu = chrome.activeSubmenu {
+                submenuOverlay(submenu, chrome: chrome, screenPlay: screenPlay)
             }
         }
         .preferredColorScheme(.dark)
-        .onAppear { handleAppear(chromeOpen: chromeKey.chromeOpen) }
+        .onAppear { handleAppear(chromeOpen: chrome.chromeKey.chromeOpen) }
         .onDisappear(perform: handleDisappear)
-        .onChange(of: chromeKey, initial: true) { _, key in
+        .onChange(of: chrome.chromeKey, initial: true) { _, key in
             syncChromeOwnership(key)
         }
         .onChange(of: modeSwitchActive) { _, switching in
-            model.setPlayOverlayHold(.modeSwitch, active: switching)
+            playStore.performOverlay(.setHold(.modeSwitch, active: switching))
         }
         .confirmationDialog(
-            tvConfirmDialogTitle(activeConfirm, screenPlay: screenPlay, words: words),
-            isPresented: confirmPresentedBinding(activeConfirm),
+            chrome.confirmTitle,
+            isPresented: confirmPresentedBinding(chrome.activeConfirm),
             titleVisibility: .visible
         ) {
-            confirmDialogButtons(activeConfirm)
+            confirmDialogButtons(chrome.activeConfirm)
         } message: {
-            Text(tvConfirmDialogMessage(activeConfirm, screenPlay: screenPlay, words: words))
+            Text(chrome.confirmMessage)
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("play.pictureSurface")
     }
 
-    private func videoHost(screenPlay: ScreenPlayFacts, drawerOrDialogOpen: Bool) -> some View {
+    private var router: TVPlayActionRouter {
+        TVPlayActionRouter(playStore: playStore)
+    }
+
+    private func videoHost(screenPlay: ScreenPlayFacts, chrome: TVPlayCoverChromeState) -> some View {
         #if os(tvOS)
         TVPlayInputHostView(
-            frameSource: model.activePictureFrameSource(),
-            takeLatestFrame: model.takeLatestPictureFrameWithHdr,
+            frameSource: playStore.activePictureFrameSource(),
+            takeLatestFrame: { playStore.takeLatestDecodedPictureFrame()?.asTuple },
             maxFps: screenPlay.displayMaxFps,
-            streamFps: screenPlay.pictureQuickSettings.frameRate.fps ?? screenPlay.displayMaxFps,
+            streamFps: chrome.streamFps,
             pacingMode: screenPlay.pictureQuickSettings.pacingMode,
-            overlayVisible: screenPlay.pictureOverlayVisible,
-            drawerOrDialogOpen: drawerOrDialogOpen,
+            overlayVisible: chrome.overlayVisible,
+            drawerOrDialogOpen: chrome.interactiveChrome,
             inputMode: screenPlay.pictureSessionInputMode,
             callbacks: TVPlayHostCallbacks(
                 onMenuPress: handleMenuPress,
@@ -129,10 +122,10 @@ package struct TVPlayCover: View {
         .ignoresSafeArea()
         #else
         PictureSurfaceView(
-            frameSource: model.activePictureFrameSource(),
-            takeLatestFrame: model.takeLatestPictureFrameWithHdr,
+            frameSource: playStore.activePictureFrameSource(),
+            takeLatestFrame: { playStore.takeLatestDecodedPictureFrame()?.asTuple },
             maxFps: screenPlay.displayMaxFps,
-            streamFps: screenPlay.pictureQuickSettings.frameRate.fps ?? screenPlay.displayMaxFps,
+            streamFps: chrome.streamFps,
             pacingMode: screenPlay.pictureQuickSettings.pacingMode,
             isActive: true
         )
@@ -170,49 +163,57 @@ package struct TVPlayCover: View {
     }
 
     @ViewBuilder
-    private func submenuOverlay(_ submenu: PlayOverlaySubmenu, screenPlay: ScreenPlayFacts) -> some View {
+    private func submenuOverlay(
+        _ submenu: PlayOverlaySubmenu,
+        chrome: TVPlayCoverChromeState,
+        screenPlay: ScreenPlayFacts
+    ) -> some View {
         if submenu == .keyboard {
             keyboardEntryOverlay
         } else {
-            let pcId = screenPlay.activePicturePcId ?? ""
             HStack {
                 Spacer(minLength: 0)
-                activeDrawerContent(submenu, pcId: pcId, screenPlay: screenPlay)
+                activeDrawerContent(submenu, chrome: chrome, screenPlay: screenPlay)
             }
             .tvOverscanSafeArea()
         }
     }
 
     @ViewBuilder
-    private func activeDrawerContent(_ submenu: PlayOverlaySubmenu, pcId: String, screenPlay: ScreenPlayFacts) -> some View {
+    private func activeDrawerContent(
+        _ submenu: PlayOverlaySubmenu,
+        chrome: TVPlayCoverChromeState,
+        screenPlay: ScreenPlayFacts
+    ) -> some View {
         switch submenu {
         case .quickSettings:
-            quickSettingsDrawer(screenPlay: screenPlay)
+            quickSettingsDrawer(chrome: chrome, screenPlay: screenPlay)
         case .audioStream:
-            audioStreamDrawer(pcId: pcId, screenPlay: screenPlay)
+            audioStreamDrawer(chrome: chrome, screenPlay: screenPlay)
         case .destination:
-            destinationDrawer(pcId: pcId, screenPlay: screenPlay)
+            destinationDrawer(pcId: chrome.pcId, screenPlay: screenPlay)
         case .roster:
-            rosterDrawer(pcId: pcId, screenPlay: screenPlay)
+            rosterDrawer(pcId: chrome.pcId, screenPlay: screenPlay)
         case .controls, .switchApp, .keyboard, .arrange:
             EmptyView()
         }
     }
 
-    private func audioStreamDrawer(pcId: String, screenPlay: ScreenPlayFacts) -> some View {
-        TVAudioStreamDrawer(
+    private func audioStreamDrawer(chrome: TVPlayCoverChromeState, screenPlay: ScreenPlayFacts) -> some View {
+        let pcId = chrome.pcId
+        return TVAudioStreamDrawer(
             pcId: pcId,
             facts: screenPlay.pictureAudioStreamFacts,
             currentSettings: screenPlay.pictureQuickSettings,
             hasLiveAudioOverrides: screenPlay.pictureHasLiveAudioOverrides,
-            canSaveForGame: !screenPlay.pictureAppIsDesktop && screenPlay.pictureAppId != nil,
-            onSetLocalMuted: { model.setLocalAudioMuted($0, for: pcId) },
-            onSetRoute: { model.setAudioStreamRoute($0, for: pcId) },
-            onSetAudioSource: { model.setAudioStreamSource($0, for: pcId) },
-            onUpdateSettings: model.updateActivePictureQuickSettings,
-            onSaveForGame: model.saveActiveAudioSettingsForCurrentGame,
-            onSaveForPc: model.saveActiveAudioSettingsForCurrentPc,
-            onResetAudio: model.resetActiveAudioQuickSettings,
+            canSaveForGame: chrome.canSaveForGame,
+            onSetLocalMuted: { playStore.performScreen(.setLocalAudioMuted($0), on: pcId) },
+            onSetRoute: { playStore.performScreen(.setAudioRoute($0), on: pcId) },
+            onSetAudioSource: { playStore.performScreen(.setAudioSource($0), on: pcId) },
+            onUpdateSettings: { playStore.performQuickSettings(.update($0)) },
+            onSaveForGame: { playStore.performQuickSettings(.saveAudioForCurrentGame) },
+            onSaveForPc: { playStore.performQuickSettings(.saveAudioForCurrentPc) },
+            onResetAudio: { playStore.performQuickSettings(.resetAudio) },
             onDismiss: popTopOverlayLayer
         )
     }
@@ -221,26 +222,28 @@ package struct TVPlayCover: View {
         TVPlayDestinationDrawer(
             pcId: pcId,
             fact: screenPlay.pcs.first { $0.id == pcId },
-            onSelectTarget: { model.setScreenVideoTarget($0, on: pcId) },
+            onSelectTarget: { playStore.performScreen(.setVideoTarget($0), on: pcId) },
             onClose: popTopOverlayLayer
         )
         #if os(tvOS)
         .onExitCommand(perform: popTopOverlayLayer)
         #endif
-        .onAppear { model.startScreenTargetsPolling(for: pcId) }
-        .onDisappear { model.stopScreenTargetsPolling(for: pcId) }
+        .onAppear { playStore.performScreen(.startTargetsPolling, on: pcId) }
+        .onDisappear { playStore.performScreen(.stopTargetsPolling, on: pcId) }
     }
 
     private func rosterDrawer(pcId: String, screenPlay: ScreenPlayFacts) -> some View {
         TVStreamRosterDrawer(
             pcId: pcId,
             facts: screenPlay.pictureMultiStreamFacts,
-            onSwitchDisplay: { model.switchMultiStreamDisplay($0, on: pcId) },
-            onUpdatePolicy: { streamId, policy in model.updateStreamInputPolicy(policy, streamId: streamId, on: pcId) },
-            onKickViewer: { model.stopPeerStream($0, on: pcId) },
-            onTogglePanicMute: { model.setRosterPanicMute(!screenPlay.pictureMultiStreamFacts.panicMuted, on: pcId) },
-            onLeaveSelfStream: model.leavePlayCover,
-            onRefreshRoster: { model.refreshStreamsRoster(for: pcId) },
+            onSwitchDisplay: { playStore.performScreen(.switchMultiStreamDisplay($0), on: pcId) },
+            onUpdatePolicy: { playStore.performScreen(.updateStreamInputPolicy($1, streamId: $0), on: pcId) },
+            onKickViewer: { playStore.performScreen(.stopPeerStream($0), on: pcId) },
+            onTogglePanicMute: {
+                playStore.performScreen(.setRosterPanicMute(!screenPlay.pictureMultiStreamFacts.panicMuted), on: pcId)
+            },
+            onLeaveSelfStream: playStore.leavePlayCover,
+            onRefreshRoster: { playStore.performScreen(.refreshStreamsRoster, on: pcId) },
             onClose: popTopOverlayLayer
         )
         #if os(tvOS)
@@ -248,20 +251,23 @@ package struct TVPlayCover: View {
         #endif
     }
 
-    private func quickSettingsDrawer(screenPlay: ScreenPlayFacts) -> some View {
+    private func quickSettingsDrawer(chrome: TVPlayCoverChromeState, screenPlay: ScreenPlayFacts) -> some View {
         TVQuickSettingsDrawer(
             current: screenPlay.pictureQuickSettings,
             display: screenPlay.displayMetrics,
             capabilities: screenPlay.pictureCapabilityGate,
             isMoonlight: !screenPlay.pictureIsSatellite,
             hasLiveOverrides: screenPlay.pictureHasLiveVideoOverrides,
-            canSaveForGame: !screenPlay.pictureAppIsDesktop && screenPlay.pictureAppId != nil,
-            onUpdate: model.updateActivePictureQuickSettings,
-            onReset: model.resetActiveVideoQuickSettings,
-            onSaveForGame: model.saveActiveVideoSettingsForCurrentGame,
-            onSaveForPc: model.saveActiveVideoSettingsForCurrentPc,
+            canSaveForGame: chrome.canSaveForGame,
+            onUpdate: { playStore.performQuickSettings(.update($0)) },
+            onUpdateDebounced: { playStore.performQuickSettings(.updateDebounced($0)) },
+            onFlushDebounced: { playStore.performQuickSettings(.flushDebounced) },
+            onCancelDebounced: { playStore.performQuickSettings(.cancelDebounced) },
+            onReset: { playStore.performQuickSettings(.resetVideo) },
+            onSaveForGame: { playStore.performQuickSettings(.saveVideoForCurrentGame) },
+            onSaveForPc: { playStore.performQuickSettings(.saveVideoForCurrentPc) },
             onRequestDiscardConfirm: requestQuickSettingsDiscardConfirm,
-            onDismiss: { model.closePlayOverlaySubmenu(.quickSettings) }
+            onDismiss: { playStore.performOverlay(.closeSubmenu(.quickSettings)) }
         )
     }
 
@@ -276,7 +282,7 @@ package struct TVPlayCover: View {
                 specialKeyControl("Bksp", usage: 0x2A)
                 specialKeyControl("Enter", usage: 0x28)
                 specialKeyControl("Win", usage: 0xE3)
-                actionKeyControl("Alt+Tab", action: sendAltTab)
+                actionKeyControl("Alt+Tab", action: router.sendAltTab)
             }
             TextField(words.keyboardLabel, text: $keyboardDraft)
                 .onSubmit(submitKeyboardText)
@@ -299,11 +305,8 @@ package struct TVPlayCover: View {
     }
 
     private func specialKeyControl(_ label: String, usage: UInt16) -> some View {
-        Button(label) {
-            model.sendDesktopKeyboard(down: true, hidUsage: usage)
-            model.sendDesktopKeyboard(down: false, hidUsage: usage)
-        }
-        .buttonStyle(TVActionButtonStyle(emphasis: .subtle, compact: true))
+        Button(label) { router.sendSpecialKey(usage: usage) }
+            .buttonStyle(TVActionButtonStyle(emphasis: .subtle, compact: true))
     }
 
     private func actionKeyControl(_ label: String, action: @escaping @MainActor () -> Void) -> some View {
@@ -313,58 +316,26 @@ package struct TVPlayCover: View {
 }
 
 private extension TVPlayCover {
-    func sendAltTab() {
-        model.sendDesktopKeyboard(down: true, hidUsage: 0xE2, modifiers: HidToWin32Vk.modifierAlt)
-        model.sendDesktopKeyboard(down: true, hidUsage: 0x2B, modifiers: HidToWin32Vk.modifierAlt)
-        model.sendDesktopKeyboard(down: false, hidUsage: 0x2B, modifiers: HidToWin32Vk.modifierAlt)
-        model.sendDesktopKeyboard(down: false, hidUsage: 0xE2, modifiers: 0)
-    }
-
-    var overlayActions: TVOverlayActions {
-        TVOverlayActions(
-            resume: model.dismissPictureOverlay,
-            leaveStream: model.leavePlayCover,
-            requestCloseApp: { appId in
-                let name = model.screenPlayFacts.pictureAppName ?? appId
-                model.openPlayOverlayConfirmation(.closeApp(appId: appId, appName: name))
-            },
-            requestForceCloseApp: { appId in
-                let name = model.screenPlayFacts.pictureStillRunningAppName ?? model.screenPlayFacts.pictureAppName ?? appId
-                model.openPlayOverlayConfirmation(.forceCloseApp(appId: appId, appName: name))
-            },
-            toggleInputMode: toggleInputMode,
-            openKeyboard: { model.openPlayOverlaySubmenu(.keyboard, from: .keyboard) },
-            toggleSwitchApp: toggleSwitchAppStrip,
-            switchApp: selectSwitchApp,
-            openAudioDrawer: { model.openPlayOverlaySubmenu(.audioStream, from: .sound) },
-            openDestinationDrawer: { model.openPlayOverlaySubmenu(.destination, from: .moveScreen) },
-            openRosterDrawer: { model.openPlayOverlaySubmenu(.roster, from: .viewers) },
-            cycleTelemetry: model.cyclePictureTelemetryHudMode,
-            openQuickSettings: { model.openPlayOverlaySubmenu(.quickSettings, from: .quickSettings) },
-            noteInteraction: model.notePictureOverlayInteraction
-        )
-    }
-
     func handleAppear(chromeOpen: Bool) {
         focusTarget = .sentinel
-        model.setDesktopVirtualMouseKeyboardHandler { [weak model] in
-            model?.openPlayOverlaySubmenu(.keyboard, from: .keyboard)
-        }
-        model.startHardwareKeyboardMouse()
-        model.setHardwareOverlayVisible(chromeOpen)
-        model.setTvOverlayOrShellFocused(chromeOpen)
+        playStore.performDesktopInput(.setVirtualMouseKeyboardHandler { [weak playStore] in
+            playStore?.performOverlay(.openSubmenu(.keyboard, from: .keyboard))
+        })
+        playStore.performDesktopInput(.startHardware)
+        playStore.performDesktopInput(.setHardwareOverlayVisible(chromeOpen))
+        playStore.performDesktopInput(.setTvOverlayOrShellFocused(chromeOpen))
     }
 
     func handleDisappear() {
-        model.setDesktopVirtualMouseKeyboardHandler(nil)
-        model.setPlayOverlayHold(.modeSwitch, active: false)
-        model.setTvOverlayOrShellFocused(true)
-        model.stopHardwareKeyboardMouse()
+        playStore.performDesktopInput(.setVirtualMouseKeyboardHandler(nil))
+        playStore.performOverlay(.setHold(.modeSwitch, active: false))
+        playStore.performDesktopInput(.setTvOverlayOrShellFocused(true))
+        playStore.performDesktopInput(.stopHardware)
     }
 
     func syncChromeOwnership(_ key: TVChromeOwnershipKey) {
-        model.setHardwareOverlayVisible(key.chromeOpen)
-        model.setTvOverlayOrShellFocused(key.chromeOpen)
+        playStore.performDesktopInput(.setHardwareOverlayVisible(key.chromeOpen))
+        playStore.performDesktopInput(.setTvOverlayOrShellFocused(key.chromeOpen))
         if !key.chromeOpen {
             focusTarget = .sentinel
         } else if key.shouldFocusBanner {
@@ -373,38 +344,15 @@ private extension TVPlayCover {
     }
 
     func handleMenuPress() {
-        model.handlePlayOverlayBack(summonWhenEmpty: true)
+        playStore.performOverlay(.popBack(summonWhenEmpty: true))
     }
 
     func popTopOverlayLayer() {
-        model.handlePlayOverlayBack(summonWhenEmpty: false)
+        playStore.performOverlay(.popBack(summonWhenEmpty: false))
     }
 
     func summonOverlay() {
-        model.summonPictureOverlay(initialFocus: .leaveStream)
-    }
-
-    func toggleInputMode() {
-        model.toggleSessionInputMode()
-    }
-
-    func toggleSwitchAppStrip() {
-        if model.screenPlayFacts.picturePlayOverlayStack.activeSubmenu == .switchApp {
-            popTopOverlayLayer()
-        } else {
-            model.openPlayOverlaySubmenu(.switchApp, from: .switchApp)
-        }
-    }
-
-    func selectSwitchApp(_ appId: String) {
-        model.dismissPictureOverlay()
-        model.switchActivePictureApp(appId)
-    }
-
-    func openForceCloseConfirm(_ screenPlay: ScreenPlayFacts) {
-        guard let appId = tvForceCloseAppId(screenPlay) else { return }
-        let name = tvForceCloseAppName(screenPlay, words: words)
-        model.openPlayOverlayConfirmation(.forceCloseApp(appId: appId, appName: name))
+        playStore.performOverlay(.summon(initialFocus: .leaveStream))
     }
 
     func requestQuickSettingsDiscardConfirm(
@@ -412,20 +360,20 @@ private extension TVPlayCover {
         discard: @escaping @MainActor () -> Void
     ) {
         pendingQuickSettingsDiscard = TVPendingDiscardActions(apply: apply, discard: discard)
-        model.openPlayOverlayConfirmation(.discardPendingChanges)
+        playStore.performOverlay(.openConfirmation(.discardPendingChanges))
     }
 
     func applyPendingQuickSettingsAndDismiss() {
         let pending = pendingQuickSettingsDiscard
         pendingQuickSettingsDiscard = nil
-        model.dismissPlayOverlayConfirmation()
+        playStore.performOverlay(.dismissConfirmation)
         pending?.apply()
     }
 
     func discardPendingQuickSettingsAndDismiss() {
         let pending = pendingQuickSettingsDiscard
         pendingQuickSettingsDiscard = nil
-        model.dismissPlayOverlayConfirmation()
+        playStore.performOverlay(.dismissConfirmation)
         pending?.discard()
     }
 
@@ -438,7 +386,7 @@ private extension TVPlayCover {
             get: { confirm != nil },
             set: { presented in
                 if !presented {
-                    model.dismissPlayOverlayConfirmation()
+                    playStore.performOverlay(.dismissConfirmation)
                 }
             }
         )
@@ -449,12 +397,12 @@ private extension TVPlayCover {
         switch confirm {
         case let .closeApp(appId, _):
             Button(words.closeAppAction, role: .destructive) {
-                model.closeActivePictureApp(appId)
+                playStore.closeActivePictureApp(appId)
             }
             Button(words.cancel, role: .cancel) {}
         case let .forceCloseApp(appId, _):
             Button(words.forceCloseAction, role: .destructive) {
-                model.forceCloseActivePictureApp(appId)
+                playStore.forceCloseActivePictureApp(appId)
             }
             Button(words.cancel, role: .cancel) {}
         case .discardPendingChanges:
@@ -467,20 +415,20 @@ private extension TVPlayCover {
     }
 
     func sendPointerRel(_ dx: Int16, _ dy: Int16, _ buttons: UInt8, _ scrollV: Int16, _ scrollH: Int16) {
-        model.sendDesktopPointerRel(dx: dx, dy: dy, buttons: buttons, scrollV: scrollV, scrollH: scrollH)
+        playStore.performDesktopInput(.pointerRel(dx: dx, dy: dy, buttons: buttons, scrollV: scrollV, scrollH: scrollH))
     }
 
     func submitKeyboardText() {
         if !keyboardDraft.isEmpty {
-            model.sendDesktopText(keyboardDraft)
+            playStore.performDesktopInput(.text(keyboardDraft))
             keyboardDraft = ""
         }
         popTopOverlayLayer()
     }
 
     func currentFormatDescription() -> (format: CMVideoFormatDescription, refreshHz: Int, isHdr10: Bool)? {
-        guard let format = model.activeVideoFormatDescription(),
-              let signal = model.activePictureDisplaySignal() else { return nil }
+        guard let format = playStore.activeVideoFormatBox()?.formatDescription,
+              let signal = playStore.activePictureDisplaySignal() else { return nil }
         return (format: format, refreshHz: signal.refreshHz, isHdr10: signal.isHdr10)
     }
 }

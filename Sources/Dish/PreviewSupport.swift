@@ -22,9 +22,9 @@ enum PreviewSetup {
     /// The previews' own defaults, so a preview never writes the app's.
     private static let defaults = UserDefaults(suiteName: "com.tinkernorth.dish.ios.previews") ?? UserDefaults()
 
-    /// A model with no walk and the stores' defaults.
-    static func emptyModel() -> AppModel {
-        AppModel(defaults: defaults)
+    /// A container with no walk and the stores' defaults.
+    static func emptyContainer() -> AppContainer {
+        AppContainer(defaults: defaults)
     }
 
     static let padsAndPCs = SetupInputs(
@@ -69,12 +69,12 @@ enum PreviewSetup {
 
     private static func ignoreEnd() {}
 
-    /// A model whose walk stands on `step`, reached through its intents.
-    static func model(at step: SetupStep) -> AppModel {
-        let model = emptyModel()
-        model.startSetup(start(for: step))
-        events(to: step).forEach { $0(model) }
-        return model
+    /// A container whose walk stands on `step`, reached through its intents.
+    static func container(at step: SetupStep) -> AppContainer {
+        let container = emptyContainer()
+        container.controllersStore.startSetup(start(for: step))
+        events(to: step).forEach { $0(container.controllersStore) }
+        return container
     }
 
     private static func start(for step: SetupStep) -> SetupStart {
@@ -84,7 +84,7 @@ enum PreviewSetup {
         }
     }
 
-    private static func events(to step: SetupStep) -> [(AppModel) -> Void] {
+    private static func events(to step: SetupStep) -> [(ControllersStore) -> Void] {
         switch step {
         case .welcome, .input: []
         case .bluetoothPairing: [pickBluetooth]
@@ -94,19 +94,19 @@ enum PreviewSetup {
         }
     }
 
-    private static func pickBluetooth(_ model: AppModel) {
-        model.pickSetupInput(.bluetooth)
+    private static func pickBluetooth(_ store: ControllersStore) {
+        store.pickSetupInput(.bluetooth)
     }
 
-    private static func pickWired(_ model: AppModel) {
-        model.pickSetupInput(.wired)
+    private static func pickWired(_ store: ControllersStore) {
+        store.pickSetupInput(.wired)
     }
 
-    private static func allow(_ model: AppModel) {
-        model.answerLocalNetwork(allowed: true)
+    private static func allow(_ store: ControllersStore) {
+        store.answerLocalNetwork(allowed: true)
     }
 
-    private static func addByAddress(_ model: AppModel) {
-        model.pickSetupDestination(.satellite(id: "lr"))
+    private static func addByAddress(_ store: ControllersStore) {
+        store.pickSetupDestination(.satellite(id: "lr"))
     }
 }

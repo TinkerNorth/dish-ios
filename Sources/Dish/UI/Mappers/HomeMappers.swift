@@ -67,6 +67,28 @@ func homeResolvedTwoColumns(measuredWidth: CGFloat, fallback: Bool, pageInset: C
 func homePageState(
     controllers: ControllersFacts,
     connections: ConnectionsFacts,
+    homeCards: HomePlayCardsFacts,
+    forwarding: ForwardingFlags = ForwardingFlags(),
+    pads: [PadDiagnostics] = [],
+    settingsURL: URL? = nil,
+    window: WindowFacts = .phone,
+    words: L10n = .app
+) -> HomePageState {
+    homePageState(
+        controllers: controllers,
+        connections: connections,
+        screen: ScreenPlayFacts(pcs: homeCards.pcs, moonlightAppsByPc: homeCards.moonlightAppsByPc),
+        forwarding: forwarding,
+        pads: pads,
+        settingsURL: settingsURL,
+        window: window,
+        words: words
+    )
+}
+
+func homePageState(
+    controllers: ControllersFacts,
+    connections: ConnectionsFacts,
     screen: ScreenPlayFacts = ScreenPlayFacts(),
     forwarding: ForwardingFlags = ForwardingFlags(),
     pads: [PadDiagnostics] = [],

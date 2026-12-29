@@ -7,10 +7,10 @@ import SwiftUI
 
 /// Settings › Name on your PC.
 struct DeviceNamePage: View {
-    @Environment(AppModel.self) private var model
+    @Environment(SettingsStore.self) private var settingsStore
 
     var body: some View {
-        DeviceNamePageBody(state: deviceNamePageState(preferences: model.preferencesFacts), save: model.setDeviceName)
+        DeviceNamePageBody(state: deviceNamePageState(preferences: settingsStore.preferencesFacts), save: settingsStore.setDeviceName)
     }
 }
 

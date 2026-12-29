@@ -8,12 +8,12 @@ import SwiftUI
 /// Help & FAQ, pushed from Settings › Setup & help: the way into setup,
 /// the questions folded under their sections, and the links.
 struct HelpPage: View {
-    @Environment(AppModel.self) private var model
+    @Environment(ControllersStore.self) private var controllersStore
     @Environment(NavigationStore.self) private var navigation
     @Environment(\.openURL) private var openURL
 
     var body: some View {
-        HelpPageBody(state: helpPageState(port: model.controllersFacts.port), walkThrough: walkThrough, open: open)
+        HelpPageBody(state: helpPageState(port: controllersStore.controllersFacts.port), walkThrough: walkThrough, open: open)
     }
 
     private func walkThrough() {

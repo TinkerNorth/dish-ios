@@ -10,10 +10,6 @@ import SwiftUI
 struct ShellSheet: View {
     let sheet: Sheet
 
-    @Environment(AppModel.self) private var model
-    @Environment(NavigationStore.self) private var navigation
-    @Environment(\.windowFacts) private var window
-
     var body: some View {
         content.dimLayer()
     }
@@ -28,62 +24,91 @@ struct ShellSheet: View {
         case let .playDestination(pcId): PlayDestinationSheet(pcId: pcId)
         case let .castRemote(pcId): CastCompanionRemoteSheet(pcId: pcId)
         case let .multiStreamJoin(pcId, appId): MultiStreamJoinSheet(pcId: pcId, appId: appId)
-        case let .streamRoster(pcId): rosterSheet(pcId: pcId)
+        case let .streamRoster(pcId): ShellRosterSheet(pcId: pcId)
         case let .pairRelay(payload): CompanionPairRelaySheet(payload: payload)
-        case let .pcQuickSettings(pcId): pcQuickSettingsSheet(pcId: pcId)
-        case .globalQuickSettings: globalQuickSettingsSheet
-        case .sessionControls: sessionControlsSheet
-        case .padArrange: padArrangeSheet
+        case let .pcQuickSettings(pcId): ShellPcQuickSettingsSheet(pcId: pcId)
+        case .globalQuickSettings: ShellGlobalQuickSettingsSheet()
+        case .sessionControls: ShellSessionControlsSheet()
+        case .padArrange: ShellPadArrangeSheet()
         }
     }
+}
 
-    private func rosterSheet(pcId: String) -> some View {
-        let facts = model.multiStreamFacts(for: pcId)
-        return StreamRosterSheet(
+private struct ShellRosterSheet: View {
+    let pcId: String
+
+    @Environment(PlaySessionStore.self) private var playStore
+    @Environment(NavigationStore.self) private var navigation
+
+    var body: some View {
+        let facts = playStore.multiStreamFacts(for: pcId)
+        StreamRosterSheet(
             state: streamRosterSheetState(facts: facts),
-            switchDisplay: { model.switchMultiStreamDisplay($0, on: pcId) },
-            updatePolicy: { streamId, policy in model.updateStreamInputPolicy(policy, streamId: streamId, on: pcId) },
-            kickViewer: { model.stopPeerStream($0, on: pcId) },
-            togglePanicMute: { model.setRosterPanicMute(!facts.panicMuted, on: pcId) },
-            onRefresh: { model.refreshStreamsRoster(for: pcId) },
+            switchDisplay: { playStore.performScreen(.switchMultiStreamDisplay($0), on: pcId) },
+            updatePolicy: { streamId, policy in
+                playStore.performScreen(.updateStreamInputPolicy(policy, streamId: streamId), on: pcId)
+            },
+            kickViewer: { playStore.performScreen(.stopPeerStream($0), on: pcId) },
+            togglePanicMute: { playStore.performScreen(.setRosterPanicMute(!facts.panicMuted), on: pcId) },
+            onRefresh: { playStore.performScreen(.refreshStreamsRoster, on: pcId) },
             dismiss: { navigation.send(.closeSheet) }
         )
     }
+}
 
-    private func pcQuickSettingsSheet(pcId: String) -> some View {
+private struct ShellPcQuickSettingsSheet: View {
+    let pcId: String
+
+    @Environment(ConnectionsStore.self) private var connectionsStore
+    @Environment(SettingsStore.self) private var settingsStore
+    @Environment(NavigationStore.self) private var navigation
+
+    var body: some View {
+        let stream = settingsStore.pcStreamSettingsFacts(for: pcId)
         let state = pcQuickSettingsSheetState(
             pcId: pcId,
-            paired: model.pairedConnectionsWithoutLatency,
-            current: model.quickSettings(for: pcId),
-            display: model.displayMetrics,
-            capabilities: model.streamCapabilityGate(for: pcId),
-            sparseOverrides: model.perPcSparseSettings(for: pcId),
-            inherited: model.globalStreamDefaults
+            paired: connectionsStore.pairedConnectionsWithoutLatency,
+            current: stream.current,
+            display: stream.display,
+            capabilities: stream.capabilityGate,
+            sparseOverrides: stream.sparse,
+            inherited: stream.inherited
         )
-        return StreamQuickSettingsSheet(
+        StreamQuickSettingsSheet(
             state: state,
-            update: { model.updateQuickSettings(for: pcId, $0) },
-            reset: { model.resetQuickSettings(for: pcId) },
+            update: { settingsStore.updateQuickSettings(for: pcId, $0) },
+            reset: { settingsStore.resetQuickSettings(for: pcId) },
             dismiss: { navigation.send(.closeSheet) }
         )
     }
+}
 
-    private var globalQuickSettingsSheet: some View {
+private struct ShellGlobalQuickSettingsSheet: View {
+    @Environment(SettingsStore.self) private var settingsStore
+    @Environment(NavigationStore.self) private var navigation
+
+    var body: some View {
         let state = streamQuickSettingsState(
-            current: model.globalStreamDefaults,
-            display: model.displayMetrics,
+            current: settingsStore.globalStreamDefaults,
+            display: settingsStore.displayMetrics,
             isSatellite: true
         )
-        return StreamQuickSettingsSheet(
+        StreamQuickSettingsSheet(
             state: state,
-            update: model.updateGlobalStreamSettings,
-            reset: model.resetGlobalStreamSettings,
+            update: settingsStore.updateGlobalStreamSettings,
+            reset: settingsStore.resetGlobalStreamSettings,
             dismiss: { navigation.send(.closeSheet) }
         )
     }
+}
 
-    @ViewBuilder private var sessionControlsSheet: some View {
-        let session = model.sessionFacts
+private struct ShellSessionControlsSheet: View {
+    @Environment(ConnectionsStore.self) private var connectionsStore
+    @Environment(PlaySessionStore.self) private var playStore
+    @Environment(NavigationStore.self) private var navigation
+
+    var body: some View {
+        let session = connectionsStore.sessionFacts
         if let state = sessionBarState(sessions: session.sessions, lowPower: session.lowPower) {
             SessionControlsSheet(
                 state: state,
@@ -91,26 +116,32 @@ struct ShellSheet: View {
                     navigation.send(.closeSheet)
                     navigation.send(.dim)
                 },
-                reconnect: model.reconnectAllFailed,
-                reconnectSession: model.reconnectSession,
+                reconnect: connectionsStore.reconnectAllFailed,
+                reconnectSession: connectionsStore.reconnectSession,
                 openMouse: { connectionId in
                     navigation.send(.closeSheet)
-                    model.openMouse(for: connectionId)
+                    playStore.openMouse(for: connectionId)
                     navigation.send(.openPlay(.mouse))
                 }
             )
             .presentationDetents([.medium])
         }
     }
+}
 
-    private var padArrangeSheet: some View {
+private struct ShellPadArrangeSheet: View {
+    @Environment(ControllersStore.self) private var controllersStore
+    @Environment(NavigationStore.self) private var navigation
+    @Environment(\.windowFacts) private var window
+
+    var body: some View {
         let orientation: PadArrangeOrientation = window.isCompactHeight ? .landscape : .upright
-        let arrangeState = onScreenPadArrangeState(preferences: model.onScreenPadPreferences, orientation: orientation)
-        return PadArrangeView(
+        let arrangeState = onScreenPadArrangeState(preferences: controllersStore.onScreenPadPreferences, orientation: orientation)
+        PadArrangeView(
             state: arrangeState,
-            selectSkin: model.setPadSkin,
+            selectSkin: controllersStore.setPadSkin,
             updateCluster: { cluster, layout in
-                model.updatePadCluster(
+                controllersStore.updatePadCluster(
                     skin: arrangeState.skin,
                     orientation: arrangeState.orientation,
                     cluster: cluster,
@@ -120,7 +151,7 @@ struct ShellSheet: View {
                     visible: layout.visible
                 )
             },
-            reset: { model.resetPadArrange(skin: arrangeState.skin, orientation: arrangeState.orientation) },
+            reset: { controllersStore.resetPadArrange(skin: arrangeState.skin, orientation: arrangeState.orientation) },
             done: { navigation.send(.closeSheet) }
         )
     }

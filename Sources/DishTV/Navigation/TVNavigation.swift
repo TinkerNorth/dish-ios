@@ -203,23 +203,3 @@ package final class TVShellState {
         homePath = [.gameDetail(pcId: pcId, appId: appId)]
     }
 }
-
-/// Reusable main-actor debouncer keeping `Task.sleep` out of SwiftUI views (`V3`).
-@MainActor
-final class TVDebounceController {
-    private var task: Task<Void, Never>?
-
-    func schedule(delayNs: UInt64, action: @escaping @MainActor () -> Void) {
-        task?.cancel()
-        task = Task { @MainActor in
-            try? await Task.sleep(nanoseconds: delayNs)
-            guard !Task.isCancelled else { return }
-            action()
-        }
-    }
-
-    func cancel() {
-        task?.cancel()
-        task = nil
-    }
-}

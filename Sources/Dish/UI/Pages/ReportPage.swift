@@ -12,13 +12,13 @@ import SwiftUI
 struct ReportPage: View {
     let start: ReportStart
 
-    @Environment(AppModel.self) private var model
+    @Environment(DiagnosticsStore.self) private var diagnosticsStore
     @Environment(\.appVersion) private var appVersion
 
     var body: some View {
         ReportPageBody(
             start: start,
-            facts: model.reportFacts,
+            facts: diagnosticsStore.reportFacts,
             appVersion: appVersion,
             preview: preview,
             send: send
@@ -26,11 +26,11 @@ struct ReportPage: View {
     }
 
     private func preview(_ draft: ReportDraft) {
-        model.previewReport(draft)
+        diagnosticsStore.previewReport(draft)
     }
 
     private func send(_ draft: ReportDraft, _ mail: ReportMail) {
-        model.continueReport(draft, mail: mail)
+        diagnosticsStore.continueReport(draft, mail: mail)
     }
 }
 

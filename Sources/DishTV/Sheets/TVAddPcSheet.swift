@@ -13,7 +13,7 @@ import SwiftUI
 package struct TVAddPcSheet: View {
     let onDismiss: @MainActor () -> Void
 
-    @Environment(AppModel.self) private var model
+    @Environment(ConnectionsStore.self) private var connectionsStore
 
     @State private var address = ""
     @State private var udpPort = ""
@@ -59,7 +59,7 @@ package struct TVAddPcSheet: View {
             HStack(spacing: DishSpace.s6) {
                 Button(words.connect, action: connectHost)
                     .buttonStyle(TVActionButtonStyle(emphasis: .filled))
-                    .disabled(probing || address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .disabled(!tvCanSubmitAddPc(probing: probing, address: address))
                     .accessibilityIdentifier("tv.addPc.connect")
                 Button(words.cancel, action: cancelSheet)
                     .buttonStyle(TVActionButtonStyle(emphasis: .subtle))
@@ -108,12 +108,8 @@ package struct TVAddPcSheet: View {
     private func connectHost() {
         let trimmed = address.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
-        if case let .invalid(reason) = parseHostAddress(trimmed) {
-            errorMessage = switch reason {
-            case .unbracketedIPv6: words.ipv6BracketsRequired
-            case .invalidPort, .invalidUdpPort: words.invalidPort
-            case .empty, .invalidHost: words.invalidAddress
-            }
+        if let validationError = tvAddPcValidationError(trimmed, words: words) {
+            errorMessage = validationError
             return
         }
         errorMessage = nil
@@ -121,7 +117,7 @@ package struct TVAddPcSheet: View {
         let forced = protocolOverride
         let portText = udpPort
         Task { @MainActor in
-            let detected = await model.probeAndConnectHost(trimmed, udpPort: portText, forcedProtocol: forced)
+            let detected = await connectionsStore.probeAndConnectHost(trimmed, udpPort: portText, forcedProtocol: forced)
             probing = false
             if detected == nil {
                 errorMessage = words.tvHostDidNotAnswer
@@ -132,7 +128,7 @@ package struct TVAddPcSheet: View {
     }
 
     private func cancelSheet() {
-        model.cancelCustomConnection()
+        connectionsStore.cancelCustomConnection()
         onDismiss()
     }
 }
