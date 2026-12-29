@@ -28,7 +28,7 @@ package struct TVShellView: View {
     }
 
     package var body: some View {
-        let isStreaming = model.screenPlayFacts.activePicturePcId != nil
+        let isStreaming = model.hasActivePictureStream
         ZStack(alignment: .bottom) {
             rootTabView
                 .opacity(isStreaming ? 0 : 1)

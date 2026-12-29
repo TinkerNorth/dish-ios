@@ -234,6 +234,10 @@ package enum ScreenHardwareCaps {
         return 2
     }
 
+    package static func currentAudioOutputDeviceName() -> String {
+        AVAudioSession.sharedInstance().currentRoute.outputs.first?.portName ?? ""
+    }
+
     /// Peak luminance estimate in nits for `viewer.display.maxLuminanceNits` when HDR10 is advertised.
     package static func estimatedMaxLuminanceNits(for display: ScreenDisplayMetrics) -> Int? {
         if let explicit = display.maxLuminanceNits, explicit > 0 {

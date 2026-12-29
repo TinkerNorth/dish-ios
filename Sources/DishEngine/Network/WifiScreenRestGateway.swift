@@ -32,7 +32,9 @@ package final class WifiScreenRestGateway: ScreenRestGateway {
             screenGranted: conn?.screenGranted ?? false,
             sessionRevision: conn?.sessionRevision ?? 0,
             hostIp: conn?.server.ip ?? "",
-            pcName: name
+            pcName: name,
+            hostScreenCapabilities: conn?.hostScreenCapabilities ?? ServerHostScreenCapabilities(),
+            hostSoundCapabilities: conn?.hostSoundCapabilities ?? ServerHostSoundCapabilities()
         )
     }
 

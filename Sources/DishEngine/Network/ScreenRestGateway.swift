@@ -12,19 +12,25 @@ package struct ScreenHostLinkInfo: Equatable, Sendable {
     package let sessionRevision: UInt64
     package let hostIp: String
     package let pcName: String
+    package let hostScreenCapabilities: ServerHostScreenCapabilities
+    package let hostSoundCapabilities: ServerHostSoundCapabilities
 
     package init(
         hasLiveSession: Bool = false,
         screenGranted: Bool = false,
         sessionRevision: UInt64 = 0,
         hostIp: String = "",
-        pcName: String = ""
+        pcName: String = "",
+        hostScreenCapabilities: ServerHostScreenCapabilities = ServerHostScreenCapabilities(),
+        hostSoundCapabilities: ServerHostSoundCapabilities = ServerHostSoundCapabilities()
     ) {
         self.hasLiveSession = hasLiveSession
         self.screenGranted = screenGranted
         self.sessionRevision = sessionRevision
         self.hostIp = hostIp
         self.pcName = pcName
+        self.hostScreenCapabilities = hostScreenCapabilities
+        self.hostSoundCapabilities = hostSoundCapabilities
     }
 }
 

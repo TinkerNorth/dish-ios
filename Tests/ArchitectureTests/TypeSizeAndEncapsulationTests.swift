@@ -40,7 +40,6 @@ final class TypeSizeAndEncapsulationTests: XCTestCase {
         "SatelliteClient": 1330,
         "ScreenAudioPlayer": 870,
         "ScreenMediaClient": 850,
-        "ScreenSessionManager": 2050,
         "WifiConnectionManager": 2120
     ]
 
@@ -49,7 +48,6 @@ final class TypeSizeAndEncapsulationTests: XCTestCase {
         "GameControllerInput": 5,
         "MoonlightConnectionManager": 7,
         "SatelliteClient": 5,
-        "ScreenSessionManager": 6,
         "WifiConnection": 4,
         "WifiConnectionManager": 8
     ]
@@ -62,7 +60,6 @@ final class TypeSizeAndEncapsulationTests: XCTestCase {
         "NavigationStore": 19,
         "SatelliteClient": 45,
         "ScreenMediaClient": 26,
-        "ScreenSessionManager": 54,
         "WifiConnection": 47,
         "WifiConnectionManager": 49
     ]
@@ -72,7 +69,6 @@ final class TypeSizeAndEncapsulationTests: XCTestCase {
         "MediaReceiveRunner": 53,
         "MoonlightConnectionManager": 30,
         "MoonlightVideoReassembler": 13,
-        "ScreenSessionManager": 49,
         "WifiConnection": 44,
         "WifiConnectionManager": 35
     ]
@@ -211,7 +207,7 @@ private enum TypeScanner {
             prop: NSRegularExpression(pattern: propPattern),
             staticDecl: NSRegularExpression(pattern: #"\bstatic\b|\bclass\s+(?:var|let)\b"#),
             privateDecl: NSRegularExpression(
-                pattern: #"(?:^|\s)(?:private|fileprivate)\b(?!\s*\(set\))|\b(?:private|fileprivate)\(set\)\b"#
+                pattern: #"(?:^|\s)(?:private|fileprivate)\b(?!\s*\(set\))|\b(?:private|fileprivate)\(set\)"#
             )
         )
         var results: [String: TypeMetric] = [:]

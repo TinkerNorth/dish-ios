@@ -22,30 +22,9 @@ package extension AppModel {
         wifi.onConnectionDropped = { [weak self] pcId in
             self?.screen.handleConnectionDropped(pcId: pcId)
         }
-        screen.isSceneActive = { [weak self] in
-            self?.isSceneActive ?? false
-        }
-        screen.currentLinkKind = { [weak self] in
-            self?.reachability.linkKind ?? .wifi
-        }
-        screen.quickSettingsForPc = { [weak self] pcId in
-            self?.resolvedStreamSettings(for: pcId, appId: nil) ?? .defaults
-        }
-        screen.resolvedSettingsForStream = { [weak self] pcId, appId in
-            self?.resolvedStreamSettings(for: pcId, appId: appId) ?? .defaults
-        }
-        screen.onPictureSessionEnded = { [weak self] pcId in
-            self?.clearLiveSessionOverrides(for: pcId)
-            self?.clearSessionControlModes(for: pcId)
-        }
-        screen.onOverlayReset = { [weak self] in
-            self?.playOverlay.resetForSessionEnd()
-        }
+        (screen.hostBridge as? AppModelScreenHostBridge)?.owner = self
         playOverlay.bindActivePicture { [weak self] in
             self?.activePictureStreamPcId != nil
-        }
-        screen.autoBindUnboundControllers = { [weak self] pcId in
-            self?.autoBindPhysicalControllersIfUnbound(to: pcId) ?? []
         }
     }
 
@@ -70,22 +49,43 @@ package extension AppModel {
         return screen.telemetry.stats(for: pcId)
     }
 
-    /// Narrow slice for Home Play cards, PC detail `Screen and sound`, and PlayCover.
-    /// Does NOT observe 2 Hz `screen.telemetry` ticks!
-    var screenPlayFacts: ScreenPlayFacts {
-        let now = clockNow
+    /// Narrow slice #0 (`IOS-B3`): coarse boolean preventing root `TVShellView`
+    /// invalidation on minute ticks, overlay toggles, or per-PC snapshot updates.
+    var hasActivePictureStream: Bool {
+        screen.activePicturePcId != nil || network.moonlight.activeVideoHostId != nil
+    }
+
+    /// Narrow slice #1 (`IOS-B3`): Home Play cards & Top Shelf snapshot with
+    /// zero dependency on `clockNow` or `PlayOverlayController`.
+    var homePlayCardsFacts: HomePlayCardsFacts {
         let pcs = network.hub.connectionsWithoutLatency.compactMap { row -> PcScreenFact? in
             switch row.kind {
-            case .satellite: buildPcScreenFact(for: row, now: now)
+            case .satellite: buildPcScreenFact(for: row)
             case .moonlight: buildMoonlightPcScreenFact(for: row)
             case .bluetooth: nil
             }
         }
-        let moonlightApps = buildMoonlightAppsByPc()
+        return HomePlayCardsFacts(pcs: pcs, moonlightAppsByPc: buildMoonlightAppsByPc())
+    }
+
+    /// Narrow slice #2 (`IOS-B3`): active picture stream metadata without overlay stack churn.
+    var activePictureFacts: ActivePictureFacts {
+        ActivePictureFacts(from: screenPlayFacts)
+    }
+
+    /// Narrow slice #3 (`IOS-B3`): Play command overlay stack, banners, and sheets.
+    var playOverlayFacts: PlayOverlayFacts {
+        PlayOverlayFacts(from: screenPlayFacts)
+    }
+
+    /// Composite Play slice (zero `clockNow` dependency; transient 3 s banners
+    /// clear via `ScreenAppCloseAndWatchCoordinator`'s dedicated banner timer).
+    var screenPlayFacts: ScreenPlayFacts {
+        let cards = homePlayCardsFacts
         if let mlHostId = network.moonlight.activeVideoHostId {
-            return buildMoonlightActiveScreenPlayFacts(pcs: pcs, moonlightAppsByPc: moonlightApps, hostId: mlHostId)
+            return buildMoonlightActiveScreenPlayFacts(pcs: cards.pcs, moonlightAppsByPc: cards.moonlightAppsByPc, hostId: mlHostId)
         }
-        return buildSatelliteScreenPlayFacts(pcs: pcs, moonlightAppsByPc: moonlightApps)
+        return buildSatelliteScreenPlayFacts(pcs: cards.pcs, moonlightAppsByPc: cards.moonlightAppsByPc)
     }
 
     private func buildSatelliteScreenPlayFacts(
@@ -207,7 +207,7 @@ package extension AppModel {
         )
     }
 
-    private func buildPcScreenFact(for row: ConnectionSummary, now: Date) -> PcScreenFact {
+    private func buildPcScreenFact(for row: ConnectionSummary) -> PcScreenFact {
         let conn = network.wifi.get(row.id)
         let snap = screen.snapshot(for: row.id)
         let grants = network.wifi.screenGrants
@@ -242,11 +242,11 @@ package extension AppModel {
             castOverlayMode: screen.castOverlayModeByPc[row.id] ?? .intro,
             pendingAppId: snap.pendingAppId,
             closingAppIds: snap.closingAppIds,
-            stillRunningNotice: snap.stillRunningAppId != nil || (snap.stillRunningNoticeUntil.map { $0 > now } ?? false),
+            stillRunningNotice: snap.stillRunningAppId != nil || snap.stillRunningNoticeUntil != nil,
             stillRunningAppId: snap.stillRunningAppId,
             stillRunningAppName: snap.stillRunningAppName,
-            soundErrorNotice: snap.soundErrorNoticeUntil.map { $0 > now } ?? false,
-            soundOffNotice: snap.soundOffNoticeUntil.map { $0 > now } ?? false,
+            soundErrorNotice: snap.soundErrorNoticeUntil != nil,
+            soundOffNotice: snap.soundOffNoticeUntil != nil,
             pictureFailedNotice: snap.pictureFailedNotice
         )
     }
@@ -473,7 +473,7 @@ package extension AppModel {
         network.hub.bindings[onScreenSlotId] == pcId ? .gamepad : .picture
     }
 
-    private func autoBindPhysicalControllersIfUnbound(to pcId: String) -> [String] {
+    internal func autoBindPhysicalControllersIfUnbound(to pcId: String) -> [String] {
         let remainingSlots: Int = if let pc = pairedFacts.first(where: { $0.id == pcId }) {
             max(0, pc.maxControllers - (pc.boundControllerIds.count + pc.otherSlots))
         } else {

@@ -221,7 +221,7 @@ package final class AppModel {
         self.localNetwork = localNetwork
         self.pads = pads
         self.network = network
-        screen = ScreenSessionManager(wifi: network.wifi, nowPlaying: nowPlaying)
+        screen = ScreenSessionManager(wifi: network.wifi, hostBridge: AppModelScreenHostBridge(), nowPlaying: nowPlaying)
         playOverlay = PlayOverlayController()
         self.tips = tips
         self.diagnostics = diagnostics

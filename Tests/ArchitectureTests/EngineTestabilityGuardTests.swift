@@ -11,12 +11,8 @@ import XCTest
 /// 4. Strict sub-layer import boundaries for `Coordinators/` & `UIState/`.
 final class EngineTestabilityGuardTests: XCTestCase {
 
-    /// Shrinking Wave-0 ratchet for discarded reducer effects (burns to `[]` in Wave 2).
-    private static let discardedEffectRatchet: Set = [
-        "Sources/DishEngine/Screen/ScreenSessionManager.swift",
-        "Sources/DishEngine/Screen/ScreenSessionManager+MultiStream.swift",
-        "Sources/DishEngine/Screen/ScreenSessionManager+V8Media.swift"
-    ]
+    /// Zero discarded reducer effects (`Wave 2` invariant locked).
+    private static let discardedEffectRatchet: Set<String> = []
 
     private static let pureEngineSubdirs = [
         "Sources/DishEngine/Coordinators",

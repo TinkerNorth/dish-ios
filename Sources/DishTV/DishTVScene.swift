@@ -74,11 +74,11 @@ public struct DishTVScene: Scene {
     }
 
     private var topShelfSnapshot: TVTopShelfSnapshot {
-        let screenPlay = model.screenPlayFacts
+        let cards = model.homePlayCardsFacts
         return TVTopShelfStore.makeSnapshot(
             paired: model.pairedConnectionsWithoutLatency,
-            screenPcs: screenPlay.pcs,
-            moonlightAppsByPc: screenPlay.moonlightAppsByPc,
+            screenPcs: cards.pcs,
+            moonlightAppsByPc: cards.moonlightAppsByPc,
             desktopName: L10n.app.desktopApp
         )
     }
