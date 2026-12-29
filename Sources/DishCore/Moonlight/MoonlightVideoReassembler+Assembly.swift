@@ -44,8 +44,9 @@ extension MoonlightVideoReassembler {
             let row = blocks[blockIdx].parityRows[eqIdx]
             fillVideoRhsRow(blockIdx: blockIdx, eqIdx: eqIdx, row: row, dataShards: dataShards, shardSize: shardSize)
             for col in 0 ..< missingCount {
-                fecCache.scratch.matrix[eqIdx * missingCount + col] =
-                    fecCache.vandermondeParity[row * dataShards + fecCache.scratch.missing[col]]
+                let missingPos = fecCache.scratch.missing[col]
+                let coeff = fecCache.vandermondeParity[row * dataShards + missingPos]
+                fecCache.scratch.matrix[eqIdx * missingCount + col] = coeff
             }
         }
     }

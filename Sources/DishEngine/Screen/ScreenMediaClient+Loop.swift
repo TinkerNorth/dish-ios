@@ -6,9 +6,11 @@ import Darwin
 import DishCore
 import Foundation
 
-/// Inline, thread-confined decode & FEC pipeline state owned by `MediaReceiveRunner`
-/// on `ThreadRole.mediaReceive` (zero locks, zero heap indirection).
-struct MediaPipelineState {
+/// Thread-confined decode & FEC pipeline state owned by `MediaReceiveRunner`
+/// on `ThreadRole.mediaReceive` (allocated once at session open; zero locks,
+/// zero steady-state heap allocations; class storage gives each field an
+/// independent Swift exclusivity slot).
+final class MediaPipelineState {
     var frameStore: FrameStore
     var gapNeededScratch: [UInt8] = []
     var decoderLoad = DecoderLoad()
@@ -43,7 +45,7 @@ final class MediaReceiveRunner {
 
     var wire: MediaWireState
     var telemetry: MediaTelemetryAccumulator
-    var pipeline: MediaPipelineState
+    let pipeline: MediaPipelineState
     private var replay = ReplayWindow()
     private var cursorAssembler = CursorShapeAssembler()
 

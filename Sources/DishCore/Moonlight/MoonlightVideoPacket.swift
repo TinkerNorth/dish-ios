@@ -235,7 +235,7 @@ package final class MoonlightVideoReassembler {
         var expectedBlocks = 1
     }
 
-    struct FecCache {
+    final class FecCache {
         var scratch = ReedSolomonScratch()
         var cachedDataShards = 0
         var cachedParityRows = 0
@@ -245,7 +245,7 @@ package final class MoonlightVideoReassembler {
 
     var frameState = FrameState()
     var blocks: [BlockState] = (0 ..< MoonlightVideoPacket.maxFecBlocks).map { _ in BlockState() }
-    var fecCache = FecCache()
+    let fecCache = FecCache()
     var assembledSlab = [UInt8](repeating: 0, count: initialSlabBytes)
     let rikey: SymmetricKey?
 
