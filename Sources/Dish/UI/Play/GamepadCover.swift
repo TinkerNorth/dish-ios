@@ -223,7 +223,7 @@ struct GamepadCover<LivePill: View>: View {
                             onFinger: { actions.touch(fingerMove($0, $1)) },
                             onTap: { actions.tap() }
                         )
-                            .modifier(ClusterTransform(layout: touchpadLayout))
+                        .modifier(ClusterTransform(layout: touchpadLayout))
                     }
                 }
                 if labels.hasMicMute {

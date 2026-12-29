@@ -74,7 +74,7 @@ package final class PlayImeResponderView: UIView, UIKeyInput {
     package var smartQuotesType: UITextSmartQuotesType = .no
     package var smartDashesType: UITextSmartDashesType = .no
 
-    package override var canBecomeFirstResponder: Bool {
+    override package var canBecomeFirstResponder: Bool {
         true
     }
 
@@ -84,7 +84,7 @@ package final class PlayImeResponderView: UIView, UIKeyInput {
         true
     }
 
-    package override var inputAccessoryView: UIView? {
+    override package var inputAccessoryView: UIView? {
         if let cachedAccessoryView {
             return cachedAccessoryView
         }
@@ -123,7 +123,7 @@ package final class PlayImeResponderView: UIView, UIKeyInput {
         pulseKey(0x2A)
     }
 
-    package override func resignFirstResponder() -> Bool {
+    override package func resignFirstResponder() -> Bool {
         releaseLockedModifiers()
         return super.resignFirstResponder()
     }

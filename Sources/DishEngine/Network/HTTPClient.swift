@@ -72,7 +72,7 @@ final class HTTPClient: Sendable {
     }
 
     func setClientFormFactor(_ formFactor: String) {
-        let code: Int = switch formFactor {
+        let code = switch formFactor {
         case "tablet": 1
         case "tv": 2
         default: 0

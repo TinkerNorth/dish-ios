@@ -139,7 +139,11 @@ func playDestinationSheetState(
         activeTargetId: activeTargetId,
         words: words
     )
-    let isCasting: Bool = if case .cast = placement { true } else { false }
+    let isCasting = if case .cast = placement {
+        true
+    } else {
+        false
+    }
     let searching = fact?.targets.searching ?? false
     let emptyFooter: String? = (dishTv.isEmpty && chromecast.isEmpty)
         ? (searching ? words.lookingForTVs : words.noTVsFound)

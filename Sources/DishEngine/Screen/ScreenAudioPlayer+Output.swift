@@ -18,7 +18,7 @@ package enum AudioRouteLossDecision: Equatable, Sendable {
 /// strictly OUTSIDE `outputState`'s lock on `screenAudioControlQueue`.
 extension ScreenAudioPlayer {
 
-    private static let personalOutputPortTypes: Set<String> = [
+    private static let personalOutputPortTypes: Set = [
         "Headphones",
         "BluetoothA2DPOutput",
         "BluetoothHFP",
@@ -26,7 +26,7 @@ extension ScreenAudioPlayer {
         "USBAudio",
         "HeadsetMic"
     ]
-    private static let builtInSpeakerPortTypes: Set<String> = [
+    private static let builtInSpeakerPortTypes: Set = [
         "Speaker",
         "Receiver"
     ]
@@ -351,8 +351,9 @@ extension ScreenAudioPlayer {
             producerState.store(ProducerState.open, ordering: .releasing)
             return
         }
-        guard running.get(), controlEpoch.load(ordering: .acquiring) == expectedEpoch else { return }
-        guard retryStep < Self.retryBackoffMs.count else { return }
+        guard running.get(),
+              controlEpoch.load(ordering: .acquiring) == expectedEpoch,
+              retryStep < Self.retryBackoffMs.count else { return }
         let delayMs = Self.retryBackoffMs[retryStep]
         screenAudioControlQueue.asyncAfter(deadline: .now() + .milliseconds(delayMs)) { [weak self] in
             self?.recoverOutputUnlocked(retryStep: retryStep + 1, expectedEpoch: expectedEpoch)

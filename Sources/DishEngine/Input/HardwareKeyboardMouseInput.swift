@@ -112,9 +112,9 @@ package final class HardwareKeyboardMouseInput {
 
     package var hasHardwareMouse: Bool {
         #if os(tvOS)
-        return false
+        false
         #else
-        return !GCMouse.mice().isEmpty
+        !GCMouse.mice().isEmpty
         #endif
     }
 

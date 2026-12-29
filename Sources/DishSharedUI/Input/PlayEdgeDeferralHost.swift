@@ -22,21 +22,21 @@ package struct PlayEdgeDeferralHost: UIViewControllerRepresentable {
 
 @MainActor
 package final class PlayEdgeDeferralController: UIViewController {
-    package override var preferredScreenEdgesDeferringSystemGestures: UIRectEdge {
+    override package var preferredScreenEdgesDeferringSystemGestures: UIRectEdge {
         .all
     }
 
-    package override var prefersHomeIndicatorAutoHidden: Bool {
+    override package var prefersHomeIndicatorAutoHidden: Bool {
         true
     }
 
-    package override func viewDidLoad() {
+    override package func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .clear
         view.isUserInteractionEnabled = false
     }
 
-    package override func viewDidAppear(_ animated: Bool) {
+    override package func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
         refreshEdgeDeferral()
     }

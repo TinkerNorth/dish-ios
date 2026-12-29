@@ -202,7 +202,7 @@ package struct SparseStreamSettings: Codable, Equatable, Sendable {
             frameRate: changed(target.frameRate, from: base.frameRate),
             hdr: changed(target.hdr, from: base.hdr),
             bitrate: bitrateChanged ? target.bitrate : nil,
-            bitrateMbps: changed(target.bitrateMbps, from: base.bitrateMbps),
+            bitrateMbps: changedOptional(target.bitrateMbps, from: base.bitrateMbps),
             pacingMode: changed(target.pacingMode, from: base.pacingMode),
             codec: changed(target.codec, from: base.codec),
             color: changed(target.color, from: base.color),
@@ -211,11 +211,15 @@ package struct SparseStreamSettings: Codable, Equatable, Sendable {
             displayStrategy: changed(target.displayStrategy, from: base.displayStrategy),
             sessionMode: changed(target.sessionMode, from: base.sessionMode),
             doubleRefresh: changed(target.doubleRefresh, from: base.doubleRefresh),
-            preferredProtocol: changed(target.preferredProtocol, from: base.preferredProtocol)
+            preferredProtocol: changedOptional(target.preferredProtocol, from: base.preferredProtocol)
         )
     }
 
     private static func changed<T: Equatable>(_ value: T, from base: T) -> T? {
+        value != base ? value : nil
+    }
+
+    private static func changedOptional<T: Equatable>(_ value: T?, from base: T?) -> T? {
         value != base ? value : nil
     }
 

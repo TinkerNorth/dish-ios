@@ -109,7 +109,14 @@ package struct TVAllAppsView: View {
         .onAppear { model.refreshGameLibrary(for: pcId, force: false) }
         .confirmationDialog(
             words.closeAppConfirmTitle(closingApp?.name ?? words.appStillRunning),
-            isPresented: Binding(get: { closingApp != nil }, set: { if !$0 { closingApp = nil } }),
+            isPresented: Binding(
+                get: { closingApp != nil },
+                set: {
+                    if !$0 {
+                        closingApp = nil
+                    }
+                }
+            ),
             titleVisibility: .visible
         ) {
             if let app = closingApp {

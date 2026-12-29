@@ -82,10 +82,18 @@ package struct StickyModifierReducer: Equatable, Sendable {
 
     package var activeSatelliteMask: UInt8 {
         var mask: UInt8 = 0
-        if ctrl.isActive { mask |= StickyModifierKey.ctrl.satelliteMaskBit }
-        if shift.isActive { mask |= StickyModifierKey.shift.satelliteMaskBit }
-        if alt.isActive { mask |= StickyModifierKey.alt.satelliteMaskBit }
-        if win.isActive { mask |= StickyModifierKey.win.satelliteMaskBit }
+        if ctrl.isActive {
+            mask |= StickyModifierKey.ctrl.satelliteMaskBit
+        }
+        if shift.isActive {
+            mask |= StickyModifierKey.shift.satelliteMaskBit
+        }
+        if alt.isActive {
+            mask |= StickyModifierKey.alt.satelliteMaskBit
+        }
+        if win.isActive {
+            mask |= StickyModifierKey.win.satelliteMaskBit
+        }
         return mask
     }
 
@@ -93,10 +101,18 @@ package struct StickyModifierReducer: Equatable, Sendable {
     /// `0x04` Alt, `0x08` Meta) expected by `DesktopInputTarget.sendKeyboard`.
     package var activeMoonlightMask: UInt8 {
         var mask: UInt8 = 0
-        if shift.isActive { mask |= StickyModifierKey.shift.moonlightMaskBit }
-        if ctrl.isActive { mask |= StickyModifierKey.ctrl.moonlightMaskBit }
-        if alt.isActive { mask |= StickyModifierKey.alt.moonlightMaskBit }
-        if win.isActive { mask |= StickyModifierKey.win.moonlightMaskBit }
+        if shift.isActive {
+            mask |= StickyModifierKey.shift.moonlightMaskBit
+        }
+        if ctrl.isActive {
+            mask |= StickyModifierKey.ctrl.moonlightMaskBit
+        }
+        if alt.isActive {
+            mask |= StickyModifierKey.alt.moonlightMaskBit
+        }
+        if win.isActive {
+            mask |= StickyModifierKey.win.moonlightMaskBit
+        }
         return mask
     }
 

@@ -398,10 +398,18 @@ private extension TVPlayInputHostController {
 
     func makeDesktopGamepadReport(_ pad: GCExtendedGamepad) -> GamepadReport {
         var buttons: UInt16 = 0
-        if pad.buttonA.isPressed { buttons |= 0x1000 }
-        if pad.buttonB.isPressed { buttons |= 0x2000 }
-        if pad.buttonX.isPressed { buttons |= 0x4000 }
-        if pad.buttonY.isPressed { buttons |= 0x8000 }
+        if pad.buttonA.isPressed {
+            buttons |= 0x1000
+        }
+        if pad.buttonB.isPressed {
+            buttons |= 0x2000
+        }
+        if pad.buttonX.isPressed {
+            buttons |= 0x4000
+        }
+        if pad.buttonY.isPressed {
+            buttons |= 0x8000
+        }
         return GamepadReport(
             buttons: buttons,
             lt: UInt8(clamping: Int((pad.leftTrigger.value * 255).rounded())),

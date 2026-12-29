@@ -166,8 +166,8 @@ private func pairRelayRoute(_ queryItems: [URLQueryItem]) -> DishURLRoute? {
     guard !pin.isEmpty, pin.count <= 8, pin.allSatisfy({ $0.isASCII && $0.isNumber }) else { return nil }
     let pcName = values["name"] ?? values["pc"] ?? ""
     let hostAddress = values["host"] ?? values["address"] ?? ""
-    guard !pcName.isEmpty || !hostAddress.isEmpty else { return nil }
-    guard let transport = parseTransport(values["protocol"] ?? values["transport"]) else { return nil }
+    guard !pcName.isEmpty || !hostAddress.isEmpty,
+          let transport = parseTransport(values["protocol"] ?? values["transport"]) else { return nil }
     return .pairRelay(PairRelayPayload(
         version: version,
         hostAddress: hostAddress,

@@ -344,4 +344,3 @@ package struct ScreenDisplaysResponseDto: Decodable, Equatable, Sendable, RestSt
         code = try nonEmpty(container.decodeIfPresent(String.self, forKey: .code))
     }
 }
-
