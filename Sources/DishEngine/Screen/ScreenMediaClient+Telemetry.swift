@@ -88,26 +88,21 @@ struct MediaLoopConfig: Sendable {
     }
 }
 
-/// Lock-free D-95 per-stage telemetry snapshot and descriptor metadata
-/// accessors on `ScreenMediaClient`. Zero mutexes on both producer and reader.
-package extension ScreenMediaClient {
+/// Lock-free atomic descriptor metadata published from `GET /api/screen`
+/// updates and read by the D-95 telemetry HUD with zero mutexes.
+struct ScreenDescriptorAtomics: Sendable {
+    private let codecWord = AtomicWord(0)
+    private let displayModeWord = AtomicWord(0)
+    private let strategyWord = AtomicWord(0)
+    private let soundStrategyWord = AtomicWord(0)
+    private let refreshHzWord = AtomicWord(0)
+    private let softwareEncoderWord = AtomicWord(0)
+    private let streamHdrWord = AtomicWord(0)
 
-    /// Lock-free read of the full 14-field D-95 per-stage telemetry snapshot
-    /// (`ScreenTelemetrySeqlock` + atomic descriptor words, zero mutexes).
-    func telemetrySnapshot(
-        encoderName: String? = nil,
-        overrideMetadata: ScreenTelemetryMetadata? = nil
-    ) -> ScreenTelemetrySnapshot {
-        let meta = overrideMetadata ?? readDescriptorMetadata(encoderName: encoderName)
-        return telemetrySeqlock.read(metadata: meta)
-    }
-
-    /// Updates atomic descriptor metadata from a refreshed `GET /api/screen`
-    /// stream or capabilities block without taking any lock.
-    func publishDescriptorMetadata(
+    func publish(
         from stream: ScreenStreamDto,
-        hostScreen: ServerHostScreenCapabilities? = nil,
-        hostSound: ServerHostSoundCapabilities? = nil
+        hostScreen: ServerHostScreenCapabilities?,
+        hostSound: ServerHostSoundCapabilities?
     ) {
         let codecStr = stream.video?.codec ?? stream.telemetry?.codec ?? ""
         let displayModeStr = stream.video?.displayMode ?? stream.telemetry?.displayMode
@@ -120,25 +115,25 @@ package extension ScreenMediaClient {
         let swEncoder = stream.telemetry?.softwareEncoder ?? hostScreen?.softwareEncoder ?? false
         let hdr10 = (stream.video?.isHdr10 ?? false) || (stream.telemetry?.hdr == "hdr10")
 
-        descriptorCodecWord.storeRelaxed(Self.encodeCodecWord(codecStr))
-        descriptorDisplayModeWord.storeRelaxed(Self.encodeStrategyWord(displayModeStr))
-        descriptorStrategyWord.storeRelaxed(Self.encodeStrategyWord(strategyStr))
-        descriptorSoundStrategyWord.storeRelaxed(Self.encodeSoundStrategyWord(soundStr))
-        descriptorRefreshHzWord.storeRelaxed(Int64(max(0, refreshHz)))
-        descriptorSoftwareEncoderWord.storeRelaxed(swEncoder ? 1 : 0)
-        descriptorStreamHdrWord.store(hdr10 ? 1 : 0)
+        codecWord.storeRelaxed(Self.encodeCodecWord(codecStr))
+        displayModeWord.storeRelaxed(Self.encodeStrategyWord(displayModeStr))
+        strategyWord.storeRelaxed(Self.encodeStrategyWord(strategyStr))
+        soundStrategyWord.storeRelaxed(Self.encodeSoundStrategyWord(soundStr))
+        refreshHzWord.storeRelaxed(Int64(max(0, refreshHz)))
+        softwareEncoderWord.storeRelaxed(swEncoder ? 1 : 0)
+        streamHdrWord.store(hdr10 ? 1 : 0)
     }
 
-    internal func readDescriptorMetadata(encoderName: String?) -> ScreenTelemetryMetadata {
-        let streamHdr = descriptorStreamHdrWord.load() != 0
+    func read(encoderName: String?) -> ScreenTelemetryMetadata {
+        let streamHdr = streamHdrWord.load() != 0
         return ScreenTelemetryMetadata(
-            codec: Self.decodeCodecWord(descriptorCodecWord.loadRelaxed()),
-            displayMode: Self.decodeStrategyWord(descriptorDisplayModeWord.loadRelaxed()),
-            strategyActive: Self.decodeStrategyWord(descriptorStrategyWord.loadRelaxed()),
-            soundStrategyActive: Self.decodeSoundStrategyWord(descriptorSoundStrategyWord.loadRelaxed()),
-            virtualRefreshHz: Int(descriptorRefreshHzWord.loadRelaxed()),
+            codec: Self.decodeCodecWord(codecWord.loadRelaxed()),
+            displayMode: Self.decodeStrategyWord(displayModeWord.loadRelaxed()),
+            strategyActive: Self.decodeStrategyWord(strategyWord.loadRelaxed()),
+            soundStrategyActive: Self.decodeSoundStrategyWord(soundStrategyWord.loadRelaxed()),
+            virtualRefreshHz: Int(refreshHzWord.loadRelaxed()),
             encoderName: encoderName,
-            softwareEncoder: descriptorSoftwareEncoderWord.loadRelaxed() != 0,
+            softwareEncoder: softwareEncoderWord.loadRelaxed() != 0,
             streamHdr10: streamHdr
         )
     }
@@ -195,5 +190,29 @@ package extension ScreenMediaClient {
         case 2: "loopback_shared"
         default: ""
         }
+    }
+}
+
+/// Lock-free D-95 per-stage telemetry snapshot and descriptor metadata
+/// accessors on `ScreenMediaClient`. Zero mutexes on both producer and reader.
+package extension ScreenMediaClient {
+
+    func telemetrySnapshot(
+        encoderName: String? = nil,
+        overrideMetadata: ScreenTelemetryMetadata? = nil
+    ) -> ScreenTelemetrySnapshot {
+        telemetrySeqlock.read(metadata: overrideMetadata ?? descriptors.read(encoderName: encoderName))
+    }
+
+    func publishDescriptorMetadata(
+        from stream: ScreenStreamDto,
+        hostScreen: ServerHostScreenCapabilities? = nil,
+        hostSound: ServerHostSoundCapabilities? = nil
+    ) {
+        descriptors.publish(from: stream, hostScreen: hostScreen, hostSound: hostSound)
+    }
+
+    internal func readDescriptorMetadata(encoderName: String?) -> ScreenTelemetryMetadata {
+        descriptors.read(encoderName: encoderName)
     }
 }

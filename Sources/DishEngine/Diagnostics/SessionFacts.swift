@@ -130,17 +130,6 @@ package struct SessionCounters: Equatable {
     package static let none = SessionCounters(sent: 0, received: 0, dropped: 0, replayGuard: 0)
 }
 
-extension SatelliteClient {
-    func counters() -> SessionCounters {
-        SessionCounters(
-            sent: UInt64(sendCounter),
-            received: received.current(),
-            dropped: dropped.current(),
-            replayGuard: lastRecvCounter.current()
-        )
-    }
-}
-
 @MainActor
 package func sessionCounters(of conn: WifiConnection) -> SessionCounters {
     conn.client?.counters() ?? .none

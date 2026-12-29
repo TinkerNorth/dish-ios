@@ -6,12 +6,28 @@ import Darwin
 import DishCore
 import Foundation
 
+/// Inline, thread-confined decode & FEC pipeline state owned by `MediaReceiveRunner`
+/// on `ThreadRole.mediaReceive` (zero locks, zero heap indirection).
+struct MediaPipelineState {
+    var frameStore: FrameStore
+    var gapNeededScratch: [UInt8] = []
+    var decoderLoad = DecoderLoad()
+    var pathWindow = WindowedMinimum()
+    var streamClock = StreamClock()
+    var videoDecoder: VideoToolboxDecoder?
+    var opusDecoder: Opus5msDecoder?
+
+    init(maxFrameBytes: Int) {
+        frameStore = FrameStore(maxFrameBytes: maxFrameBytes)
+        gapNeededScratch.reserveCapacity(ShardPlan.maxBlocks)
+    }
+}
+
 /// Thread-confined state machine owned exclusively by `ThreadRole.mediaReceive`.
 ///
-/// Every piece of hot-path state (`ReplayWindow`, `FrameStore`, `DecoderLoad`,
-/// `WindowedMinimum`, `StreamClock`, `VideoToolboxDecoder`, `Opus5msDecoder`,
-/// uplink `packetNumber`) lives exclusively on this thread so the entire packet
-/// receive, crypto, FEC, decode dispatch, and report path takes ZERO locks.
+/// Every piece of hot-path state lives inline by value on this thread so the
+/// entire packet receive, crypto, FEC, decode dispatch, and report path takes
+/// ZERO locks and ZERO steady-state heap allocations.
 final class MediaReceiveRunner {
 
     static let initialPingIntervalUs: UInt64 = 50000
@@ -20,110 +36,56 @@ final class MediaReceiveRunner {
     static let stallThresholdUs: UInt64 = 1_000_000
     static let pollThresholdUs: UInt64 = 5_000_000
     static let statsPublishIntervalUs: UInt64 = 500_000
-    static let defaultFrameIntervalUs: UInt64 = 16667
 
     unowned let client: ScreenMediaClient
     let config: MediaLoopConfig
     let wakeReadFd: Int32
 
-    var videoEnabled: Bool
-    var audioEnabled: Bool
-    var audioChannels: Int
-    var codec: ScreenVideoCodec?
-    var videoFps: Int
-    var streamHdr10: Bool
-    var streamChroma444: Bool
-    var maxFrameBytes: Int
-
-    var replay = ReplayWindow()
-    var frameStore: FrameStore
-    var gapNeededScratch: [UInt8] = []
-    var decoderLoad = DecoderLoad()
-    var pathWindow = WindowedMinimum()
-    var streamClock = StreamClock()
-    var videoDecoder: VideoToolboxDecoder?
-    var opusDecoder: Opus5msDecoder?
-    var cursorAssembler = CursorShapeAssembler()
-
-    var nextUpPacketNumber: UInt64 = 0
-    var nextPingSeq: UInt32 = 1
-    var framesSinceReport = 0
-    var lastGapReportedFrame: UInt32 = 0
-
-    var firstPacketSeen = false
-    var lastActivityUs: UInt64 = 0
-    var lastPingUs: UInt64 = 0
-    var lastReportUs: UInt64 = 0
-    var lastPollTriggeredUs: UInt64 = 0
-    var lastStatsPublishUs: UInt64 = 0
-    var streamEnded = false
-
-    var lastPipelineUs: UInt16 = 0
-    var lastCaptureToDisplayUs: UInt64?
-    var lastCaptureUs = 0
-    var lastEncodeUs = 0
-    var lastHostQueueUs = 0
-    var lastClientDecodeUs = 0
-    var lastJitterUs = 0
-    var prevRttUs: UInt64?
-    var framesDropped = 0
-    var lastFrameHdr10 = false
-    var rateWindowStartUs: UInt64 = 0
-    var rateWindowBytes: UInt64 = 0
-    var rateWindowReceivedStart: UInt64 = 0
-    var rateWindowHighestStart: UInt64 = 0
-    var rateWindowHasBaseline = false
-    var measuredBitrateBps = 0
-    var measuredLossPerMillion: Int?
-    var currentWidth = 0
-    var currentHeight = 0
-    var hasPicture = false
-    var stalled = false
-    var videoBlocked = false
-    var fpsWindowStartUs: UInt64 = 0
-    var fpsFrameCount = 0
-    var measuredFps = 0
-
-    var frameIntervalUs: UInt64 {
-        videoFps > 0 ? UInt64(1_000_000 / max(videoFps, 1)) : Self.defaultFrameIntervalUs
-    }
+    var wire: MediaWireState
+    var telemetry: MediaTelemetryAccumulator
+    var pipeline: MediaPipelineState
+    private var replay = ReplayWindow()
+    private var cursorAssembler = CursorShapeAssembler()
 
     init(client: ScreenMediaClient, config: MediaLoopConfig, wakeReadFd: Int32) {
         self.client = client
         self.config = config
         self.wakeReadFd = wakeReadFd
-        videoEnabled = config.videoEnabled
-        audioEnabled = config.audioEnabled
-        audioChannels = config.audioChannels
-        codec = config.codec
-        videoFps = config.videoFps
-        streamHdr10 = config.streamHdr10
-        streamChroma444 = config.chroma444
-        lastFrameHdr10 = config.streamHdr10
-        maxFrameBytes = config.maxFrameBytes
-        frameStore = FrameStore(maxFrameBytes: config.maxFrameBytes)
-        gapNeededScratch.reserveCapacity(ShardPlan.maxBlocks)
+        wire = MediaWireState(
+            videoEnabled: config.videoEnabled,
+            audioEnabled: config.audioEnabled,
+            audioChannels: config.audioChannels,
+            codec: config.codec,
+            videoFps: config.videoFps,
+            streamHdr10: config.streamHdr10,
+            streamChroma444: config.chroma444,
+            maxFrameBytes: config.maxFrameBytes
+        )
+        telemetry = MediaTelemetryAccumulator(streamHdr10: config.streamHdr10)
+        pipeline = MediaPipelineState(maxFrameBytes: config.maxFrameBytes)
 
-        if videoEnabled, let activeCodec = codec, config.customVideoSink == nil {
-            videoDecoder = makeVideoDecoder(codec: activeCodec, streamHdr10: streamHdr10, streamChroma444: streamChroma444)
+        if wire.videoEnabled, let activeCodec = wire.codec, config.customVideoSink == nil {
+            pipeline.videoDecoder = makeVideoDecoder(
+                codec: activeCodec,
+                streamHdr10: wire.streamHdr10,
+                streamChroma444: wire.streamChroma444
+            )
         }
-        if audioEnabled {
-            opusDecoder = Opus5msDecoder(channels: audioChannels)
+        if wire.audioEnabled {
+            pipeline.opusDecoder = Opus5msDecoder(channels: wire.audioChannels)
         }
     }
 
     func run() {
         let now = monotonicMicrosNow()
-        lastActivityUs = now
-        fpsWindowStartUs = now
-        rateWindowStartUs = now
-        lastStatsPublishUs = now
+        wire.seedTimers(nowUs: now)
+        telemetry.seedWindows(nowUs: now)
         sendPing(nowUs: now)
 
         withUnsafeTemporaryAllocation(byteCount: ScreenMediaClient.maxDatagramBytes, alignment: 16) { buffer in
-            while client.running.get(), !streamEnded {
+            while client.running.get(), !wire.streamEnded {
                 autoreleasepool {
-                    let timeoutMs: Int32 = (videoEnabled && frameStore.hasIncompleteFrames) ? 1 : 20
+                    let timeoutMs: Int32 = (wire.videoEnabled && pipeline.frameStore.hasIncompleteFrames) ? 1 : 20
                     pollOnce(timeoutMs: timeoutMs)
                     drainWakePipe()
                     let tickNow = monotonicMicrosNow()
@@ -143,9 +105,9 @@ final class MediaReceiveRunner {
             }
         }
         // Drain all async VideoToolbox callbacks BEFORE `drained.leave()` runs.
-        videoDecoder?.invalidate()
-        videoDecoder = nil
-        opusDecoder = nil
+        pipeline.videoDecoder?.invalidate()
+        pipeline.videoDecoder = nil
+        pipeline.opusDecoder = nil
     }
 }
 
@@ -155,15 +117,15 @@ extension MediaReceiveRunner {
         guard let update = client.mediaUpdateMailbox.take() else { return false }
         var urgentReport = false
         let dimensionsChanged = videoDimensionsChanged(update)
-        if update.videoEnabled != videoEnabled || update.codec != codec
-            || update.videoFps != videoFps || update.streamHdr10 != streamHdr10
-            || update.chroma444 != streamChroma444 || dimensionsChanged
+        if update.videoEnabled != wire.videoEnabled || update.codec != wire.codec
+            || update.videoFps != wire.videoFps || update.streamHdr10 != wire.streamHdr10
+            || update.chroma444 != wire.streamChroma444 || dimensionsChanged
         {
             urgentReport = applyVideoToggle(update, nowUs: nowUs)
         }
         let targetChannels = ScreenAudioPlayer.sanitizedChannels(update.audioChannels)
-        let audioNeedsReconcile = update.audioEnabled != audioEnabled
-            || targetChannels != audioChannels
+        let audioNeedsReconcile = update.audioEnabled != wire.audioEnabled
+            || targetChannels != wire.audioChannels
             || (update.audioEnabled && (client.audioPlayer.isProducerPaused || client.audioPlayer.activeChannels != targetChannels))
         if audioNeedsReconcile {
             applyAudioToggleUpdate(update)
@@ -172,45 +134,49 @@ extension MediaReceiveRunner {
     }
 
     private func videoDimensionsChanged(_ update: MediaToggleUpdate) -> Bool {
-        guard currentWidth > 0, currentHeight > 0 else { return false }
-        let widthChanged = update.videoWidth > 0 && update.videoWidth != currentWidth
-        let heightChanged = update.videoHeight > 0 && update.videoHeight != currentHeight
+        guard telemetry.currentWidth > 0, telemetry.currentHeight > 0 else { return false }
+        let widthChanged = update.videoWidth > 0 && update.videoWidth != telemetry.currentWidth
+        let heightChanged = update.videoHeight > 0 && update.videoHeight != telemetry.currentHeight
         return widthChanged || heightChanged
     }
 
     private func applyVideoToggle(_ update: MediaToggleUpdate, nowUs: UInt64) -> Bool {
-        let wasEnabled = videoEnabled
-        let previousCodec = codec
-        let previousHdr10 = streamHdr10
-        let previousChroma444 = streamChroma444
-        videoEnabled = update.videoEnabled
-        codec = update.codec
-        videoFps = update.videoFps
-        streamHdr10 = update.streamHdr10
-        streamChroma444 = update.chroma444
-        lastFrameHdr10 = update.streamHdr10
-        maxFrameBytes = update.maxFrameBytes
-        if videoEnabled {
+        let wasEnabled = wire.videoEnabled
+        let previousCodec = wire.codec
+        let previousHdr10 = wire.streamHdr10
+        let previousChroma444 = wire.streamChroma444
+        wire.videoEnabled = update.videoEnabled
+        wire.codec = update.codec
+        wire.videoFps = update.videoFps
+        wire.streamHdr10 = update.streamHdr10
+        wire.streamChroma444 = update.chroma444
+        telemetry.lastFrameHdr10 = update.streamHdr10
+        wire.maxFrameBytes = update.maxFrameBytes
+        if wire.videoEnabled {
             if !wasEnabled {
                 resetVideoReceiveState()
             }
-            if config.customVideoSink == nil, let activeCodec = codec {
+            if config.customVideoSink == nil, let activeCodec = wire.codec {
                 let needsNewDecoder = !wasEnabled || previousCodec != activeCodec
-                    || previousChroma444 != streamChroma444 || videoDecoder == nil
+                    || previousChroma444 != wire.streamChroma444 || pipeline.videoDecoder == nil
                 if needsNewDecoder {
-                    videoDecoder?.invalidate()
-                    videoDecoder = makeVideoDecoder(codec: activeCodec, streamHdr10: streamHdr10, streamChroma444: streamChroma444)
-                } else if previousHdr10 != streamHdr10 {
-                    videoDecoder?.setStreamHdr10(streamHdr10)
+                    pipeline.videoDecoder?.invalidate()
+                    pipeline.videoDecoder = makeVideoDecoder(
+                        codec: activeCodec,
+                        streamHdr10: wire.streamHdr10,
+                        streamChroma444: wire.streamChroma444
+                    )
+                } else if previousHdr10 != wire.streamHdr10 {
+                    pipeline.videoDecoder?.setStreamHdr10(wire.streamHdr10)
                 }
             }
-            if previousHdr10 != streamHdr10, !streamHdr10 {
+            if previousHdr10 != wire.streamHdr10, !wire.streamHdr10 {
                 client.frameMailbox.setHdrMetadata(nil)
             }
             return true
         }
-        videoDecoder?.invalidate()
-        videoDecoder = nil
+        pipeline.videoDecoder?.invalidate()
+        pipeline.videoDecoder = nil
         client.frameMailbox.clear()
         resetVideoReceiveState()
         maybePublishStats(nowUs: nowUs, force: true)
@@ -218,15 +184,11 @@ extension MediaReceiveRunner {
     }
 
     private func resetVideoReceiveState() {
-        frameStore.resetVideoState(maxFrameBytes: maxFrameBytes)
-        decoderLoad.reset()
-        pathWindow = WindowedMinimum()
-        framesSinceReport = 0
-        lastGapReportedFrame = 0
-        hasPicture = false
-        currentWidth = 0
-        currentHeight = 0
-        videoBlocked = false
+        pipeline.frameStore.resetVideoState(maxFrameBytes: wire.maxFrameBytes)
+        pipeline.decoderLoad.reset()
+        pipeline.pathWindow = WindowedMinimum()
+        wire.resetVideoReporting()
+        telemetry.resetVideo()
     }
 
     private func makeVideoDecoder(codec: ScreenVideoCodec, streamHdr10: Bool, streamChroma444: Bool) -> VideoToolboxDecoder {
@@ -281,7 +243,7 @@ extension MediaReceiveRunner {
     private func drainSocket(into buffer: UnsafeMutableRawBufferPointer) -> Bool {
         var wantReport = false
         guard let base = buffer.baseAddress else { return false }
-        while client.running.get(), !streamEnded {
+        while client.running.get(), !wire.streamEnded {
             let received = Darwin.recvfrom(client.socketFd, base, buffer.count, MSG_DONTWAIT, nil, nil)
             if received <= 0 {
                 break
@@ -305,12 +267,12 @@ extension MediaReceiveRunner {
               ) else { return false }
 
         replay.accept(header.packetNumber)
-        frameStore.recordAcceptedPacket(packetNumber: header.packetNumber, arrivalUs: arrivalUs)
+        pipeline.frameStore.recordAcceptedPacket(packetNumber: header.packetNumber, arrivalUs: arrivalUs)
         noteReceivedDatagram(bytes: raw.count, packetNumber: header.packetNumber, nowUs: arrivalUs)
-        firstPacketSeen = true
-        lastActivityUs = arrivalUs
-        if stalled {
-            stalled = false
+        wire.firstPacketSeen = true
+        wire.lastActivityUs = arrivalUs
+        if telemetry.stalled {
+            telemetry.stalled = false
             maybePublishStats(nowUs: arrivalUs, force: true)
         }
         return inner.withUnsafeBytes { innerRaw in
@@ -329,7 +291,7 @@ extension MediaReceiveRunner {
             guard let span = ScreenWire.parseAudioSpan(buf) else { return false }
             let primary = UnsafeRawBufferPointer(rebasing: buf[span.primaryRange])
             let previous = span.previousRange.map { UnsafeRawBufferPointer(rebasing: buf[$0]) }
-            handleAudioSpan(span, primary: primary, previous: previous, arrivalUs: arrivalUs)
+            handleAudioSpanWithSwitch(span, primary: primary, previous: previous, arrivalUs: arrivalUs)
             return false
         case MediaMessageKind.cursor:
             handleCursorPacket(buf)
@@ -346,14 +308,14 @@ extension MediaReceiveRunner {
             sendProbeAck(probeId: probe.probeId, datagramBytes: UInt16(clamping: wireBytes), token: probe.token)
             return false
         case let .pong(pong):
-            if let rtt = streamClock.recordPong(pong, clientReceiveUs: arrivalUs) {
+            if let rtt = pipeline.streamClock.recordPong(pong, clientReceiveUs: arrivalUs) {
                 notePongRtt(rtt)
             }
             return false
         case let .idle(idle):
             return handleIdle(idle, arrivalUs: arrivalUs)
         case let .end(end):
-            streamEnded = true
+            wire.streamEnded = true
             client.callbacks.onStreamEnded(end.reason)
             return false
         case .video, .audio, .cursor, .unknown:
@@ -368,19 +330,23 @@ extension MediaReceiveRunner {
         payload: UnsafeRawBufferPointer,
         arrivalUs: UInt64
     ) -> Bool {
-        guard videoEnabled else { return false }
-        if videoBlocked {
-            videoBlocked = false
+        guard wire.videoEnabled else { return false }
+        if telemetry.videoBlocked {
+            telemetry.videoBlocked = false
             maybePublishStats(nowUs: arrivalUs, force: true)
         }
-        let pathObs = pathWindow.observe(arrivalUs: arrivalUs, sendTimeUs: header.sendTimeUs, frameIntervalUs: frameIntervalUs)
+        let pathObs = pipeline.pathWindow.observe(
+            arrivalUs: arrivalUs,
+            sendTimeUs: header.sendTimeUs,
+            frameIntervalUs: wire.frameIntervalUs
+        )
         var urgentReport = pathObs.shouldReportNow
 
         var decoderNeedsReset = false
         var customSinkDecoded = false
-        frameStore.ingestVideo(header, payload: payload, arrivalUs: arrivalUs) { frameHeader, rawBytes in
-            framesSinceReport += 1
-            if pathWindow.reportOnEachCompletedFrame {
+        pipeline.frameStore.ingestVideo(header, payload: payload, arrivalUs: arrivalUs) { frameHeader, rawBytes in
+            wire.framesSinceReport += 1
+            if pipeline.pathWindow.reportOnEachCompletedFrame {
                 urgentReport = true
             }
             let result = submitVideoFrame(header: frameHeader, annexB: rawBytes, submitUs: arrivalUs)
@@ -398,14 +364,14 @@ extension MediaReceiveRunner {
             urgentReport = true
         }
         if decoderNeedsReset {
-            frameStore.resetDecoder()
+            pipeline.frameStore.resetDecoder()
             urgentReport = true
         }
-        if framesSinceReport >= config.reportEveryFrames {
+        if wire.framesSinceReport >= config.reportEveryFrames {
             urgentReport = true
         }
-        if let gapFrame = frameStore.writeLateGap(nowUs: arrivalUs, neededBuffer: &gapNeededScratch),
-           gapFrame != lastGapReportedFrame
+        if let gapFrame = pipeline.frameStore.writeLateGap(nowUs: arrivalUs, neededBuffer: &pipeline.gapNeededScratch),
+           gapFrame != wire.lastGapReportedFrame
         {
             urgentReport = true
         }
@@ -424,19 +390,19 @@ extension MediaReceiveRunner {
             isHdr10: header.isHdr10
         )
         if let sink = config.customVideoSink {
-            let behindChanged = decoderLoad.frameSubmitted(at: submitUs)
+            let behindChanged = pipeline.decoderLoad.frameSubmitted(at: submitUs)
             if let event = sink(AssembledFrame(header: header, bytes: Data(annexB))) {
                 client.decodedRing.push(event)
                 return (behindChanged, false, true)
             }
             return (behindChanged, false, false)
         }
-        guard let videoDecoder else { return (false, false, false) }
+        guard let videoDecoder = pipeline.videoDecoder else { return (false, false, false) }
         guard videoDecoder.submit(header: header, annexB: annexB, submitUs: submitUs) else {
-            framesDropped &+= 1
+            telemetry.framesDropped &+= 1
             return (true, true, false)
         }
-        return (decoderLoad.frameSubmitted(at: submitUs), false, false)
+        return (pipeline.decoderLoad.frameSubmitted(at: submitUs), false, false)
     }
 
     private func handleCursorPacket(_ buf: UnsafeRawBufferPointer) {
@@ -462,25 +428,16 @@ extension MediaReceiveRunner {
         }
     }
 
-    private func handleAudioSpan(
-        _ span: ScreenWire.AudioSpan,
-        primary: UnsafeRawBufferPointer,
-        previous: UnsafeRawBufferPointer?,
-        arrivalUs: UInt64
-    ) {
-        handleAudioSpanWithSwitch(span, primary: primary, previous: previous, arrivalUs: arrivalUs)
-    }
-
     private func handleIdle(_ idle: MediaIdlePacket, arrivalUs: UInt64) -> Bool {
         let blocked = idle.state == MediaFlags.idleBlocked
-        if blocked != videoBlocked {
-            videoBlocked = blocked
+        if blocked != telemetry.videoBlocked {
+            telemetry.videoBlocked = blocked
             maybePublishStats(nowUs: arrivalUs, force: true)
         }
-        frameStore.ingestIdle(idle, arrivalUs: arrivalUs)
-        if videoEnabled,
-           let gapFrame = frameStore.writeLateGap(nowUs: arrivalUs, neededBuffer: &gapNeededScratch),
-           gapFrame != lastGapReportedFrame
+        pipeline.frameStore.ingestIdle(idle, arrivalUs: arrivalUs)
+        if wire.videoEnabled,
+           let gapFrame = pipeline.frameStore.writeLateGap(nowUs: arrivalUs, neededBuffer: &pipeline.gapNeededScratch),
+           gapFrame != wire.lastGapReportedFrame
         {
             return true
         }

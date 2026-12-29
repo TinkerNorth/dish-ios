@@ -227,31 +227,41 @@ package final class MoonlightVideoReassembler {
         }
     }
 
-    var activeFrame: UInt32 = 0
-    var hasActiveFrame = false
-    var lastCompletedFrame: UInt32 = 0
-    var hasCompletedFrame = false
-    var expectedBlocks = 1
+    struct FrameState {
+        var activeFrame: UInt32 = 0
+        var hasActiveFrame = false
+        var lastCompletedFrame: UInt32 = 0
+        var hasCompletedFrame = false
+        var expectedBlocks = 1
+    }
+
+    struct FecCache {
+        var scratch = ReedSolomonScratch()
+        var cachedDataShards = 0
+        var cachedParityRows = 0
+        var vandermondeParity: [UInt8] = []
+        var vandermondeScratch: [UInt8] = []
+    }
+
+    var frameState = FrameState()
     var blocks: [BlockState] = (0 ..< MoonlightVideoPacket.maxFecBlocks).map { _ in BlockState() }
-    var scratch = ReedSolomonScratch()
+    var fecCache = FecCache()
     var assembledSlab = [UInt8](repeating: 0, count: initialSlabBytes)
-    var rikey: SymmetricKey?
-    var cachedDataShards = 0
-    var cachedParityRows = 0
-    var vandermondeParity: [UInt8] = []
-    var vandermondeScratch: [UInt8] = []
+    let rikey: SymmetricKey?
 
     package init(encryptionKey: Data? = nil) {
         if let encryptionKey, encryptionKey.count == 16 {
             rikey = SymmetricKey(data: encryptionKey)
+        } else {
+            rikey = nil
         }
     }
 
     package func reset() {
-        hasActiveFrame = false
-        hasCompletedFrame = false
-        activeFrame = 0
-        lastCompletedFrame = 0
+        frameState.hasActiveFrame = false
+        frameState.hasCompletedFrame = false
+        frameState.activeFrame = 0
+        frameState.lastCompletedFrame = 0
         resetBlocks()
     }
 
@@ -262,18 +272,18 @@ package final class MoonlightVideoReassembler {
         onFrame: (MoonlightAssembledFrame, UnsafeBufferPointer<UInt8>) -> Void
     ) {
         guard let header = MoonlightVideoPacket.parseHeader(datagram), let base = datagram.baseAddress else { return }
-        if hasCompletedFrame, header.frameIndex <= lastCompletedFrame {
+        if frameState.hasCompletedFrame, header.frameIndex <= frameState.lastCompletedFrame {
             return
         }
-        if !hasActiveFrame || header.frameIndex > activeFrame {
-            activeFrame = header.frameIndex
-            hasActiveFrame = true
-            expectedBlocks = min(header.lastBlock + 1, MoonlightVideoPacket.maxFecBlocks)
+        if !frameState.hasActiveFrame || header.frameIndex > frameState.activeFrame {
+            frameState.activeFrame = header.frameIndex
+            frameState.hasActiveFrame = true
+            frameState.expectedBlocks = min(header.lastBlock + 1, MoonlightVideoPacket.maxFecBlocks)
             resetBlocks()
-        } else if header.frameIndex < activeFrame {
+        } else if header.frameIndex < frameState.activeFrame {
             return
         }
-        expectedBlocks = max(expectedBlocks, min(header.lastBlock + 1, MoonlightVideoPacket.maxFecBlocks))
+        frameState.expectedBlocks = max(frameState.expectedBlocks, min(header.lastBlock + 1, MoonlightVideoPacket.maxFecBlocks))
         guard header.currentBlock < MoonlightVideoPacket.maxFecBlocks else { return }
         let shardOffset = header.isParity ? header.payloadOffset : header.nvHeaderOffset
         let shardLen = datagram.count - shardOffset
@@ -404,7 +414,7 @@ package final class MoonlightVideoReassembler {
     }
 
     private func allBlocksComplete() -> Bool {
-        for idx in 0 ..< expectedBlocks where !blocks[idx].complete {
+        for idx in 0 ..< frameState.expectedBlocks where !blocks[idx].complete {
             return false
         }
         return true
