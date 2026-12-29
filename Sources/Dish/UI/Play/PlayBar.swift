@@ -63,6 +63,7 @@ struct PlayActions {
     var saveSessionForGame: @MainActor () -> Void
     var saveSessionForPc: @MainActor () -> Void
     var applyDiagnosticFix: @MainActor (StreamDiagnosticFix) -> Void
+    var noteOverlayInteraction: @MainActor () -> Void = {}
     var overlaySheets = PlayOverlaySheetActions()
 
     init(

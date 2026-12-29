@@ -33,6 +33,7 @@ package extension AppModel {
     func setDesktopTouchStyle(_ style: DesktopTouchStyle) {
         guard desktopTouchStyleSource.state != style else { return }
         desktopTouchStyleSource.updateState { _ in style }
+        screen.notePictureOverlayInteraction()
     }
 
     func sessionInputMode(for pcId: String) -> SessionInputMode {

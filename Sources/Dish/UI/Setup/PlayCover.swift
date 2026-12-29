@@ -95,6 +95,7 @@ struct PlayCover: View {
         result.saveSessionForGame = model.saveActiveSessionSettingsForCurrentGame
         result.saveSessionForPc = model.saveActiveSessionSettingsForCurrentPc
         result.applyDiagnosticFix = model.applyActivePictureDiagnosticFix
+        result.noteOverlayInteraction = model.notePictureOverlayInteraction
         result.overlaySheets = makeOverlaySheetActions(pcId: screenPlay.activePicturePcId)
         return result
     }

@@ -42,6 +42,7 @@ package extension ScreenSessionManager {
 
     /// Immediately dismisses the command overlay back to clean zero-chrome video.
     func dismissPictureOverlay() {
+        overlayTimerGeneration &+= 1
         overlayHideTask?.cancel()
         overlayHideTask = nil
         overlayPaused = false
@@ -70,6 +71,7 @@ package extension ScreenSessionManager {
             if !pictureOverlayVisible {
                 pictureOverlayVisible = true
             }
+            overlayTimerGeneration &+= 1
             overlayHideTask?.cancel()
             overlayHideTask = nil
         } else {
@@ -86,6 +88,7 @@ package extension ScreenSessionManager {
     func setPictureVoiceOverActive(_ active: Bool) {
         voiceOverActive = active
         if active {
+            overlayTimerGeneration &+= 1
             overlayHideTask?.cancel()
             overlayHideTask = nil
         } else {
@@ -94,6 +97,8 @@ package extension ScreenSessionManager {
     }
 
     internal func armOverlayAutoHideIfEligible() {
+        overlayTimerGeneration &+= 1
+        let generation = overlayTimerGeneration
         overlayHideTask?.cancel()
         overlayHideTask = nil
         let hasActivePicture = activePicturePcId != nil || hasExternalActivePicture()
@@ -103,15 +108,16 @@ package extension ScreenSessionManager {
         let delayNs = UInt64(max(overlayAutoHideDuration, 0.05) * 1_000_000_000)
         overlayHideTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: delayNs)
-            guard !Task.isCancelled, let self else { return }
+            guard !Task.isCancelled, let self, overlayTimerGeneration == generation else { return }
             let stillActive = activePicturePcId != nil || hasExternalActivePicture()
-            if stillActive, !overlayPaused, !voiceOverActive {
+            if stillActive, pictureOverlayVisible, !overlayPaused, !voiceOverActive {
                 pictureOverlayVisible = false
             }
         }
     }
 
     internal func resetOverlayState() {
+        overlayTimerGeneration &+= 1
         overlayHideTask?.cancel()
         overlayHideTask = nil
         bannerNoticeTask?.cancel()

@@ -168,6 +168,7 @@ package final class ScreenSessionManager {
     @ObservationIgnored var closeWatchTasks: [String: Task<Void, Never>] = [:]
     @ObservationIgnored var stillPictureTask: Task<Void, Never>?
     @ObservationIgnored var overlayHideTask: Task<Void, Never>?
+    @ObservationIgnored var overlayTimerGeneration: UInt64 = 0
     @ObservationIgnored var bannerNoticeTask: Task<Void, Never>?
     @ObservationIgnored var overlayPaused = false
     @ObservationIgnored var voiceOverActive = false

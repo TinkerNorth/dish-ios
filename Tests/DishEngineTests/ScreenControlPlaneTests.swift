@@ -283,4 +283,36 @@ final class ScreenControlPlaneTests: XCTestCase {
         XCTAssertTrue(store3.showsPlayCard(for: "wifi:pc-2"))
         XCTAssertEqual(store3.rememberedApps(for: "wifi:pc-2").count, 2)
     }
+
+    // MARK: - Overlay auto-dismiss interaction reset & modal suspension
+
+    func testOverlayAutoDismissExtendsOnInteractionAndSuspendsWhileModalOpen() async throws {
+        let screen = fixture.model.screen
+        screen.overlayAutoHideDuration = 0.8
+        screen.hasExternalActivePicture = { true }
+
+        screen.summonPictureOverlay()
+        XCTAssertTrue(screen.pictureOverlayVisible)
+
+        // Repeated interactions extend the deadline well past the initial 0.8 s window.
+        try await Task.sleep(nanoseconds: 350_000_000)
+        screen.notePictureOverlayInteraction()
+        try await Task.sleep(nanoseconds: 300_000_000)
+        screen.notePictureOverlayInteraction()
+        try await Task.sleep(nanoseconds: 300_000_000)
+        XCTAssertTrue(screen.pictureOverlayVisible, "Overlay interaction must extend auto-dismiss deadline")
+
+        // Opening a child sheet/popover pauses auto-dismiss past the idle timeout.
+        screen.setPictureOverlayPaused(true)
+        try await Task.sleep(nanoseconds: 950_000_000)
+        XCTAssertTrue(screen.pictureOverlayVisible, "Child modal open must suspend overlay auto-dismiss")
+
+        // Closing the child modal resumes a fresh full countdown, then auto-dismisses when idle.
+        screen.setPictureOverlayPaused(false)
+        try await Task.sleep(nanoseconds: 250_000_000)
+        XCTAssertTrue(screen.pictureOverlayVisible, "Closing child modal must arm a fresh countdown")
+
+        let dismissed = await fixture.waitUntil(timeout: 3) { !screen.pictureOverlayVisible }
+        XCTAssertTrue(dismissed, "Overlay must auto-dismiss once idle after modal closes")
+    }
 }
