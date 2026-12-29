@@ -158,7 +158,9 @@ package final class ControllerDbStore {
         ticker.stop()
         guard scheduled, preferences.state.checksEnabled else { return }
         let delayMs = controllerDbCheckDelayMs(lastCheckThisRunMs: lastCheckThisRunMs, nowMs: now())
-        ticker.start(every: TimeInterval(delayMs) / 1000, due)
+        ticker.start(every: TimeInterval(delayMs) / 1000) { [weak self] in
+            self?.due()
+        }
     }
 
     private func due() {

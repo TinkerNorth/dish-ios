@@ -63,7 +63,9 @@ package final class ClockSource {
         guard !running else { return }
         running = true
         source.setState(now())
-        ticker.start(every: Self.tickSeconds, tick)
+        ticker.start(every: Self.tickSeconds) { [weak self] in
+            self?.tick()
+        }
     }
 
     package func stop() {

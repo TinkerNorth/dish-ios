@@ -232,7 +232,7 @@ package struct TVCommandOverlay: View {
         .focused($focusedItem, equals: .keyboard)
         .accessibilityIdentifier("play.overlay.keyboard")
 
-        if state.showSwitchAppButton {
+        if state.showsSwitchAppControl {
             Button(action: actions.toggleSwitchApp) {
                 Label(words.switchAppAction, systemImage: DishSymbol.switchApp)
             }

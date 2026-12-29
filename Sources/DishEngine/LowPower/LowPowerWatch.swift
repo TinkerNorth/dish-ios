@@ -53,7 +53,9 @@ package final class LowPowerWatch {
         ticking = true
         idleSeconds = 0
         publish()
-        ticker.start(every: Self.tickSeconds, tick)
+        ticker.start(every: Self.tickSeconds) { [weak self] in
+            self?.tick()
+        }
     }
 
     package func rest() {

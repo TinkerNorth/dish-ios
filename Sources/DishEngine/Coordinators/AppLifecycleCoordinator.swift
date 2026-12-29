@@ -321,6 +321,20 @@ package final class AppLifecycleCoordinator {
         }
     }
 
+    func shutdown() {
+        deps.clock.stop()
+        deps.dimDrift.stop()
+        deps.lowPower.rest()
+        deps.diagnostics.stop()
+        deps.reachability.stop()
+        deps.localNetwork.pauseWatch()
+        deps.controllerDb.pause()
+        deps.pads.steam.stop()
+        deps.network.wifi.stopContinuousDiscovery()
+        deps.network.moonlight.stopContinuousDiscovery()
+        deps.network.moonlight.cancelScan()
+    }
+
     private var sessionProjector: LiveSessionProjector {
         LiveSessionProjector(
             network: deps.network,

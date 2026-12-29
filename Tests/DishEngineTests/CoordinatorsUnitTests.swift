@@ -156,7 +156,7 @@ final class CoordinatorsUnitTests: XCTestCase {
         XCTAssertTrue(container.connectionsStore.hasDualProtocolPeer(for: mlHost.id))
 
         container.connectionsStore.wakePc(sat.id)
-        for _ in 0 ..< 40 where fakeWake.requests.isEmpty {
+        for _ in 0 ..< 40 where fakeWake.requests.isEmpty || container.connectionsStore.isWakingPc(sat.id) {
             await Task.yield()
         }
         XCTAssertEqual(fakeWake.requests, [.init(mac: "AA:BB:CC:DD:EE:FF", ip: "192.168.1.50")])
@@ -190,8 +190,8 @@ final class CoordinatorsUnitTests: XCTestCase {
         let sat = TestNetwork.satellite("grace-pc")
         container.network.wifi.store.remember(sat)
         container.network.wifi.refreshRemembered()
-        container.openGamepad()
         container.controllersStore.bind(slotId: onScreenSlotId, to: sat.id)
+        container.openGamepad()
 
         // With no live connection, Play starts the 5 s disconnect grace ticker.
         XCTAssertTrue(graceTicker.running)
@@ -201,5 +201,27 @@ final class CoordinatorsUnitTests: XCTestCase {
         graceTicker.fire()
         XCTAssertFalse(graceTicker.running)
         XCTAssertEqual(container.playStore.playFacts?.linkLost, true)
+    }
+
+    func testAppContainerDeallocatesCleanlyAfterShutdown() throws {
+        let defaults = try TestDefaults.fresh(self)
+        weak var weakContainer: AppContainer?
+        weak var weakPlayStore: PlaySessionStore?
+        weak var weakConnectionsStore: ConnectionsStore?
+        weak var weakScreen: ScreenSessionManager?
+
+        autoreleasepool {
+            let container = makeContainer(defaults: defaults)
+            weakContainer = container
+            weakPlayStore = container.playStore
+            weakConnectionsStore = container.connectionsStore
+            weakScreen = container.screen
+            container.shutdown()
+        }
+
+        XCTAssertNil(weakContainer, "AppContainer must deallocate with zero retain cycles after shutdown()")
+        XCTAssertNil(weakPlayStore, "PlaySessionStore must deallocate with AppContainer")
+        XCTAssertNil(weakConnectionsStore, "ConnectionsStore must deallocate with AppContainer")
+        XCTAssertNil(weakScreen, "ScreenSessionManager must deallocate with AppContainer")
     }
 }

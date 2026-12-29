@@ -201,7 +201,7 @@ package struct TVCommandOverlayState {
     package let isForceCloseEscalated: Bool
     package let isDesktopMode: Bool
     package let inputModeTitle: String
-    package let showSwitchAppButton: Bool
+    package let showsSwitchAppControl: Bool
     package let showSwitchAppRows: Bool
     package let switchApps: [SwitchAppRow]
     package let showMoveScreen: Bool
@@ -238,7 +238,7 @@ package func tvCommandOverlayState(
         isForceCloseEscalated: closeableId != nil && screenPlay.pictureStillRunningAppId == closeableId,
         isDesktopMode: isDesktop,
         inputModeTitle: isDesktop ? words.desktopMode : words.gameMode,
-        showSwitchAppButton: !switchRows.isEmpty,
+        showsSwitchAppControl: !switchRows.isEmpty,
         showSwitchAppRows: showSwitchAppStrip && !switchRows.isEmpty,
         switchApps: switchRows,
         showMoveScreen: screenPlay.pictureIsSatellite,
