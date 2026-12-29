@@ -116,8 +116,12 @@ package enum AudioChannelLayoutMath {
     /// Clamps `value` to `[-1.0, 1.0]` without generic witness or branching allocations.
     @inline(__always)
     package static func clampUnit(_ value: Float) -> Float {
-        if value > 1.0 { return 1.0 }
-        if value < -1.0 { return -1.0 }
+        if value > 1.0 {
+            return 1.0
+        }
+        if value < -1.0 {
+            return -1.0
+        }
         return value
     }
 

@@ -268,7 +268,8 @@ package extension ScreenSessionManager {
         if let state = snapshots[pcId]?.state,
            state.multiStream != nil || !state.roster.isEmpty,
            let myId = state.myStreamId,
-           !myId.isEmpty {
+           !myId.isEmpty
+        {
             return myId
         }
         return nil
