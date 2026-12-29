@@ -27,13 +27,13 @@ final class AppModelPairingTests: XCTestCase {
         fixture = nil
     }
 
-    private var model: AppModel {
-        fixture.model
+    private var container: AppContainer {
+        fixture.container
     }
 
     func testBeginPairingOpensTheCardOnAFreshOperatorRequest() async throws {
-        model.beginPairing(serverId: fixture.serverId)
-        let card = try XCTUnwrap(model.openPairing)
+        container.connectionsStore.beginPairing(serverId: fixture.serverId)
+        let card = try XCTUnwrap(container.connectionsStore.openPairing)
         XCTAssertEqual(card.server.id, fixture.serverId)
         XCTAssertEqual(card.attempt.phase, .awaiting)
         XCTAssertEqual(card.attempt.clientPin.count, 4)
@@ -43,86 +43,89 @@ final class AppModelPairingTests: XCTestCase {
     }
 
     func testTheOperatorsApprovalOpensTheSessionAndClosesTheCard() async {
-        model.beginPairing(serverId: fixture.serverId)
+        container.connectionsStore.beginPairing(serverId: fixture.serverId)
         let filed = await fixture.waitUntil { self.fixture.satellite.lastClientPin != nil }
         XCTAssertTrue(filed)
         fixture.satellite.approveClientPin()
         let live = await fixture.waitUntil { self.fixture.network.wifi.get(self.fixture.serverId)?.state == .live }
         XCTAssertTrue(live)
-        let closed = await fixture.waitUntil { self.model.openPairing == nil }
+        let closed = await fixture.waitUntil { self.container.connectionsStore.openPairing == nil }
         XCTAssertTrue(closed, "the session took over from the card")
-        XCTAssertEqual(model.shellFacts.paired.map(\.id), [fixture.serverId])
+        XCTAssertEqual(container.shellFacts.paired.map(\.id), [fixture.serverId])
     }
 
     func testATypedPinPairsAndStopsTheOperatorRequest() async {
-        model.beginPairing(serverId: fixture.serverId)
-        model.submitPin(fixture.serverId, pin: fixture.satellite.operatorPin)
+        container.connectionsStore.beginPairing(serverId: fixture.serverId)
+        container.connectionsStore.submitPin(fixture.serverId, pin: fixture.satellite.operatorPin)
         let live = await fixture.waitUntil { self.fixture.network.wifi.get(self.fixture.serverId)?.state == .live }
         XCTAssertTrue(live)
-        XCTAssertNil(model.openPairing)
+        XCTAssertNil(container.connectionsStore.openPairing)
         XCTAssertNotNil(fixture.keyStore.pairingKeyHex(for: fixture.serverId))
     }
 
     func testAWrongPinIsRejectedOnTheCardAndTheRequestStands() async {
-        model.beginPairing(serverId: fixture.serverId)
-        model.submitPin(fixture.serverId, pin: "0000")
-        let rejected = await fixture.waitUntil { self.model.openPairing?.attempt.rejection == .wrongPin }
+        container.connectionsStore.beginPairing(serverId: fixture.serverId)
+        container.connectionsStore.submitPin(fixture.serverId, pin: "0000")
+        let rejected = await fixture.waitUntil { self.container.connectionsStore.openPairing?.attempt.rejection == .wrongPin }
         XCTAssertTrue(rejected)
-        XCTAssertEqual(model.openPairing?.attempt.rejections, 1)
-        XCTAssertEqual(model.openPairing?.attempt.phase, .awaiting, "the operator request still runs beside it")
+        XCTAssertEqual(container.connectionsStore.openPairing?.attempt.rejections, 1)
+        XCTAssertEqual(container.connectionsStore.openPairing?.attempt.phase, .awaiting, "the operator request still runs beside it")
     }
 
     func testCancelClosesTheCardAndStopsThePoll() {
-        model.beginPairing(serverId: fixture.serverId)
-        model.cancelPairing(fixture.serverId)
-        XCTAssertNil(model.openPairing)
-        XCTAssertNil(model.pairingAttempts[fixture.serverId])
-        XCTAssertNil(model.pairingTarget)
+        container.connectionsStore.beginPairing(serverId: fixture.serverId)
+        container.connectionsStore.cancelPairing(fixture.serverId)
+        XCTAssertNil(container.connectionsStore.openPairing)
+        XCTAssertNil(container.connectionsStore.pairingAttempts[fixture.serverId])
+        XCTAssertNil(container.pairingTarget)
     }
 
     func testANewCodeFilesAFreshRequest() async {
-        model.beginPairing(serverId: fixture.serverId)
-        model.newCode(fixture.serverId)
-        XCTAssertEqual(model.openPairing?.attempt.phase, .awaiting)
-        let fresh = model.openPairing?.attempt.clientPin
+        container.connectionsStore.beginPairing(serverId: fixture.serverId)
+        container.connectionsStore.newCode(fixture.serverId)
+        XCTAssertEqual(container.connectionsStore.openPairing?.attempt.phase, .awaiting)
+        let fresh = container.connectionsStore.openPairing?.attempt.clientPin
         let filed = await fixture.waitUntil { fresh != nil && self.fixture.satellite.lastClientPin == fresh }
         XCTAssertTrue(filed, "the satellite holds the new code")
     }
 
     func testAConnectWithoutAKeyOpensTheCard() async {
-        model.connect(fixture.serverId)
-        let opened = await fixture.waitUntil { self.model.openPairing != nil }
+        container.connectionsStore.connect(fixture.serverId)
+        let opened = await fixture.waitUntil { self.container.connectionsStore.openPairing != nil }
         XCTAssertTrue(opened, "a reachable satellite with no key asks for a PIN")
-        XCTAssertEqual(model.openPairing?.server, fixture.server, "the card names the satellite that asked")
-        XCTAssertNil(model.connectionsFacts.found.first?.notice, "a PC that answered left no failure")
+        XCTAssertEqual(container.connectionsStore.openPairing?.server, fixture.server, "the card names the satellite that asked")
+        XCTAssertNil(container.connectionsStore.connectionsFacts.found.first?.notice, "a PC that answered left no failure")
     }
 
     /// Rename this iPhone: the name the satellite sees changes, and the
     /// request is filed again so the operator reads the new name.
     func testRenamingThisIPhoneFilesAFreshRequestUnderTheNewName() async throws {
-        model.beginPairing(serverId: fixture.serverId)
-        let before = try XCTUnwrap(model.openPairing?.attempt.clientPin)
+        container.connectionsStore.beginPairing(serverId: fixture.serverId)
+        let before = try XCTUnwrap(container.connectionsStore.openPairing?.attempt.clientPin)
         let filed = await fixture.waitUntil { self.fixture.satellite.lastClientPin == before }
         XCTAssertTrue(filed)
-        model.renameThisIPhone(fixture.serverId, to: "Den iPhone")
-        XCTAssertEqual(model.shellFacts.preferences.deviceName, "Den iPhone")
-        let fresh = try XCTUnwrap(model.openPairing?.attempt.clientPin)
+        container.connectionsStore.renameThisIPhone(fixture.serverId, to: "Den iPhone")
+        XCTAssertEqual(container.shellFacts.preferences.deviceName, "Den iPhone")
+        let fresh = try XCTUnwrap(container.connectionsStore.openPairing?.attempt.clientPin)
         XCTAssertNotEqual(fresh, before, "a new code carries the new name")
         let refiled = await fixture.waitUntil { self.fixture.satellite.lastClientPin == fresh }
         XCTAssertTrue(refiled)
     }
 
     func testUnpairedPCStaysInFoundWithActivePinAndServerCacheSurvivesMdnsChurn() throws {
-        model.beginPairing(serverId: fixture.serverId)
-        let card = try XCTUnwrap(model.openPairing)
-        XCTAssertTrue(model.connectionsFacts.paired.isEmpty, "unpaired PC must never jump into Paired during active pairing")
-        let found = try XCTUnwrap(model.connectionsFacts.found.first { $0.id == fixture.serverId })
+        container.connectionsStore.beginPairing(serverId: fixture.serverId)
+        let card = try XCTUnwrap(container.connectionsStore.openPairing)
+        XCTAssertTrue(
+            container.connectionsStore.connectionsFacts.paired.isEmpty,
+            "unpaired PC must never jump into Paired during active pairing"
+        )
+        let found = try XCTUnwrap(container.connectionsStore.connectionsFacts.found.first { $0.id == fixture.serverId })
         XCTAssertEqual(found.activePairingPin, card.attempt.clientPin)
-        XCTAssertEqual(model.activePairing(for: fixture.serverId)?.attempt.clientPin, card.attempt.clientPin)
+        XCTAssertEqual(container.connectionsStore.activePairing(for: fixture.serverId)?.attempt.clientPin, card.attempt.clientPin)
 
         // Re-entering beginPairing while awaiting preserves the live PIN instead of wiping countdown.
-        model.beginPairing(serverId: fixture.serverId)
-        XCTAssertEqual(model.openPairing?.attempt.clientPin, card.attempt.clientPin)
+        container.connectionsStore.beginPairing(serverId: fixture.serverId)
+        XCTAssertEqual(container.connectionsStore.openPairing?.attempt.clientPin, card.attempt.clientPin)
 
         // Dropping discoveredServers (simulating mDNS churn) still resolves knownServer via serverCache.
         let legacyAlias = "wifi:\(fixture.server.ip):\(fixture.server.udpPort)"
@@ -131,8 +134,8 @@ final class AppModelPairingTests: XCTestCase {
         XCTAssertEqual(fixture.network.wifi.knownServer(legacyAlias)?.id, fixture.serverId)
 
         // Try again always mints a strictly fresh 4-digit PIN.
-        model.newCode(fixture.serverId)
-        let nextPin = try XCTUnwrap(model.openPairing?.attempt.clientPin)
+        container.connectionsStore.newCode(fixture.serverId)
+        let nextPin = try XCTUnwrap(container.connectionsStore.openPairing?.attempt.clientPin)
         XCTAssertNotEqual(nextPin, card.attempt.clientPin)
     }
 }

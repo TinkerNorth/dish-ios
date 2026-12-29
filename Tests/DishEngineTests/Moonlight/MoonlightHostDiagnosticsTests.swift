@@ -11,7 +11,7 @@ import XCTest
 final class MoonlightHostDiagnosticsTests: XCTestCase {
     private var moonlight: MoonlightConnectionManager!
     private var store: ConnectionStore!
-    private var model: AppModel!
+    private var model: AppContainer!
     private let host = MoonlightHost(name: "PC", address: "10.0.0.5", uniqueId: "abc")
     private let xbox = MoonlightAnnouncedPad(type: MoonlightControllerType.xbox, capabilities: 0x03, supportedButtons: 0xF7FF)
 
@@ -23,7 +23,7 @@ final class MoonlightHostDiagnosticsTests: XCTestCase {
         record.uniqueId = "abc"
         moonlight.store.put(record)
         moonlight.publishRemembered()
-        model = AppModel(
+        model = AppContainer(
             onboarding: OnboardingPreferenceStore(defaults: defaults),
             appearance: AppearancePreferenceStore(defaults: defaults),
             device: DevicePreferenceStore(defaults: defaults),
@@ -35,8 +35,8 @@ final class MoonlightHostDiagnosticsTests: XCTestCase {
             tips: RecordedTipStore(shelf: .success([])),
             motionSensor: FakeMotionSensor(),
             resendTicker: ManualTicker(),
-            diagnostics: DiagnosticsSource(ticker: ManualTicker()),
-            controllerDb: .offline(defaults: defaults)
+            controllerDb: .offline(defaults: defaults),
+            seams: AppContainerSeams(diagnostics: DiagnosticsSource(ticker: ManualTicker()))
         )
         store = model.network.wifi.store
     }

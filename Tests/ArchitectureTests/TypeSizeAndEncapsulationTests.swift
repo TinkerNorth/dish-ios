@@ -31,32 +31,22 @@ final class TypeSizeAndEncapsulationTests: XCTestCase {
     /// Exempt generated/catalog namespaces.
     private static let exemptNamespaces: Set = ["L10n", "DishTokens"]
 
-    // MARK: - Bidirectional Shrinking Ratchets (burn non-RT debt to `[:]` by Wave 5)
+    // MARK: - Bidirectional Shrinking Ratchets (0 non-RT debt; RT hot paths only)
 
     private static let aggregateLocRatchet = [
-        "AppModel": 5850,
         "SatelliteClient": 1330,
         "ScreenAudioPlayer": 870
     ]
 
-    private static let fileSpanRatchet = [
-        "AppModel": 26
-    ]
+    private static let fileSpanRatchet: [String: Int] = [:]
 
     private static let storedPropsRatchet = [
-        "AppModel": 88,
         "SatelliteClient": 45
     ]
 
-    private static let crossExtMutableVarRatchet = [
-        "AppModel": 38
-    ]
+    private static let crossExtMutableVarRatchet: [String: Int] = [:]
 
-    private static let ticketFilenameRatchet: Set = [
-        "Sources/DishEngine/AppModel+D103D104.swift",
-        "Sources/DishEngine/AppModel+D98ToD102.swift",
-        "Sources/DishEngine/AppModel+StreamDomainSplit.swift"
-    ]
+    private static let ticketFilenameRatchet: Set<String> = []
 
     func testAggregateTypeLineCountsStayWithinBudget() throws {
         let metrics = try TypeScanner.scan(under: "Sources")

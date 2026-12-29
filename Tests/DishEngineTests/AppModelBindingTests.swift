@@ -5,7 +5,7 @@ import DishCore
 import XCTest
 @testable import DishEngine
 
-/// Binding a pad to a satellite through the model: the apply follows the
+/// Binding a pad to a satellite through `AppContainer`: the apply follows the
 /// satellite until it carries the pad, the pad's feed gets the live client
 /// as its route and its reports reach the satellite encrypted, the return
 /// paths reach the pad, and an unbind, a refusal and a pad that leaves each
@@ -24,8 +24,8 @@ final class AppModelBindingTests: XCTestCase {
         fixture = nil
     }
 
-    private var model: AppModel {
-        fixture.model
+    private var container: AppContainer {
+        fixture.container
     }
 
     private var feed: PadFeed {
@@ -35,10 +35,10 @@ final class AppModelBindingTests: XCTestCase {
     func testBindingToALiveSatelliteAppliesOnItAndRoutesThePadsFeed() async throws {
         let live = await fixture.connectPaired()
         XCTAssertTrue(live)
-        model.bind(slotId: "pad", to: fixture.serverId)
-        XCTAssertEqual(model.bindingProgress, .running(.applyingOnHost))
-        let done = await fixture.waitUntil { self.model.bindingProgress == .done }
-        XCTAssertTrue(done, "the satellite confirmed the pad: \(model.bindingProgress)")
+        container.controllersStore.bind(slotId: "pad", to: fixture.serverId)
+        XCTAssertEqual(container.bindingProgress, .running(.applyingOnHost))
+        let done = await fixture.waitUntil { self.container.bindingProgress == .done }
+        XCTAssertTrue(done, "the satellite confirmed the pad: \(container.bindingProgress)")
         XCTAssertEqual(fixture.satellite.appliedControllers.first?["type"] as? Int, 2, "a DualSense is emulated as itself")
 
         feed.publish(GamepadReport(buttons: 0x0010, lt: 3))
@@ -46,17 +46,17 @@ final class AppModelBindingTests: XCTestCase {
         guard case let .input(ctrlIdx, _, _) = frame.detail else { return XCTFail("an input frame: \(frame.detail)") }
         XCTAssertEqual(ctrlIdx, 0, "the pad rides the index it holds")
         XCTAssertEqual(
-            model.shellFacts.controllers.first?.destination,
+            container.shellFacts.controllers.first?.destination,
             DestinationFact(id: fixture.serverId, name: "Den PC", health: .online)
         )
     }
 
     func testBindingToASatelliteWithoutASessionReachesForItAndRidesTheSessionPut() async throws {
         fixture.prePair()
-        model.bind(slotId: "pad", to: fixture.serverId)
-        XCTAssertEqual(model.bindingProgress, .running(.binding))
-        let done = await fixture.waitUntil { self.model.bindingProgress == .done }
-        XCTAssertTrue(done, "\(model.bindingProgress)")
+        container.controllersStore.bind(slotId: "pad", to: fixture.serverId)
+        XCTAssertEqual(container.bindingProgress, .running(.binding))
+        let done = await fixture.waitUntil { self.container.bindingProgress == .done }
+        XCTAssertTrue(done, "\(container.bindingProgress)")
         let put = try XCTUnwrap(fixture.satellite.sessionPuts.first)
         XCTAssertEqual((put["controllers"] as? [[String: Any]])?.count, 1, "the descriptor rode the first PUT")
     }
@@ -64,7 +64,7 @@ final class AppModelBindingTests: XCTestCase {
     func testThePadsMotionAndTouchSendThroughTheRouteOnceBound() async {
         let live = await fixture.connectPaired()
         XCTAssertTrue(live)
-        model.bind(slotId: "pad", to: fixture.serverId)
+        container.controllersStore.bind(slotId: "pad", to: fixture.serverId)
         feed.publishMotion(MotionSample(gyroX: 1, gyroY: 2, gyroZ: 3, accelX: 4, accelY: 5, accelZ: 6))
         XCTAssertNotNil(fixture.satellite.awaitFrame(opcode: FakeSatelliteOpcode.motion))
     }
@@ -72,12 +72,12 @@ final class AppModelBindingTests: XCTestCase {
     func testUnbindClearsThePadsRouteAndTheSatelliteLetsItGo() async {
         let live = await fixture.connectPaired()
         XCTAssertTrue(live)
-        model.bind(slotId: "pad", to: fixture.serverId)
+        container.controllersStore.bind(slotId: "pad", to: fixture.serverId)
         let applied = await fixture.waitUntil { self.fixture.satellite.appliedControllers.count == 1 }
         XCTAssertTrue(applied)
-        model.unbind(slotId: "pad")
-        XCTAssertNil(model.shellFacts.controllers.first?.destination)
-        XCTAssertNil(model.routing.table.get("pad"))
+        container.controllersStore.unbind(slotId: "pad")
+        XCTAssertNil(container.shellFacts.controllers.first?.destination)
+        XCTAssertNil(container.routing.table.get("pad"))
         let deleted = await fixture.waitUntil { self.fixture.satellite.appliedControllers.isEmpty }
         XCTAssertTrue(deleted, "the per-slot DELETE reached the satellite")
     }
@@ -86,31 +86,33 @@ final class AppModelBindingTests: XCTestCase {
         let live = await fixture.connectPaired()
         XCTAssertTrue(live)
         fixture.satellite.controllerApplyFailure = "noSlots"
-        model.bind(slotId: "pad", to: fixture.serverId)
-        let failed = await fixture.waitUntil { self.model.bindingProgress == .failed(.rejected) }
-        XCTAssertTrue(failed, "\(model.bindingProgress)")
-        XCTAssertEqual(model.network.hub.bindings, [:])
-        XCTAssertNil(model.connectionsFacts.paired.first?.notice, "the refusal is the apply's word on the pad's row, not the PC's")
+        container.controllersStore.bind(slotId: "pad", to: fixture.serverId)
+        let failed = await fixture.waitUntil { self.container.bindingProgress == .failed(.rejected) }
+        XCTAssertTrue(failed, "\(container.bindingProgress)")
+        XCTAssertEqual(container.network.hub.bindings, [:])
+        XCTAssertNil(
+            container.connectionsStore.connectionsFacts.paired.first?.notice,
+            "the refusal is the apply's word on the pad's row, not the PC's"
+        )
     }
 
     /// A run that failed is moot once the person reaches for the PC again,
     /// or once the host carries the pad after all: its word goes and the
     /// rows read the link.
     func testAFailedRunsWordGoesWhenThePCIsReachedForOrCarriesThePad() {
-        model.applyTarget = ApplyTarget(slotId: "pad", connectionId: fixture.serverId)
-        model.bindingProgress = .failed(.hostUnreachable)
-        model.slotConfirmed(connectionId: "other", slotId: "pad")
-        XCTAssertEqual(model.bindingProgress, .failed(.hostUnreachable), "another PC's word is not this run's")
-        model.slotConfirmed(connectionId: fixture.serverId, slotId: "pad")
-        XCTAssertEqual(model.bindingProgress, .idle)
-        model.bindingProgress = .failed(.rejected)
-        model.dismissFailedApply(on: "other")
-        XCTAssertEqual(model.bindingProgress, .failed(.rejected))
-        model.dismissFailedApply(on: fixture.serverId)
-        XCTAssertEqual(model.bindingProgress, .idle)
-        model.bindingProgress = .running(.binding)
-        model.dismissFailedApply(on: fixture.serverId)
-        XCTAssertEqual(model.bindingProgress, .running(.binding), "a run under way keeps its word")
+        container.setTestApplyState(target: ApplyTarget(slotId: "pad", connectionId: fixture.serverId), progress: .failed(.hostUnreachable))
+        container.slotConfirmed(connectionId: "other", slotId: "pad")
+        XCTAssertEqual(container.bindingProgress, .failed(.hostUnreachable), "another PC's word is not this run's")
+        container.slotConfirmed(connectionId: fixture.serverId, slotId: "pad")
+        XCTAssertEqual(container.bindingProgress, .idle)
+        container.setTestApplyState(target: ApplyTarget(slotId: "pad", connectionId: fixture.serverId), progress: .failed(.rejected))
+        container.dismissFailedApply(on: "other")
+        XCTAssertEqual(container.bindingProgress, .failed(.rejected))
+        container.dismissFailedApply(on: fixture.serverId)
+        XCTAssertEqual(container.bindingProgress, .idle)
+        container.setTestApplyState(target: ApplyTarget(slotId: "pad", connectionId: fixture.serverId), progress: .running(.binding))
+        container.dismissFailedApply(on: fixture.serverId)
+        XCTAssertEqual(container.bindingProgress, .running(.binding), "a run under way keeps its word")
         XCTAssertTrue(applyEndedFailed(.failed(.padGone)))
         XCTAssertFalse(applyEndedFailed(.done))
     }
@@ -118,22 +120,22 @@ final class AppModelBindingTests: XCTestCase {
     func testAPadThatLeavesLetsItsBindingGo() async {
         let live = await fixture.connectPaired()
         XCTAssertTrue(live)
-        model.bind(slotId: "pad", to: fixture.serverId)
+        container.controllersStore.bind(slotId: "pad", to: fixture.serverId)
         fixture.source.slots = []
-        let released = await fixture.waitUntil { self.model.network.hub.bindings.isEmpty }
+        let released = await fixture.waitUntil { self.container.network.hub.bindings.isEmpty }
         XCTAssertTrue(released)
     }
 
     func testBindingAPadIOSDoesNotListFails() {
-        model.bind(slotId: "ghost", to: fixture.serverId)
-        XCTAssertEqual(model.bindingProgress, .failed(.padGone))
+        container.controllersStore.bind(slotId: "ghost", to: fixture.serverId)
+        XCTAssertEqual(container.bindingProgress, .failed(.padGone))
     }
 
     func testTheSatellitesRumbleReachesTheBoundPad() async {
         let live = await fixture.connectPaired()
         XCTAssertTrue(live)
-        model.bind(slotId: "pad", to: fixture.serverId)
-        let done = await fixture.waitUntil { self.model.bindingProgress == .done }
+        container.controllersStore.bind(slotId: "pad", to: fixture.serverId)
+        let done = await fixture.waitUntil { self.container.bindingProgress == .done }
         XCTAssertTrue(done)
         XCTAssertTrue(fixture.satellite.awaitHeartbeats(atLeast: 1), "the reply path is learned from an uplink")
         XCTAssertTrue(fixture.satellite.injectRumble(ctrlIdx: 0, strong: 30000, weak: 10000, durationMs: 250))
@@ -148,10 +150,10 @@ final class AppModelBindingTests: XCTestCase {
     func testAnEmulatePickReachesTheBoundDescriptor() async {
         let live = await fixture.connectPaired()
         XCTAssertTrue(live)
-        model.bind(slotId: "pad", to: fixture.serverId)
+        container.controllersStore.bind(slotId: "pad", to: fixture.serverId)
         let applied = await fixture.waitUntil { self.fixture.satellite.appliedControllers.count == 1 }
         XCTAssertTrue(applied)
-        model.setEmulatedType(slotId: "pad", .xboxWireless)
+        container.controllersStore.setEmulatedType(slotId: "pad", .xboxWireless)
         let retyped = await fixture.waitUntil { self.fixture.satellite.appliedControllers.first?["type"] as? Int == 0 }
         XCTAssertTrue(retyped, "the pick re-sent the pad's descriptor")
     }
@@ -159,18 +161,18 @@ final class AppModelBindingTests: XCTestCase {
     /// The apply fact names the pad and the PC and follows the progress,
     /// and the overlay's dismissal clears it.
     func testTheApplyFactNamesThePadAndThePCAndFollowsTheProgress() async {
-        XCTAssertNil(model.shellFacts.apply, "nothing in flight")
+        XCTAssertNil(container.shellFacts.apply, "nothing in flight")
         let live = await fixture.connectPaired()
         XCTAssertTrue(live)
-        model.bind(slotId: "pad", to: fixture.serverId)
+        container.controllersStore.bind(slotId: "pad", to: fixture.serverId)
         XCTAssertEqual(
-            model.shellFacts.apply,
+            container.shellFacts.apply,
             ApplyFact(slotId: "pad", connectionId: fixture.serverId, progress: .running(.applyingOnHost))
         )
-        let done = await fixture.waitUntil { self.model.shellFacts.apply?.progress == .done }
-        XCTAssertTrue(done, "\(model.bindingProgress)")
-        model.dismissApply()
-        XCTAssertNil(model.shellFacts.apply)
+        let done = await fixture.waitUntil { self.container.shellFacts.apply?.progress == .done }
+        XCTAssertTrue(done, "\(container.bindingProgress)")
+        container.controllersStore.dismissApply()
+        XCTAssertNil(container.shellFacts.apply)
     }
 
     /// The on-screen gamepad binds like a pad: its route reaches the
@@ -180,26 +182,26 @@ final class AppModelBindingTests: XCTestCase {
     func testTheOnScreenGamepadBindsLikeAPadAndStopGamepadKeepsTheBinding() async {
         let live = await fixture.connectPaired()
         XCTAssertTrue(live)
-        model.openGamepad()
-        model.bind(slotId: onScreenSlotId, to: fixture.serverId)
-        let done = await fixture.waitUntil { self.model.bindingProgress == .done }
-        XCTAssertTrue(done, "\(model.bindingProgress)")
-        let onScreen = model.shellFacts.controllers.first { $0.id == onScreenSlotId }
+        container.openGamepad()
+        container.controllersStore.bind(slotId: onScreenSlotId, to: fixture.serverId)
+        let done = await fixture.waitUntil { self.container.bindingProgress == .done }
+        XCTAssertTrue(done, "\(container.bindingProgress)")
+        let onScreen = container.shellFacts.controllers.first { $0.id == onScreenSlotId }
         XCTAssertEqual(onScreen?.destination, DestinationFact(id: fixture.serverId, name: "Den PC", health: .online))
-        XCTAssertNotNil(model.routing.table.get(onScreenSlotId), "the slot's feed has its route")
+        XCTAssertNotNil(container.routing.table.get(onScreenSlotId), "the slot's feed has its route")
 
         fixture.source.slots = []
-        let padGone = await fixture.waitUntil { self.model.shellFacts.controllers.map(\.id) == [onScreenSlotId] }
+        let padGone = await fixture.waitUntil { self.container.shellFacts.controllers.map(\.id) == [onScreenSlotId] }
         XCTAssertTrue(padGone)
-        XCTAssertEqual(model.network.hub.bindings, [onScreenSlotId: fixture.serverId], "a pad leaving unbinds only itself")
+        XCTAssertEqual(container.network.hub.bindings, [onScreenSlotId: fixture.serverId], "a pad leaving unbinds only itself")
 
-        model.stopOnScreenGamepad()
-        XCTAssertNil(model.shellFacts.play)
-        XCTAssertEqual(model.network.hub.bindings, [onScreenSlotId: fixture.serverId], "the binding outlives the screen")
-        XCTAssertNotNil(model.routing.table.get(onScreenSlotId))
-        model.unbind(slotId: onScreenSlotId)
-        XCTAssertEqual(model.network.hub.bindings, [:])
-        XCTAssertNil(model.routing.table.get(onScreenSlotId))
+        container.stopOnScreenGamepad()
+        XCTAssertNil(container.shellFacts.play)
+        XCTAssertEqual(container.network.hub.bindings, [onScreenSlotId: fixture.serverId], "the binding outlives the screen")
+        XCTAssertNotNil(container.routing.table.get(onScreenSlotId))
+        container.controllersStore.unbind(slotId: onScreenSlotId)
+        XCTAssertEqual(container.network.hub.bindings, [:])
+        XCTAssertNil(container.routing.table.get(onScreenSlotId))
     }
 
     /// The on-screen gamepad is always one of the controllers, so it binds
@@ -207,10 +209,10 @@ final class AppModelBindingTests: XCTestCase {
     func testTheOnScreenGamepadBindsWithNoScreenOpen() async {
         let live = await fixture.connectPaired()
         XCTAssertTrue(live)
-        model.bind(slotId: onScreenSlotId, to: fixture.serverId)
-        let done = await fixture.waitUntil { self.model.bindingProgress == .done }
-        XCTAssertTrue(done, "\(model.bindingProgress)")
-        XCTAssertEqual(model.network.hub.bindings, [onScreenSlotId: fixture.serverId])
+        container.controllersStore.bind(slotId: onScreenSlotId, to: fixture.serverId)
+        let done = await fixture.waitUntil { self.container.bindingProgress == .done }
+        XCTAssertTrue(done, "\(container.bindingProgress)")
+        XCTAssertEqual(container.network.hub.bindings, [onScreenSlotId: fixture.serverId])
     }
 
     /// A pad with no touchpad of its own, bound to a satellite that grants
@@ -227,12 +229,12 @@ final class AppModelBindingTests: XCTestCase {
         defer { lent.tearDown() }
         let live = await lent.connectPaired()
         XCTAssertTrue(live)
-        XCTAssertEqual(lent.model.shellFacts.controllers.first?.surfaces, [], "unbound, nothing is lent")
-        lent.model.bind(slotId: "xbox", to: lent.serverId)
-        let done = await lent.waitUntil { lent.model.bindingProgress == .done }
-        XCTAssertTrue(done, "\(lent.model.bindingProgress)")
-        XCTAssertEqual(lent.model.shellFacts.controllers.first?.surfaces, [.mouse])
-        XCTAssertEqual(lent.model.shellFacts.controllers.first { $0.id == onScreenSlotId }?.surfaces, [])
+        XCTAssertEqual(lent.container.shellFacts.controllers.first?.surfaces, [], "unbound, nothing is lent")
+        lent.container.controllersStore.bind(slotId: "xbox", to: lent.serverId)
+        let done = await lent.waitUntil { lent.container.bindingProgress == .done }
+        XCTAssertTrue(done, "\(lent.container.bindingProgress)")
+        XCTAssertEqual(lent.container.shellFacts.controllers.first?.surfaces, [.mouse])
+        XCTAssertEqual(lent.container.shellFacts.controllers.first { $0.id == onScreenSlotId }?.surfaces, [])
     }
 
     /// The mouse screen on a slot asks the host for mouse control: the
@@ -242,22 +244,22 @@ final class AppModelBindingTests: XCTestCase {
     func testTheMouseScreenAsksTheHostForMouseControlWhileItIsOpen() async {
         let live = await fixture.connectPaired()
         XCTAssertTrue(live)
-        model.bind(slotId: onScreenSlotId, to: fixture.serverId)
-        let bound = await fixture.waitUntil { self.model.bindingProgress == .done }
-        XCTAssertTrue(bound, "\(model.bindingProgress)")
+        container.controllersStore.bind(slotId: onScreenSlotId, to: fixture.serverId)
+        let bound = await fixture.waitUntil { self.container.bindingProgress == .done }
+        XCTAssertTrue(bound, "\(container.bindingProgress)")
         let conn = fixture.network.wifi.get(fixture.serverId)
         XCTAssertEqual(conn?.descriptor(for: onScreenSlotId)?.touchpadMode, .off, "an Xbox type renders no touchpad, and no screen asks")
         XCTAssertEqual(conn?.mouseControlGranted, false)
 
-        model.openMouse()
-        XCTAssertEqual(model.forwardingFlags(slotId: onScreenSlotId).phoneSurface, .mouse)
+        container.openMouse()
+        XCTAssertEqual(container.controllersStore.forwardingFlags(slotId: onScreenSlotId).phoneSurface, .mouse)
         XCTAssertEqual(conn?.descriptor(for: onScreenSlotId)?.touchpadMode, .mouse)
         XCTAssertEqual(conn?.wantsMouseControl, true)
         let granted = await fixture.waitUntil { conn?.mouseControlGranted == true }
         XCTAssertTrue(granted, "the re-PUT asks for the mouse and the satellite grants it")
 
-        model.closePlay()
-        XCTAssertNil(model.forwardingFlags(slotId: onScreenSlotId).phoneSurface)
+        container.playStore.closePlay()
+        XCTAssertNil(container.controllersStore.forwardingFlags(slotId: onScreenSlotId).phoneSurface)
         XCTAssertEqual(conn?.descriptor(for: onScreenSlotId)?.touchpadMode, .off)
         let released = await fixture.waitUntil { conn?.mouseControlGranted == false }
         XCTAssertTrue(released, "the grant goes with the screen")
@@ -268,36 +270,38 @@ final class AppModelBindingTests: XCTestCase {
     func testTheSatellitesMotionWordReachesTheControllersFactAndLeavesWithTheBinding() async {
         let live = await fixture.connectPaired()
         XCTAssertTrue(live)
-        XCTAssertEqual(model.shellFacts.controllers.first?.motion, MotionFact(carries: false, status: nil), "unbound")
-        model.bind(slotId: "pad", to: fixture.serverId)
-        let done = await fixture.waitUntil { self.model.bindingProgress == .done }
-        XCTAssertTrue(done, "\(model.bindingProgress)")
+        XCTAssertEqual(container.shellFacts.controllers.first?.motion, MotionFact(carries: false, status: nil), "unbound")
+        container.controllersStore.bind(slotId: "pad", to: fixture.serverId)
+        let done = await fixture.waitUntil { self.container.bindingProgress == .done }
+        XCTAssertTrue(done, "\(container.bindingProgress)")
         let good = MotionBackendStatus(sinkSupportedForType: true, backendOk: true)
-        XCTAssertEqual(model.shellFacts.controllers.first?.motion, MotionFact(carries: true, status: good))
-        model.unbind(slotId: "pad")
-        XCTAssertEqual(model.shellFacts.controllers.first?.motion, MotionFact(carries: false, status: nil))
+        XCTAssertEqual(container.shellFacts.controllers.first?.motion, MotionFact(carries: true, status: good))
+        container.controllersStore.unbind(slotId: "pad")
+        XCTAssertEqual(container.shellFacts.controllers.first?.motion, MotionFact(carries: false, status: nil))
     }
+}
 
+extension AppModelBindingTests {
     func testUnifiedDraftSeedPreSelectsSinglePairedPCAndRememberedEmulation() async {
         let live = await fixture.connectPaired()
         XCTAssertTrue(live)
-        model.pads.perPcEmulation.remember(.dualShock4, slotId: "pad", connectionId: fixture.serverId)
+        container.pads.perPcEmulation.remember(.dualShock4, slotId: "pad", connectionId: fixture.serverId)
 
-        let seed = model.unifiedBindingDraftSeed(slotId: "pad")
+        let seed = container.controllersStore.unifiedBindingDraftSeed(slotId: "pad")
         XCTAssertEqual(seed, BindingDraftSeed(
             destinationId: fixture.serverId,
             emulateAs: .dualShock4,
             hostEmulateType: nil,
             autoPreselected: true
         ))
-        XCTAssertEqual(model.rememberedEmulations(slotId: "pad")[fixture.serverId], .dualShock4)
-        XCTAssertTrue(model.hasLiveSession)
-        XCTAssertEqual(model.connectionsBadgeCount, 0)
+        XCTAssertEqual(container.controllersStore.rememberedEmulations(slotId: "pad")[fixture.serverId], .dualShock4)
+        XCTAssertTrue(container.connectionsStore.hasLiveSession)
+        XCTAssertEqual(container.connectionsStore.connectionsBadgeCount, 0)
 
-        model.applyBindingDraft(slotId: "pad", connectionId: fixture.serverId, emulateAs: .switchPro)
-        let applied = await fixture.waitUntil { self.model.bindingProgress == .done }
+        container.controllersStore.applyBindingDraft(slotId: "pad", connectionId: fixture.serverId, emulateAs: .switchPro)
+        let applied = await fixture.waitUntil { self.container.bindingProgress == .done }
         XCTAssertTrue(applied)
-        let boundSeed = model.unifiedBindingDraftSeed(slotId: "pad")
+        let boundSeed = container.controllersStore.unifiedBindingDraftSeed(slotId: "pad")
         XCTAssertEqual(boundSeed.destinationId, fixture.serverId)
         XCTAssertEqual(boundSeed.emulateAs, .switchPro)
         XCTAssertFalse(boundSeed.autoPreselected)
@@ -305,17 +309,17 @@ final class AppModelBindingTests: XCTestCase {
 
     func testDismissApplyWhileWaitingForLinkCancelsPendingBindAndDisconnects() {
         fixture.prePair()
-        model.bind(slotId: "pad", to: fixture.serverId)
-        XCTAssertEqual(model.bindingProgress, .running(.binding))
-        XCTAssertNotNil(model.applyWatch)
-        XCTAssertEqual(model.network.hub.summary(fixture.serverId)?.live, .connecting)
+        container.controllersStore.bind(slotId: "pad", to: fixture.serverId)
+        XCTAssertEqual(container.bindingProgress, .running(.binding))
+        XCTAssertTrue(container.isWatchingApply)
+        XCTAssertEqual(container.network.hub.summary(fixture.serverId)?.live, .connecting)
 
-        model.dismissApply()
-        XCTAssertEqual(model.bindingProgress, .failed(.cancelled))
-        XCTAssertNil(model.applyWatch)
-        XCTAssertNotEqual(model.network.hub.summary(fixture.serverId)?.live, .connecting)
+        container.controllersStore.dismissApply()
+        XCTAssertEqual(container.bindingProgress, .failed(.cancelled))
+        XCTAssertFalse(container.isWatchingApply)
+        XCTAssertNotEqual(container.network.hub.summary(fixture.serverId)?.live, .connecting)
         XCTAssertTrue(fixture.network.wifi.connectTasks.isEmpty)
-        XCTAssertEqual(model.network.hub.bindings, [:])
+        XCTAssertEqual(container.network.hub.bindings, [:])
     }
 }
 
@@ -333,30 +337,30 @@ final class AppModelApplyCancelTests: XCTestCase {
         fixture = nil
     }
 
-    private var model: AppModel {
-        fixture.model
+    private var container: AppContainer {
+        fixture.container
     }
 
     func testDismissApplyDuringApplyingOnHostCancelsAndUnbindsNewBinding() async {
         let live = await fixture.connectPaired()
         XCTAssertTrue(live)
 
-        model.applyBindingDraft(slotId: "pad", connectionId: fixture.serverId, emulateAs: .xboxWireless)
-        XCTAssertEqual(model.bindingProgress, .running(.applyingOnHost))
-        XCTAssertNotNil(model.applyWatch)
+        container.controllersStore.applyBindingDraft(slotId: "pad", connectionId: fixture.serverId, emulateAs: .xboxWireless)
+        XCTAssertEqual(container.bindingProgress, .running(.applyingOnHost))
+        XCTAssertTrue(container.isWatchingApply)
 
-        model.dismissApply()
-        XCTAssertEqual(model.bindingProgress, .failed(.cancelled))
-        XCTAssertNil(model.applyWatch)
-        XCTAssertEqual(model.network.hub.bindings, [:])
-        XCTAssertNil(model.routing.table.get("pad"))
-        XCTAssertNil(model.shellFacts.controllers.first?.destination)
-        XCTAssertNil(model.pads.types.typeFor("pad"))
-        XCTAssertNil(model.pads.perPcEmulation.remembered(slotId: "pad", connectionId: fixture.serverId))
+        container.controllersStore.dismissApply()
+        XCTAssertEqual(container.bindingProgress, .failed(.cancelled))
+        XCTAssertFalse(container.isWatchingApply)
+        XCTAssertEqual(container.network.hub.bindings, [:])
+        XCTAssertNil(container.routing.table.get("pad"))
+        XCTAssertNil(container.shellFacts.controllers.first?.destination)
+        XCTAssertNil(container.pads.types.typeFor("pad"))
+        XCTAssertNil(container.pads.perPcEmulation.remembered(slotId: "pad", connectionId: fixture.serverId))
 
         try? await Task.sleep(nanoseconds: 100_000_000)
-        XCTAssertEqual(model.bindingProgress, .failed(.cancelled), "late PUT response never overwrites cancellation")
-        XCTAssertEqual(model.network.hub.bindings, [:])
+        XCTAssertEqual(container.bindingProgress, .failed(.cancelled), "late PUT response never overwrites cancellation")
+        XCTAssertEqual(container.network.hub.bindings, [:])
     }
 
     func testDismissApplyDuringApplyingOnHostRestoresPriorBinding() async {
@@ -365,29 +369,29 @@ final class AppModelApplyCancelTests: XCTestCase {
         fixture.network.moonlight.store.put(RememberedMoonlightHost(host: host, paired: true))
         fixture.network.moonlight.publishRemembered()
 
-        model.applyBindingDraft(
+        container.controllersStore.applyBindingDraft(
             slotId: "pad",
             connectionId: hostId,
             emulateAs: .dualShock4,
             hostEmulateType: Int(MoonlightControllerType.nintendo)
         )
-        XCTAssertEqual(model.network.hub.bindings, ["pad": hostId])
-        XCTAssertEqual(model.bindingProgress, .done)
-        model.dismissApply()
+        XCTAssertEqual(container.network.hub.bindings, ["pad": hostId])
+        XCTAssertEqual(container.bindingProgress, .done)
+        container.controllersStore.dismissApply()
 
         let live = await fixture.connectPaired()
         XCTAssertTrue(live)
 
-        model.applyBindingDraft(slotId: "pad", connectionId: fixture.serverId, emulateAs: .xboxWireless)
-        XCTAssertEqual(model.bindingProgress, .running(.applyingOnHost))
+        container.controllersStore.applyBindingDraft(slotId: "pad", connectionId: fixture.serverId, emulateAs: .xboxWireless)
+        XCTAssertEqual(container.bindingProgress, .running(.applyingOnHost))
 
-        model.dismissApply()
-        XCTAssertEqual(model.bindingProgress, .failed(.cancelled))
-        XCTAssertNil(model.applyWatch)
-        XCTAssertEqual(model.network.hub.bindings, ["pad": hostId], "cancelling restores the prior destination binding")
-        XCTAssertEqual(model.pads.types.typeFor("pad"), .dualShock4)
-        XCTAssertEqual(model.network.hub.hostEmulation(slotId: "pad")?.type, Int(MoonlightControllerType.nintendo))
-        XCTAssertNil(model.pads.perPcEmulation.remembered(slotId: "pad", connectionId: fixture.serverId))
+        container.controllersStore.dismissApply()
+        XCTAssertEqual(container.bindingProgress, .failed(.cancelled))
+        XCTAssertFalse(container.isWatchingApply)
+        XCTAssertEqual(container.network.hub.bindings, ["pad": hostId], "cancelling restores the prior destination binding")
+        XCTAssertEqual(container.pads.types.typeFor("pad"), .dualShock4)
+        XCTAssertEqual(container.network.hub.hostEmulation(slotId: "pad")?.type, Int(MoonlightControllerType.nintendo))
+        XCTAssertNil(container.pads.perPcEmulation.remembered(slotId: "pad", connectionId: fixture.serverId))
 
         fixture.network.moonlight.applyDesired([:])
         await fixture.network.moonlight.awaitQuiet()
@@ -397,19 +401,19 @@ final class AppModelApplyCancelTests: XCTestCase {
         let live = await fixture.connectPaired()
         XCTAssertTrue(live)
 
-        model.applyBindingDraft(slotId: "pad", connectionId: fixture.serverId, emulateAs: .dualSense)
-        let applied = await fixture.waitUntil { self.model.bindingProgress == .done }
+        container.controllersStore.applyBindingDraft(slotId: "pad", connectionId: fixture.serverId, emulateAs: .dualSense)
+        let applied = await fixture.waitUntil { self.container.bindingProgress == .done }
         XCTAssertTrue(applied)
-        model.dismissApply()
+        container.controllersStore.dismissApply()
 
-        model.applyBindingDraft(slotId: "pad", connectionId: fixture.serverId, emulateAs: .xboxWireless)
-        XCTAssertEqual(model.bindingProgress, .running(.applyingOnHost))
+        container.controllersStore.applyBindingDraft(slotId: "pad", connectionId: fixture.serverId, emulateAs: .xboxWireless)
+        XCTAssertEqual(container.bindingProgress, .running(.applyingOnHost))
 
-        model.dismissApply()
-        XCTAssertEqual(model.bindingProgress, .failed(.cancelled))
-        XCTAssertEqual(model.network.hub.bindings, ["pad": fixture.serverId])
-        XCTAssertNil(model.pads.types.typeFor("pad"), "reverted back to family DualSense")
-        XCTAssertEqual(model.pads.perPcEmulation.remembered(slotId: "pad", connectionId: fixture.serverId), .dualSense)
+        container.controllersStore.dismissApply()
+        XCTAssertEqual(container.bindingProgress, .failed(.cancelled))
+        XCTAssertEqual(container.network.hub.bindings, ["pad": fixture.serverId])
+        XCTAssertNil(container.pads.types.typeFor("pad"), "reverted back to family DualSense")
+        XCTAssertEqual(container.pads.perPcEmulation.remembered(slotId: "pad", connectionId: fixture.serverId), .dualSense)
         let reverted = await fixture.waitUntil { self.fixture.satellite.appliedControllers.first?["type"] as? Int == 2 }
         XCTAssertTrue(reverted, "re-PUT restores DualSense descriptor on satellite")
     }

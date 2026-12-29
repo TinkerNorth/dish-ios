@@ -21,25 +21,25 @@ final class AppModelSupportTests: XCTestCase {
         TipProduct(tier: .large, displayPrice: "$9.99")
     ]
 
-    private func model(_ tips: RecordedTipStore) throws -> AppModel {
-        try AppModel(defaults: TestDefaults.fresh(self), tips: tips, controllerSource: FakeControllerSource())
+    private func makeContainer(_ tips: RecordedTipStore) throws -> AppContainer {
+        try AppContainer(defaults: TestDefaults.fresh(self), tips: tips, controllerSource: FakeControllerSource())
     }
 
-    private func loaded(_ tips: RecordedTipStore) async throws -> AppModel {
-        let model = try model(tips)
-        await model.loadTips().value
-        return model
+    private func loaded(_ tips: RecordedTipStore) async throws -> AppContainer {
+        let container = try makeContainer(tips)
+        await container.settingsStore.loadTips().value
+        return container
     }
 
     func testTheShelfIsLoadingUntilTheStoreAnswers() throws {
-        let model = try model(RecordedTipStore(shelf: .success(Self.shelf)))
-        XCTAssertEqual(model.shellFacts.support, SupportFacts(shelf: .loading, moment: .idle))
+        let container = try makeContainer(RecordedTipStore(shelf: .success(Self.shelf)))
+        XCTAssertEqual(container.shellFacts.support, SupportFacts(shelf: .loading, moment: .idle))
     }
 
     func testLoadingPutsTheTipsOnTheShelfSmallestFirstWithTheStoresOwnPrices() async throws {
         let tips = RecordedTipStore(shelf: .success(Self.shelf))
-        let model = try await loaded(tips)
-        XCTAssertEqual(model.shellFacts.support.shelf, .ready(Self.smallestFirst))
+        let container = try await loaded(tips)
+        XCTAssertEqual(container.shellFacts.support.shelf, .ready(Self.smallestFirst))
         XCTAssertEqual(tips.loads, 1)
     }
 
@@ -52,50 +52,50 @@ final class AppModelSupportTests: XCTestCase {
 
     func testTheSupportPageAppearingLoadsTheShelf() async throws {
         let tips = RecordedTipStore(shelf: .success(Self.shelf))
-        let model = try model(tips)
-        await model.pageAppeared(.support)?.value
+        let container = try makeContainer(tips)
+        await container.diagnosticsStore.pageAppeared(.support)?.value
         XCTAssertEqual(tips.loads, 1)
-        XCTAssertEqual(model.shellFacts.support.shelf, .ready(Self.smallestFirst))
+        XCTAssertEqual(container.shellFacts.support.shelf, .ready(Self.smallestFirst))
     }
 
     func testACompletedTipSaysThankYou() async throws {
         let tips = RecordedTipStore(shelf: .success(Self.shelf), purchase: .success(.completed))
-        let model = try await loaded(tips)
-        await model.tip(.medium).value
+        let container = try await loaded(tips)
+        await container.settingsStore.tip(.medium).value
         XCTAssertEqual(tips.purchases, [.medium])
-        XCTAssertEqual(model.shellFacts.support.moment, .thanked)
+        XCTAssertEqual(container.shellFacts.support.moment, .thanked)
     }
 
     func testACancelledTipLeavesThePageAsItWas() async throws {
-        let model = try await loaded(RecordedTipStore(shelf: .success(Self.shelf), purchase: .success(.cancelled)))
-        await model.tip(.small).value
-        XCTAssertEqual(model.shellFacts.support.moment, .idle)
+        let container = try await loaded(RecordedTipStore(shelf: .success(Self.shelf), purchase: .success(.cancelled)))
+        await container.settingsStore.tip(.small).value
+        XCTAssertEqual(container.shellFacts.support.moment, .idle)
     }
 
     func testATipWaitingForApprovalIsPending() async throws {
-        let model = try await loaded(RecordedTipStore(shelf: .success(Self.shelf), purchase: .success(.pending)))
-        await model.tip(.large).value
-        XCTAssertEqual(model.shellFacts.support.moment, .pending)
+        let container = try await loaded(RecordedTipStore(shelf: .success(Self.shelf), purchase: .success(.pending)))
+        await container.settingsStore.tip(.large).value
+        XCTAssertEqual(container.shellFacts.support.moment, .pending)
     }
 
     func testATipTheStoreRefusesIsAFailure() async throws {
-        let model = try await loaded(RecordedTipStore(shelf: .success(Self.shelf), purchase: .failure(.failed)))
-        await model.tip(.small).value
-        XCTAssertEqual(model.shellFacts.support.moment, .failed)
+        let container = try await loaded(RecordedTipStore(shelf: .success(Self.shelf), purchase: .failure(.failed)))
+        await container.settingsStore.tip(.small).value
+        XCTAssertEqual(container.shellFacts.support.moment, .failed)
     }
 
     func testATipIsBuyingWhileTheStoreIsAsked() async throws {
-        let model = try await loaded(RecordedTipStore(shelf: .success(Self.shelf)))
-        let task = model.tip(.medium)
-        XCTAssertEqual(model.shellFacts.support.moment, .buying(.medium))
+        let container = try await loaded(RecordedTipStore(shelf: .success(Self.shelf)))
+        let task = container.settingsStore.tip(.medium)
+        XCTAssertEqual(container.shellFacts.support.moment, .buying(.medium))
         await task.value
     }
 
     func testASecondTipWhileOneIsBuyingIsIgnored() async throws {
         let tips = RecordedTipStore(shelf: .success(Self.shelf), purchase: .success(.completed))
-        let model = try await loaded(tips)
-        let first = model.tip(.small)
-        let second = model.tip(.large)
+        let container = try await loaded(tips)
+        let first = container.settingsStore.tip(.small)
+        let second = container.settingsStore.tip(.large)
         await first.value
         await second.value
         XCTAssertEqual(tips.purchases, [.small])
@@ -103,23 +103,23 @@ final class AppModelSupportTests: XCTestCase {
 
     func testRestoringAnUnfinishedTipSaysThankYou() async throws {
         let tips = RecordedTipStore(shelf: .success(Self.shelf), restore: .success(true))
-        let model = try await loaded(tips)
-        let task = model.restoreTips()
-        XCTAssertEqual(model.shellFacts.support.moment, .restoring)
+        let container = try await loaded(tips)
+        let task = container.settingsStore.restoreTips()
+        XCTAssertEqual(container.shellFacts.support.moment, .restoring)
         await task.value
         XCTAssertEqual(tips.restores, 1)
-        XCTAssertEqual(model.shellFacts.support.moment, .thanked)
+        XCTAssertEqual(container.shellFacts.support.moment, .thanked)
     }
 
     func testRestoringWithNothingToFinishSaysSo() async throws {
-        let model = try await loaded(RecordedTipStore(shelf: .success(Self.shelf), restore: .success(false)))
-        await model.restoreTips().value
-        XCTAssertEqual(model.shellFacts.support.moment, .nothingToRestore)
+        let container = try await loaded(RecordedTipStore(shelf: .success(Self.shelf), restore: .success(false)))
+        await container.settingsStore.restoreTips().value
+        XCTAssertEqual(container.shellFacts.support.moment, .nothingToRestore)
     }
 
     func testARestoreTheStoreRefusesIsAFailure() async throws {
-        let model = try await loaded(RecordedTipStore(shelf: .success(Self.shelf), restore: .failure(.failed)))
-        await model.restoreTips().value
-        XCTAssertEqual(model.shellFacts.support.moment, .failed)
+        let container = try await loaded(RecordedTipStore(shelf: .success(Self.shelf), restore: .failure(.failed)))
+        await container.settingsStore.restoreTips().value
+        XCTAssertEqual(container.shellFacts.support.moment, .failed)
     }
 }

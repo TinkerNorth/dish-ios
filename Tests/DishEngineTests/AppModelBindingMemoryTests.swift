@@ -16,7 +16,7 @@ final class AppModelBindingMemoryTests: XCTestCase {
 
     private var defaults: UserDefaults!
     private var source: FakeControllerSource!
-    private var model: AppModel!
+    private var container: AppContainer!
     private let den = DiscoveredServer(name: "Den", ip: "192.0.2.10", machineId: "den")
     private let host = MoonlightHost(name: "PC", address: "10.0.0.5", uniqueId: "abc")
     private let pad = ControllerSlot(id: "pad", name: "DualSense", capabilities: .none, family: .dualSense)
@@ -28,14 +28,14 @@ final class AppModelBindingMemoryTests: XCTestCase {
     }
 
     override func tearDown() async throws {
-        model = nil
+        container = nil
         try await super.tearDown()
     }
 
     /// A launch over what the earlier run left in the defaults; `known` are
     /// the satellites the earlier run paired with.
     private func launch(known: [DiscoveredServer] = []) {
-        model = AppModel(
+        container = AppContainer(
             onboarding: OnboardingPreferenceStore(defaults: defaults),
             appearance: AppearancePreferenceStore(defaults: defaults),
             device: DevicePreferenceStore(defaults: defaults),
@@ -68,7 +68,7 @@ final class AppModelBindingMemoryTests: XCTestCase {
     }
 
     private var bindings: [String: String] {
-        model.network.hub.bindings
+        container.network.hub.bindings
     }
 
     func testALaunchWithThePadPresentRestoresTheBindingAndItsPick() async {
@@ -78,7 +78,7 @@ final class AppModelBindingMemoryTests: XCTestCase {
         launch(known: [den])
         let restored = await waitUntil { self.bindings["pad"] == self.den.id }
         XCTAssertTrue(restored, "bound again without the user")
-        XCTAssertEqual(model.pads.types.typeFor("pad"), .switchPro, "the pick the bind carried is the pad's own")
+        XCTAssertEqual(container.pads.types.typeFor("pad"), .switchPro, "the pick the bind carried is the pad's own")
     }
 
     func testThePadAttachingLaterIsBoundAgainAndSoIsItsReturn() async {
@@ -104,8 +104,8 @@ final class AppModelBindingMemoryTests: XCTestCase {
         launch()
         await settle()
         XCTAssertNil(bindings["pad"], "the satellite is not known yet")
-        model.network.wifi.store.remember(den)
-        model.network.wifi.refreshRemembered()
+        container.network.wifi.store.remember(den)
+        container.network.wifi.refreshRemembered()
         let restored = await waitUntil { self.bindings["pad"] == self.den.id }
         XCTAssertTrue(restored)
     }
@@ -113,9 +113,9 @@ final class AppModelBindingMemoryTests: XCTestCase {
     func testAForgottenSatellitesBindingsNeverComeBack() async {
         rememberDenBinding()
         launch(known: [den])
-        model.forget(den.id)
-        model.network.wifi.store.remember(den)
-        model.network.wifi.refreshRemembered()
+        container.connectionsStore.forget(den.id)
+        container.network.wifi.store.remember(den)
+        container.network.wifi.refreshRemembered()
         source.slots = [pad]
         await settle()
         XCTAssertNil(bindings["pad"])
@@ -125,9 +125,9 @@ final class AppModelBindingMemoryTests: XCTestCase {
     func testUnbindingAPadErasesItsMemoryAndARestartBindsNothing() async {
         source.slots = [pad]
         launch(known: [den])
-        model.bind(slotId: "pad", to: den.id)
+        container.controllersStore.bind(slotId: "pad", to: den.id)
         XCTAssertEqual(BindingMemoryStore(defaults: defaults).bindings().map(\.slotId), ["pad"])
-        model.unbind(slotId: "pad")
+        container.controllersStore.unbind(slotId: "pad")
         XCTAssertEqual(BindingMemoryStore(defaults: defaults).bindings(), [])
         launch(known: [den])
         await settle()
@@ -152,8 +152,8 @@ final class AppModelBindingMemoryTests: XCTestCase {
         launch()
         let restored = await waitUntil { self.bindings["pad"] == self.host.id }
         XCTAssertTrue(restored, "the Moonlight binding is read back and bound again")
-        XCTAssertEqual(model.network.moonlight.rememberedBindings.first?.controllerType, pick, "the record kept its pick")
-        XCTAssertEqual(model.network.moonlight.desired[host.id]?.first?.announced.type, MoonlightControllerType.nintendo)
-        await model.network.moonlight.awaitQuiet()
+        XCTAssertEqual(container.network.moonlight.rememberedBindings.first?.controllerType, pick, "the record kept its pick")
+        XCTAssertEqual(container.network.moonlight.desired[host.id]?.first?.announced.type, MoonlightControllerType.nintendo)
+        await container.network.moonlight.awaitQuiet()
     }
 }
