@@ -216,13 +216,7 @@ func playCoverState(
     hasPhysicalController: Bool = false,
     words: L10n = .app
 ) -> PlayCoverState {
-    let emulateAs = play?.emulateAs ?? InputKind.onScreen.defaultEmulation
-    let skin = play?.skin ?? PadSkin(emulatedPad: emulateAs)
-    let hasTrackpad = skin.hasTouchpad || emulateAs.hasTouchpad
-    let gamepad = gamepadCoverState(skin: skin, words: words)
-    let features = PadSkinFeatures(hasTrackpad: hasTrackpad, hasLightbar: gamepad.hasLightbar, hasMicMute: gamepad.hasMicMute)
-    let size = effectivePlaySize(playSize, fallback: window)
-    let pad = padLayout(window, playSize: size, features: features)
+    let padSetup = resolvePlayPadSetup(play: play, window: window, playSize: playSize, words: words)
     let resolvedControlMode = controlMode ?? defaultControlMode(for: screen, screenPlay: screenPlay)
     let picture = pictureCoverState(
         screenPlay: screenPlay,
@@ -234,26 +228,66 @@ func playCoverState(
     let showingPicture = hasPicture || picture != nil
     let pill = effectivePlayPill(screenPlay: screenPlay, session: session, destination: play?.destination, lowPower: lowPower, words: words)
     let arrange = padArrangeState(
-        play: play, skin: skin, orientation: pad.mode.arrangeOrientation,
-        overlayOpacity: overlayOpacity, stickBehavior: stickBehavior, hapticsEnabled: hapticsEnabled, words: words
+        play: play,
+        skin: padSetup.skin,
+        orientation: padSetup.pad.mode.arrangeOrientation,
+        overlayOpacity: overlayOpacity,
+        stickBehavior: stickBehavior,
+        hapticsEnabled: hapticsEnabled,
+        words: words
     )
-    let touchpad = TouchpadCoverState(
+    return PlayCoverState(
+        screen: screen,
+        ground: showingPicture ? DishTheme.pictureGround : DishTheme.background,
+        picture: picture,
+        pill: pill,
+        back: words.back,
+        backHint: showingPicture ? words.pictureStopsHereAppKeepsRunning : "",
+        trackpad: padSetup.hasTrackpad,
+        gamepad: padSetup.gamepad,
+        mouse: mouseCoverState(pointerRefused: play?.pointerRefused == true, words: words),
+        mouseLayout: mouseSurfaceLayout(for: padSetup.size),
+        touchpad: touchpadCoverState(words: words),
+        pad: padSetup.pad,
+        arrange: arrange,
+        linkLostGuard: showingPicture ? nil : playLinkLostState(play: play, words: words),
+        overlayOpacity: showingPicture ? OverlayOpacityBounds.clamp(overlayOpacity) : 1.0,
+        overlayFloatingSticks: showingPicture && stickBehavior == .floatingTethered,
+        overlayHapticsEnabled: hapticsEnabled,
+        hasPhysicalController: hasPhysicalController
+    )
+}
+
+private struct PlayPadSetup {
+    let skin: PadSkin
+    let hasTrackpad: Bool
+    let gamepad: GamepadCoverState
+    let size: CGSize
+    let pad: PadLayout
+}
+
+private func resolvePlayPadSetup(
+    play: PlayFacts?,
+    window: WindowFacts,
+    playSize: CGSize?,
+    words: L10n
+) -> PlayPadSetup {
+    let emulateAs = play?.emulateAs ?? InputKind.onScreen.defaultEmulation
+    let skin = play?.skin ?? PadSkin(emulatedPad: emulateAs)
+    let hasTrackpad = skin.hasTouchpad || emulateAs.hasTouchpad
+    let gamepad = gamepadCoverState(skin: skin, words: words)
+    let features = PadSkinFeatures(hasTrackpad: hasTrackpad, hasLightbar: gamepad.hasLightbar, hasMicMute: gamepad.hasMicMute)
+    let size = effectivePlaySize(playSize, fallback: window)
+    let pad = padLayout(window, playSize: size, features: features)
+    return PlayPadSetup(skin: skin, hasTrackpad: hasTrackpad, gamepad: gamepad, size: size, pad: pad)
+}
+
+private func touchpadCoverState(words: L10n) -> TouchpadCoverState {
+    TouchpadCoverState(
         symbol: PlaySymbol.touchpad,
         eyebrow: words.carriesTouchpad,
         click: words.click,
         hint: words.touchpadHint
-    )
-    return PlayCoverState(
-        screen: screen, ground: showingPicture ? DishTheme.pictureGround : DishTheme.background,
-        picture: picture, pill: pill, back: words.back,
-        backHint: showingPicture ? words.pictureStopsHereAppKeepsRunning : "",
-        trackpad: hasTrackpad, gamepad: gamepad,
-        mouse: mouseCoverState(pointerRefused: play?.pointerRefused == true, words: words),
-        mouseLayout: mouseSurfaceLayout(for: size), touchpad: touchpad, pad: pad, arrange: arrange,
-        linkLostGuard: showingPicture ? nil : playLinkLostState(play: play, words: words),
-        overlayOpacity: showingPicture ? OverlayOpacityBounds.clamp(overlayOpacity) : 1.0,
-        overlayFloatingSticks: showingPicture && stickBehavior == .floatingTethered,
-        overlayHapticsEnabled: hapticsEnabled, hasPhysicalController: hasPhysicalController
     )
 }
 

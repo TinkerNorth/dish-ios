@@ -79,6 +79,7 @@ package extension AppModel {
             switch row.kind {
             case .satellite: buildPcScreenFact(for: row, now: now)
             case .moonlight: buildMoonlightPcScreenFact(for: row)
+            case .bluetooth: nil
             }
         }
         let moonlightApps = buildMoonlightAppsByPc()

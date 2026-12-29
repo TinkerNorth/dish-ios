@@ -129,7 +129,30 @@ func streamRosterSheetState(
 ) -> StreamRosterSheetState {
     let myDisplayId = facts.roster.first(where: \.isSelf)?.displayId
     let displayNames = Dictionary(uniqueKeysWithValues: facts.displays.map { ($0.id, $0.name) })
-    let displays = facts.displays.map { display in
+    let options = [
+        QuickSettingOption(value: StreamInputPolicyDto.interactive, title: words.inputPolicyInteractive),
+        QuickSettingOption(value: StreamInputPolicyDto.gamepadOnly, title: words.inputPolicyGamepadOnly),
+        QuickSettingOption(value: StreamInputPolicyDto.viewOnly, title: words.inputPolicyViewOnly)
+    ]
+    return StreamRosterSheetState(
+        title: words.streamRosterTitle,
+        displaysTitle: words.displaysSectionTitle,
+        displays: makeHostDisplayRows(facts.displays, selectedId: myDisplayId, words: words),
+        rows: makeStreamRosterRows(facts: facts, displayNames: displayNames, words: words),
+        isAdmin: facts.isAdmin,
+        panicMuted: facts.panicMuted,
+        panicActionTitle: facts.panicMuted ? words.unmuteGuestsAction : words.panicMuteGuestsAction,
+        policyOptions: options,
+        doneTitle: words.done
+    )
+}
+
+private func makeHostDisplayRows(
+    _ displays: [HostDisplayDto],
+    selectedId: String?,
+    words: L10n
+) -> [HostDisplayRowState] {
+    displays.map { display in
         let kindWord = display.isVirtual ? words.virtualDisplay : words.physicalMonitor
         let dims = display.width > 0 && display.height > 0
             ? "\(display.width)×\(display.height) · \(display.refreshHz) Hz"
@@ -138,10 +161,17 @@ func streamRosterSheetState(
             id: display.id,
             title: display.name.isEmpty ? kindWord : display.name,
             detail: "\(kindWord) · \(dims)",
-            selected: display.id == myDisplayId
+            selected: display.id == selectedId
         )
     }
-    let rows = facts.roster.map { entry in
+}
+
+private func makeStreamRosterRows(
+    facts: MultiStreamFacts,
+    displayNames: [String: String],
+    words: L10n
+) -> [StreamRosterRowState] {
+    facts.roster.map { entry in
         let displayLabel = displayNames[entry.displayId] ?? entry.displayId
         return StreamRosterRowState(
             id: entry.streamId,
@@ -156,20 +186,4 @@ func streamRosterSheetState(
             kickTitle: words.kickViewerAction
         )
     }
-    let options = [
-        QuickSettingOption(value: StreamInputPolicyDto.interactive, title: words.inputPolicyInteractive),
-        QuickSettingOption(value: StreamInputPolicyDto.gamepadOnly, title: words.inputPolicyGamepadOnly),
-        QuickSettingOption(value: StreamInputPolicyDto.viewOnly, title: words.inputPolicyViewOnly)
-    ]
-    return StreamRosterSheetState(
-        title: words.streamRosterTitle,
-        displaysTitle: words.displaysSectionTitle,
-        displays: displays,
-        rows: rows,
-        isAdmin: facts.isAdmin,
-        panicMuted: facts.panicMuted,
-        panicActionTitle: facts.panicMuted ? words.unmuteGuestsAction : words.panicMuteGuestsAction,
-        policyOptions: options,
-        doneTitle: words.done
-    )
 }

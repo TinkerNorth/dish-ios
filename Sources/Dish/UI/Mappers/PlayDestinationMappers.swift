@@ -118,51 +118,63 @@ func playDestinationSheetState(
 ) -> PlayDestinationSheetState {
     let fact = pcs.first { $0.id == pcId }
     let placement = fact?.state?.video.placement ?? .none
-    let activeTargetId: String = switch placement {
-    case .selfDevice: "self"
-    case let .cast(id, _, _): id
-    case .none, .otherDevice: fact?.preferredDestinationTarget ?? "self"
-    }
-    let thisDevice = PlayDestinationOption(
-        id: "self",
-        title: words.thisPhone,
-        subtitle: nil,
-        symbol: DishSymbol.picture,
-        target: "self",
-        selected: activeTargetId == "self",
-        isNativeDish: false,
-        advancedWebCastTarget: nil,
-        advancedWebCastTitle: nil
-    )
+    let activeTargetId = resolveActiveDestinationTarget(placement: placement, fact: fact)
     let (dishTv, chromecast) = partitionDestinationTargets(
         fact?.targets.targets ?? [],
         activeTargetId: activeTargetId,
         words: words
     )
-    let isCasting = if case .cast = placement {
-        true
-    } else {
-        false
-    }
+    let isCasting = isCastPlacement(placement)
     let searching = fact?.targets.searching ?? false
-    let emptyFooter: String? = (dishTv.isEmpty && chromecast.isEmpty)
-        ? (searching ? words.lookingForTVs : words.noTVsFound)
-        : nil
     return PlayDestinationSheetState(
         pcId: pcId,
         title: words.destinationSheetTitle,
-        thisDeviceOption: thisDevice,
+        thisDeviceOption: makeThisDeviceDestinationOption(selected: activeTargetId == "self", words: words),
         dishTvSectionTitle: words.dishOnTvSection,
         dishTvOptions: dishTv,
         chromecastSectionTitle: words.chromecastSection,
         chromecastOptions: chromecast,
         searching: searching,
-        emptyFooter: emptyFooter,
+        emptyFooter: destinationEmptyFooter(isEmpty: dishTv.isEmpty && chromecast.isEmpty, searching: searching, words: words),
         firewallWarning: (fact?.targets.castBlocked == true) ? words.castFirewallBlockedHint : nil,
         pullHereTitle: isCasting ? words.pullHereAction : nil,
         stopTvTitle: isCasting ? words.stopTvStreamAction : nil,
         doneTitle: words.done
     )
+}
+
+private func resolveActiveDestinationTarget(placement: ScreenVideoPlacement, fact: PcScreenFact?) -> String {
+    switch placement {
+    case .selfDevice: "self"
+    case let .cast(id, _, _): id
+    case .none, .otherDevice: fact?.preferredDestinationTarget ?? "self"
+    }
+}
+
+private func isCastPlacement(_ placement: ScreenVideoPlacement) -> Bool {
+    if case .cast = placement {
+        return true
+    }
+    return false
+}
+
+private func makeThisDeviceDestinationOption(selected: Bool, words: L10n) -> PlayDestinationOption {
+    PlayDestinationOption(
+        id: "self",
+        title: words.thisPhone,
+        subtitle: nil,
+        symbol: DishSymbol.picture,
+        target: "self",
+        selected: selected,
+        isNativeDish: false,
+        advancedWebCastTarget: nil,
+        advancedWebCastTitle: nil
+    )
+}
+
+private func destinationEmptyFooter(isEmpty: Bool, searching: Bool, words: L10n) -> String? {
+    guard isEmpty else { return nil }
+    return searching ? words.lookingForTVs : words.noTVsFound
 }
 
 private func partitionDestinationTargets(

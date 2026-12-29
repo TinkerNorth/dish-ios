@@ -234,7 +234,7 @@ package extension AppModel {
             speaksProtocol8: false,
             linkState: row.live,
             notice: attemptNotice(attemptNotices.state[row.id], live: row.live),
-            protocolCompat: .ok,
+            protocolCompat: .current,
             showsPlayCard: true,
             screenCapabilityPresent: true,
             screenSupported: true,

@@ -131,8 +131,13 @@ final class TouchAndViewportReducerTests: XCTestCase {
         _ = engine.step(fingers: [f1], lifts: [], timestamp: 1.0, viewWidth: 800, viewHeight: 400, videoWidth: 1920, videoHeight: 1080)
         let lift1 = ScreenMouseTouchEngine.TouchLift(originX: 100, originY: 100, liftedX: 102, liftedY: 101, heldSec: 0.08)
         let tapOut = engine.step(
-            fingers: [], lifts: [lift1], timestamp: 1.08,
-            viewWidth: 800, viewHeight: 400, videoWidth: 1920, videoHeight: 1080
+            fingers: [],
+            lifts: [lift1],
+            timestamp: 1.08,
+            viewWidth: 800,
+            viewHeight: 400,
+            videoWidth: 1920,
+            videoHeight: 1080
         )
         XCTAssertTrue(tapOut.tapLeftClick)
 
@@ -142,8 +147,13 @@ final class TouchAndViewportReducerTests: XCTestCase {
         let pA2 = ScreenMouseTouchEngine.TouchPoint(id: 2, posX: 250, posY: 200, originX: 300, originY: 200, landedAt: 2.0)
         let pB2 = ScreenMouseTouchEngine.TouchPoint(id: 3, posX: 550, posY: 200, originX: 500, originY: 200, landedAt: 2.0)
         let pinchOut = engine.step(
-            fingers: [pA2, pB2], lifts: [], timestamp: 2.05,
-            viewWidth: 800, viewHeight: 400, videoWidth: 1920, videoHeight: 1080
+            fingers: [pA2, pB2],
+            lifts: [],
+            timestamp: 2.05,
+            viewWidth: 800,
+            viewHeight: 400,
+            videoWidth: 1920,
+            videoHeight: 1080
         )
         XCTAssertTrue(pinchOut.viewportChanged)
         XCTAssertGreaterThan(engine.viewport.zoom, 1.2)
@@ -159,8 +169,13 @@ final class TouchAndViewportReducerTests: XCTestCase {
         _ = engine.step(fingers: t3, lifts: [], timestamp: 3.0, viewWidth: 800, viewHeight: 400, videoWidth: 1920, videoHeight: 1080)
         let lift3 = ScreenMouseTouchEngine.TouchLift(originX: 100, originY: 100, liftedX: 101, liftedY: 101, heldSec: 0.09)
         let summonOut = engine.step(
-            fingers: [], lifts: [lift3], timestamp: 3.09,
-            viewWidth: 800, viewHeight: 400, videoWidth: 1920, videoHeight: 1080
+            fingers: [],
+            lifts: [lift3],
+            timestamp: 3.09,
+            viewWidth: 800,
+            viewHeight: 400,
+            videoWidth: 1920,
+            videoHeight: 1080
         )
         XCTAssertTrue(summonOut.summonOverlay)
     }

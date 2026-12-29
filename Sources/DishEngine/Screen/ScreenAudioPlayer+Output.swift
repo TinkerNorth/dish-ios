@@ -194,14 +194,22 @@ extension ScreenAudioPlayer {
 
         var streamFormat = Self.float32Format(channels: channels)
         let formatStatus = AudioUnitSetProperty(
-            unit, kAudioUnitProperty_StreamFormat, kAudioUnitScope_Input, 0,
-            &streamFormat, UInt32(MemoryLayout<AudioStreamBasicDescription>.size)
+            unit,
+            kAudioUnitProperty_StreamFormat,
+            kAudioUnitScope_Input,
+            0,
+            &streamFormat,
+            UInt32(MemoryLayout<AudioStreamBasicDescription>.size)
         )
         applySurroundChannelLayout(unit: unit, channels: channels)
         var callback = AURenderCallbackStruct(inputProc: screenAudioRenderCallback, inputProcRefCon: storagePtr)
         let callbackStatus = AudioUnitSetProperty(
-            unit, kAudioUnitProperty_SetRenderCallback, kAudioUnitScope_Input, 0,
-            &callback, UInt32(MemoryLayout<AURenderCallbackStruct>.size)
+            unit,
+            kAudioUnitProperty_SetRenderCallback,
+            kAudioUnitScope_Input,
+            0,
+            &callback,
+            UInt32(MemoryLayout<AURenderCallbackStruct>.size)
         )
         guard formatStatus == noErr, callbackStatus == noErr, AudioUnitInitialize(unit) == noErr else {
             AudioComponentInstanceDispose(unit)
@@ -219,8 +227,12 @@ extension ScreenAudioPlayer {
             mChannelDescriptions: AudioChannelDescription()
         )
         _ = AudioUnitSetProperty(
-            unit, kAudioUnitProperty_AudioChannelLayout, kAudioUnitScope_Input, 0,
-            &layout, UInt32(MemoryLayout<AudioChannelLayout>.size)
+            unit,
+            kAudioUnitProperty_AudioChannelLayout,
+            kAudioUnitScope_Input,
+            0,
+            &layout,
+            UInt32(MemoryLayout<AudioChannelLayout>.size)
         )
     }
 

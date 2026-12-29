@@ -248,37 +248,89 @@ final class PictureMetalRenderer {
               let uvTex = makeTexture(pixelBuffer, plane: 1, format: uvFmt, planeW: uvW, planeH: uvH, cache: target.textureCache),
               let cmdBuffer = commandQueue.makeCommandBuffer() else { return }
 
-        let cleanRect = CVImageBufferGetCleanRect(pixelBuffer)
-        let aperture = ScreenCleanAperture.compute(
-            cleanX: cleanRect.origin.x, cleanY: cleanRect.origin.y,
-            cleanW: cleanRect.width, cleanH: cleanRect.height,
-            codedWidth: codedW, codedHeight: codedH
-        )
+        let aperture = computeCleanAperture(pixelBuffer: pixelBuffer, codedW: codedW, codedH: codedH)
         target.renderPassDescriptor.colorAttachments[0].texture = drawable.texture
         defer { target.renderPassDescriptor.colorAttachments[0].texture = nil }
         guard let encoder = cmdBuffer.makeRenderCommandEncoder(descriptor: target.renderPassDescriptor) else { return }
-        let targetW = Double(drawable.texture.width)
-        let targetH = Double(drawable.texture.height)
-        let fitAndPan = computeFitAndPan(
-            sourceW: Double(aperture.visibleWidth), sourceH: Double(aperture.visibleHeight),
-            targetW: targetW, targetH: targetH, transform: viewportTransform
+        let pass = DrawablePassInputs(
+            aperture: aperture,
+            viewportTransform: viewportTransform,
+            yTex: yTex,
+            uvTex: uvTex,
+            mode: mode,
+            cursorState: cursorState
         )
-        let viewport = MTLViewport(originX: 0, originY: 0, width: targetW, height: targetH, znear: 0, zfar: 1)
-        encodeVideoPass(
-            encoder: encoder, viewport: viewport,
-            aperture: aperture, fitAndPan: fitAndPan, yTex: yTex, uvTex: uvTex, mode: mode
-        )
-        encodeCursorIfVisible(
-            encoder: encoder, cursor: cursorState, visibleW: aperture.visibleWidth, visibleH: aperture.visibleHeight,
-            fitAndPan: fitAndPan, mode: mode, state: target
-        )
+        encodeDrawablePasses(encoder: encoder, drawableTexture: drawable.texture, pass: pass, target: target)
         encoder.endEncoding()
         target.retainAndFlushIfNeeded(yTex: yTex, uvTex: uvTex)
         cmdBuffer.present(drawable)
         cmdBuffer.commit()
     }
+}
 
-    private func encodeVideoPass(
+private extension PictureMetalRenderer {
+    struct DrawablePassInputs {
+        let aperture: ScreenCleanAperture
+        let viewportTransform: ViewportTransformMailbox.Snapshot
+        let yTex: CVMetalTexture
+        let uvTex: CVMetalTexture
+        let mode: PictureMetalSurfaceMode
+        let cursorState: CursorRenderState
+    }
+
+    func encodeDrawablePasses(
+        encoder: MTLRenderCommandEncoder,
+        drawableTexture: MTLTexture,
+        pass: DrawablePassInputs,
+        target: PictureMetalRenderState
+    ) {
+        let targetW = Double(drawableTexture.width)
+        let targetH = Double(drawableTexture.height)
+        let fitAndPan = computeFitAndPan(
+            sourceW: Double(pass.aperture.visibleWidth),
+            sourceH: Double(pass.aperture.visibleHeight),
+            targetW: targetW,
+            targetH: targetH,
+            transform: pass.viewportTransform
+        )
+        let viewport = MTLViewport(originX: 0, originY: 0, width: targetW, height: targetH, znear: 0, zfar: 1)
+        encodeVideoPass(
+            encoder: encoder,
+            viewport: viewport,
+            aperture: pass.aperture,
+            fitAndPan: fitAndPan,
+            yTex: pass.yTex,
+            uvTex: pass.uvTex,
+            mode: pass.mode
+        )
+        encodeCursorIfVisible(
+            encoder: encoder,
+            cursor: pass.cursorState,
+            visibleW: pass.aperture.visibleWidth,
+            visibleH: pass.aperture.visibleHeight,
+            fitAndPan: fitAndPan,
+            mode: pass.mode,
+            state: target
+        )
+    }
+
+    func computeCleanAperture(
+        pixelBuffer: CVPixelBuffer,
+        codedW: Int,
+        codedH: Int
+    ) -> ScreenCleanAperture {
+        let cleanRect = CVImageBufferGetCleanRect(pixelBuffer)
+        return ScreenCleanAperture.compute(
+            cleanX: cleanRect.origin.x,
+            cleanY: cleanRect.origin.y,
+            cleanW: cleanRect.width,
+            cleanH: cleanRect.height,
+            codedWidth: codedW,
+            codedHeight: codedH
+        )
+    }
+
+    func encodeVideoPass(
         encoder: MTLRenderCommandEncoder,
         viewport: MTLViewport,
         aperture: ScreenCleanAperture,
@@ -299,7 +351,7 @@ final class PictureMetalRenderer {
         encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
     }
 
-    private func encodeCursorIfVisible(
+    func encodeCursorIfVisible(
         encoder: MTLRenderCommandEncoder,
         cursor: CursorRenderState,
         visibleW: Int,
@@ -324,7 +376,7 @@ final class PictureMetalRenderer {
         encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
     }
 
-    private func resolveCursorTexture(
+    func resolveCursorTexture(
         for cursor: CursorRenderState,
         state: PictureMetalRenderState
     ) -> (texture: MTLTexture, width: Int, height: Int)? {
@@ -339,14 +391,14 @@ final class PictureMetalRenderer {
         return nil
     }
 
-    private func videoPipeline(for mode: PictureMetalSurfaceMode) -> MTLRenderPipelineState {
+    func videoPipeline(for mode: PictureMetalSurfaceMode) -> MTLRenderPipelineState {
         if mode.usesTenBitInput {
             return mode.toneMapsHdrToSdr ? hdrP010ToneMapPipeline : hdrP010EdrPipeline
         }
         return mode.wantsExtendedDynamicRange ? hdrNv12EdrPipeline : sdrPipeline
     }
 
-    private func makeTexture(
+    func makeTexture(
         _ pb: CVPixelBuffer,
         plane: Int,
         format: MTLPixelFormat,
@@ -361,7 +413,7 @@ final class PictureMetalRenderer {
         return status == kCVReturnSuccess ? textureOut : nil
     }
 
-    private func computeFitAndPan(
+    func computeFitAndPan(
         sourceW: Double,
         sourceH: Double,
         targetW: Double,

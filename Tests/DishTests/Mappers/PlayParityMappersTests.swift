@@ -86,8 +86,17 @@ final class PlayParityMappersTests: XCTestCase {
 
     func testFourteenFieldTelemetryHudWithSnapshotRendersAllStages() throws {
         let stats = ScreenStreamStats(
-            width: 3840, height: 2160, fps: 120, latencyMs: 11, rttMs: 2, decodeMs: 3,
-            bitsPerSecond: 82_500_000, lossPercent: 0.1, codec: "AV1", hasPicture: true, hdr10: true
+            width: 3840,
+            height: 2160,
+            fps: 120,
+            latencyMs: 11,
+            rttMs: 2,
+            decodeMs: 3,
+            bitsPerSecond: 82_500_000,
+            lossPercent: 0.1,
+            codec: "AV1",
+            hasPicture: true,
+            hdr10: true
         )
         let hud = try XCTUnwrap(telemetryHudState(
             stats: stats,

@@ -130,10 +130,9 @@ struct AppTileView: View, Equatable {
                     request: artworkRequest,
                     contentMode: .fill,
                     fetch: fetchArt,
-                    onArtLoaded: { hasLoadedArt = $0 }
-                ) {
-                    tileFill
-                }
+                    onArtLoaded: { hasLoadedArt = $0 },
+                    placeholder: { tileFill }
+                )
                 if hasLoadedArt {
                     LinearGradient(
                         colors: [.clear, DishTheme.artScrim],

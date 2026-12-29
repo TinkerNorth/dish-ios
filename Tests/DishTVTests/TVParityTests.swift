@@ -25,31 +25,64 @@ final class TVParityTests: XCTestCase {
     private func makeTvSnapshot() -> ScreenTelemetrySnapshot {
         ScreenTelemetrySnapshot(
             hot: ScreenTelemetryHotValues(
-                captureUs: 1500, encodeUs: 2100, hostQueueUs: 300, jitterUs: 200,
-                clientDecodeUs: 3000, clientPipelineUs: 4200, framesDropped: 0, hdr10Active: true
+                captureUs: 1500,
+                encodeUs: 2100,
+                hostQueueUs: 300,
+                jitterUs: 200,
+                clientDecodeUs: 3000,
+                clientPipelineUs: 4200,
+                framesDropped: 0,
+                hdr10Active: true
             ),
             metadata: ScreenTelemetryMetadata(
-                codec: "hevc", strategyActive: "virtual_driver_encode",
-                soundStrategyActive: "virtual_sink", virtualRefreshHz: 60, encoderName: "NVENC", streamHdr10: true
+                codec: "hevc",
+                strategyActive: "virtual_driver_encode",
+                soundStrategyActive: "virtual_sink",
+                virtualRefreshHz: 60,
+                encoderName: "NVENC",
+                streamHdr10: true
             )
         )
     }
 
+    private func makeTvStats() -> ScreenStreamStats {
+        ScreenStreamStats(
+            width: 3840,
+            height: 2160,
+            fps: 60,
+            latencyMs: 10,
+            rttMs: 2,
+            decodeMs: 3,
+            bitsPerSecond: 60_000_000,
+            lossPercent: 0.0,
+            codec: "hevc",
+            hasPicture: true,
+            hdr10: true
+        )
+    }
+
+    private func makeTvAudioHealth() -> AudioHealthMetrics {
+        AudioHealthMetrics(
+            isRunning: true,
+            isPlaying: true,
+            locallyMuted: false,
+            channels: 6,
+            hardwareOutputChannels: 6,
+            bufferedFrames: 432,
+            targetDepthFrames: 432,
+            underrunFrames: 0,
+            overrunFrames: 0,
+            hardwareBurstFrames: 240,
+            driftRate: 1.0
+        )
+    }
+
     func testTvFullTelemetryHudFormatsFourteenFieldSnapshotLines() {
-        let stats = ScreenStreamStats(
-            width: 3840, height: 2160, fps: 60, latencyMs: 10, rttMs: 2, decodeMs: 3,
-            bitsPerSecond: 60_000_000, lossPercent: 0.0, codec: "hevc", hasPicture: true, hdr10: true
-        )
-        let audioHealth = AudioHealthMetrics(
-            isRunning: true, isPlaying: true, locallyMuted: false, channels: 6,
-            hardwareOutputChannels: 6, bufferedFrames: 432, targetDepthFrames: 432,
-            underrunFrames: 0, overrunFrames: 0, hardwareBurstFrames: 240, driftRate: 1.0
-        )
         let lines = tvTelemetryLines(
             mode: .full,
-            stats: stats,
+            stats: makeTvStats(),
             snapshot: makeTvSnapshot(),
-            audioHealth: audioHealth,
+            audioHealth: makeTvAudioHealth(),
             audioState: .soundOn,
             locale: Locale(identifier: "en_US_POSIX")
         )

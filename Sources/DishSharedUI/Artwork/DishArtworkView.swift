@@ -122,13 +122,13 @@ private struct DishFramedArtworkImage: View {
                 if needsAmbientBlur {
                     Image(decorative: image, scale: 1.0)
                         .resizable()
-                        .aspectRatio(contentMode: .fill)
+                        .scaledToFill()
                         .frame(width: containerW, height: containerH)
                         .blur(radius: DishSpace.s8)
                         .clipped()
                     Image(decorative: image, scale: 1.0)
                         .resizable()
-                        .aspectRatio(contentMode: .fit)
+                        .scaledToFit()
                         .frame(width: containerW, height: containerH)
                 } else {
                     Image(decorative: image, scale: 1.0)
