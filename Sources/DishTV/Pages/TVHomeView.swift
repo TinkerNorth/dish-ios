@@ -197,7 +197,7 @@ package struct TVHomeView: View {
     private func laneIconButton(
         _ title: String,
         symbol: String,
-        emphasis: TVActionButtonStyle.Emphasis,
+        emphasis: TVButtonEmphasis,
         id: String,
         action: @escaping @MainActor () -> Void
     ) -> some View {

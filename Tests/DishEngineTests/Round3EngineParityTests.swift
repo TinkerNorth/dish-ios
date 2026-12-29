@@ -183,6 +183,19 @@ final class Round3EngineParityTests: XCTestCase {
         let syncOk = player.start(channels: 8, enableHardwareOutput: false)
         XCTAssertTrue(syncOk)
         XCTAssertFalse(player.isProducerPaused)
+
+        // P2-B1: disabling audio (e.g. pc_only / off) must pause & stop the running audio player cleanly.
+        let disabled = MediaReceiveRunner.reconcileAudioToggle(
+            audioEnabled: false,
+            targetChannels: 8,
+            currentChannels: 8,
+            decoder: &decoder,
+            audioPlayer: player,
+            enableAudioHardware: false
+        )
+        XCTAssertFalse(disabled.audioEnabled)
+        XCTAssertFalse(player.isRunning)
+        XCTAssertTrue(player.isProducerPaused)
         player.stop()
     }
 

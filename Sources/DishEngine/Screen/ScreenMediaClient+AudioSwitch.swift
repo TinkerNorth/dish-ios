@@ -63,6 +63,10 @@ extension MediaReceiveRunner {
         let channelsChanged = sanitized != currentChannels
         guard audioEnabled else {
             decoder?.resetStream()
+            if audioPlayer.isRunning {
+                audioPlayer.pauseProducerNonBlocking()
+                audioPlayer.stopAsync()
+            }
             return (false, sanitized)
         }
         let needsPlayerRestart = channelsChanged

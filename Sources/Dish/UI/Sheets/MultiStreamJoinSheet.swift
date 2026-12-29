@@ -26,11 +26,16 @@ struct MultiStreamJoinSheet: View {
             cancel: closeSheet
         )
         .onAppear(perform: refreshDisplays)
+        .onDisappear(perform: clearConflict)
     }
 
     private func closeSheet() {
         model.clearMultiStreamConflict(for: pcId)
         navigation.send(.closeSheet)
+    }
+
+    private func clearConflict() {
+        model.clearMultiStreamConflict(for: pcId)
     }
 
     private func refreshDisplays() {

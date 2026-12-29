@@ -67,6 +67,7 @@ package struct TVMultiStreamJoinDrawer: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(DishTheme.background.ignoresSafeArea())
         .onAppear(perform: appear)
+        .onDisappear(perform: clearConflict)
         .confirmationDialog(
             state.confirmTakeOverTitle,
             isPresented: $confirmTakeOver,
@@ -239,6 +240,10 @@ package struct TVMultiStreamJoinDrawer: View {
     private func dismissDrawer() {
         model.clearMultiStreamConflict(for: pcId)
         onDismiss()
+    }
+
+    private func clearConflict() {
+        model.clearMultiStreamConflict(for: pcId)
     }
 
     private func choose(_ mode: MultiStreamJoinMode) {
