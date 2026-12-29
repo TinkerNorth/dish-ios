@@ -36,41 +36,28 @@ final class TypeSizeAndEncapsulationTests: XCTestCase {
     private static let aggregateLocRatchet: [String: Int] = [
         "AppModel": 5850,
         "MediaReceiveRunner": 890,
-        "MoonlightConnectionManager": 1450,
         "SatelliteClient": 1330,
         "ScreenAudioPlayer": 870,
-        "ScreenMediaClient": 850,
-        "WifiConnectionManager": 2120
+        "ScreenMediaClient": 850
     ]
 
     private static let fileSpanRatchet: [String: Int] = [
         "AppModel": 26,
-        "GameControllerInput": 5,
-        "MoonlightConnectionManager": 7,
-        "SatelliteClient": 5,
-        "WifiConnection": 4,
-        "WifiConnectionManager": 8
+        "SatelliteClient": 5
     ]
 
     private static let storedPropsRatchet: [String: Int] = [
         "AppModel": 88,
         "MediaReceiveRunner": 56,
-        "MoonlightConnection": 19,
-        "MoonlightConnectionManager": 44,
         "NavigationStore": 19,
         "SatelliteClient": 45,
-        "ScreenMediaClient": 26,
-        "WifiConnection": 47,
-        "WifiConnectionManager": 49
+        "ScreenMediaClient": 26
     ]
 
     private static let crossExtMutableVarRatchet: [String: Int] = [
         "AppModel": 38,
         "MediaReceiveRunner": 53,
-        "MoonlightConnectionManager": 30,
-        "MoonlightVideoReassembler": 13,
-        "WifiConnection": 44,
-        "WifiConnectionManager": 35
+        "MoonlightVideoReassembler": 13
     ]
 
     private static let ticketFilenameRatchet: Set = [
