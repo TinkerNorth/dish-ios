@@ -200,6 +200,10 @@ final class ScreenControlPlaneTests: XCTestCase {
 
         let live = await fixture.connectPaired()
         XCTAssertTrue(live)
+        let initialScreenSettled = await fixture.waitUntil(timeout: 5) {
+            self.fixture.container.screen.snapshot(for: self.fixture.serverId).state != nil
+        }
+        XCTAssertTrue(initialScreenSettled)
 
         // Sparse write asking for "self" without viewer or keep must fail with HTTP 400.
         let rejected = await fixture.network.wifi.screenRestGateway.writeScreen(
