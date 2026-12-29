@@ -238,10 +238,24 @@ package final class PictureFrameMailbox: Sendable {
 /// gestures and the off-main RT Metal renderer (`ThreadRole.render`).
 package final class ViewportTransformMailbox: Sendable {
     package struct Snapshot: Equatable, Sendable {
+        package static let identity = Snapshot(scale: 1, panNdcX: 0, panNdcY: 0, sequence: 0)
+
         package let scale: Float
         package let panNdcX: Float
         package let panNdcY: Float
         package let sequence: UInt32
+
+        package init(
+            scale: Float = 1,
+            panNdcX: Float = 0,
+            panNdcY: Float = 0,
+            sequence: UInt32 = 0
+        ) {
+            self.scale = scale
+            self.panNdcX = panNdcX
+            self.panNdcY = panNdcY
+            self.sequence = sequence
+        }
     }
 
     private let scaleBits = Atomic<UInt32>(Float(1.0).bitPattern)

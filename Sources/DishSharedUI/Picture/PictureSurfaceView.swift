@@ -337,8 +337,7 @@ package final class PictureMetalUIView: UIView {
         if lastDrawableSize == .zero {
             syncDrawableSize()
         }
-        let viewport = frameSource?.viewport.read()
-            ?? ViewportTransformMailbox.Snapshot(scale: 1, panNdcX: 0, panNdcY: 0, sequence: 0)
+        let viewport = frameSource?.viewport.read() ?? .identity
         renderer.draw(pixelBuffer: buffer, into: metalLayer, mode: mode, cursorState: cursor, viewportTransform: viewport)
     }
 }

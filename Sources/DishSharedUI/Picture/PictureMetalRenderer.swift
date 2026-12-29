@@ -210,9 +210,7 @@ final class PictureMetalRenderer {
         into layer: CAMetalLayer,
         mode: PictureMetalSurfaceMode,
         cursorState: CursorRenderState = CursorRenderState(),
-        viewportTransform: ViewportTransformMailbox.Snapshot = ViewportTransformMailbox.Snapshot(
-            scale: 1, panNdcX: 0, panNdcY: 0, sequence: 0
-        ),
+        viewportTransform: ViewportTransformMailbox.Snapshot = .identity,
         state: PictureMetalRenderState? = nil
     ) {
         let target = state ?? mainState

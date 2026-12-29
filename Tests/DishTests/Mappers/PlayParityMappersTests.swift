@@ -126,21 +126,20 @@ final class PlayParityMappersTests: XCTestCase {
     }
 
     func testPlayDestinationSheetDeduplicatesNativeDishTvAndSurfacesFirewallWarning() {
-        let targets = ScreenTargetsResponse(
-            searching: false,
-            castBlocked: true,
-            targets: [
-                CastTargetDto(
-                    id: "cast:tv1",
-                    name: "Living Room TV",
-                    model: "Google TV",
-                    kind: "cast",
-                    capabilityTier: "android-tv",
-                    nativeDish: NativeDishTargetDto(deviceId: "dev-1", name: "Living Room TV", platform: "Android TV")
-                ),
-                CastTargetDto(id: "cast:tv2", name: "Bedroom Chromecast", model: "Chromecast", kind: "cast")
-            ]
-        )
+        var targets = ScreenTargetsResponse()
+        targets.searching = false
+        targets.castBlocked = true
+        targets.targets = [
+            CastTargetDto(
+                id: "cast:tv1",
+                kind: "cast",
+                name: "Living Room TV",
+                model: "Google TV",
+                capabilityTier: "android-tv",
+                nativeDish: NativeDishTargetDto(deviceId: "dev-1", name: "Living Room TV", platform: "Android TV")
+            ),
+            CastTargetDto(id: "cast:tv2", kind: "cast", name: "Bedroom Chromecast", model: "Chromecast")
+        ]
         var screenState = ScreenStateResponse()
         screenState.video = ScreenVideoLocationDto(on: "cast", target: "cast:tv2", name: "Bedroom Chromecast", sentBy: "self")
         let pc = PcScreenFact(

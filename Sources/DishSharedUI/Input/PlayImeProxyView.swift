@@ -263,7 +263,7 @@ private struct ImeKeyStyle: ButtonStyle {
             .frame(minHeight: DishSize.quickPillHeight)
             .background(Capsule().fill(fill))
             .overlay(Capsule().strokeBorder(DishTheme.outlineStrong, lineWidth: DishSize.contrastStroke))
-            .scaleEffect(pressedScale(pressed: configuration.isPressed))
+            .scaleEffect(configuration.isPressed ? DishMotion.pressScale : 1)
     }
 }
 #endif

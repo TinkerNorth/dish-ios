@@ -166,10 +166,10 @@ func connectionsPageState(
                 scanning: facts.scanning,
                 localNetwork: facts.localNetwork,
                 localNetworkPrimed: facts.localNetworkPrimed,
-                networkPath: facts.networkPath,
+                now: facts.now,
                 addedByAddress: facts.addedByAddress,
                 addedMoonlightByAddress: facts.addedMoonlightByAddress,
-                now: facts.now
+                networkPath: facts.networkPath
             )
         } else {
             facts
