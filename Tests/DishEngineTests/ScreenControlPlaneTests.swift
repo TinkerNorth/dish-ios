@@ -159,7 +159,7 @@ final class ScreenControlPlaneTests: XCTestCase {
         let conn = try XCTUnwrap(fixture.network.wifi.get(fixture.serverId))
 
         // Fetch /api/screen to set lastScreenEpoch = 42.
-        let screen = await fixture.network.wifi.fetchScreen(for: fixture.serverId)
+        let screen = await fixture.network.wifi.screenRestGateway.fetchScreen(for: fixture.serverId)
         XCTAssertEqual(screen.httpStatus, 200)
         XCTAssertEqual(screen.epoch, 42)
         XCTAssertEqual(conn.lastScreenEpoch, 42)
@@ -184,7 +184,7 @@ final class ScreenControlPlaneTests: XCTestCase {
         let delivered = await fixture.waitUntil(timeout: 5) { noticedEpoch == 99 }
         XCTAssertTrue(delivered)
         XCTAssertEqual(conn.lastScreenEpoch, 42, "lastScreenEpoch advances only when GET /api/screen is read")
-        let updated = await fixture.network.wifi.fetchScreen(for: fixture.serverId)
+        let updated = await fixture.network.wifi.screenRestGateway.fetchScreen(for: fixture.serverId)
         XCTAssertEqual(updated.epoch, 99)
         XCTAssertEqual(conn.lastScreenEpoch, 99)
     }
@@ -202,7 +202,7 @@ final class ScreenControlPlaneTests: XCTestCase {
         XCTAssertTrue(live)
 
         // Sparse write asking for "self" without viewer or keep must fail with HTTP 400.
-        let rejected = await fixture.network.wifi.writeScreen(
+        let rejected = await fixture.network.wifi.screenRestGateway.writeScreen(
             for: fixture.serverId,
             request: ScreenWriteRequest(audio: "self"),
             acceptLanguage: "de-DE"
@@ -212,7 +212,7 @@ final class ScreenControlPlaneTests: XCTestCase {
 
         // Valid sparse write with ONLY audio="none" must omit app, video, viewer, keep.
         let write = ScreenWriteRequest(audio: "none")
-        let response = await fixture.network.wifi.writeScreen(
+        let response = await fixture.network.wifi.screenRestGateway.writeScreen(
             for: fixture.serverId,
             request: write,
             acceptLanguage: "bs-BA"
@@ -228,17 +228,17 @@ final class ScreenControlPlaneTests: XCTestCase {
         XCTAssertNil(post["keep"], "nil sparse fields must be omitted")
 
         // DELETE /api/screen/apps/{id}.
-        let closed = await fixture.network.wifi.closeScreenApp("steamBigPicture", on: fixture.serverId)
+        let closed = await fixture.network.wifi.screenRestGateway.closeScreenApp("steamBigPicture", on: fixture.serverId)
         XCTAssertEqual(closed.httpStatus, 200)
         XCTAssertEqual(fixture.satellite.screenDeletes, ["steamBigPicture"])
 
         // DELETE desktop rejected with 400.
-        let desktopClose = await fixture.network.wifi.closeScreenApp("desktop", on: fixture.serverId)
+        let desktopClose = await fixture.network.wifi.screenRestGateway.closeScreenApp("desktop", on: fixture.serverId)
         XCTAssertEqual(desktopClose.httpStatus, 400)
 
         // GET /api/screen/targets polling.
         var targetUpdates: [ScreenTargetsResponse] = []
-        let pollTask = fixture.network.wifi.startScreenTargetsPolling(
+        let pollTask = fixture.network.wifi.screenRestGateway.startScreenTargetsPolling(
             for: fixture.serverId,
             intervalNs: 50_000_000
         ) { targets in
@@ -287,32 +287,32 @@ final class ScreenControlPlaneTests: XCTestCase {
     // MARK: - Overlay auto-dismiss interaction reset & modal suspension
 
     func testOverlayAutoDismissExtendsOnInteractionAndSuspendsWhileModalOpen() async throws {
-        let screen = fixture.model.screen
-        screen.overlayAutoHideDuration = 0.8
-        screen.hasExternalActivePicture = { true }
+        let overlay = fixture.model.playOverlay
+        overlay.autoHideDuration = 0.8
+        overlay.bindActivePicture { true }
 
-        screen.summonPictureOverlay()
-        XCTAssertTrue(screen.pictureOverlayVisible)
+        overlay.summon()
+        XCTAssertTrue(overlay.isOverlayVisible)
 
         // Repeated interactions extend the deadline well past the initial 0.8 s window.
         try await Task.sleep(nanoseconds: 350_000_000)
-        screen.notePictureOverlayInteraction()
+        overlay.noteInteraction()
         try await Task.sleep(nanoseconds: 300_000_000)
-        screen.notePictureOverlayInteraction()
+        overlay.noteInteraction()
         try await Task.sleep(nanoseconds: 300_000_000)
-        XCTAssertTrue(screen.pictureOverlayVisible, "Overlay interaction must extend auto-dismiss deadline")
+        XCTAssertTrue(overlay.isOverlayVisible, "Overlay interaction must extend auto-dismiss deadline")
 
         // Opening a child sheet/popover pauses auto-dismiss past the idle timeout.
-        screen.setPictureOverlayPaused(true)
+        overlay.setOverlayPaused(true)
         try await Task.sleep(nanoseconds: 950_000_000)
-        XCTAssertTrue(screen.pictureOverlayVisible, "Child modal open must suspend overlay auto-dismiss")
+        XCTAssertTrue(overlay.isOverlayVisible, "Child modal open must suspend overlay auto-dismiss")
 
         // Closing the child modal resumes a fresh full countdown, then auto-dismisses when idle.
-        screen.setPictureOverlayPaused(false)
+        overlay.setOverlayPaused(false)
         try await Task.sleep(nanoseconds: 250_000_000)
-        XCTAssertTrue(screen.pictureOverlayVisible, "Closing child modal must arm a fresh countdown")
+        XCTAssertTrue(overlay.isOverlayVisible, "Closing child modal must arm a fresh countdown")
 
-        let dismissed = await fixture.waitUntil(timeout: 3) { !screen.pictureOverlayVisible }
+        let dismissed = await fixture.waitUntil(timeout: 3) { !overlay.isOverlayVisible }
         XCTAssertTrue(dismissed, "Overlay must auto-dismiss once idle after modal closes")
     }
 }

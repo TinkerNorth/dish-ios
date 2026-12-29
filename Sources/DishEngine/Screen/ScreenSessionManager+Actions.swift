@@ -13,13 +13,13 @@ package extension ScreenSessionManager {
     @discardableResult
     func refreshScreenState(for pcId: String) async -> ScreenStateResponse {
         let gen = stateGeneration[pcId] ?? 0
-        let sessionRevision = wifi.get(pcId)?.sessionRevision
-        let response = await wifi.fetchScreen(for: pcId, acceptLanguage: acceptLanguage)
+        let sessionRevision = restGateway.linkInfo(for: pcId).sessionRevision
+        let response = await restGateway.fetchScreen(for: pcId, acceptLanguage: acceptLanguage)
         guard response.httpStatus == 200 else { return response }
         // Guard against stale GET responses that raced behind a newer POST/DELETE
         // or a session drop/reconnect (fixes ScreenSessionRegressionTests race).
         guard (stateGeneration[pcId] ?? 0) == gen,
-              wifi.get(pcId)?.sessionRevision == sessionRevision else { return response }
+              restGateway.linkInfo(for: pcId).sessionRevision == sessionRevision else { return response }
         let currentEpoch = snapshots[pcId]?.state?.epoch ?? 0
         if response.epoch > 0, currentEpoch > 0, response.epoch < currentEpoch {
             return response
@@ -44,7 +44,11 @@ package extension ScreenSessionManager {
             audioRoute: response.audio.parsedRoute,
             hasCurrentApp: response.app != nil
         )
-        let cleaned = await wifi.writeScreen(for: pcId, request: ScreenWriteRequest(intent: intent), acceptLanguage: acceptLanguage)
+        let cleaned = await restGateway.writeScreen(
+            for: pcId,
+            request: ScreenWriteRequest(intent: intent),
+            acceptLanguage: acceptLanguage
+        )
         if cleaned.httpStatus == 200 {
             applyServerState(cleaned, for: pcId)
         }
@@ -53,11 +57,10 @@ package extension ScreenSessionManager {
     // MARK: - User Intents
 
     func pressAppTile(appId: String, on pcId: String, cardStaysInView: Bool) async {
-        guard let conn = wifi.get(pcId), conn.hasLiveSession, conn.screenGranted else {
+        let link = restGateway.linkInfo(for: pcId)
+        guard link.hasLiveSession, link.screenGranted else {
             updateSnapshot(for: pcId) { $0.pendingAppId = appId }
-            if let server = wifi.knownServer(pcId) {
-                wifi.connect(to: server, intent: .userInitiated)
-            }
+            restGateway.requestConnectIfKnown(pcId: pcId)
             return
         }
         await executePlayApp(appId: appId, on: pcId, cardStaysInView: cardStaysInView)
@@ -87,15 +90,14 @@ package extension ScreenSessionManager {
     }
 
     func resumeSoundFromNowPlaying(on pcId: String) async {
-        if let conn = wifi.get(pcId), conn.hasLiveSession, conn.screenGranted {
+        let link = restGateway.linkInfo(for: pcId)
+        if link.hasLiveSession, link.screenGranted {
             pendingSoundResumePcId = nil
             await setSoundHere(true, on: pcId)
             return
         }
         pendingSoundResumePcId = pcId
-        if let server = wifi.knownServer(pcId) {
-            wifi.connect(to: server, intent: .userInitiated)
-        }
+        restGateway.requestConnectIfKnown(pcId: pcId)
     }
 
     private func executePlayApp(appId: String, on pcId: String, cardStaysInView: Bool) async {
@@ -135,11 +137,11 @@ package extension ScreenSessionManager {
             if result.video.placement == .selfDevice {
                 emitEvent(.openPictureSurface(pcId: pcId))
                 if !bound.isEmpty {
-                    let pcName = wifi.knownServer(pcId)?.name ?? pcId
+                    let pcName = restGateway.linkInfo(for: pcId).pcName
                     emitEvent(.controllersAutoBound(pcId: pcId, pcName: pcName, slotIds: bound))
                 }
             } else if cardStaysInView, !bound.isEmpty {
-                let pcName = wifi.knownServer(pcId)?.name ?? pcId
+                let pcName = restGateway.linkInfo(for: pcId).pcName
                 emitEvent(.controllersAutoBound(pcId: pcId, pcName: pcName, slotIds: bound))
             }
         }
@@ -187,7 +189,7 @@ package extension ScreenSessionManager {
         if result.httpStatus == 200, target.hasPrefix("cast:") {
             let bound = autoBindUnboundControllers(pcId)
             if !bound.isEmpty {
-                let pcName = wifi.knownServer(pcId)?.name ?? pcId
+                let pcName = restGateway.linkInfo(for: pcId).pcName
                 emitEvent(.controllersAutoBound(pcId: pcId, pcName: pcName, slotIds: bound))
             }
         }
@@ -313,7 +315,7 @@ package extension ScreenSessionManager {
                 snap.stillRunningAppName = nil
             }
         }
-        let response = await wifi.closeScreenApp(appId, on: pcId, force: false, acceptLanguage: acceptLanguage)
+        let response = await restGateway.closeScreenApp(appId, on: pcId, force: false, acceptLanguage: acceptLanguage)
         if response.httpStatus == 200 {
             applyServerState(response, for: pcId)
             let appDto = response.apps.first { $0.id == appId }
@@ -350,7 +352,7 @@ package extension ScreenSessionManager {
             snap.stillRunningNoticeUntil = nil
             snap.closingAppIds.insert(appId)
         }
-        let response = await wifi.closeScreenApp(appId, on: pcId, force: true, acceptLanguage: acceptLanguage)
+        let response = await restGateway.closeScreenApp(appId, on: pcId, force: true, acceptLanguage: acceptLanguage)
         if response.httpStatus == 200 {
             applyServerState(response, for: pcId)
             let appDto = response.apps.first { $0.id == appId }
@@ -419,7 +421,7 @@ package extension ScreenSessionManager {
             displayHeight: displayMetrics.heightPx,
             includeAutoResets: viewerInfo.keepStreamId != nil
         )
-        let response = await wifi.writeScreen(for: pcId, request: request, acceptLanguage: acceptLanguage)
+        let response = await restGateway.writeScreen(for: pcId, request: request, acceptLanguage: acceptLanguage)
         if response.httpStatus == 200 {
             if let preparedClient = viewerInfo.preparedClient {
                 mediaClients[pcId] = preparedClient
@@ -468,7 +470,7 @@ package extension ScreenSessionManager {
         if activeSoundPcId == pcId {
             activeSoundPcId = nil
         }
-        wifi.sendScreenStopBeforeClose(
+        restGateway.sendScreenStopBeforeClose(
             for: pcId,
             request: ScreenWriteRequest(video: "none", audio: stopDeviceAudio ? "none" : nil),
             acceptLanguage: acceptLanguage

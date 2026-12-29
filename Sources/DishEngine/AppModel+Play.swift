@@ -440,11 +440,11 @@ package extension AppModel {
     }
 
     func closePlayOverlaySubmenu(_ submenu: PlayOverlaySubmenu) {
-        screen.closePlayOverlaySubmenu(submenu)
+        playOverlay.closeSubmenu(submenu)
     }
 
     func dismissPlayOverlayConfirmation() {
-        screen.dismissPlayOverlayConfirmation()
+        playOverlay.dismissConfirmation()
     }
 
     func activePlayControlMode(for screenPlay: ScreenPlayFacts) -> PlayControlMode? {

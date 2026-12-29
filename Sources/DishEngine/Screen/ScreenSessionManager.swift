@@ -116,11 +116,6 @@ package final class ScreenSessionManager {
     /// True when the last sound pause came from Lock Screen / Control Center
     /// so Now Playing stays visible in `.paused` state while PC stays live.
     package internal(set) var nowPlayingPausedPcId: String?
-    /// D-96 zero-chrome-at-rest: starts `false` when live video plays; summoned
-    /// on demand by tap/handle/Esc and auto-dismisses after 4 s idle.
-    package internal(set) var pictureOverlayVisible = false
-    /// Canonical LIFO Play overlay stack driving command bar, submenus, and confirmations.
-    package internal(set) var playOverlayStack = PlayOverlayStack()
     /// Latest unconsumed one-shot UI event for `ShellObserversLayer`.
     package internal(set) var pendingUiEvent: ScreenEventEnvelope?
     /// Live probed display geometry, max refresh rate, EDR headroom, and HDR modes (`D-103`).
@@ -136,11 +131,6 @@ package final class ScreenSessionManager {
     /// Active Protocol 8 audio capture source (`system_default | app_process | exclude_voice`) per PC.
     package internal(set) var activeAudioSourceByPc: [String: ScreenAudioSourceV8] = [:]
 
-    /// Backwards-compatible mirror of `!pictureOverlayVisible`.
-    package var picturePillHidden: Bool {
-        !pictureOverlayVisible
-    }
-
     /// Isolated 2 Hz telemetry leaf store (never observed by `PlayCover` root).
     @ObservationIgnored package let telemetry = ScreenTelemetryStore()
     @ObservationIgnored var rawTelemetry: [String: ScreenStreamStats] = [:]
@@ -148,6 +138,7 @@ package final class ScreenSessionManager {
     @ObservationIgnored var statsPullPending: [String: AtomicBool] = [:]
     @ObservationIgnored var telemetryTimerTask: Task<Void, Never>?
     @ObservationIgnored let wifi: WifiConnectionManager
+    @ObservationIgnored let restGateway: any ScreenRestGateway
     @ObservationIgnored let nowPlaying: any NowPlayingControlling
     @ObservationIgnored let now: @MainActor () -> Date
     @ObservationIgnored var nowPlayingTitle = "PC sound"
@@ -155,8 +146,6 @@ package final class ScreenSessionManager {
     @ObservationIgnored package var enableAudioHardware = true
     /// Configurable close-watch grace duration (defaults to D-96 8 s; tests may shrink).
     @ObservationIgnored package var closeAppWatchDuration: TimeInterval = ScreenSessionManager.closeAppWatchSeconds
-    /// Configurable overlay auto-hide duration (defaults to D-96 4 s; tests may shrink).
-    @ObservationIgnored package var overlayAutoHideDuration: TimeInterval = ScreenSessionManager.overlayAutoHideSeconds
     @ObservationIgnored package var onEvent: (@MainActor (ScreenUiEvent) -> Void)?
     @ObservationIgnored var isSceneActive: @MainActor () -> Bool = { true }
     @ObservationIgnored var currentLinkKind: @MainActor () -> ViewerLinkKind = { .wifi }
@@ -164,7 +153,7 @@ package final class ScreenSessionManager {
     @ObservationIgnored var resolvedSettingsForStream: (@MainActor (_ pcId: String, _ appId: String?) -> StreamQuickSettings)?
     @ObservationIgnored var autoBindUnboundControllers: @MainActor (String) -> [String] = { _ in [] }
     @ObservationIgnored var onPictureSessionEnded: (@MainActor (_ pcId: String) -> Void)?
-    @ObservationIgnored var hasExternalActivePicture: @MainActor () -> Bool = { false }
+    @ObservationIgnored var onOverlayReset: (@MainActor () -> Void)?
 
     @ObservationIgnored var mediaClients: [String: ScreenMediaClient] = [:]
     @ObservationIgnored var libraryEtags: [String: String] = [:]
@@ -177,11 +166,7 @@ package final class ScreenSessionManager {
     @ObservationIgnored var targetPollTasks: [String: Task<Void, Never>] = [:]
     @ObservationIgnored var closeWatchTasks: [String: Task<Void, Never>] = [:]
     @ObservationIgnored var stillPictureTask: Task<Void, Never>?
-    @ObservationIgnored var overlayHideTask: Task<Void, Never>?
-    @ObservationIgnored var overlayTimerGeneration: UInt64 = 0
     @ObservationIgnored var bannerNoticeTask: Task<Void, Never>?
-    @ObservationIgnored var overlayPaused = false
-    @ObservationIgnored var voiceOverActive = false
     @ObservationIgnored var lastPictureFrameCount: Int64 = 0
     @ObservationIgnored var lastPictureFrameTime = Date()
     @ObservationIgnored var checkedStaleViewer: Set<String> = []
@@ -194,10 +179,12 @@ package final class ScreenSessionManager {
 
     package init(
         wifi: WifiConnectionManager,
+        restGateway: (any ScreenRestGateway)? = nil,
         nowPlaying: any NowPlayingControlling = defaultNowPlayingController(),
         now: @escaping @MainActor () -> Date = Date.init
     ) {
         self.wifi = wifi
+        self.restGateway = restGateway ?? wifi.screenRestGateway
         self.nowPlaying = nowPlaying
         self.now = now
         wireNowPlaying()
@@ -382,9 +369,9 @@ package final class ScreenSessionManager {
     /// Called when Dish returns to the foreground: refreshes `/api/screen` and
     /// Protocol 8 `/api/screen/streams` on every live session holding the screen grant.
     package func enteredForeground() {
-        for (pcId, conn) in wifi.connections where conn.hasLiveSession && conn.screenGranted {
+        for pcId in restGateway.connectedGrantedPcIds() {
             scheduleRefresh(for: pcId)
-            if wifi.speaksProtocol8(for: pcId) {
+            if restGateway.speaksProtocol8(for: pcId) {
                 Task { [weak self] in
                     _ = await self?.refreshStreamsRoster(for: pcId)
                 }

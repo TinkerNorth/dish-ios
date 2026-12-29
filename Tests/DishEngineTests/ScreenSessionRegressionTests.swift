@@ -159,7 +159,7 @@ final class ScreenSessionRegressionTests: XCTestCase {
         // Pill menu open prevents auto-hide of a summoned overlay until dismissed.
         fixture.model.summonPictureOverlay()
         fixture.model.setPicturePillMenuOpen(true)
-        XCTAssertFalse(fixture.model.screen.picturePillHidden)
+        XCTAssertFalse(fixture.model.playOverlay.isPillHidden)
         fixture.model.setPicturePillMenuOpen(false)
 
         // Non-Back cover dismissal (`closePlay()`) stops the active picture stream once.
@@ -176,23 +176,23 @@ final class ScreenSessionRegressionTests: XCTestCase {
     func testD96ZeroChromeAtRestOverlayAutoDismissAndPause() async throws {
         let live = await fixture.connectPaired()
         XCTAssertTrue(live)
-        fixture.model.screen.overlayAutoHideDuration = 0.12
+        fixture.model.playOverlay.autoHideDuration = 0.12
         fixture.satellite.screenPostHandler = Self.makeSteamPictureHandler(hostSalt: String(repeating: "66", count: 16), streamId: 61)
 
         await fixture.model.screen.pressAppTile(appId: "steamBigPicture", on: fixture.serverId, cardStaysInView: false)
-        XCTAssertFalse(fixture.model.screen.pictureOverlayVisible, "D-96: zero chrome at rest on open")
+        XCTAssertFalse(fixture.model.playOverlay.isOverlayVisible, "D-96: zero chrome at rest on open")
 
         fixture.model.togglePictureOverlay()
-        XCTAssertTrue(fixture.model.screen.pictureOverlayVisible)
-        let dismissed = await fixture.waitUntil(timeout: 3) { !self.fixture.model.screen.pictureOverlayVisible }
+        XCTAssertTrue(fixture.model.playOverlay.isOverlayVisible)
+        let dismissed = await fixture.waitUntil(timeout: 3) { !self.fixture.model.playOverlay.isOverlayVisible }
         XCTAssertTrue(dismissed, "overlay must auto-dismiss after inactivity")
 
         fixture.model.summonPictureOverlay()
         fixture.model.setPictureOverlayPaused(true)
         try await Task.sleep(nanoseconds: 220_000_000)
-        XCTAssertTrue(fixture.model.screen.pictureOverlayVisible, "overlay must stay open while dialog is active")
+        XCTAssertTrue(fixture.model.playOverlay.isOverlayVisible, "overlay must stay open while dialog is active")
         fixture.model.setPictureOverlayPaused(false)
-        let dismissedAfterResume = await fixture.waitUntil(timeout: 3) { !self.fixture.model.screen.pictureOverlayVisible }
+        let dismissedAfterResume = await fixture.waitUntil(timeout: 3) { !self.fixture.model.playOverlay.isOverlayVisible }
         XCTAssertTrue(dismissedAfterResume)
     }
 

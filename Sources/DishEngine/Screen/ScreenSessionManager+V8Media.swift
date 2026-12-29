@@ -13,10 +13,10 @@ package extension ScreenSessionManager {
     @discardableResult
     internal func applySessionEvent(_ event: ScreenSessionEvent, for pcId: String) -> [ScreenSessionEffect] {
         var current = pcSessionStates[pcId] ?? ScreenPcState(
-            speaksProtocol8: wifi.speaksProtocol8(for: pcId),
-            screenGranted: wifi.get(pcId)?.screenGranted ?? false
+            speaksProtocol8: restGateway.speaksProtocol8(for: pcId),
+            screenGranted: restGateway.linkInfo(for: pcId).screenGranted
         )
-        current.speaksProtocol8 = wifi.speaksProtocol8(for: pcId)
+        current.speaksProtocol8 = restGateway.speaksProtocol8(for: pcId)
         let result = reduceScreenSession(current, event)
         if pcSessionStates[pcId] != result.state {
             pcSessionStates[pcId] = result.state
@@ -126,8 +126,8 @@ package extension ScreenSessionManager {
     /// Refreshes active stream roster via `GET /api/screen/streams` (`ERR-WIRE-09`).
     @discardableResult
     func refreshStreamsRoster(for pcId: String) async -> ScreenStreamsRosterResponseDto {
-        guard wifi.speaksProtocol8(for: pcId) else { return ScreenStreamsRosterResponseDto() }
-        let response = await wifi.fetchScreenStreams(for: pcId)
+        guard restGateway.speaksProtocol8(for: pcId) else { return ScreenStreamsRosterResponseDto() }
+        let response = await restGateway.fetchScreenStreams(for: pcId)
         if response.httpStatus == 200 {
             let meta = response.multiStream
             if let selfEntry = meta.streams.first(where: \.isSelf) {
@@ -162,13 +162,13 @@ package extension ScreenSessionManager {
         soundStrategy: String? = nil,
         on pcId: String
     ) async -> ScreenStateResponse {
-        guard wifi.speaksProtocol8(for: pcId),
+        guard restGateway.speaksProtocol8(for: pcId),
               let streamId = activeV8StreamId(for: pcId) else { return ScreenStateResponse() }
         bumpStateGeneration(for: pcId)
         let previousRoute = activeAudioRouteByPc[pcId]
         activeAudioRouteByPc[pcId] = route
         let request = PatchStreamRequestDto(audioRoute: route, soundStrategy: soundStrategy)
-        let ack = await wifi.patchScreenStream(
+        let ack = await restGateway.patchScreenStream(
             for: pcId,
             streamId: streamId,
             request: request,
@@ -199,12 +199,12 @@ package extension ScreenSessionManager {
     /// (`system_default | app_process | exclude_voice`, `M5`).
     @discardableResult
     func patchV8AudioSource(_ source: ScreenAudioSourceV8, on pcId: String) async -> ScreenStateResponse {
-        guard wifi.speaksProtocol8(for: pcId),
+        guard restGateway.speaksProtocol8(for: pcId),
               let streamId = activeV8StreamId(for: pcId) else { return ScreenStateResponse() }
         bumpStateGeneration(for: pcId)
         let previousSource = activeAudioSourceByPc[pcId]
         activeAudioSourceByPc[pcId] = source
-        let ack = await wifi.patchScreenStream(
+        let ack = await restGateway.patchScreenStream(
             for: pcId,
             streamId: streamId,
             request: PatchStreamRequestDto(audioSource: source),
@@ -237,7 +237,7 @@ package extension ScreenSessionManager {
             sessionMode: resolved.sessionMode.rawValue,
             quickSettings: wireQuick
         )
-        let ack = await wifi.patchScreenStream(
+        let ack = await restGateway.patchScreenStream(
             for: pcId,
             streamId: streamId,
             request: request,
@@ -278,7 +278,7 @@ package extension ScreenSessionManager {
     /// Background teardown for active Protocol 8 streams (`MS-IOS-08`): queues
     /// `DELETE /api/screen/streams/{id}?stopApp=false` ahead of `DELETE /api/connections/{id}`.
     internal func stopPictureForBackgroundV8(on pcId: String) -> Bool {
-        guard wifi.speaksProtocol8(for: pcId),
+        guard restGateway.speaksProtocol8(for: pcId),
               let streamId = activeV8StreamId(for: pcId) else { return false }
         _ = applySessionEvent(.backgrounded, for: pcId)
         activeV8StreamIds.removeValue(forKey: pcId)
@@ -287,7 +287,7 @@ package extension ScreenSessionManager {
         if activeSoundPcId == pcId {
             activeSoundPcId = nil
         }
-        wifi.sendScreenStreamDeleteBeforeClose(for: pcId, streamId: streamId, acceptLanguage: acceptLanguage)
+        restGateway.sendScreenStreamDeleteBeforeClose(for: pcId, streamId: streamId, acceptLanguage: acceptLanguage)
         return true
     }
 
@@ -303,7 +303,7 @@ package extension ScreenSessionManager {
             if activeSoundPcId == pcId {
                 activeSoundPcId = nil
             }
-            let pcName = wifi.knownServer(pcId)?.name ?? pcId
+            let pcName = restGateway.linkInfo(for: pcId).pcName
             emitEvent(.soundEnded(pcId: pcId, pcName: pcName, reason: .adminStopped))
             syncNowPlaying()
             return

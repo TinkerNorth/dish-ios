@@ -388,7 +388,7 @@ package extension AppModel {
             let data = await network.moonlight.fetchAppAsset(for: pcId, appId: appId)
             return AppArtworkFetchResult(data: data, etag: nil, notModified: false)
         }
-        return await network.wifi.fetchScreenAppArt(
+        return await network.wifi.screenRestGateway.fetchScreenAppArt(
             for: pcId,
             appId: appId,
             kind: kind,

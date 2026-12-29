@@ -26,6 +26,8 @@ package final class AppModel {
     package let network: NetworkStack
     /// Protocol 6 screen & sound sessions, media clients, and Now Playing.
     package let screen: ScreenSessionManager
+    /// Sibling Play command overlay controller shared by Satellite and Moonlight.
+    package let playOverlay: PlayOverlayController
     /// The App Store, for Support Dish.
     let tips: any TipStore
     /// What the Diagnostics page reads, re-read once a second while it shows.
@@ -220,6 +222,7 @@ package final class AppModel {
         self.pads = pads
         self.network = network
         screen = ScreenSessionManager(wifi: network.wifi, nowPlaying: nowPlaying)
+        playOverlay = PlayOverlayController()
         self.tips = tips
         self.diagnostics = diagnostics
         self.pasteboard = pasteboard

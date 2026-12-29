@@ -35,25 +35,23 @@ final class TypeSizeAndEncapsulationTests: XCTestCase {
 
     private static let aggregateLocRatchet: [String: Int] = [
         "AppModel": 5850,
-        "HTTPClient": 890,
         "MediaReceiveRunner": 890,
         "MoonlightConnectionManager": 1450,
         "SatelliteClient": 1330,
         "ScreenAudioPlayer": 870,
         "ScreenMediaClient": 850,
-        "ScreenSessionManager": 2180,
-        "WifiConnectionManager": 2520
+        "ScreenSessionManager": 2050,
+        "WifiConnectionManager": 2120
     ]
 
     private static let fileSpanRatchet: [String: Int] = [
         "AppModel": 26,
         "GameControllerInput": 5,
-        "HTTPClient": 3,
         "MoonlightConnectionManager": 7,
         "SatelliteClient": 5,
         "ScreenSessionManager": 6,
         "WifiConnection": 4,
-        "WifiConnectionManager": 10
+        "WifiConnectionManager": 8
     ]
 
     private static let storedPropsRatchet: [String: Int] = [
@@ -64,9 +62,9 @@ final class TypeSizeAndEncapsulationTests: XCTestCase {
         "NavigationStore": 19,
         "SatelliteClient": 45,
         "ScreenMediaClient": 26,
-        "ScreenSessionManager": 60,
+        "ScreenSessionManager": 54,
         "WifiConnection": 47,
-        "WifiConnectionManager": 47
+        "WifiConnectionManager": 49
     ]
 
     private static let crossExtMutableVarRatchet: [String: Int] = [
@@ -74,9 +72,9 @@ final class TypeSizeAndEncapsulationTests: XCTestCase {
         "MediaReceiveRunner": 53,
         "MoonlightConnectionManager": 30,
         "MoonlightVideoReassembler": 13,
-        "ScreenSessionManager": 56,
+        "ScreenSessionManager": 49,
         "WifiConnection": 44,
-        "WifiConnectionManager": 33
+        "WifiConnectionManager": 35
     ]
 
     private static let ticketFilenameRatchet: Set = [

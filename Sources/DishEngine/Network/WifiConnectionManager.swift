@@ -129,7 +129,13 @@ package final class WifiConnectionManager {
     @ObservationIgnored let pinMismatches = PinMismatchLog()
     @ObservationIgnored let forgottenHosts = PinMismatchLog()
     @ObservationIgnored lazy var pairing = PairingClient(pinVerifier: makePinVerifier())
-    @ObservationIgnored lazy var http = HTTPClient(pinVerifier: makePinVerifier())
+    @ObservationIgnored lazy var httpTransport = SatelliteHTTPTransport(pinVerifier: makePinVerifier())
+    @ObservationIgnored lazy var http = SatelliteControlHTTPClient(transport: httpTransport)
+    @ObservationIgnored package lazy var screenRestGateway = WifiScreenRestGateway(
+        wifi: self,
+        screenClient: SatelliteScreenHTTPClient(transport: httpTransport),
+        multiStreamClient: SatelliteMultiStreamHTTPClient(transport: httpTransport)
+    )
     /// In-flight connection setup tasks keyed by connection id so disconnect or
     /// custom-sheet dismissal cancels an outstanding probe cleanly.
     @ObservationIgnored var connectTasks: [String: Task<Void, Never>] = [:]
@@ -444,5 +450,14 @@ package final class WifiConnectionManager {
 
     package func remembered() -> [RememberedWifi] {
         rememberedServers
+    }
+
+    package func setClientFormFactor(_ formFactor: String) {
+        http.setClientFormFactor(formFactor)
+    }
+
+    func speaksProtocol8(for id: String) -> Bool {
+        guard let conn = connections[id] else { return false }
+        return ProtocolConstants.settledSpeaksV8(conn.settledProtocolVersion)
     }
 }

@@ -38,8 +38,11 @@ package extension AppModel {
             self?.clearLiveSessionOverrides(for: pcId)
             self?.clearSessionControlModes(for: pcId)
         }
-        screen.hasExternalActivePicture = { [weak self] in
-            self?.network.moonlight.activeVideoHostId != nil
+        screen.onOverlayReset = { [weak self] in
+            self?.playOverlay.resetForSessionEnd()
+        }
+        playOverlay.bindActivePicture { [weak self] in
+            self?.activePictureStreamPcId != nil
         }
         screen.autoBindUnboundControllers = { [weak self] pcId in
             self?.autoBindPhysicalControllersIfUnbound(to: pcId) ?? []
@@ -100,8 +103,8 @@ package extension AppModel {
             activePicturePcId: activePcId,
             activePicturePcName: activeFact?.pcName,
             pictureStats: activeFact?.stats ?? ScreenStreamStats(),
-            pictureOverlayVisible: screen.pictureOverlayVisible,
-            picturePlayOverlayStack: screen.playOverlayStack,
+            pictureOverlayVisible: playOverlay.isOverlayVisible,
+            picturePlayOverlayStack: playOverlay.stack,
             pictureTelemetryHudEnabled: streaming.state.playTelemetryHudEnabled,
             pictureTelemetryHudMode: streaming.state.telemetryHudMode,
             pictureAppId: activeAppId,
@@ -162,8 +165,8 @@ package extension AppModel {
             activePicturePcId: hostId,
             activePicturePcName: hostName,
             pictureStats: network.moonlight.liveVideoStats(),
-            pictureOverlayVisible: screen.pictureOverlayVisible,
-            picturePlayOverlayStack: screen.playOverlayStack,
+            pictureOverlayVisible: playOverlay.isOverlayVisible,
+            picturePlayOverlayStack: playOverlay.stack,
             pictureTelemetryHudEnabled: streaming.state.playTelemetryHudEnabled,
             pictureTelemetryHudMode: streaming.state.telemetryHudMode,
             pictureAppId: appId,
@@ -358,13 +361,13 @@ package extension AppModel {
 
     func closeActivePictureApp(_ appId: String) {
         guard let pcId = activePictureStreamPcId else { return }
-        screen.dismissPictureOverlay()
+        playOverlay.dismiss()
         closeScreenApp(appId, on: pcId)
     }
 
     func forceCloseActivePictureApp(_ appId: String) {
         guard let pcId = activePictureStreamPcId else { return }
-        screen.dismissPictureOverlay()
+        playOverlay.dismiss()
         if ConnectionHub.isMoonlight(pcId) {
             closeScreenApp(appId, on: pcId)
             return
@@ -389,6 +392,7 @@ package extension AppModel {
         if let mlHostId = network.moonlight.activeVideoHostId {
             clearLiveSessionOverrides(for: mlHostId)
             clearSessionControlModes(for: mlHostId)
+            playOverlay.resetForSessionEnd()
             network.moonlight.stopVideoStream(hostId: mlHostId)
             return
         }
@@ -410,51 +414,51 @@ package extension AppModel {
     }
 
     func togglePictureOverlay() {
-        screen.togglePictureOverlay()
+        playOverlay.toggle()
     }
 
     func summonPictureOverlay(initialFocus: PlayOverlayControlID? = nil) {
-        screen.summonPictureOverlay(initialFocus: initialFocus)
+        playOverlay.summon(initialFocus: initialFocus)
     }
 
     func dismissPictureOverlay() {
-        screen.dismissPictureOverlay()
+        playOverlay.dismiss()
     }
 
     func openPlayOverlaySubmenu(_ submenu: PlayOverlaySubmenu, from opener: PlayOverlayControlID?) {
-        screen.openPlayOverlaySubmenu(submenu, from: opener)
+        playOverlay.openSubmenu(submenu, from: opener)
     }
 
     func openPlayOverlayConfirmation(_ confirmation: PlayOverlayConfirmation) {
-        screen.openPlayOverlayConfirmation(confirmation)
+        playOverlay.openConfirmation(confirmation)
     }
 
     func handlePlayOverlayBack(summonWhenEmpty: Bool = false) {
-        screen.handlePlayOverlayBack(summonWhenEmpty: summonWhenEmpty)
+        playOverlay.popBack(summonWhenEmpty: summonWhenEmpty)
     }
 
     func setPlayOverlayHold(_ hold: OverlayAutoHideHold, active: Bool) {
-        screen.setPlayOverlayHold(hold, active: active)
+        playOverlay.setHold(hold, active: active)
     }
 
     func notePictureOverlayInteraction() {
-        screen.notePictureOverlayInteraction()
+        playOverlay.noteInteraction()
     }
 
     func notePictureSurfaceTouched() {
-        screen.notePictureSurfaceTouched()
+        playOverlay.toggle()
     }
 
     func setPictureOverlayPaused(_ paused: Bool) {
-        screen.setPictureOverlayPaused(paused)
+        playOverlay.setOverlayPaused(paused)
     }
 
     func setPicturePillMenuOpen(_ open: Bool) {
-        screen.setPicturePillMenuOpen(open)
+        playOverlay.setOverlayPaused(open)
     }
 
     func setPictureVoiceOverActive(_ active: Bool) {
-        screen.setPictureVoiceOverActive(active)
+        playOverlay.setVoiceOverActive(active)
     }
 
     func undoAutoBoundControllers(_ slotIds: [String]) {

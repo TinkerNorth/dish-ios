@@ -16,7 +16,7 @@ package extension ScreenSessionManager {
     func joinMultiStream(mode: MultiStreamJoinMode, appId: String?, on pcId: String) async -> ScreenStateResponse {
         switch mode {
         case .takeOver:
-            if wifi.speaksProtocol8(for: pcId) {
+            if restGateway.speaksProtocol8(for: pcId) {
                 return await createMultiStream(displaySource: nil, appId: appId, takeOver: true, on: pcId)
             }
             if let appId {
@@ -51,11 +51,11 @@ package extension ScreenSessionManager {
     /// Switches the active Protocol 8 stream to another host display via `PATCH /api/screen/streams/{id}`.
     @discardableResult
     func switchMultiStreamDisplay(_ displayId: String, on pcId: String) async -> ScreenStateResponse {
-        guard wifi.speaksProtocol8(for: pcId),
+        guard restGateway.speaksProtocol8(for: pcId),
               let streamId = snapshots[pcId]?.state?.myStreamId else { return ScreenStateResponse() }
         bumpStateGeneration(for: pcId)
         let request = PatchStreamRequestDto(displayId: displayId)
-        let ack = await wifi.patchScreenStream(
+        let ack = await restGateway.patchScreenStream(
             for: pcId,
             streamId: streamId,
             request: request,
@@ -71,18 +71,18 @@ package extension ScreenSessionManager {
         streamId: String,
         on pcId: String
     ) async -> ScreenStateResponse {
-        guard wifi.speaksProtocol8(for: pcId) else { return ScreenStateResponse() }
+        guard restGateway.speaksProtocol8(for: pcId) else { return ScreenStateResponse() }
         bumpStateGeneration(for: pcId)
-        let ack = await wifi.updateStreamInputPolicy(for: pcId, streamId: streamId, policy: policy)
+        let ack = await restGateway.updateStreamInputPolicy(for: pcId, streamId: streamId, policy: policy)
         return await refreshAfterMultiStreamAction(ack, on: pcId)
     }
 
     /// Admin kick or clean stream leave via `DELETE /api/screen/streams/{id}`.
     @discardableResult
     func stopPeerStream(_ streamId: String, stopApp: Bool = false, on pcId: String) async -> ScreenStateResponse {
-        guard wifi.speaksProtocol8(for: pcId) else { return ScreenStateResponse() }
+        guard restGateway.speaksProtocol8(for: pcId) else { return ScreenStateResponse() }
         bumpStateGeneration(for: pcId)
-        let ack = await wifi.deleteScreenStream(
+        let ack = await restGateway.deleteScreenStream(
             for: pcId,
             streamId: streamId,
             stopApp: stopApp,
@@ -94,9 +94,9 @@ package extension ScreenSessionManager {
     /// Toggles admin panic mute for all guest viewers (`POST /api/screen/roster/panic-mute`).
     @discardableResult
     func setRosterPanicMute(_ muted: Bool, on pcId: String) async -> ScreenStateResponse {
-        guard wifi.speaksProtocol8(for: pcId) else { return ScreenStateResponse() }
+        guard restGateway.speaksProtocol8(for: pcId) else { return ScreenStateResponse() }
         bumpStateGeneration(for: pcId)
-        let ack = await wifi.setRosterPanicMute(for: pcId, muted: muted)
+        let ack = await restGateway.setRosterPanicMute(for: pcId, muted: muted)
         return await refreshAfterMultiStreamAction(ack, on: pcId)
     }
 
@@ -104,7 +104,7 @@ package extension ScreenSessionManager {
     /// and Multi-Stream Join UI (`MS-IOS-02`, `MS-IOS-07`).
     @discardableResult
     func refreshDisplays(for pcId: String) async -> ScreenDisplaysResponseDto {
-        let response = await wifi.fetchScreenDisplays(for: pcId)
+        let response = await restGateway.fetchScreenDisplays(for: pcId)
         if response.httpStatus == 200 {
             updateSnapshot(for: pcId) { snap in
                 var nextState = snap.state ?? ScreenStateResponse()
@@ -161,13 +161,13 @@ package extension ScreenSessionManager {
     @discardableResult
     func setCastOverlayMode(_ mode: CastOverlayMode, on pcId: String) async -> Bool {
         castOverlayModeByPc[pcId] = mode
-        return await wifi.setCastOverlayMode(mode, on: pcId)
+        return await restGateway.setCastOverlayMode(mode, on: pcId)
     }
 
     // MARK: - Internal Helpers
 
     internal func leaveCurrentStreamV8IfActive(on pcId: String) async -> Bool {
-        guard wifi.speaksProtocol8(for: pcId),
+        guard restGateway.speaksProtocol8(for: pcId),
               let streamId = activeV8StreamId(for: pcId) else { return false }
         _ = applySessionEvent(.leaveRequested(keepSoundAlone: false), for: pcId)
         activeV8StreamIds.removeValue(forKey: pcId)
@@ -198,7 +198,7 @@ package extension ScreenSessionManager {
                 }
                 Task { [weak self] in
                     guard let self else { return }
-                    let refreshed = await wifi.fetchScreenTargets(for: pcId)
+                    let refreshed = await restGateway.fetchScreenTargets(for: pcId)
                     updateSnapshot(for: pcId) { $0.targets = refreshed }
                 }
             }
@@ -254,7 +254,7 @@ package extension ScreenSessionManager {
             viewer: viewerDesc,
             quickSettings: wireQuick
         )
-        let ack = await wifi.createScreenStream(for: pcId, request: request, acceptLanguage: acceptLanguage)
+        let ack = await restGateway.createScreenStream(for: pcId, request: request, acceptLanguage: acceptLanguage)
         guard ack.isSuccess else {
             preparedClient?.stopAsync()
             recordMultiStreamHttpFailure(ack, operation: .createStream, on: pcId)
@@ -320,7 +320,7 @@ package extension ScreenSessionManager {
         let bound = autoBindUnboundControllers(pcId)
         emitEvent(.openPictureSurface(pcId: pcId))
         if !bound.isEmpty {
-            let pcName = wifi.knownServer(pcId)?.name ?? pcId
+            let pcName = restGateway.linkInfo(for: pcId).pcName
             emitEvent(.controllersAutoBound(pcId: pcId, pcName: pcName, slotIds: bound))
         }
         return refreshed

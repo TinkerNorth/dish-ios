@@ -31,134 +31,10 @@ package extension ScreenSessionManager {
         }
     }
 
-    private func applyOverlayEvent(_ event: PlayOverlayEvent) {
-        var stack = playOverlayStack
-        let effect = reducePlayOverlay(&stack, event)
-        if stack != playOverlayStack {
-            playOverlayStack = stack
-        }
-        if pictureOverlayVisible != stack.isCommandBarVisible {
-            pictureOverlayVisible = stack.isCommandBarVisible
-        }
-        switch effect {
-        case .armAutoHide:
-            armOverlayAutoHideIfEligible()
-        case .cancelAutoHide:
-            overlayTimerGeneration &+= 1
-            overlayHideTask?.cancel()
-            overlayHideTask = nil
-        case .none:
-            break
-        }
-    }
-
-    /// Tapping unobstructed video ground toggles the command overlay on/off.
-    func togglePictureOverlay() {
-        if playOverlayStack.isCommandBarVisible {
-            dismissPictureOverlay()
-        } else {
-            summonPictureOverlay()
-        }
-    }
-
-    /// Explicitly summons the translucent command overlay and arms the 4 s timer.
-    func summonPictureOverlay(initialFocus: PlayOverlayControlID? = nil) {
-        applyOverlayEvent(.summonCommandBar(initialFocus: initialFocus))
-    }
-
-    /// Immediately dismisses the command overlay back to clean zero-chrome video.
-    func dismissPictureOverlay() {
-        overlayPaused = false
-        applyOverlayEvent(.dismissAll)
-    }
-
-    func openPlayOverlaySubmenu(_ submenu: PlayOverlaySubmenu, from opener: PlayOverlayControlID?) {
-        applyOverlayEvent(.openSubmenu(submenu, from: opener))
-    }
-
-    func closePlayOverlaySubmenu(_ submenu: PlayOverlaySubmenu) {
-        applyOverlayEvent(.closeSubmenu(submenu))
-    }
-
-    func openPlayOverlayConfirmation(_ confirmation: PlayOverlayConfirmation) {
-        applyOverlayEvent(.openConfirmation(confirmation))
-    }
-
-    func dismissPlayOverlayConfirmation() {
-        applyOverlayEvent(.dismissConfirmation)
-    }
-
-    func handlePlayOverlayBack(summonWhenEmpty: Bool = false) {
-        applyOverlayEvent(.popBack(summonWhenEmpty: summonWhenEmpty))
-    }
-
-    func setPlayOverlayHold(_ hold: OverlayAutoHideHold, active: Bool) {
-        applyOverlayEvent(.setHold(hold, active: active))
-    }
-
-    /// Resets the 4 s inactivity timer when the user interacts inside the overlay
-    /// (e.g., toggling Telemetry or Sound) without closing it.
-    func notePictureOverlayInteraction() {
-        applyOverlayEvent(.noteInteraction)
-    }
-
-    /// Legacy alias: summons/toggles overlay on surface touch.
-    func notePictureSurfaceTouched() {
-        togglePictureOverlay()
-    }
-
-    /// Pauses or resumes the 4 s auto-hide timer while a confirmation dialog
-    /// (`Close app` / `Force close`) or submenu is open (`NAV-IOS-5`, `NAV-TVOS-4`:
-    /// NEVER fabricates `pictureOverlayVisible = true` when hidden!).
-    func setPictureOverlayPaused(_ paused: Bool) {
-        overlayPaused = paused
-        applyOverlayEvent(.setHold(.modalSheet, active: paused))
-    }
-
-    /// Alias kept for existing callers/tests.
-    func setPicturePillMenuOpen(_ open: Bool) {
-        setPictureOverlayPaused(open)
-    }
-
-    /// VoiceOver active pauses auto-hide while the overlay is open (D-96).
-    func setPictureVoiceOverActive(_ active: Bool) {
-        voiceOverActive = active
-        applyOverlayEvent(.setHold(.voiceOver, active: active))
-    }
-
-    internal func armOverlayAutoHideIfEligible() {
-        overlayTimerGeneration &+= 1
-        let generation = overlayTimerGeneration
-        overlayHideTask?.cancel()
-        overlayHideTask = nil
-        let hasActivePicture = activePicturePcId != nil || hasExternalActivePicture()
-        guard hasActivePicture,
-              playOverlayStack.isCommandBarVisible,
-              !playOverlayStack.isAutoHideHeld,
-              !overlayPaused,
-              !voiceOverActive else { return }
-        let delayNs = UInt64(max(overlayAutoHideDuration, 0.05) * 1_000_000_000)
-        overlayHideTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: delayNs)
-            guard !Task.isCancelled, let self, overlayTimerGeneration == generation else { return }
-            let stillActive = activePicturePcId != nil || hasExternalActivePicture()
-            if stillActive, playOverlayStack.isCommandBarVisible, !playOverlayStack.isAutoHideHeld, !overlayPaused, !voiceOverActive {
-                applyOverlayEvent(.autoHideFired)
-            }
-        }
-    }
-
     internal func resetOverlayState() {
-        overlayTimerGeneration &+= 1
-        overlayHideTask?.cancel()
-        overlayHideTask = nil
         bannerNoticeTask?.cancel()
         bannerNoticeTask = nil
-        overlayPaused = false
-        playOverlayStack = PlayOverlayStack()
-        if pictureOverlayVisible {
-            pictureOverlayVisible = false
-        }
+        onOverlayReset?()
     }
 
     internal func scheduleTransientBannerClear() {
@@ -267,7 +143,7 @@ package extension ScreenSessionManager {
     }
 
     internal func prepareMediaClient(for pcId: String) -> ScreenMediaClient? {
-        guard let key = wifi.pairingKeyData(for: pcId) else { return nil }
+        guard let key = restGateway.pairingKeyData(for: pcId) else { return nil }
         let pending = statsPullPending[pcId] ?? {
             let flag = AtomicBool(false)
             statsPullPending[pcId] = flag
@@ -308,7 +184,7 @@ package extension ScreenSessionManager {
     private func handleDecoderFailure(for pcId: String) async {
         updateSnapshot(for: pcId) { $0.pictureFailedNotice = true }
         emitEvent(.pictureFailed(pcId: pcId))
-        _ = await wifi.writeScreen(for: pcId, request: ScreenWriteRequest(video: "none"), acceptLanguage: acceptLanguage)
+        _ = await restGateway.writeScreen(for: pcId, request: ScreenWriteRequest(video: "none"), acceptLanguage: acceptLanguage)
         teardownMediaClient(for: pcId)
     }
 
@@ -397,7 +273,7 @@ package extension ScreenSessionManager {
               ended.parsedWhat == .sound,
               isSceneActive() else { return }
         updateSnapshot(for: pcId) { $0.lastReportedEndedEpoch = ended.epoch }
-        let pcName = wifi.knownServer(pcId)?.name ?? pcId
+        let pcName = restGateway.linkInfo(for: pcId).pcName
         emitEvent(.soundEnded(pcId: pcId, pcName: pcName, reason: ended.parsedReason))
     }
 

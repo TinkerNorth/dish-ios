@@ -437,7 +437,7 @@ extension WifiConnectionManager {
         let pendingScreenStop = teardown.pendingScreenStop
         Task.detached(priority: .userInitiated) {
             await pendingScreenStop?.value
-            let client = HTTPClient(pinVerifier: verifier)
+            let client = SatelliteControlHTTPClient(pinVerifier: verifier)
             if !proof.isEmpty {
                 await client.unpair(ip: endpoint.ip, port: endpoint.httpPort, deviceId: did, hmacProof: proof)
             }

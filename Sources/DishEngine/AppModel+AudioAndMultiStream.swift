@@ -56,7 +56,7 @@ package extension AppModel {
     }
 
     func togglePicturePlaySound() {
-        screen.notePictureOverlayInteraction()
+        playOverlay.noteInteraction()
         if let mlHostId = network.moonlight.activeVideoHostId {
             setLocalAudioMuted(!isLocalAudioMuted(for: mlHostId), for: mlHostId)
             return
@@ -136,7 +136,7 @@ package extension AppModel {
         } else {
             screen.setLocalAudioMuted(muted, for: pcId)
         }
-        screen.notePictureOverlayInteraction()
+        playOverlay.noteInteraction()
     }
 
     func audioStreamHealth(for pcId: String) -> AudioHealthMetrics {
@@ -148,7 +148,7 @@ package extension AppModel {
     }
 
     func setAudioStreamRoute(_ choice: PlayAudioRouteChoice, for pcId: String) {
-        screen.notePictureOverlayInteraction()
+        playOverlay.noteInteraction()
         guard !ConnectionHub.isMoonlight(pcId) else {
             setLocalAudioMuted(choice == .off, for: pcId)
             return
@@ -193,28 +193,28 @@ package extension AppModel {
     }
 
     func switchMultiStreamDisplay(_ displayId: String, on pcId: String) {
-        screen.notePictureOverlayInteraction()
+        playOverlay.noteInteraction()
         Task { [weak self] in
             _ = await self?.screen.switchMultiStreamDisplay(displayId, on: pcId)
         }
     }
 
     func updateStreamInputPolicy(_ policy: StreamInputPolicyDto, streamId: String, on pcId: String) {
-        screen.notePictureOverlayInteraction()
+        playOverlay.noteInteraction()
         Task { [weak self] in
             _ = await self?.screen.updateStreamInputPolicy(policy, streamId: streamId, on: pcId)
         }
     }
 
     func stopPeerStream(_ streamId: String, on pcId: String) {
-        screen.notePictureOverlayInteraction()
+        playOverlay.noteInteraction()
         Task { [weak self] in
             _ = await self?.screen.stopPeerStream(streamId, stopApp: false, on: pcId)
         }
     }
 
     func setRosterPanicMute(_ muted: Bool, on pcId: String) {
-        screen.notePictureOverlayInteraction()
+        playOverlay.noteInteraction()
         Task { [weak self] in
             _ = await self?.screen.setRosterPanicMute(muted, on: pcId)
         }

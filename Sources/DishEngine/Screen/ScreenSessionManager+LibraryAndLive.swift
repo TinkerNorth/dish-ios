@@ -40,7 +40,7 @@ package extension ScreenSessionManager {
             }
         }
         bumpStateGeneration(for: pcId)
-        if wifi.speaksProtocol8(for: pcId), let v8Id {
+        if restGateway.speaksProtocol8(for: pcId), let v8Id {
             return await applyLiveQuickSettingsV8(resolved, fastPath: fastPath, streamId: v8Id, on: pcId)
         }
         let keepDeviceAudio = state?.audio.location == .selfDevice && state?.audio.parsedRoute == .device
@@ -55,7 +55,7 @@ package extension ScreenSessionManager {
             displayHeight: displayMetrics.heightPx,
             includeAutoResets: true
         )
-        let response = await wifi.writeScreen(for: pcId, request: request, acceptLanguage: acceptLanguage)
+        let response = await restGateway.writeScreen(for: pcId, request: request, acceptLanguage: acceptLanguage)
         if response.httpStatus == 200 {
             applyServerState(response, for: pcId)
         }
@@ -70,7 +70,7 @@ package extension ScreenSessionManager {
             updateSnapshot(for: pcId) { $0.scanningLibrary = false }
         }
         let etag = force ? nil : libraryEtags[pcId]
-        let response = await wifi.fetchScreenLibrary(for: pcId, ifNoneMatch: etag, acceptLanguage: acceptLanguage)
+        let response = await restGateway.fetchScreenLibrary(for: pcId, ifNoneMatch: etag, acceptLanguage: acceptLanguage)
         if response.notModified {
             return response
         }
@@ -118,7 +118,7 @@ package extension ScreenSessionManager {
 
     func startTargetPolling(for pcId: String) {
         cancelTargetPolling(for: pcId)
-        targetPollTasks[pcId] = wifi.startScreenTargetsPolling(for: pcId) { [weak self] targets in
+        targetPollTasks[pcId] = restGateway.startScreenTargetsPolling(for: pcId) { [weak self] targets in
             self?.updateSnapshot(for: pcId) { $0.targets = targets }
         }
     }
@@ -160,9 +160,12 @@ package extension ScreenSessionManager {
     }
 
     internal func syncNowPlaying() {
-        if let activePc = activeSoundPcId, let conn = wifi.get(activePc), conn.hasLiveSession {
+        if let activePc = activeSoundPcId, restGateway.linkInfo(for: activePc).hasLiveSession {
             nowPlaying.update(title: nowPlayingTitle, playing: true)
-        } else if let pausedPc = nowPlayingPausedPcId, let conn = wifi.get(pausedPc), conn.hasLiveSession, conn.screenGranted {
+        } else if let pausedPc = nowPlayingPausedPcId,
+                  restGateway.linkInfo(for: pausedPc).hasLiveSession,
+                  restGateway.linkInfo(for: pausedPc).screenGranted
+        {
             nowPlaying.update(title: nowPlayingTitle, playing: false)
         } else {
             nowPlayingPausedPcId = nil

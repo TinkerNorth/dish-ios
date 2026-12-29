@@ -105,7 +105,7 @@ struct UITestHarness {
             model.screen.closeAppWatchDuration = closeWatchSeconds
         }
         if let overlayHideSeconds {
-            model.screen.overlayAutoHideDuration = overlayHideSeconds
+            model.playOverlay.autoHideDuration = overlayHideSeconds
         }
     }
 }

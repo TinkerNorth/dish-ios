@@ -18,7 +18,7 @@ package extension AppModel {
     }
 
     func setAudioStreamSource(_ source: ScreenAudioSourceV8, for pcId: String) {
-        screen.notePictureOverlayInteraction()
+        playOverlay.noteInteraction()
         guard !ConnectionHub.isMoonlight(pcId),
               network.wifi.speaksProtocol8(for: pcId),
               screen.activeV8StreamId(for: pcId) != nil else { return }
