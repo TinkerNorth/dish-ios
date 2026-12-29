@@ -117,11 +117,12 @@ Support) is one, and `ControllerDbStore` holds it beside a `StateSource` of
 the index in force. The kernel's other three primitives (`Composer`,
 `Controller`, `AsyncState`) are not ported; each has a row in
 [`../Tests/PARITY.md`](../Tests/PARITY.md), and the wave that needs it ports it
-with its tests. Until then a derived value is a computed property: the
-model's fact slices (`controllersFacts`, `connectionsFacts`, `sessionFacts`
-and the rest, `AppModel+Facts.swift`), each reading the stores it needs so
-Observation tracks a page through those alone, with `shellFacts` the whole
-for the pages that read across them; and a request is no type of its own:
+with its tests. Until then a derived value is a computed property on one of the
+six thin `@Observable` UI stores (`UIState/ControllersStore.swift`,
+`ConnectionsStore.swift`, `PlaySessionStore.swift`, `LibraryStore.swift`,
+`SettingsStore.swift`, `DiagnosticsStore.swift`), each reading only the domain
+stores it needs so Observation tracks a page through those alone, with
+`DiagnosticsStore.shellFacts` the whole for the Diagnostics page; and a request is no type of its own:
 what an intent waits on is a case of its subject's state
 (`ConnectionState.connecting`, `ApplyProgress.running`), and why it failed a
 fact beside it (`ConnectionFact.notice`).
@@ -186,26 +187,23 @@ hands in `ControllerDbHTTPClient`, and a model built outside it gets
 
 ## The composition root
 
-`AppModel` (`Sources/DishEngine/AppModel.swift`) is a `@MainActor @Observable`
-final class and the only place the engine's objects are made. The designated
-initializer takes every collaborator, so a test builds one over fakes; the
-convenience initializer takes a `UserDefaults` and builds the real set: the four
-preference stores over those defaults, a `ClockSource` over a `TimerTicker`,
-the pads (`ControllerStack` over `GameControllerInput`, and
-`SteamBluetoothPads` beside it over the same processor and feedback, whose
-radio exists only once the person opts in; `ControllerStack.slots` lists both),
-the satellite pool
-(`NetworkStack`: the manager over a `ConnectionStore` with its keys in the
-Keychain and its pins in Application Support, the Moonlight manager over its
-host store and the pinning gateway, and the hub over both) and the Bonjour
-scan as its `LocalNetworkAccess`; the Moonlight identity is minted off the
-main actor and handed to the manager and the gateway when it is ready. The
-root wires the pool's signals to itself once (`wireNetwork`), so a refused
-slot lets its binding go, a client that comes or goes moves the pads'
-routes, and a satellite that wants a PIN opens its pairing card; and the
-hosts' once (`wireMoonlight`), so a host's word reaches the page, its PIN
-card follows the pairing, and a pool or records change moves the routes and
-what each host is asked to carry.
+`AppContainer` (`Sources/DishEngine/AppContainer.swift`) is a headless,
+non-`@Observable` `@MainActor` composition root and the only place the engine's
+objects are wired. Its designated initializer takes every collaborator, so a
+test builds one over fakes; its convenience initializer takes a `UserDefaults`
+and builds the real set: the four preference stores over those defaults, a
+`ClockSource` over a `TimerTicker`, the pads (`ControllerStack` over
+`GameControllerInput`, and `SteamBluetoothPads` beside it over the same
+processor and feedback, whose radio exists only once the person opts in;
+`ControllerStack.slots` lists both), the satellite pool (`NetworkStack`), the
+isolated Layer-3 domain coordinators (`Coordinators/*.swift`), and the six thin
+`@Observable` UI stores (`UIState/*.swift`, injected into views via
+`Sources/DishSharedUI/Scene/DishStoresEnvironment.swift`). The root wires the
+pool's signals once (`AppContainerWiring.swift`), so a refused slot lets its
+binding go, a client that comes or goes moves the pads' routes, and a satellite
+that wants a PIN opens its pairing card; and the hosts' once, so a host's word
+reaches the page, its PIN card follows the pairing, and a pool or records change
+moves the routes and what each host is asked to carry.
 
 `DishScene` is the composition root of the app layer. It makes `AppModel`,
 `NavigationStore` and the intents' `IntentRouter` once: SwiftUI calls the
@@ -245,10 +243,13 @@ measures) are mappers over that fact. It is the one file that reads
 treat it or its seams under `Scene/` as views, and holds every other file to
 reading no size class or idiom of its own (V13).
 
-What `AppModel` publishes today:
+What `AppContainer`'s six thin `@Observable` UI stores publish today:
 
-- the facts, in slices (`AppModel+Facts.swift`), each computed from the
-  stores it needs and no other: `controllersFacts` (`controllers` and
+- the facts, in narrow per-domain stores (`UIState/ControllersStore.swift`,
+  `UIState/ConnectionsStore.swift`, `UIState/PlaySessionStore.swift`,
+  `UIState/LibraryStore.swift`, `UIState/SettingsStore.swift`,
+  `UIState/DiagnosticsStore.swift`), each computed from the domain coordinators
+  and stores it needs and no other: `controllersFacts` (`controllers` and
   `attachedPads` from the bridge, each controller's `destination` from its
   binding with how its PC answers (`LinkHealth`: online, connecting, lost) and
   whether the PC is applying the pad's settings (`updating`, the connection's
@@ -257,56 +258,42 @@ What `AppModel` publishes today:
   `found` from the hub and the manager, each PC at every step of its link
   (`ConnectionState`: online, unsteady while its acks falter, connecting,
   offline, needsPairing) and with `notice`, why the person's last attempt on
-  it failed, kept in the root's `attemptNotices` source until the next attempt
+  it failed, kept in `ConnectionsCoordinator` until the next attempt
   or until the PC is up; `scanning`; `localNetwork` from the last scan; `now`,
   the clock; `addedByAddress`, the PC typed by its address with whether the
   pool reaches for it now and what the attempt left), `sessionFacts` (`session`
   from the live satellite carrying the most pads, its latency off the
   heartbeat window, `.stoppedResponding` while its acks falter, and
   `.reconnecting` while no session is up and the person's own reach for a PC
-  with pads bound is under way, the root's `reaching` source, pruned by
-  Observation as links settle so a silent retry never shows; `lowPower`, the
-  countdown, armed only while a session streams with a pad bound, never
-  while one is being brought back, stopped responding or failed), `preferencesFacts`, `forwardingFacts`, `supportFacts`,
-  `playFacts`, `setup` and `diagnosticsFacts`; and `shellFacts`, the whole,
-  which Diagnostics alone reads. Beside them: `openPairing` (the card) and
-  `bindingProgress` (the apply).
+  with pads bound is under way; `lowPower`, the countdown, armed only while a
+  session streams with a pad bound), `preferencesFacts`, `forwardingFacts`,
+  `supportFacts`, `playFacts`, `setup` and `diagnosticsFacts`; and `shellFacts`
+  on `DiagnosticsStore`, which Diagnostics alone reads. Beside them:
+  `openPairing` (the card) and `bindingProgress` (the apply).
   For the Moonlight hosts page, `moonlightFacts`: the hub's rows for the
   hosts, the scan, the pairings in flight, each session's phase, the apps a
   probe listed, the pick per host, the PIN a host waits for and its last word.
-- the intents, in extensions by topic: `AppModel+Setup.swift` (`startSetup`,
-  `endSetup`, `setupNext`, `setupBack`, `setupSkip`, `pickSetupInput`,
+- the intents, delegated to Layer-3 coordinators by domain:
+  `Coordinators/SetupWizardCoordinator.swift` (`startSetup`, `endSetup`,
+  `setupNext`, `setupBack`, `setupSkip`, `pickSetupInput`,
   `answerLocalNetwork`, `pickSetupDestination`, `setSetupEmulateAs`,
-  `setSetupMotion`, `bindSetup`), `AppModel+Preferences.swift` (`setDeviceName`,
-  `setKeepScreenOn`, `setDimAfter`, `setAppearance`), `AppModel+Pages.swift`
-  (`pageAppeared`, `pageDisappeared`), `AppModel+Controllers.swift` (the
-  switches, the pick, the dead zones), `AppModel+Connections.swift`
-  (`startScan`, `refreshConnections`, `connect`, `reconnect(_:)`, `disconnect`, `forget`, `addByAddress`),
-  `AppModel+Pairing.swift` (`beginPairing(serverId:)`, `submitPin`, `newCode`,
-  `cancelPairing`), `AppModel+Binding.swift` (`bind(slotId:to:)`,
-  `unbind(slotId:)`, `dismissApply`), `AppModel+Session.swift`
-  (`reconnect`, `enteredBackground`, `enteredForeground`) and
-  `AppModel+Diagnostics.swift` (`copyToPasteboard`, through the
-  `Pasteboard` seam the scene fills with `UIPasteboard`). A view calls these
-  and nothing else. The Diagnostics page's facts, `diagnostics` (the
-  `DiagnosticsSource`'s snapshot, re-read once a second while the page
-  shows) and `diagnosticsEvents` (the flight recorder's lines, fed by
-  Observation of the connection rows and the controllers), ride
-  `shellFacts` too.
-  `cancelPairing`, `renameThisIPhone`), `AppModel+Binding.swift` (`bind(slotId:to:)`,
-  `unbind(slotId:)`, `dismissApply`) and `AppModel+Session.swift`
-  (`reconnect`, `enteredBackground`, `enteredForeground`). A view calls these
-  and nothing else.
-  `AppModel+Bench.swift` (`benchFacts`, every controller with what its path
-  reaches (`benchReach`) and where the bench stands; `runBenchTest`, which
-  runs a test only where the reach carries it, and `answerBenchTest`), over
-  `BenchStore` (`Diagnostics/`), which the root builds over the pads'
-  feedback and processor.
-  `AppModel+Moonlight.swift` (`pairMoonlight`, `cancelMoonlightPairing`,
-  `newMoonlightCode`, `addMoonlightHost`, `scanMoonlightHosts`,
-  `leftMoonlightHosts`, `pickMoonlightApp`, `performMoonlight`,
-  `quitMoonlightApp`, `retryMoonlightSessions`, `disconnectMoonlightHost`,
-  `forgetMoonlightHost`). A view calls these and nothing else.
+  `setSetupMotion`, `bindSetup`), `UIState/SettingsStore.swift` (`setDeviceName`,
+  `setKeepScreenOn`, `setDimAfter`, `setAppearance`),
+  `Coordinators/AppLifecycleCoordinator.swift` (`pageAppeared`,
+  `pageDisappeared`, `enteredBackground`, `enteredForeground`),
+  `Coordinators/ControllerInventoryCoordinator.swift` (the switches, the pick,
+  the dead zones), `Coordinators/ConnectionsCoordinator.swift` (`startScan`,
+  `refreshConnections`, `connect`, `reconnect(_:)`, `disconnect`, `forget`,
+  `addByAddress`, Moonlight host actions),
+  `Coordinators/PairingCoordinator.swift` (`beginPairing(serverId:)`,
+  `submitPin`, `newCode`, `cancelPairing`, `renameThisIPhone`),
+  `Coordinators/BindingApplyCoordinator.swift` (`bind(slotId:to:)`,
+  `unbind(slotId:)`, `dismissApply`),
+  `Coordinators/LiveSessionProjector.swift` (`reconnect`), and
+  `Coordinators/DiagnosticsAndReportCoordinator.swift` (`copyToPasteboard`,
+  `benchFacts`, `runBenchTest`, `answerBenchTest`, diagnostics bundle & mail
+  export). A view calls store intents and nothing else. The Diagnostics page's
+  facts, `diagnostics` and `diagnosticsEvents`, ride `DiagnosticsStore`.
 
 ## Unidirectional flow: the rules
 
@@ -352,8 +339,8 @@ What `AppModel` publishes today:
    `NavigationStore` runs them and hands `TabView`, each `NavigationStack` and
    the `fullScreenCover` their bindings. See "Navigation" below.
 10. **A page's lifecycle is an intent.** A page's `onAppear` and `onDisappear`
-    forward `pageAppeared` and `pageDisappeared` to `AppModel`
-    (`AppModel+Pages.swift`), which starts and stops what the page needs; today
+    forward `pageAppeared` and `pageDisappeared` via the injected UI store
+    (`Coordinators/AppLifecycleCoordinator.swift`), which starts and stops what the page needs; today
     the Connections page runs the clock so an offline PC's "last seen" words
     stay current, and the view does nothing else there.
 11. **Every intent that waits or can fail reports through a fact.** What is

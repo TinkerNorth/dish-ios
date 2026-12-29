@@ -156,11 +156,11 @@ final class ScreenSessionRegressionTests: XCTestCase {
         fixture.container.playStore.openPlay(.picture)
         XCTAssertEqual(fixture.network.wifi.get(fixture.serverId)?.sessionPointerActive, false)
 
-        // Pill menu open prevents auto-hide of a summoned overlay until dismissed.
+        // Modal/pill menu open prevents auto-hide of a summoned overlay until dismissed.
         fixture.container.playStore.performOverlay(.summon(initialFocus: nil))
-        fixture.container.playStore.performOverlay(.setHold(.pillMenu, active: true))
+        fixture.container.playStore.performOverlay(.setHold(.modalSheet, active: true))
         XCTAssertFalse(fixture.container.playOverlay.isPillHidden)
-        fixture.container.playStore.performOverlay(.setHold(.pillMenu, active: false))
+        fixture.container.playStore.performOverlay(.setHold(.modalSheet, active: false))
 
         // Non-Back cover dismissal (`closePlay()`) stops the active picture stream once.
         let postsBefore = fixture.satellite.screenPosts.count
