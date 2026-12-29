@@ -3,6 +3,7 @@
 
 import DishCore
 import Foundation
+import Observation
 import Synchronization
 import XCTest
 @testable import DishEngine
@@ -223,5 +224,23 @@ final class CoordinatorsUnitTests: XCTestCase {
         XCTAssertNil(weakPlayStore, "PlaySessionStore must deallocate with AppContainer")
         XCTAssertNil(weakConnectionsStore, "ConnectionsStore must deallocate with AppContainer")
         XCTAssertNil(weakScreen, "ScreenSessionManager must deallocate with AppContainer")
+    }
+
+    func testActivePictureFactsDoesNotObservePlayOverlayMutations() throws {
+        let defaults = try TestDefaults.fresh(self)
+        let container = makeContainer(defaults: defaults)
+        defer { container.shutdown() }
+
+        let invalidated = Mutex(false)
+        withObservationTracking {
+            _ = container.playStore.activePictureFacts
+        } onChange: {
+            invalidated.withLock { $0 = true }
+        }
+        container.playStore.performOverlay(.summon(initialFocus: nil))
+        XCTAssertFalse(
+            invalidated.withLock { $0 },
+            "activePictureFacts must stay isolated from PlayOverlayController mutations"
+        )
     }
 }

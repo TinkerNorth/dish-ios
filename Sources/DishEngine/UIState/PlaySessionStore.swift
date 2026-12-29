@@ -50,11 +50,11 @@ package final class PlaySessionStore {
     }
 
     package var activePictureFacts: ActivePictureFacts {
-        ActivePictureFacts(from: orchestrator.screenPlayFacts)
+        orchestrator.activePictureFacts
     }
 
     package var playOverlayFacts: PlayOverlayFacts {
-        PlayOverlayFacts(from: orchestrator.screenPlayFacts)
+        orchestrator.playOverlayFacts
     }
 
     package var screenPlayFacts: ScreenPlayFacts {

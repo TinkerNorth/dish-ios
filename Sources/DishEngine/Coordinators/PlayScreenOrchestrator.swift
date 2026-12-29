@@ -48,6 +48,14 @@ package final class PlayScreenOrchestrator {
         projector.homePlayCardsFacts
     }
 
+    var activePictureFacts: ActivePictureFacts {
+        projector.activePictureFacts
+    }
+
+    var playOverlayFacts: PlayOverlayFacts {
+        projector.playOverlayFacts
+    }
+
     var screenPlayFacts: ScreenPlayFacts {
         projector.screenPlayFacts
     }
