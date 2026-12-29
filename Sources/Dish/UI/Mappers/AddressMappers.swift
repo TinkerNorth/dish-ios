@@ -184,6 +184,9 @@ func connectionFailureText(_ failure: ConnectionFailure, name: String, words: L1
     case .satelliteUpdateRequired: words.satelliteUpdateRequired
     case .approvalDeclined: words.operatorDeclined
     case .approvalTimedOut: words.codeExpired
+    case .pairingWindowClosed: words.pairingWindowClosedFailure
+    case let .pairingRateLimited(seconds):
+        seconds > 0 ? words.pairingRateLimitedFailureWait(seconds) : words.pairingRateLimitedFailureMoment
     case .repairNeeded: words.repairNeeded
     case .unreachable: words.couldNotReach(name)
     case .noSharedKey: words.setupNeedsPairing

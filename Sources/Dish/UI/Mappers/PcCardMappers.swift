@@ -244,7 +244,8 @@ private func pcNoticeFix(_ failure: ConnectionFailure, connectionId: String, wor
          .sessionReplaced, .serverBusy, .satelliteStopped, .disconnectedOnPC:
         PcCardFix(title: words.reconnect, tint: DishTheme.error, action: .reconnect(id: connectionId))
     case .protocolMismatch, .satelliteUpdateRequired, .approvalDeclined, .approvalTimedOut,
-         .controllerNotApplied, .noServersFound, .localNetworkDenied, .pairingRejected:
+         .pairingWindowClosed, .pairingRateLimited, .controllerNotApplied, .noServersFound,
+         .localNetworkDenied, .pairingRejected:
         nil
     }
 }

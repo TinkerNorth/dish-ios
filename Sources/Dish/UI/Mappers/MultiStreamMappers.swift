@@ -5,20 +5,33 @@ import DishEngine
 import DishSharedUI
 import SwiftUI
 
-/// Pure UI state for the Protocol 8 multi-stream Join choice sheet (`D-106`).
+/// One unused physical display choice inside the Protocol 8 multi-stream Join sheet.
+struct MultiStreamPhysicalDisplayChoice: Equatable, Identifiable {
+    let id: String
+    let title: String
+    let subtitle: String
+}
+
+/// Pure UI state for the Protocol 8 multi-stream Join choice sheet (`D-106`, `D-112`, `MS-IOS-07`).
 struct MultiStreamJoinSheetState: Equatable {
     let title: String
     let watchTogetherTitle: String
     let watchTogetherSubtitle: String
     let watchTogetherDisplayId: String
+    let unusedPhysicalDisplays: [MultiStreamPhysicalDisplayChoice]
     let ownVirtualTitle: String
     let ownVirtualSubtitle: String
     let ownVirtualEnabled: Bool
     let ownVirtualIconColor: Color
     let ownVirtualTitleColor: Color
     let ownVirtualLimitNote: String?
+    let sharedFocusNote: String
     let takeOverTitle: String?
     let takeOverSubtitle: String?
+    let confirmTakeOverTitle: String
+    let confirmTakeOverMessage: String
+    let confirmTakeOverAction: String
+    let joinLiveScreenTitle: String
     let cancelTitle: String
 }
 
@@ -53,6 +66,7 @@ struct StreamRosterSheetState: Equatable {
     let isAdmin: Bool
     let panicMuted: Bool
     let panicActionTitle: String
+    let leaveStreamTitle: String
     let policyOptions: [QuickSettingOption<StreamInputPolicyDto>]
     let doneTitle: String
 }
@@ -99,28 +113,73 @@ func multiStreamJoinSheetState(
     facts: MultiStreamFacts,
     words: L10n = .app
 ) -> MultiStreamJoinSheetState {
-    let primaryDisplayId = facts.displays.first(where: \.primary)?.id
-        ?? facts.displays.first?.id
-        ?? "primary"
+    let attachDisplayId = facts.preferredAttachDisplayId ?? "primary"
     let canVirtual = facts.canCreateVirtualDisplay
-    let limitNote: String? = (!canVirtual && facts.maxVirtualDisplays > 0)
-        ? words.virtualDisplayLimitReached
-        : nil
+    let limitNote = separateScreenDisabledNote(for: facts, canVirtual: canVirtual, words: words)
     return MultiStreamJoinSheetState(
         title: pcName.isEmpty ? words.multiStreamJoinTitle : "\(words.multiStreamJoinTitle) · \(pcName)",
-        watchTogetherTitle: words.watchOrPlayTogetherAction,
+        watchTogetherTitle: words.joinStreamAction,
         watchTogetherSubtitle: words.watchOrPlayTogetherSubtitle,
-        watchTogetherDisplayId: primaryDisplayId,
-        ownVirtualTitle: words.ownVirtualScreenAction,
+        watchTogetherDisplayId: attachDisplayId,
+        unusedPhysicalDisplays: makeUnusedPhysicalChoices(facts.unusedPhysicalDisplays, words: words),
+        ownVirtualTitle: words.startNewScreenAction,
         ownVirtualSubtitle: words.ownVirtualScreenSubtitle,
         ownVirtualEnabled: canVirtual,
         ownVirtualIconColor: canVirtual ? DishTheme.primary : DishTheme.disabled,
         ownVirtualTitleColor: canVirtual ? DishTheme.onSurface : DishTheme.disabled,
         ownVirtualLimitNote: limitNote,
+        sharedFocusNote: words.startNewScreenSharedFocusNote,
         takeOverTitle: facts.isAdmin ? words.takeOverScreenAction : nil,
         takeOverSubtitle: facts.isAdmin ? words.takeOverScreenSubtitle : nil,
+        confirmTakeOverTitle: words.confirmTakeOverTitle,
+        confirmTakeOverMessage: words.confirmTakeOverMessage,
+        confirmTakeOverAction: words.takeOverScreenAction,
+        joinLiveScreenTitle: words.joinLiveScreenAction,
         cancelTitle: words.cancel
     )
+}
+
+/// Resolves the calm, honest disabled reason copy for `Start new screen` (`MS-IOS-07`).
+func separateScreenDisabledNote(
+    for facts: MultiStreamFacts,
+    canVirtual: Bool,
+    words: L10n = .app
+) -> String? {
+    guard !canVirtual else { return nil }
+    let reason = (facts.separateScreenReason ?? facts.virtualDisplayUnavailableReason ?? "").lowercased()
+    if reason == "driver_outdated" || facts.virtualDisplayDriver?.versionState == .outdated {
+        return words.startNewScreenDriverOutdated
+    }
+    if reason == "driver_not_installed"
+        || reason == "driver_missing"
+        || facts.virtualDisplayDriver?.versionState == .notInstalled
+    {
+        return words.startNewScreenDriverMissing
+    }
+    if reason == "single_monitor" {
+        return words.startNewScreenSingleMonitor
+    }
+    if reason == "limit_reached" || facts.maxVirtualDisplays > 0 {
+        return words.virtualDisplayLimitReached
+    }
+    return words.startNewScreenDriverMissing
+}
+
+private func makeUnusedPhysicalChoices(
+    _ displays: [HostDisplayDto],
+    words: L10n
+) -> [MultiStreamPhysicalDisplayChoice] {
+    displays.map { display in
+        let dims = display.width > 0 && display.height > 0
+            ? "\(display.width)×\(display.height) · \(display.refreshHz) Hz"
+            : "\(display.refreshHz) Hz"
+        let name = display.name.isEmpty ? words.physicalMonitor : display.name
+        return MultiStreamPhysicalDisplayChoice(
+            id: display.id,
+            title: name,
+            subtitle: words.unusedPhysicalMonitorSubtitle(dims)
+        )
+    }
 }
 
 func streamRosterSheetState(
@@ -142,6 +201,7 @@ func streamRosterSheetState(
         isAdmin: facts.isAdmin,
         panicMuted: facts.panicMuted,
         panicActionTitle: facts.panicMuted ? words.unmuteGuestsAction : words.panicMuteGuestsAction,
+        leaveStreamTitle: words.leaveStreamAction,
         policyOptions: options,
         doneTitle: words.done
     )

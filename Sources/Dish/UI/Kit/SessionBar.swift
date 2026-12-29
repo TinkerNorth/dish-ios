@@ -13,6 +13,7 @@ struct SessionBar: View {
     let reconnect: (() -> Void)?
     var reconnectSession: ((String) -> Void)?
     var openMouse: ((String) -> Void)?
+    var openControlsSheet: (() -> Void)?
     var dimHint: HintState?
     var isCompactHeight = false
 
@@ -67,7 +68,11 @@ struct SessionBar: View {
     private func toggleCompact() {
         multiExpanded = false
         if showsInline {
-            controlsSheet = true
+            if let openControlsSheet {
+                openControlsSheet()
+            } else {
+                controlsSheet = true
+            }
         } else {
             collapsed.toggle()
         }

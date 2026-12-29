@@ -222,12 +222,24 @@ package struct FrameStore: Sendable {
         submittedList.count
     }
 
-    /// Clears video frame reassembly state while preserving preallocated slabs,
-    /// datagram counters, and echo state.
+    package var maxDataSlabCapacityBytes: Int {
+        slots.map(\.dataSlab.count).max() ?? 0
+    }
+
+    package var maxParitySlabCapacityBytes: Int {
+        slots.map(\.paritySlab.count).max() ?? 0
+    }
+
+    /// Clears video frame reassembly state while preserving steady-state slabs
+    /// and trimming any slabs that grew past the 512 KB / 64 KB retained ceiling
+    /// on cold reset/teardown (`ERR-WIRE-16`, `APP-EDGE-24`).
     package mutating func resetVideoState(maxFrameBytes: Int) {
         self.maxFrameBytes = Self.clampedMaxFrameBytes(maxFrameBytes)
-        for idx in 0 ..< slots.count where slots[idx].active {
-            slots[idx].deactivate()
+        for idx in 0 ..< slots.count {
+            if slots[idx].active {
+                slots[idx].deactivate()
+            }
+            slots[idx].trimOversizedSlabs()
         }
         activeSlotCount = 0
         bufferedBytes = 0

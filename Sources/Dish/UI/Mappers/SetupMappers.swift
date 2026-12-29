@@ -134,6 +134,9 @@ enum SetupStepState: Equatable {
 struct SetupCoverState: Equatable {
     let chrome: SetupChromeState
     let step: SetupStepState
+    let draft: SetupDraft
+    let rootStep: SetupStep
+    let navigationPath: [SetupStep]
     /// The readable column the steps stand in; nil fills the screen.
     let column: CGFloat?
 }
@@ -143,13 +146,67 @@ func setupCoverState(facts: ShellFacts, width: SizeClass, words: L10n = .app) ->
     setupCoverState(setup: facts.setup, inputs: setupInputs(facts: facts), width: width, words: words)
 }
 
-func setupCoverState(setup: SetupState?, inputs: SetupInputs, width: SizeClass, words: L10n = .app) -> SetupCoverState? {
+func setupCoverState(
+    setup: SetupState?,
+    inputs: SetupInputs,
+    width: SizeClass,
+    widthClass: WidthClass? = nil,
+    words: L10n = .app
+) -> SetupCoverState? {
     guard let walk = setup else { return nil }
+    let column = widthClass.map(setupColumn) ?? setupColumn(width)
+    let root: SetupStep = walk.start == .welcome ? .welcome : .input
     return SetupCoverState(
         chrome: setupChromeState(walk, words: words),
         step: setupStepState(walk, inputs, words: words),
-        column: setupColumn(width)
+        draft: walk.draft,
+        rootStep: root,
+        navigationPath: setupNavigationPath(for: walk),
+        column: column
     )
+}
+
+/// Maps `SetupState` into a `NavigationStack` path so iOS native edge swipe-back
+/// drives `SetupMachine` cleanly (`NAV-IOS-14`).
+func setupNavigationPath(for walk: SetupState) -> [SetupStep] {
+    if walk.start == .welcome {
+        switch walk.step {
+        case .welcome: return []
+        case .input: return [.input]
+        case .bluetoothPairing: return [.input, .bluetoothPairing]
+        case .localNetworkPrimer: return [.input, .localNetworkPrimer]
+        case .pickPC: return [.input, .pickPC]
+        case .review: return [.input, .pickPC, .review]
+        }
+    }
+    switch walk.step {
+    case .welcome, .input: return []
+    case .bluetoothPairing: return [.bluetoothPairing]
+    case .localNetworkPrimer: return [.localNetworkPrimer]
+    case .pickPC: return [.pickPC]
+    case .review: return [.pickPC, .review]
+    }
+}
+
+func setupStepState(
+    for step: SetupStep,
+    draft: SetupDraft,
+    inputs: SetupInputs,
+    words: L10n = .app
+) -> SetupStepState {
+    switch step {
+    case .welcome: .welcome(welcomeStepState(words: words))
+    case .input: .input(inputStepState(inputs, words: words))
+    case .bluetoothPairing: .bluetoothPairing(bluetoothPairingStepState(inputs, words: words))
+    case .localNetworkPrimer: .localNetwork(localNetworkStepState(words: words))
+    case .pickPC: .pickPC(pickPCStepState(inputs, words: words))
+    case .review: .review(reviewStepState(draft, inputs, words: words))
+    }
+}
+
+/// A portrait phone fills the screen; landscape phones (`medium`+) and iPads clamp to the readable column (`LH-XPLAT-12`).
+func setupColumn(_ widthClass: WidthClass) -> CGFloat? {
+    widthClass >= .medium ? DishSize.setupColumn : nil
 }
 
 /// A phone's screen is the column; an iPad's is too wide to read across.

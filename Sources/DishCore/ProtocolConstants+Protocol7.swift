@@ -88,14 +88,21 @@ package extension ProtocolConstants {
 
     // MARK: - Protocol 8 Structured Error Codes & Pairing Rate Limit
 
+    static let v8ErrorForbidden = "FORBIDDEN"
     static let v8ErrorTakeoverRequiresAdmin = "TAKEOVER_REQUIRES_ADMIN"
     static let v8ErrorUnknownDisplay = "UNKNOWN_DISPLAY"
     static let v8ErrorUnknownApp = "UNKNOWN_APP"
     static let v8ErrorUnknownTarget = "UNKNOWN_TARGET"
     static let v8ErrorVirtualDisplayLimitReached = "VIRTUAL_DISPLAY_LIMIT_REACHED"
+    static let v8ErrorVirtualDisplayDriverOutdated = "VIRTUAL_DISPLAY_DRIVER_OUTDATED"
+    static let v8ErrorSessionStartedByOther = "SESSION_STARTED_BY_OTHER"
+    static let v8ErrorStreamLimitReached = "STREAM_LIMIT_REACHED"
+    static let v8ErrorCastLimitReached = "CAST_LIMIT_REACHED"
     static let v8ErrorNothingPlayable = "NOTHING_PLAYABLE"
     static let v8ErrorEncoderCapacityExhausted = "ENCODER_CAPACITY_EXHAUSTED"
     static let v8ErrorVirtualDisplayDriverUnavailable = "VIRTUAL_DISPLAY_DRIVER_UNAVAILABLE"
-    /// Pairing error string returned on HTTP 429 when a PIN is burned.
+    /// Pairing error strings returned on HTTP 403 / 429 (`dish-mac#153`).
+    static let pairErrorPairingWindowClosed = "pairingWindowClosed"
+    static let pairErrorRateLimited = "rateLimited"
     static let pairErrorPinBurned = "pinBurned"
 }

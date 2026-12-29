@@ -20,6 +20,7 @@ package struct TVSettingsView: View {
 
     @State private var editingName = false
     @State private var nameDraft = ""
+    @FocusState private var deviceNameFocused: Bool
 
     private let words = L10n.app
 
@@ -55,9 +56,12 @@ package struct TVSettingsView: View {
                         .onSubmit(saveDeviceName)
                     Button(words.save, action: saveDeviceName)
                         .buttonStyle(TVActionButtonStyle(emphasis: .filled, compact: true))
-                    Button(words.cancel) { editingName = false }
+                    Button(words.cancel, action: cancelDeviceNameEdit)
                         .buttonStyle(TVActionButtonStyle(emphasis: .subtle, compact: true))
                 }
+                #if os(tvOS)
+                .onExitCommand(perform: cancelDeviceNameEdit)
+                #endif
             } else {
                 Button {
                     nameDraft = prefs.deviceName
@@ -74,6 +78,7 @@ package struct TVSettingsView: View {
                     }
                 }
                 .buttonStyle(TVRowButtonStyle())
+                .focused($deviceNameFocused)
                 .accessibilityIdentifier("tv.settings.deviceName")
             }
         }
@@ -230,5 +235,11 @@ package struct TVSettingsView: View {
     private func saveDeviceName() {
         model.setDeviceName(nameDraft)
         editingName = false
+        deviceNameFocused = true
+    }
+
+    private func cancelDeviceNameEdit() {
+        editingName = false
+        deviceNameFocused = true
     }
 }

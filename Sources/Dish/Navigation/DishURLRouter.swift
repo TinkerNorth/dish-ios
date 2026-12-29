@@ -13,17 +13,20 @@ struct CustomConnectionPrefill: Hashable, Sendable {
     let address: String
     let udpPort: String
     let editingConnectionId: String?
+    let pin: String
 
     init(
         transport: CustomConnectionTransport = .auto,
         address: String = "",
         udpPort: String = "",
-        editingConnectionId: String? = nil
+        editingConnectionId: String? = nil,
+        pin: String = ""
     ) {
         self.transport = transport
         self.address = address
         self.udpPort = udpPort
         self.editingConnectionId = editingConnectionId
+        self.pin = pin
     }
 }
 
@@ -163,7 +166,7 @@ private func pairRelayRoute(_ queryItems: [URLQueryItem]) -> DishURLRoute? {
     let version = values["v"].flatMap(Int.init) ?? 1
     guard version == 1 else { return nil }
     let pin = values["pin"] ?? values["code"] ?? ""
-    guard !pin.isEmpty, pin.count <= 8, pin.allSatisfy({ $0.isASCII && $0.isNumber }) else { return nil }
+    guard (4 ... 8).contains(pin.count), pin.allSatisfy({ $0.isASCII && $0.isNumber }) else { return nil }
     let pcName = values["name"] ?? values["pc"] ?? ""
     let hostAddress = values["host"] ?? values["address"] ?? ""
     guard !pcName.isEmpty || !hostAddress.isEmpty,

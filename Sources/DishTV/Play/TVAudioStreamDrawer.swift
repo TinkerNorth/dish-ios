@@ -7,19 +7,65 @@ import DishSharedUI
 import SwiftUI
 
 /// Trailing `380 pt` (`TVMetrics.drawerWidth`) slide-over `Audio stream` drawer
-/// for Apple TV (`D-105`), isolating 2 Hz audio health reads into a leaf view
-/// while exposing local mute, 1-tap reclaim when `audioOn == .otherDevice`,
-/// stream route, sound format, and PC sound capture strategy.
+/// for Apple TV (`D-105`, `D-110`):
+/// - Owns ALL live audio controls (local mute, 1-tap reclaim, 4-mode route,
+///   staged `Sound format` with Left/Right `.onMoveCommand`, `PC sound capture`,
+///   and Audio-only `Save for this game` / `Save for this PC` / `Reset to default`).
 package struct TVAudioStreamDrawer: View {
     let pcId: String
     let facts: AudioStreamFacts
     let currentSettings: StreamQuickSettings
+    var hasLiveAudioOverrides = false
+    var canSaveForGame = false
     let onSetLocalMuted: @MainActor (Bool) -> Void
     let onSetRoute: @MainActor (PlayAudioRouteChoice) -> Void
     let onUpdateSettings: @MainActor (@escaping (inout StreamQuickSettings) -> Void) -> Void
+    var onSaveForGame: (@MainActor () -> Void)?
+    var onSaveForPc: (@MainActor () -> Void)?
+    var onResetAudio: (@MainActor () -> Void)?
     let onDismiss: @MainActor () -> Void
 
+    @State private var draftAudio: StreamAudioPreset
+    @State private var draftStrategy: StreamSoundStrategyPreset
+
     private let words = L10n.app
+    private let routeOptions: [PlayAudioRouteChoice] = [.withScreen, .both, .pcOnly, .off]
+
+    package init(
+        pcId: String,
+        facts: AudioStreamFacts,
+        currentSettings: StreamQuickSettings,
+        hasLiveAudioOverrides: Bool = false,
+        canSaveForGame: Bool = false,
+        onSetLocalMuted: @escaping @MainActor (Bool) -> Void,
+        onSetRoute: @escaping @MainActor (PlayAudioRouteChoice) -> Void,
+        onUpdateSettings: @escaping @MainActor (@escaping (inout StreamQuickSettings) -> Void) -> Void,
+        onSaveForGame: (@MainActor () -> Void)? = nil,
+        onSaveForPc: (@MainActor () -> Void)? = nil,
+        onResetAudio: (@MainActor () -> Void)? = nil,
+        onDismiss: @escaping @MainActor () -> Void
+    ) {
+        self.pcId = pcId
+        self.facts = facts
+        self.currentSettings = currentSettings
+        self.hasLiveAudioOverrides = hasLiveAudioOverrides
+        self.canSaveForGame = canSaveForGame
+        self.onSetLocalMuted = onSetLocalMuted
+        self.onSetRoute = onSetRoute
+        self.onUpdateSettings = onUpdateSettings
+        self.onSaveForGame = onSaveForGame
+        self.onSaveForPc = onSaveForPc
+        self.onResetAudio = onResetAudio
+        self.onDismiss = onDismiss
+        let safeAudio = currentSettings.audio == .mute ? .auto : currentSettings.audio
+        _draftAudio = State(initialValue: safeAudio)
+        _draftStrategy = State(initialValue: currentSettings.soundStrategy)
+    }
+
+    private var hasPendingAudioApply: Bool {
+        let baseAudio = currentSettings.audio == .mute ? .auto : currentSettings.audio
+        return draftAudio != baseAudio
+    }
 
     package var body: some View {
         VStack(alignment: .leading, spacing: DishSpace.s5) {
@@ -28,13 +74,12 @@ package struct TVAudioStreamDrawer: View {
                 .foregroundStyle(DishTheme.onSurface)
             ScrollView {
                 VStack(alignment: .leading, spacing: DishSpace.s4) {
-                    TVAudioHealthLeaf(pcId: pcId, facts: facts)
+                    TVAudioHealthLeaf(pcId: pcId, facts: facts, requestedAudio: draftAudio)
                     actionRows
+                    scopeRows
                 }
             }
-            Button(words.done, action: onDismiss)
-                .buttonStyle(TVActionButtonStyle(emphasis: .filled, compact: true))
-                .accessibilityIdentifier("tv.audioStream.done")
+            footerRow
         }
         .padding(DishSpace.s8)
         .frame(width: TVMetrics.drawerWidth)
@@ -47,6 +92,12 @@ package struct TVAudioStreamDrawer: View {
             RoundedRectangle(cornerRadius: TVMetrics.cardRadius, style: .continuous)
                 .strokeBorder(DishTheme.outlineStrong, lineWidth: DishSize.contrastStroke)
         )
+        .onChange(of: currentSettings) { _, updated in
+            if !hasPendingAudioApply {
+                draftAudio = updated.audio == .mute ? .auto : updated.audio
+            }
+            draftStrategy = updated.soundStrategy
+        }
         .focusSection()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("play.audioStreamDrawer")
@@ -58,65 +109,138 @@ package struct TVAudioStreamDrawer: View {
                 .buttonStyle(TVActionButtonStyle(emphasis: .filled, compact: true))
                 .accessibilityIdentifier("tv.audioStream.bringHere")
         }
-        Button(action: toggleLocalMute) {
-            HStack(spacing: DishSpace.s4) {
-                Text(words.audioLocalMuteLabel)
-                    .font(DishFont.detail)
-                    .foregroundStyle(DishTheme.muted)
-                Spacer(minLength: DishSpace.s2)
-                Text(facts.locallyMuted ? words.audioMutedLocallyStatus : words.soundOn)
-                    .font(DishFont.subheadline.weight(.semibold))
-                    .foregroundStyle(facts.locallyMuted ? DishTheme.warning : DishTheme.onSurface)
-            }
-        }
-        .buttonStyle(TVRowButtonStyle())
-        .accessibilityIdentifier("tv.audioStream.localMute")
-
+        stepRow(
+            id: "tv.audioStream.localMute",
+            label: words.audioLocalMuteLabel,
+            value: facts.locallyMuted ? words.audioMutedLocallyStatus : words.soundOn,
+            valueColor: facts.locallyMuted ? DishTheme.warning : DishTheme.onSurface,
+            step: { _ in toggleLocalMute() }
+        )
         if !facts.isMoonlight, facts.hostSupportsSound {
-            Button(action: toggleStreamRoute) {
-                HStack(spacing: DishSpace.s4) {
-                    Text(words.audioStreamRouteSection)
-                        .font(DishFont.detail)
-                        .foregroundStyle(DishTheme.muted)
-                    Spacer(minLength: DishSpace.s2)
-                    Text(facts.audioOn == .selfDevice ? words.withTheScreen : words.soundOff)
-                        .font(DishFont.subheadline.weight(.semibold))
-                        .foregroundStyle(DishTheme.onSurface)
-                }
-            }
-            .buttonStyle(TVRowButtonStyle())
-            .accessibilityIdentifier("tv.audioStream.route")
+            stepRow(
+                id: "tv.audioStream.route",
+                label: words.whereSoundPlaysSection,
+                value: routeLabel(currentRouteChoice),
+                step: stepRoute
+            )
+        } else if facts.isMoonlight {
+            Text(words.audioMoonlightRoutingNote)
+                .font(DishFont.caption)
+                .foregroundStyle(DishTheme.muted)
         }
+        stepRow(
+            id: "tv.audioStream.format",
+            label: words.soundFormatLabel,
+            value: soundFormatValueLabel,
+            step: stepSoundFormat
+        )
+        if !facts.isMoonlight {
+            stepRow(
+                id: "tv.audioStream.capture",
+                label: words.soundCaptureLabel,
+                value: StreamSettingsFormatting.soundStrategyLabel(draftStrategy, words: words),
+                valueColor: facts.strategyLockedByHost ? DishTheme.disabled : DishTheme.onSurface,
+                disabled: facts.strategyLockedByHost,
+                step: stepSoundStrategy
+            )
+            if facts.strategyLockedByHost {
+                Text(words.soundStrategyLockedNote)
+                    .font(DishFont.caption)
+                    .foregroundStyle(DishTheme.muted)
+            }
+        }
+    }
 
-        Button(action: cycleSoundFormat) {
+    @ViewBuilder private var scopeRows: some View {
+        if hasLiveAudioOverrides {
+            if canSaveForGame, let onSaveForGame {
+                Button(words.saveForThisGame, action: onSaveForGame)
+                    .buttonStyle(TVActionButtonStyle(emphasis: .tonal, compact: true))
+                    .accessibilityIdentifier("tv.audioStream.saveForGame")
+            }
+            if let onSaveForPc {
+                Button(words.saveForThisPc, action: onSaveForPc)
+                    .buttonStyle(TVActionButtonStyle(emphasis: .tonal, compact: true))
+                    .accessibilityIdentifier("tv.audioStream.saveForPc")
+            }
+            if let onResetAudio {
+                Button(words.resetToDefault, action: onResetAudio)
+                    .buttonStyle(TVActionButtonStyle(emphasis: .subtle, compact: true))
+                    .accessibilityIdentifier("tv.audioStream.reset")
+            }
+        }
+    }
+
+    @ViewBuilder private var footerRow: some View {
+        if hasPendingAudioApply {
             HStack(spacing: DishSpace.s4) {
-                Text(words.soundFormatLabel)
+                Button(words.applyChangesAction, action: applyAudioDraft)
+                    .buttonStyle(TVActionButtonStyle(emphasis: .filled, compact: true))
+                    .accessibilityIdentifier("tv.audioStream.apply")
+                Button(words.discardChangesAction, action: discardAudioDraft)
+                    .buttonStyle(TVActionButtonStyle(emphasis: .subtle, compact: true))
+                    .accessibilityIdentifier("tv.audioStream.discard")
+            }
+        } else {
+            Button(words.done, action: onDismiss)
+                .buttonStyle(TVActionButtonStyle(emphasis: .filled, compact: true))
+                .accessibilityIdentifier("tv.audioStream.done")
+        }
+    }
+
+    private func stepRow(
+        id: String,
+        label: String,
+        value: String,
+        valueColor: Color = DishTheme.onSurface,
+        disabled: Bool = false,
+        step: @escaping @MainActor (Int) -> Void
+    ) -> some View {
+        Button { step(1) } label: {
+            HStack(spacing: DishSpace.s4) {
+                Text(label)
                     .font(DishFont.detail)
                     .foregroundStyle(DishTheme.muted)
                 Spacer(minLength: DishSpace.s2)
-                Text(StreamSettingsFormatting.audioLabel(currentSettings.audio, words: words))
+                Text(value)
                     .font(DishFont.subheadline.weight(.semibold))
-                    .foregroundStyle(DishTheme.onSurface)
+                    .foregroundStyle(valueColor)
             }
         }
         .buttonStyle(TVRowButtonStyle())
-        .accessibilityIdentifier("tv.audioStream.format")
-
-        if !facts.isMoonlight {
-            Button(action: cycleSoundStrategy) {
-                HStack(spacing: DishSpace.s4) {
-                    Text(words.soundCaptureLabel)
-                        .font(DishFont.detail)
-                        .foregroundStyle(DishTheme.muted)
-                    Spacer(minLength: DishSpace.s2)
-                    Text(StreamSettingsFormatting.soundStrategyLabel(currentSettings.soundStrategy, words: words))
-                        .font(DishFont.subheadline.weight(.semibold))
-                        .foregroundStyle(facts.strategyLockedByHost ? DishTheme.disabled : DishTheme.onSurface)
-                }
+        .disabled(disabled)
+        #if os(tvOS)
+        .onMoveCommand { direction in
+            if direction == .left {
+                step(-1)
+            } else if direction == .right {
+                step(1)
             }
-            .buttonStyle(TVRowButtonStyle())
-            .disabled(facts.strategyLockedByHost)
-            .accessibilityIdentifier("tv.audioStream.capture")
+        }
+        #endif
+        .accessibilityIdentifier(id)
+    }
+
+    private var soundFormatValueLabel: String {
+        if draftAudio == .auto, !facts.outputDeviceName.isEmpty {
+            return words.audioAutoOutputSummary(
+                tvAudioLayoutText(facts.hardwareMaxOutputChannels),
+                facts.outputDeviceName
+            )
+        }
+        return StreamSettingsFormatting.audioLabel(draftAudio, words: words)
+    }
+
+    private var currentRouteChoice: PlayAudioRouteChoice {
+        facts.audioOn == .selfDevice ? .withScreen : .off
+    }
+
+    private func routeLabel(_ choice: PlayAudioRouteChoice) -> String {
+        switch choice {
+        case .withScreen, .bringHere: words.audioRouteThisDeviceOnly
+        case .both: words.audioRouteHereAndPc
+        case .pcOnly: words.audioRoutePcSpeakersOnly
+        case .off: words.soundOff
         }
     }
 
@@ -128,70 +252,34 @@ package struct TVAudioStreamDrawer: View {
         onSetLocalMuted(!facts.locallyMuted)
     }
 
-    private func toggleStreamRoute() {
-        onSetRoute(facts.audioOn == .selfDevice ? .off : .withScreen)
+    private func stepRoute(_ delta: Int) {
+        let idx = routeOptions.firstIndex(of: currentRouteChoice) ?? 0
+        let count = routeOptions.count
+        onSetRoute(routeOptions[((idx + delta) % count + count) % count])
     }
 
-    private func cycleSoundFormat() {
-        let all = StreamAudioPreset.allCases
-        let idx = all.firstIndex(of: currentSettings.audio) ?? 0
-        let next = all[(idx + 1) % all.count]
+    private func stepSoundFormat(_ delta: Int) {
+        let all = StreamAudioPreset.selectableCases
+        let idx = all.firstIndex(of: draftAudio) ?? 0
+        let count = all.count
+        draftAudio = all[((idx + delta) % count + count) % count]
+    }
+
+    private func stepSoundStrategy(_ delta: Int) {
+        let all = StreamSoundStrategyPreset.allCases
+        let idx = all.firstIndex(of: draftStrategy) ?? 0
+        let count = all.count
+        let next = all[((idx + delta) % count + count) % count]
+        draftStrategy = next
+        onUpdateSettings { $0.soundStrategy = next }
+    }
+
+    private func applyAudioDraft() {
+        let next = draftAudio
         onUpdateSettings { $0.audio = next }
     }
 
-    private func cycleSoundStrategy() {
-        let all = StreamSoundStrategyPreset.allCases
-        let idx = all.firstIndex(of: currentSettings.soundStrategy) ?? 0
-        let next = all[(idx + 1) % all.count]
-        onUpdateSettings { $0.soundStrategy = next }
-    }
-}
-
-private struct TVAudioHealthLeaf: View {
-    let pcId: String
-    let facts: AudioStreamFacts
-
-    @Environment(AppModel.self) private var model
-    private let words = L10n.app
-
-    var body: some View {
-        let health = model.audioStreamHealth(for: pcId)
-        let statusText: String = if facts.locallyMuted || health.locallyMuted {
-            words.audioMutedLocallyStatus
-        } else if !facts.isMoonlight, facts.audioOn == .otherDevice {
-            words.onAnotherDevice
-        } else if !facts.isMoonlight, facts.audioOn == .none {
-            words.soundOff
-        } else if health.isPlaying || health.bufferedFrames > 0 {
-            words.audioPlayingStatus
-        } else {
-            words.audioWaitingStatus
-        }
-        let channels = max(facts.channels, health.channels)
-        let layout = channels == 8 ? "7.1" : (channels == 6 ? "5.1" : "2.0")
-        let bitratePart = facts.bitrateKbps.map { "\($0) kbps" }
-        let formatText = ["Opus", "48 kHz", "5 ms", layout, bitratePart].compactMap(\.self).joined(separator: lineSeparator)
-        let queued = String(format: "%.1f", locale: Locale.current, health.queuedMs)
-        let target = String(format: "%.1f", locale: Locale.current, health.targetMs)
-        VStack(alignment: .leading, spacing: DishSpace.s2) {
-            healthLine(words.audioStatusLabel, statusText)
-            healthLine(words.audioFormatLabel, formatText)
-            healthLine(words.audioBufferLabel, "\(queued) / \(target) ms")
-            healthLine(words.audioUnderrunsLabel, "\(health.underrunFrames)")
-        }
-    }
-
-    private func healthLine(_ label: String, _ value: String) -> some View {
-        HStack(spacing: DishSpace.s3) {
-            Text(label)
-                .font(DishFont.caption)
-                .foregroundStyle(DishTheme.muted)
-            Spacer(minLength: DishSpace.s2)
-            Text(value)
-                .font(DishFont.monoDetail)
-                .monospacedDigit()
-                .foregroundStyle(DishTheme.onSurface)
-                .lineLimit(1)
-        }
+    private func discardAudioDraft() {
+        draftAudio = currentSettings.audio == .mute ? .auto : currentSettings.audio
     }
 }

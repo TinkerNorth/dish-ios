@@ -75,9 +75,6 @@ struct TVPlayDestinationDrawer: View {
                 .strokeBorder(DishTheme.outlineStrong, lineWidth: DishSize.contrastStroke)
         )
         .focusSection()
-        #if os(tvOS)
-        .onExitCommand(perform: onClose)
-        #endif
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("play.destinationDrawer")
     }

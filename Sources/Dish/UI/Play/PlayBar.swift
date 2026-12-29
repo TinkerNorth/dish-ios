@@ -20,6 +20,16 @@ struct PlayOverlaySheetActions {
     var updateStreamInputPolicy: @MainActor (String, StreamInputPolicyDto) -> Void = { _, _ in }
     var kickPeerStream: @MainActor (String) -> Void = { _ in }
     var setRosterPanicMute: @MainActor (Bool) -> Void = { _ in }
+    var refreshStreamsRoster: @MainActor () -> Void = {}
+    var openSubmenu: @MainActor (PlayOverlaySubmenu, PlayOverlayControlID?) -> Void = { _, _ in }
+    var openConfirmation: @MainActor (PlayOverlayConfirmation) -> Void = { _ in }
+    var popOverlayBack: @MainActor () -> Void = {}
+    var saveVideoForGame: @MainActor () -> Void = {}
+    var saveVideoForPc: @MainActor () -> Void = {}
+    var resetVideoQuickSettings: @MainActor () -> Void = {}
+    var saveAudioForGame: @MainActor () -> Void = {}
+    var saveAudioForPc: @MainActor () -> Void = {}
+    var resetAudioQuickSettings: @MainActor () -> Void = {}
 }
 
 /// What a play screen's controls and its way out do: each one an intent.

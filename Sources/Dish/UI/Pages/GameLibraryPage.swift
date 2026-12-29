@@ -33,6 +33,7 @@ struct GameLibraryPage: View {
             searchQuery: searchQuery,
             selectedFilter: selectedFilter,
             selectedSort: selectedSort,
+            screenPcs: model.screenPlayFacts.pcs,
             window: window
         )
         GameLibraryPageBody(
@@ -80,7 +81,9 @@ struct GameLibraryPage: View {
     private func performCardAction(_ action: GameLibraryCardAction, state: GameLibraryPageState) {
         switch action {
         case let .play(appId):
-            model.pressPlayAppTile(appId: appId, on: pcId, cardStaysInView: false)
+            if case let .openJoinChoice(joinPcId, joinAppId) = model.requestPlay(appId: appId, on: pcId) {
+                navigation.send(.openSheet(.multiStreamJoin(pcId: joinPcId, appId: joinAppId)))
+            }
         case let .openDetail(appId):
             navigation.send(.openSheet(.gameDetail(pcId: pcId, appId: appId)))
         case let .closeApp(appId):

@@ -22,7 +22,7 @@ import XCTest
 ///   `AppModel` and `NavigationStore`; `@Bindable`, `@ObservedObject`,
 ///   `@StateObject` and `@EnvironmentObject` nowhere under `Sources/Dish`.
 /// - V7 no engine objects: `localNetwork.`, `preferences.`, `onboarding.`,
-///   `appearance.`, `device.`, `streaming.`, `setupSource.`, `stores.`.
+///   `appearance.`, `device.`, `streaming.`, `setupSource.`, `stores.`, `screen.`.
 ///   Every view.
 /// - V8 the model is facts and intents: `model.<name>` where `<name>` is
 ///   neither a fact (a `var` of an `AppModel` file) nor an intent (a `func`
@@ -58,7 +58,7 @@ final class ViewPurityTests: XCTestCase {
     }
 
     private static let engineObjects = [
-        "localNetwork", "preferences", "onboarding", "appearance", "device", "streaming", "setupSource", "stores"
+        "localNetwork", "preferences", "onboarding", "appearance", "device", "streaming", "setupSource", "stores", "screen"
     ]
     private static let observable: Set = ["AppModel", "NavigationStore"]
     private static let lookups = "first|filter|contains|isEmpty|count|map"

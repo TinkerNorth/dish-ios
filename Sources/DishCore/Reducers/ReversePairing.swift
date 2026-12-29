@@ -22,6 +22,10 @@ public enum ReversePairingPhase: Equatable, Sendable {
     case declined
     /// The deadline passed without an answer, or the request never landed.
     case timedOut
+    /// HTTP 403 `pairingWindowClosed`: operator must open the pairing window in Satellite first.
+    case pairingWindowClosed
+    /// HTTP 429 `rateLimited` / `pinBurned`: wait `retryAfterSec` before requesting a new code.
+    case rateLimited(retryAfterSec: Int)
     /// The satellite's TLS certificate no longer matches its pin.
     case identityChanged
     /// The satellite speaks no protocol version this app does.

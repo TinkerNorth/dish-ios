@@ -69,6 +69,13 @@ final class PlayOverlayAndCloseAppUITests: XCTestCase {
         summonOverlay(in: app)
         app.buttons["play.overlay.telemetry"].firstMatch.tap()
         app.buttons["play.overlay.sound"].firstMatch.tap()
+        let audioLocalMute = app.switches["play.audio.localMute"].firstMatch
+        XCTAssertTrue(audioLocalMute.waitForExistence(timeout: ShellUI.patience), "Audio stream sheet must open")
+        app.buttons["Done"].firstMatch.tap()
+        XCTAssertTrue(
+            app.buttons["play.overlay.resume"].waitForExistence(timeout: ShellUI.patience),
+            "Closing Audio sheet must return to overlay"
+        )
         app.buttons["play.overlay.resume"].firstMatch.tap()
         XCTAssertTrue(app.buttons["play.overlay.resume"].waitForNonExistence(timeout: ShellUI.patience))
 

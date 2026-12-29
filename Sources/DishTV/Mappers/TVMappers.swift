@@ -28,9 +28,14 @@ package struct TVPlayTileItem: Equatable, Identifiable {
     package let accessibilityLabel: String
 }
 
-/// Trailing contextual action on a PC Play Lane header (`Wake PC`, `Stop`, `Connect`, `Pair`).
+/// Trailing contextual action on a PC Play Lane header (`Wake PC`, `Join stream`,
+/// `Return to stream`, `Leave stream`, `Stop casting`, `Stop`, `Connect`, `Pair`).
 package enum TVLaneHeaderAction: Equatable {
     case wake(pcId: String, waking: Bool)
+    case joinStream(pcId: String)
+    case returnToStream(pcId: String)
+    case leaveStream(pcId: String)
+    case stopCasting(pcId: String)
     case stop(pcId: String)
     case reconnect(pcId: String)
     case pair(pcId: String)
@@ -78,19 +83,20 @@ package func tvPlayLanes(
             canWake: isOffline && hasMac,
             words: words
         )
-        let headerAction = tvLaneHeaderAction(
+        let headerAction = tvResolveLaneHeaderAction(
             pc: pc,
             screen: screen,
             moonlightRunning: mlApps.contains(where: \.running),
             hasMac: hasMac,
             waking: isWaking
         )
+        let liveStatus = isWaking ? nil : tvLaneLiveStatus(screen: screen, words: words)
         return TVPlayLaneItem(
             id: pc.id,
             pcName: pcName,
             detail: tvConnectionDetail(pc, words: words),
-            statusText: isWaking ? words.wakingPcStatus : status.text,
-            statusColor: isWaking ? DishTheme.primary : status.color,
+            statusText: isWaking ? words.wakingPcStatus : (liveStatus?.text ?? status.text),
+            statusColor: isWaking ? DishTheme.primary : (liveStatus?.color ?? status.color),
             isOnline: status.online,
             tiles: tiles,
             headerAction: headerAction,
@@ -460,28 +466,6 @@ private func tvLaneTiles(
         ))
     }
     return tiles
-}
-
-private func tvLaneHeaderAction(
-    pc: ConnectionFact,
-    screen: PcScreenFact?,
-    moonlightRunning: Bool,
-    hasMac: Bool,
-    waking: Bool
-) -> TVLaneHeaderAction? {
-    if case .needsPairing = pc.state {
-        return .pair(pcId: pc.id)
-    }
-    if isConnectionOffline(pc.state) {
-        return hasMac ? .wake(pcId: pc.id, waking: waking) : .reconnect(pcId: pc.id)
-    }
-    if let placement = screen?.state?.video.placement, placement != .none {
-        return .stop(pcId: pc.id)
-    }
-    if moonlightRunning {
-        return .stop(pcId: pc.id)
-    }
-    return nil
 }
 
 private func isConnectionOffline(_ state: ConnectionState) -> Bool {

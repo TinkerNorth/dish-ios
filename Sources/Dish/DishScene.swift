@@ -21,6 +21,7 @@ public struct DishScene: Scene {
     /// The model, the navigation store and the router App Intents post
     /// through, made the first time the kept build reads them.
     @State private var root: OnFirstUse<SceneRoot>
+    @State private var queuedExternalPlan: QueuedExternalPlan?
     private let orientation: OrientationLock
     private let updateAppShortcuts: @MainActor () -> Void
     /// The device, read once: an iPhone turns all ways except upside down, an
@@ -79,6 +80,12 @@ public struct DishScene: Scene {
                     initial: true
                 ) { holdScreenOn($1) }
                 .onChange(of: screenOrientation(for: navigation.state.cover, idiom: idiom), initial: true) { turn(to: $1) }
+                .onChange(of: navigation.state.cover) { _, _ in syncDisplayMetrics() }
+                .onChange(of: navigation.state.sheet == nil) { _, cleared in
+                    if cleared {
+                        flushQueuedExternalPlanIfReady()
+                    }
+                }
                 .onChange(of: navigation.state.dimmed) { _, dimmed in dim(dimmed) }
                 .onChange(of: scenePhase, initial: true) { scenePhaseChanged($1) }
                 .onChange(of: pairedExportEntries, initial: true) { _, _ in syncPairedExports() }
@@ -87,6 +94,8 @@ public struct DishScene: Scene {
                 .onReceive(NotificationCenter.default.publisher(for: UIScene.willConnectNotification)) { _ in syncDisplayMetrics() }
                 .onReceive(NotificationCenter.default.publisher(for: UIScene.didDisconnectNotification)) { _ in syncDisplayMetrics() }
                 .onReceive(NotificationCenter.default.publisher(for: UIScene.didActivateNotification)) { _ in syncDisplayMetrics() }
+                .onReceive(NotificationCenter.default.publisher(for: UIScreen.didConnectNotification)) { _ in syncDisplayMetrics() }
+                .onReceive(NotificationCenter.default.publisher(for: UIScreen.didDisconnectNotification)) { _ in syncDisplayMetrics() }
                 .onReceive(NotificationCenter.default.publisher(for: UIScreen.modeDidChangeNotification)) { _ in syncDisplayMetrics() }
                 .onReceive(NotificationCenter.default.publisher(for: UIWindow.didBecomeKeyNotification)) { _ in syncDisplayMetrics() }
         }
@@ -138,15 +147,18 @@ public struct DishScene: Scene {
     private func executeExternalPlan(_ plan: DishURLPlan, isDim: Bool) {
         let completion = makeExternalCompletion(plan)
         if case .setup = navigation.state.cover, !isDim {
-            executeExternalPlanOverSetup(plan, completion: completion)
+            executeExternalPlanOverSetup(plan, isDim: isDim, completion: completion)
             return
         }
         runPlanNow(plan, completion: completion)
     }
 
-    private func executeExternalPlanOverSetup(_ plan: DishURLPlan, completion: (@MainActor () -> Void)?) {
+    private func executeExternalPlanOverSetup(_ plan: DishURLPlan, isDim: Bool, completion: (@MainActor () -> Void)?) {
         if isSetupWalkPastStageOne(model.setup) {
-            guard navigation.state.sheet == nil else { return }
+            if navigation.state.sheet != nil {
+                queuedExternalPlan = QueuedExternalPlan(plan: plan, isDim: isDim)
+                return
+            }
             if navigation.state.dimmed {
                 navigation.send(.wake)
             }
@@ -165,6 +177,12 @@ public struct DishScene: Scene {
             navigation.send(.setupEnded(.skipped))
         }
         runPlanNow(plan, completion: completion)
+    }
+
+    private func flushQueuedExternalPlanIfReady() {
+        guard navigation.state.sheet == nil, let queued = queuedExternalPlan else { return }
+        queuedExternalPlan = nil
+        executeExternalPlan(queued.plan, isDim: queued.isDim)
     }
 
     private func runPlanNow(_ plan: DishURLPlan, completion: (@MainActor () -> Void)?) {
@@ -221,6 +239,7 @@ public struct DishScene: Scene {
             dim(navigation.state.dimmed)
         case .inactive:
             model.enteredInactive()
+            dim(false)
         @unknown default: break
         }
     }
@@ -229,14 +248,23 @@ public struct DishScene: Scene {
         UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
     }
 
+    private var activeKeyWindow: UIWindow? {
+        windowScenes.flatMap(\.windows).first(where: \.isKeyWindow) ?? windowScenes.first?.windows.first
+    }
+
     private func syncDisplayMetrics() {
-        let activeScreen = windowScenes.flatMap(\.windows).first(where: \.isKeyWindow)?.windowScene?.screen
-            ?? windowScenes.first?.screen
-        guard let screen = activeScreen else { return }
+        let window = activeKeyWindow
+        guard let screen = window?.windowScene?.screen ?? windowScenes.first?.screen else { return }
         let native = screen.nativeBounds
+        let nativeLong = max(native.width, native.height)
+        let nativeShort = min(native.width, native.height)
+        let bounds = window?.bounds ?? .zero
+        let useWindowBounds = !isPlayCover(navigation.state.cover) && bounds.width > 0 && bounds.height > 0
+        let rawLong = useWindowBounds ? max(bounds.width, bounds.height) * screen.scale : nativeLong
+        let rawShort = useWindowBounds ? min(bounds.width, bounds.height) * screen.scale : nativeShort
         let metrics = ScreenDisplayMetrics(
-            widthPx: Int(max(native.width, native.height).rounded()),
-            heightPx: Int(min(native.width, native.height).rounded()),
+            widthPx: Int(min(rawLong, nativeLong).rounded()),
+            heightPx: Int(min(rawShort, nativeShort).rounded()),
             maxFps: max(screen.maximumFramesPerSecond, 24),
             maxEdrHeadroom: Double(screen.potentialEDRHeadroom),
             currentEdrHeadroom: Double(screen.currentEDRHeadroom),
@@ -246,7 +274,7 @@ public struct DishScene: Scene {
     }
 
     private func dim(_ dimmed: Bool) {
-        guard let screen = windowScenes.first?.screen else { return }
+        guard let screen = activeKeyWindow?.windowScene?.screen ?? windowScenes.first?.screen else { return }
         root.value.dimmer.apply(dimmed, to: screen)
     }
 
@@ -347,17 +375,6 @@ private struct SceneRoot {
     }
 }
 
-/// Calm structural key for paired PC exports (CoreSpotlight, Quick Actions, App Shortcuts).
-/// Tracks coarse `stateRank` so online/offline transitions refresh Quick Actions
-/// without subscribing to 1 Hz RTT latency ticks (`D-82`).
-private struct PairedExportEntry: Equatable {
-    let id: String
-    let name: String
-    let address: String
-    let kind: ConnectionKind
-    let stateRank: Int
-}
-
 /// Serializes CoreSpotlight entity updates and cancels superseded tasks so a
 /// rapid Forget followed by an update can never interleave out of order and
 /// resurrect a forgotten PC in Spotlight.
@@ -391,23 +408,6 @@ private func uiApplicationShortcutItem(_ descriptor: QuickActionDescriptor) -> U
     )
 }
 
-/// A touch anywhere: the count starts over, and a dimmed screen wakes.
-@MainActor
-private func touched(_ model: AppModel, _ navigation: NavigationStore) {
-    model.touched()
-    if navigation.state.dimmed {
-        navigation.send(.wake)
-    }
-}
-
-/// The device the engine names itself for when the person gave it no name.
-func deviceKind(_ idiom: DeviceIdiom) -> DeviceKind {
-    switch idiom {
-    case .phone: .phone
-    case .pad: .pad
-    }
-}
-
 /// A controller and everything it presents reread their orientations.
 @MainActor
 private func refreshOrientations(_ controller: UIViewController) {
@@ -425,13 +425,6 @@ private func shortVersion(of bundle: Bundle) -> String {
 /// The bundle's build number, empty when the bundle carries none.
 private func buildVersion(of bundle: Bundle) -> String {
     bundle.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""
-}
-
-/// The website's controller data over HTTPS, the one server of
-/// TinkerNorth's the app asks anything of.
-private func liveControllerDbGateway() -> any ControllerDbGateway {
-    guard let base = URL(string: ControllerDbSchedule.baseURLString) else { return OfflineControllerDbGateway() }
-    return ControllerDbHTTPClient(base: base)
 }
 
 /// The controller on top of the foreground window, which the mail sheet is

@@ -14,6 +14,8 @@ struct TVStreamRosterDrawer: View {
     let onUpdatePolicy: @MainActor (String, StreamInputPolicyDto) -> Void
     let onKickViewer: @MainActor (String) -> Void
     let onTogglePanicMute: @MainActor () -> Void
+    var onLeaveSelfStream: (@MainActor () -> Void)?
+    var onRefreshRoster: (@MainActor () -> Void)?
     let onClose: @MainActor () -> Void
 
     private let words = L10n.app
@@ -29,6 +31,11 @@ struct TVStreamRosterDrawer: View {
                         displaysGroup
                     }
                     rosterGroup
+                    if let onLeaveSelfStream {
+                        Button(words.leaveStreamAction, action: onLeaveSelfStream)
+                            .buttonStyle(TVActionButtonStyle(emphasis: .subtle, compact: true))
+                            .accessibilityIdentifier("tv.roster.leaveStream")
+                    }
                     if facts.isAdmin {
                         Button(
                             facts.panicMuted ? words.unmuteGuestsAction : words.panicMuteGuestsAction,
@@ -56,9 +63,7 @@ struct TVStreamRosterDrawer: View {
                 .strokeBorder(DishTheme.outlineStrong, lineWidth: DishSize.contrastStroke)
         )
         .focusSection()
-        #if os(tvOS)
-        .onExitCommand(perform: onClose)
-        #endif
+        .onAppear { onRefreshRoster?() }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("play.streamRosterDrawer")
     }

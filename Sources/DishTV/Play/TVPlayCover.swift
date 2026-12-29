@@ -7,23 +7,21 @@ import DishEngine
 import DishSharedUI
 import SwiftUI
 
-private enum TVActiveDrawer: Equatable {
-    case quickSettings
-    case audioStream
-    case destination
-    case roster
+private enum TVPlayFocusTarget: Hashable {
+    case sentinel
+    case banner
 }
 
-/// Full-bleed zero-chrome-at-rest Apple TV Play Surface (`D-96..D-107`).
+/// Full-bleed zero-chrome-at-rest Apple TV Play Surface (`D-96..D-113`, `NAV-TVOS-1..12`):
+/// - Single Menu owner in `TVPlayInputHost` (zero `.onExitCommand` double-fires)
+/// - Canonical `PlayOverlayStack` for command bar, drawers, Switch App strip, keyboard, and confirmations
+/// - Strict Focus Engine vs `PadFeed` mutual exclusion (`LH-XPLAT-10`)
+/// - Bluetooth keyboard overlay sync (`NAV-TVOS-10`) and deterministic banner focus (`NAV-TVOS-12`).
 package struct TVPlayCover: View {
     @Environment(AppModel.self) private var model
 
-    @FocusState private var sentinelFocused: Bool
-    @State private var activeDrawer: TVActiveDrawer?
-    @State private var overlayDialogOpen = false
+    @FocusState private var focusTarget: TVPlayFocusTarget?
     @State private var modeSwitchActive = false
-    @State private var confirmForceClose = false
-    @State private var showKeyboardEntry = false
     @State private var keyboardDraft = ""
 
     private let words = L10n.app
@@ -32,9 +30,12 @@ package struct TVPlayCover: View {
 
     package var body: some View {
         let screenPlay = model.screenPlayFacts
+        let stack = screenPlay.picturePlayOverlayStack
         let banner = tvPlayStatusBanner(screenPlay: screenPlay, words: words)
         let bannerActionable = banner?.isActionable == true
-        let drawerOrDialogOpen = activeDrawer != nil || overlayDialogOpen || confirmForceClose || showKeyboardEntry
+        let activeSubmenu = stack.activeSubmenu
+        let activeConfirm = stack.activeConfirmation
+        let drawerOrDialogOpen = activeSubmenu != nil || activeConfirm != nil
         let interactiveChrome = drawerOrDialogOpen || bannerActionable
         ZStack {
             DishTheme.pictureGround.ignoresSafeArea()
@@ -48,48 +49,42 @@ package struct TVPlayCover: View {
             if let banner {
                 TVPlayBannerOverlay(
                     banner: banner,
-                    onForceClose: { confirmForceClose = true },
+                    onForceClose: { openForceCloseConfirm(screenPlay) },
                     onApplyFix: model.applyActivePictureDiagnosticFix,
                     onDismiss: model.dismissActiveStillRunningNotice
                 )
+                .focused($focusTarget, equals: .banner)
             }
-            if screenPlay.pictureOverlayVisible, activeDrawer == nil {
-                TVCommandOverlay(screenPlay: screenPlay, actions: overlayActions)
+            if screenPlay.pictureOverlayVisible {
+                TVCommandOverlay(
+                    screenPlay: screenPlay,
+                    returnFocus: stack.returnFocus,
+                    showSwitchAppStrip: activeSubmenu == .switchApp,
+                    isSubmenuOpen: activeSubmenu != nil && activeSubmenu != .switchApp,
+                    actions: overlayActions
+                )
             }
-            if let drawer = activeDrawer {
-                drawerOverlay(drawer, screenPlay: screenPlay)
-            }
-            if showKeyboardEntry {
-                keyboardEntryOverlay
+            if let submenu = activeSubmenu, submenu != .switchApp {
+                submenuOverlay(submenu, screenPlay: screenPlay)
             }
         }
         .preferredColorScheme(.dark)
-        #if os(tvOS)
-        .onExitCommand(perform: handleMenuPress)
-        #endif
-        .onAppear(perform: handleAppear)
+        .onAppear { handleAppear(chromeOpen: screenPlay.pictureOverlayVisible || interactiveChrome) }
         .onDisappear(perform: handleDisappear)
-        .onChange(of: screenPlay.pictureOverlayVisible || interactiveChrome) { _, chromeOpen in
-            if !chromeOpen {
-                sentinelFocused = true
-            }
+        .onChange(of: screenPlay.pictureOverlayVisible || interactiveChrome, initial: true) { _, chromeOpen in
+            syncChromeOwnership(chromeOpen: chromeOpen, bannerActionable: bannerActionable)
         }
-        .onChange(of: drawerOrDialogOpen || modeSwitchActive) { _, paused in
-            model.setPictureOverlayPaused(paused)
+        .onChange(of: modeSwitchActive) { _, switching in
+            model.setPlayOverlayHold(.modeSwitch, active: switching)
         }
         .confirmationDialog(
-            words.forceCloseConfirmTitle(tvForceCloseAppName(screenPlay, words: words)),
-            isPresented: $confirmForceClose,
+            confirmDialogTitle(activeConfirm, screenPlay: screenPlay),
+            isPresented: confirmPresentedBinding(activeConfirm),
             titleVisibility: .visible
         ) {
-            if let appId = tvForceCloseAppId(screenPlay) {
-                Button(words.forceCloseAction, role: .destructive) {
-                    model.forceCloseActivePictureApp(appId)
-                }
-            }
-            Button(words.cancel, role: .cancel) {}
+            confirmDialogButtons(activeConfirm)
         } message: {
-            Text(words.unsavedProgressWillBeLost(tvForceCloseAppName(screenPlay, words: words)))
+            Text(confirmDialogMessage(activeConfirm, screenPlay: screenPlay))
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("play.pictureSurface")
@@ -101,16 +96,16 @@ package struct TVPlayCover: View {
             frameSource: model.activePictureFrameSource(),
             takeLatestFrame: model.takeLatestPictureFrameWithHdr,
             maxFps: screenPlay.displayMaxFps,
+            streamFps: screenPlay.pictureQuickSettings.frameRate.fps ?? screenPlay.displayMaxFps,
+            pacingMode: screenPlay.pictureQuickSettings.pacingMode,
             overlayVisible: screenPlay.pictureOverlayVisible,
             drawerOrDialogOpen: drawerOrDialogOpen,
             inputMode: screenPlay.pictureSessionInputMode,
             callbacks: TVPlayHostCallbacks(
                 onMenuPress: handleMenuPress,
                 onSummonOverlay: summonOverlay,
-                onToggleInputMode: toggleInputMode,
                 onModeSwitchChanged: { modeSwitchActive = $0 },
                 onPointerRel: sendPointerRel,
-                onToggleKeyboard: { showKeyboardEntry.toggle() },
                 takeFormatDescription: currentFormatDescription
             )
         )
@@ -120,6 +115,8 @@ package struct TVPlayCover: View {
             frameSource: model.activePictureFrameSource(),
             takeLatestFrame: model.takeLatestPictureFrameWithHdr,
             maxFps: screenPlay.displayMaxFps,
+            streamFps: screenPlay.pictureQuickSettings.frameRate.fps ?? screenPlay.displayMaxFps,
+            pacingMode: screenPlay.pictureQuickSettings.pacingMode,
             isActive: true
         )
         .ignoresSafeArea()
@@ -131,7 +128,7 @@ package struct TVPlayCover: View {
             Color.clear.frame(width: DishSpace.s1, height: DishSpace.s1)
         }
         .buttonStyle(.plain)
-        .focused($sentinelFocused)
+        .focused($focusTarget, equals: .sentinel)
         .accessibilityLabel(Text(words.showOverlayControls))
         .accessibilityIdentifier("play.focusSentinel")
     }
@@ -153,18 +150,22 @@ package struct TVPlayCover: View {
     }
 
     @ViewBuilder
-    private func drawerOverlay(_ drawer: TVActiveDrawer, screenPlay: ScreenPlayFacts) -> some View {
-        let pcId = screenPlay.activePicturePcId ?? ""
-        HStack {
-            Spacer(minLength: 0)
-            activeDrawerContent(drawer, pcId: pcId, screenPlay: screenPlay)
+    private func submenuOverlay(_ submenu: PlayOverlaySubmenu, screenPlay: ScreenPlayFacts) -> some View {
+        if submenu == .keyboard {
+            keyboardEntryOverlay
+        } else {
+            let pcId = screenPlay.activePicturePcId ?? ""
+            HStack {
+                Spacer(minLength: 0)
+                activeDrawerContent(submenu, pcId: pcId, screenPlay: screenPlay)
+            }
+            .tvOverscanSafeArea()
         }
-        .tvOverscanSafeArea()
     }
 
     @ViewBuilder
-    private func activeDrawerContent(_ drawer: TVActiveDrawer, pcId: String, screenPlay: ScreenPlayFacts) -> some View {
-        switch drawer {
+    private func activeDrawerContent(_ submenu: PlayOverlaySubmenu, pcId: String, screenPlay: ScreenPlayFacts) -> some View {
+        switch submenu {
         case .quickSettings:
             quickSettingsDrawer(screenPlay: screenPlay)
         case .audioStream:
@@ -172,17 +173,22 @@ package struct TVPlayCover: View {
                 pcId: pcId,
                 facts: screenPlay.pictureAudioStreamFacts,
                 currentSettings: screenPlay.pictureQuickSettings,
+                hasLiveAudioOverrides: screenPlay.pictureHasLiveAudioOverrides,
+                canSaveForGame: !screenPlay.pictureAppIsDesktop && screenPlay.pictureAppId != nil,
                 onSetLocalMuted: { model.setLocalAudioMuted($0, for: pcId) },
                 onSetRoute: { model.setAudioStreamRoute($0, for: pcId) },
                 onUpdateSettings: model.updateActivePictureQuickSettings,
-                onDismiss: { activeDrawer = nil }
+                onSaveForGame: model.saveActiveAudioSettingsForCurrentGame,
+                onSaveForPc: model.saveActiveAudioSettingsForCurrentPc,
+                onResetAudio: model.resetActiveAudioQuickSettings,
+                onDismiss: popTopOverlayLayer
             )
         case .destination:
             TVPlayDestinationDrawer(
                 pcId: pcId,
                 fact: screenPlay.pcs.first { $0.id == pcId },
                 onSelectTarget: { model.setScreenVideoTarget($0, on: pcId) },
-                onClose: { activeDrawer = nil }
+                onClose: popTopOverlayLayer
             )
             .onAppear { model.startScreenTargetsPolling(for: pcId) }
             .onDisappear { model.stopScreenTargetsPolling(for: pcId) }
@@ -194,8 +200,12 @@ package struct TVPlayCover: View {
                 onUpdatePolicy: { streamId, policy in model.updateStreamInputPolicy(policy, streamId: streamId, on: pcId) },
                 onKickViewer: { model.stopPeerStream($0, on: pcId) },
                 onTogglePanicMute: { model.setRosterPanicMute(!screenPlay.pictureMultiStreamFacts.panicMuted, on: pcId) },
-                onClose: { activeDrawer = nil }
+                onLeaveSelfStream: model.leavePlayCover,
+                onRefreshRoster: { model.refreshStreamsRoster(for: pcId) },
+                onClose: popTopOverlayLayer
             )
+        case .controls, .switchApp, .keyboard, .arrange:
+            EmptyView()
         }
     }
 
@@ -205,13 +215,13 @@ package struct TVPlayCover: View {
             display: screenPlay.displayMetrics,
             capabilities: screenPlay.pictureCapabilityGate,
             isMoonlight: !screenPlay.pictureIsSatellite,
-            hasLiveOverrides: screenPlay.pictureHasLiveSessionOverrides,
+            hasLiveOverrides: screenPlay.pictureHasLiveVideoOverrides,
             canSaveForGame: !screenPlay.pictureAppIsDesktop && screenPlay.pictureAppId != nil,
             onUpdate: model.updateActivePictureQuickSettings,
-            onReset: model.resetActivePictureQuickSettings,
-            onSaveForGame: model.saveActiveSessionSettingsForCurrentGame,
-            onSaveForPc: model.saveActiveSessionSettingsForCurrentPc,
-            onDismiss: { activeDrawer = nil }
+            onReset: model.resetActiveVideoQuickSettings,
+            onSaveForGame: model.saveActiveVideoSettingsForCurrentGame,
+            onSaveForPc: model.saveActiveVideoSettingsForCurrentPc,
+            onDismiss: popTopOverlayLayer
         )
     }
 
@@ -234,7 +244,7 @@ package struct TVPlayCover: View {
             HStack(spacing: DishSpace.s6) {
                 Button(words.done, action: submitKeyboardText)
                     .buttonStyle(TVActionButtonStyle(emphasis: .filled, compact: true))
-                Button(words.cancel) { showKeyboardEntry = false }
+                Button(words.cancel, action: popTopOverlayLayer)
                     .buttonStyle(TVActionButtonStyle(emphasis: .subtle, compact: true))
             }
         }
@@ -271,52 +281,142 @@ private extension TVPlayCover {
         TVOverlayActions(
             resume: model.dismissPictureOverlay,
             leaveStream: model.leavePlayCover,
-            closeApp: model.closeActivePictureApp,
+            requestCloseApp: { appId in
+                let name = model.screenPlayFacts.pictureAppName ?? appId
+                model.openPlayOverlayConfirmation(.closeApp(appId: appId, appName: name))
+            },
+            requestForceCloseApp: { appId in
+                let name = model.screenPlayFacts.pictureStillRunningAppName ?? model.screenPlayFacts.pictureAppName ?? appId
+                model.openPlayOverlayConfirmation(.forceCloseApp(appId: appId, appName: name))
+            },
             toggleInputMode: toggleInputMode,
-            openKeyboard: { showKeyboardEntry = true },
-            switchApp: model.switchActivePictureApp,
-            openAudioDrawer: { activeDrawer = .audioStream },
-            openDestinationDrawer: { activeDrawer = .destination },
-            openRosterDrawer: { activeDrawer = .roster },
+            openKeyboard: { model.openPlayOverlaySubmenu(.keyboard, from: .keyboard) },
+            toggleSwitchApp: toggleSwitchAppStrip,
+            switchApp: selectSwitchApp,
+            openAudioDrawer: { model.openPlayOverlaySubmenu(.audioStream, from: .sound) },
+            openDestinationDrawer: { model.openPlayOverlaySubmenu(.destination, from: .moveScreen) },
+            openRosterDrawer: { model.openPlayOverlaySubmenu(.roster, from: .viewers) },
             cycleTelemetry: model.cyclePictureTelemetryHudMode,
-            openQuickSettings: { activeDrawer = .quickSettings },
-            noteInteraction: model.notePictureOverlayInteraction,
-            setDialogOpen: { overlayDialogOpen = $0 }
+            openQuickSettings: { model.openPlayOverlaySubmenu(.quickSettings, from: .quickSettings) },
+            noteInteraction: model.notePictureOverlayInteraction
         )
     }
 
-    func handleAppear() {
-        sentinelFocused = true
+    func handleAppear(chromeOpen: Bool) {
+        focusTarget = .sentinel
+        model.onDesktopVirtualMouseToggleKeyboard = { [weak model] in
+            model?.openPlayOverlaySubmenu(.keyboard, from: .keyboard)
+        }
         model.startHardwareKeyboardMouse()
+        model.setHardwareOverlayVisible(chromeOpen)
+        model.setTvOverlayOrShellFocused(chromeOpen)
     }
 
     func handleDisappear() {
-        model.setPictureOverlayPaused(false)
+        model.onDesktopVirtualMouseToggleKeyboard = nil
+        model.setPlayOverlayHold(.modeSwitch, active: false)
+        model.setTvOverlayOrShellFocused(true)
         model.stopHardwareKeyboardMouse()
     }
 
-    func handleMenuPress() {
-        let action = TVPlayInputPolicy.menuAction(
-            overlayVisible: model.screenPlayFacts.pictureOverlayVisible,
-            drawerOrDialogOpen: activeDrawer != nil || showKeyboardEntry
-        )
-        switch action {
-        case .closeDrawer:
-            activeDrawer = nil
-            showKeyboardEntry = false
-        case .summonOverlay:
-            model.summonPictureOverlay()
-        case .dismissOverlay:
-            model.dismissPictureOverlay()
+    func syncChromeOwnership(chromeOpen: Bool, bannerActionable: Bool) {
+        model.setHardwareOverlayVisible(chromeOpen)
+        model.setTvOverlayOrShellFocused(chromeOpen)
+        if !chromeOpen {
+            focusTarget = .sentinel
+        } else if bannerActionable, !model.screenPlayFacts.pictureOverlayVisible {
+            focusTarget = .banner
         }
     }
 
+    func handleMenuPress() {
+        model.handlePlayOverlayBack(summonWhenEmpty: true)
+    }
+
+    func popTopOverlayLayer() {
+        model.handlePlayOverlayBack(summonWhenEmpty: false)
+    }
+
     func summonOverlay() {
-        model.summonPictureOverlay()
+        model.summonPictureOverlay(initialFocus: .leaveStream)
     }
 
     func toggleInputMode() {
         model.toggleSessionInputMode()
+    }
+
+    func toggleSwitchAppStrip() {
+        if model.screenPlayFacts.picturePlayOverlayStack.activeSubmenu == .switchApp {
+            popTopOverlayLayer()
+        } else {
+            model.openPlayOverlaySubmenu(.switchApp, from: .switchApp)
+        }
+    }
+
+    func selectSwitchApp(_ appId: String) {
+        model.dismissPictureOverlay()
+        model.switchActivePictureApp(appId)
+    }
+
+    func openForceCloseConfirm(_ screenPlay: ScreenPlayFacts) {
+        guard let appId = tvForceCloseAppId(screenPlay) else { return }
+        let name = tvForceCloseAppName(screenPlay, words: words)
+        model.openPlayOverlayConfirmation(.forceCloseApp(appId: appId, appName: name))
+    }
+
+    func confirmPresentedBinding(_ confirm: PlayOverlayConfirmation?) -> Binding<Bool> {
+        Binding(
+            get: { confirm != nil },
+            set: { presented in
+                if !presented, confirm != nil {
+                    popTopOverlayLayer()
+                }
+            }
+        )
+    }
+
+    func confirmDialogTitle(_ confirm: PlayOverlayConfirmation?, screenPlay: ScreenPlayFacts) -> String {
+        switch confirm {
+        case let .closeApp(_, name): words.closeAppConfirmTitle(name)
+        case let .forceCloseApp(_, name): words.forceCloseConfirmTitle(name)
+        case .discardPendingChanges: words.discardPendingChangesTitle
+        case nil: words.forceCloseConfirmTitle(tvForceCloseAppName(screenPlay, words: words))
+        }
+    }
+
+    func confirmDialogMessage(_ confirm: PlayOverlayConfirmation?, screenPlay: ScreenPlayFacts) -> String {
+        switch confirm {
+        case let .closeApp(_, name):
+            let viewers = screenPlay.pictureMultiStreamFacts.activeViewerCount
+            if viewers > 1 {
+                return words.closesAppForAllViewers(name, viewers)
+            }
+            return paragraph(words.closeAppConfirmBody, words.closeAppStopsEverywhereNote)
+        case let .forceCloseApp(_, name):
+            return words.unsavedProgressWillBeLost(name)
+        case .discardPendingChanges:
+            return words.discardPendingChangesMessage
+        case nil:
+            return ""
+        }
+    }
+
+    @ViewBuilder
+    func confirmDialogButtons(_ confirm: PlayOverlayConfirmation?) -> some View {
+        switch confirm {
+        case let .closeApp(appId, _):
+            Button(words.closeAppAction, role: .destructive) {
+                model.closeActivePictureApp(appId)
+            }
+            Button(words.cancel, role: .cancel) {}
+        case let .forceCloseApp(appId, _):
+            Button(words.forceCloseAction, role: .destructive) {
+                model.forceCloseActivePictureApp(appId)
+            }
+            Button(words.cancel, role: .cancel) {}
+        case .discardPendingChanges, nil:
+            Button(words.cancel, role: .cancel) {}
+        }
     }
 
     func sendPointerRel(_ dx: Int16, _ dy: Int16, _ buttons: UInt8, _ scrollV: Int16, _ scrollH: Int16) {
@@ -328,7 +428,7 @@ private extension TVPlayCover {
             model.sendDesktopText(keyboardDraft)
             keyboardDraft = ""
         }
-        showKeyboardEntry = false
+        popTopOverlayLayer()
     }
 
     func currentFormatDescription() -> (format: CMVideoFormatDescription, refreshHz: Int, isHdr10: Bool)? {

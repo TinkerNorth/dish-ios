@@ -24,8 +24,7 @@ struct SettingsActions {
     let setControllerDbChecks: @MainActor (Bool) -> Void
     let checkControllerDbNow: @MainActor () -> Void
     let setCrashReports: @MainActor (Bool) -> Void
-    var updateGlobalStream: @MainActor (@escaping (inout StreamQuickSettings) -> Void) -> Void = { _ in }
-    var resetGlobalStream: @MainActor () -> Void = {}
+    var openGlobalStreamSettings: @MainActor () -> Void = {}
     var setTelemetryMode: @MainActor (TelemetryHudMode) -> Void = { _ in }
 }
 
@@ -70,8 +69,7 @@ struct SettingsPage: View {
                 setControllerDbChecks: model.setControllerDbChecks,
                 checkControllerDbNow: model.checkControllerDbNow,
                 setCrashReports: model.setCrashReportingEnabled,
-                updateGlobalStream: model.updateGlobalStreamSettings,
-                resetGlobalStream: model.resetGlobalStreamSettings,
+                openGlobalStreamSettings: { navigation.send(.openSheet(.globalQuickSettings)) },
                 setTelemetryMode: model.setTelemetryHudMode
             )
         )
@@ -123,8 +121,7 @@ struct SettingsPageBody: View {
                 StreamingSection(state: state.streaming, actions: actions)
                 StreamDefaultsSection(
                     state: state.streamDefaults,
-                    updateStream: actions.updateGlobalStream,
-                    resetStream: actions.resetGlobalStream,
+                    openQuickSettings: actions.openGlobalStreamSettings,
                     setTelemetry: actions.setTelemetryMode
                 )
                 SteamControllersSection(state: state.steamControllers, set: actions.setSteamControllers, open: actions.open)

@@ -227,7 +227,8 @@ struct SessionViewDto: Decodable {
         connectionId = try nonEmpty(container.decodeIfPresent(String.self, forKey: .connectionId))
         epoch = try container.decodeIfPresent(Int.self, forKey: .epoch) ?? 0
         controllers = try container.decodeIfPresent(
-            [SessionViewControllerDto].self, forKey: .controllers
+            [SessionViewControllerDto].self,
+            forKey: .controllers
         ) ?? []
         let hostFeatures = try container.decodeIfPresent(HostFeaturesDto.self, forKey: .hostFeatures)
         mouseControl = hostFeatures?.mouseControl ?? HostFeatureGrant()
@@ -243,18 +244,22 @@ struct PairStatusResponse: Decodable {
     var ok = false
     var status = ""
     var sharedKey: String?
+    var error: String?
+    var retryAfterSec: Int?
     var httpStatus = 0
     var reachable = false
 
     init() {}
 
-    private enum CodingKeys: String, CodingKey { case ok, status, sharedKey }
+    private enum CodingKeys: String, CodingKey { case ok, status, sharedKey, error, retryAfterSec }
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         ok = try container.decodeIfPresent(Bool.self, forKey: .ok) ?? false
         status = try container.decodeIfPresent(String.self, forKey: .status) ?? ""
         sharedKey = try nonEmpty(container.decodeIfPresent(String.self, forKey: .sharedKey))
+        error = try nonEmpty(container.decodeIfPresent(String.self, forKey: .error))
+        retryAfterSec = try container.decodeIfPresent(Int.self, forKey: .retryAfterSec)
     }
 }
 

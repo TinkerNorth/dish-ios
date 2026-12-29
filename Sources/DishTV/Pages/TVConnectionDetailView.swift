@@ -36,7 +36,7 @@ package struct TVConnectionDetailView: View {
                     statusAndActions(pc: pc, screen: screen)
                     hostPipelineSection(screen: screen)
                     appsSection(pc: pc, screen: screen)
-                    streamDefaultsSection(quick: quick)
+                    streamDefaultsSection(pc: pc, quick: quick)
                     advancedSection(quick: quick)
                     forgetSection(pc: pc)
                 }
@@ -89,10 +89,12 @@ package struct TVConnectionDetailView: View {
     private func connectionActionButtons(pc: ConnectionFact, screen: PcScreenFact?, online: Bool) -> some View {
         let hasMac = model.pcHasLearnedMac(for: pcId)
         let waking = model.isWakingPc(pcId)
+        let primaryLabel = tvResolvePlayCta(screen: screen, appId: nil, words: words)
+        let showHereTitle = primaryLabel == words.playSection ? words.showHere : primaryLabel
         return HStack(spacing: DishSpace.s5) {
             if online {
-                Button { model.showScreenHere(on: pcId) } label: {
-                    Label(words.showHere, systemImage: DishSymbol.picture)
+                Button { requestPlay(appId: nil) } label: {
+                    Label(showHereTitle, systemImage: DishSymbol.picture)
                 }
                 .buttonStyle(TVActionButtonStyle(emphasis: .filled))
                 .accessibilityIdentifier("tv.pcDetail.showHere")
@@ -121,12 +123,25 @@ package struct TVConnectionDetailView: View {
                     .buttonStyle(TVActionButtonStyle(emphasis: hasMac ? .tonal : .filled))
                     .accessibilityIdentifier("tv.pcDetail.connect")
             }
-            if (screen?.state?.video.placement ?? .none) != .none {
-                Button(words.stopAction) { model.stopScreenStreaming(on: pcId) }
-                    .buttonStyle(TVActionButtonStyle(emphasis: .subtle))
-            }
+            streamStopButton(screen: screen)
         }
         .focusSection()
+    }
+
+    @ViewBuilder
+    private func streamStopButton(screen: PcScreenFact?) -> some View {
+        let placement = screen?.state?.video.placement ?? .none
+        if placement == .selfDevice {
+            Button(tvIsMultiStreamPc(screen) ? words.leaveStreamAction : words.stopAction) {
+                model.stopScreenStreaming(on: pcId)
+            }
+            .buttonStyle(TVActionButtonStyle(emphasis: .subtle))
+        } else if case .cast = placement {
+            Button(tvIsMultiStreamPc(screen) ? words.stopCastingAction : words.stopAction) {
+                model.stopScreenStreaming(on: pcId)
+            }
+            .buttonStyle(TVActionButtonStyle(emphasis: .subtle))
+        }
     }
 
     private func hostPipelineSection(screen: PcScreenFact?) -> some View {
@@ -165,7 +180,7 @@ package struct TVConnectionDetailView: View {
 
                 ForEach(apps.prefix(4)) { tile in
                     Button(tile.title) {
-                        model.pressPlayAppTile(appId: tile.appId, on: pcId, cardStaysInView: false)
+                        requestPlay(appId: tile.appId)
                     }
                     .buttonStyle(TVActionButtonStyle(emphasis: tile.isSelected ? .tonal : .subtle, compact: true))
                     .disabled(!tile.isEnabled)
@@ -175,7 +190,7 @@ package struct TVConnectionDetailView: View {
         }
     }
 
-    private func streamDefaultsSection(quick: StreamQuickSettings) -> some View {
+    private func streamDefaultsSection(pc: ConnectionFact, quick: StreamQuickSettings) -> some View {
         VStack(alignment: .leading, spacing: DishSpace.s5) {
             TVSectionHeader(title: words.tvStreamDefaults)
             TVStreamSettingsGrid(
@@ -184,9 +199,16 @@ package struct TVConnectionDetailView: View {
                 capabilities: model.streamCapabilityGate(for: pcId),
                 sparseOverrides: model.perPcSparseSettings(for: pcId),
                 inherited: model.globalStreamDefaults,
+                isMoonlight: pc.kind == .moonlight,
                 onUpdate: { mutate in model.updateQuickSettings(for: pcId, mutate) },
                 onReset: { model.resetQuickSettings(for: pcId) }
             )
+        }
+    }
+
+    private func requestPlay(appId: String?) {
+        if case let .openJoinChoice(joinPcId, joinAppId) = model.requestPlay(appId: appId, on: pcId) {
+            shell.openMultiStreamJoin(pcId: joinPcId, appId: joinAppId)
         }
     }
 

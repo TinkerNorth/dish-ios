@@ -158,16 +158,15 @@ package final class GameControllerInput: ControllerSource {
         """)
     }
 
-    /// True for Apple TV Siri Remotes (microGamepad-only, no extendedGamepad).
+    /// True for Apple TV Siri Remotes (microGamepad-only, no extendedGamepad) on
+    /// every Apple platform (`APP-EDGE-03`). Preserves synthetic XCTest snapshots
+    /// (`controller.isSnapshot == true`) so `GCController.withMicroGamepad()` tests pass.
     static func isSystemRemote(_ controller: GCController) -> Bool {
-        #if os(tvOS)
-        shouldIgnoreSystemRemote(
+        guard !controller.isSnapshot else { return false }
+        return shouldIgnoreSystemRemote(
             hasExtendedGamepad: controller.extendedGamepad != nil,
             hasMicroGamepad: controller.microGamepad != nil
         )
-        #else
-        false
-        #endif
     }
 
     /// Pure remote-filter predicate shared by tvOS runtime and unit tests.

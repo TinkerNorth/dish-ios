@@ -1,0 +1,237 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+// Copyright (C) 2026 Dish contributors.
+
+import DishCore
+import DishEngine
+import DishSharedUI
+import SwiftUI
+
+/// One unused physical display choice inside `TVMultiStreamJoinDrawer`.
+package struct TVPhysicalDisplayChoice: Equatable, Identifiable {
+    package let id: String
+    package let title: String
+    package let subtitle: String
+}
+
+/// Complete pure UI state for `TVMultiStreamJoinDrawer` (`MS-TVOS-01`, `D-112`).
+package struct TVMultiStreamJoinState: Equatable {
+    package let title: String
+    package let joinTitle: String
+    package let joinSubtitle: String
+    package let joinDisplayId: String
+    package let unusedPhysicalDisplays: [TVPhysicalDisplayChoice]
+    package let startNewTitle: String
+    package let startNewSubtitle: String
+    package let startNewEnabled: Bool
+    package let startNewDisabledNote: String?
+    package let sharedFocusNote: String
+    package let takeOverTitle: String?
+    package let takeOverSubtitle: String?
+    package let confirmTakeOverTitle: String
+    package let confirmTakeOverMessage: String
+    package let cancelTitle: String
+}
+
+package func tvIsMultiStreamPc(_ screen: PcScreenFact?) -> Bool {
+    guard let screen else { return false }
+    return screen.speaksProtocol8 || screen.state?.multiStream?.enabled == true
+}
+
+package func tvMultiStreamViewerCount(for screen: PcScreenFact?) -> Int {
+    guard let state = screen?.state else { return 0 }
+    let meta = state.multiStream
+    let attached = state.displays.reduce(0) { $0 + $1.attachCount }
+    let count = max(
+        meta?.activeViewerCount ?? 0,
+        max(meta?.activeVideoStreams ?? 0, max(attached, state.roster.count))
+    )
+    if count > 0 {
+        return count
+    }
+    return state.video.placement == .none ? 0 : 1
+}
+
+package func tvMultiStreamHasOtherViewers(_ screen: PcScreenFact?) -> Bool {
+    guard let state = screen?.state else { return false }
+    let placement = state.video.placement
+    if placement == .otherDevice {
+        return true
+    }
+    guard let meta = state.multiStream, meta.enabled else { return false }
+    if (meta.otherActiveVideoStreams ?? 0) > 0 {
+        return true
+    }
+    if state.roster.contains(where: { !$0.isSelf }) {
+        return true
+    }
+    if placement != .selfDevice, state.displays.contains(where: { $0.attachCount > 0 }) {
+        return true
+    }
+    return meta.sessions.contains { !$0.isOwn && $0.viewerCount > 0 }
+}
+
+package func tvMultiStreamLiveAppName(for screen: PcScreenFact?, words: L10n = .app) -> String {
+    if let state = screen?.state {
+        if let current = state.app,
+           let matched = state.apps.first(where: { $0.id == current.id })
+        {
+            switch matched.kind {
+            case "desktop": return words.desktopApp
+            case "steamBigPicture": return "Steam Big Picture"
+            case "playnite": return "Playnite"
+            default: return matched.name.isEmpty ? matched.id : matched.name
+            }
+        }
+        if let sessionApp = state.multiStream?.sessions.first?.appName, !sessionApp.isEmpty {
+            return sessionApp
+        }
+    }
+    return words.desktopApp
+}
+
+package func tvLaneLiveStatus(
+    screen: PcScreenFact?,
+    words: L10n = .app
+) -> (text: String, color: Color)? {
+    guard let screen, tvIsMultiStreamPc(screen), screen.linkState == .connected else { return nil }
+    let placement = screen.state?.video.placement ?? .none
+    let count = tvMultiStreamViewerCount(for: screen)
+    let viewersLabel = max(1, count) == 1 ? words.singleViewerCount : words.activeViewersCount(max(1, count))
+    switch placement {
+    case let .cast(_, targetName, _):
+        return (words.liveOnTargetStatus(targetName), DishTheme.success)
+    case .selfDevice:
+        if count > 1 {
+            return (words.liveStreamStatus(tvMultiStreamLiveAppName(for: screen, words: words), viewersLabel), DishTheme.success)
+        }
+        return (words.showingHereStatus, DishTheme.success)
+    case .otherDevice:
+        return (words.liveStreamStatus(tvMultiStreamLiveAppName(for: screen, words: words), viewersLabel), DishTheme.success)
+    case .none:
+        guard tvMultiStreamHasOtherViewers(screen) else { return nil }
+        return (words.liveStreamStatus(tvMultiStreamLiveAppName(for: screen, words: words), viewersLabel), DishTheme.success)
+    }
+}
+
+package func tvResolvePlayCta(
+    screen: PcScreenFact?,
+    appId: String?,
+    words: L10n = .app
+) -> String {
+    guard let screen, screen.linkState == .connected || screen.linkState == .unstable else {
+        return words.playSection
+    }
+    if screen.state?.video.placement == .selfDevice {
+        let activeAppId = screen.state?.app?.id
+        if appId == nil || activeAppId == nil || activeAppId == appId {
+            return words.returnToStreamAction
+        }
+    }
+    if tvMultiStreamHasOtherViewers(screen) {
+        return tvIsMultiStreamPc(screen) ? words.joinStreamAction : words.moveScreenHereAction
+    }
+    return words.playSection
+}
+
+package func tvCloseAppConfirmMessage(
+    appName: String,
+    screen: PcScreenFact?,
+    words: L10n = .app
+) -> String {
+    let count = tvMultiStreamViewerCount(for: screen)
+    if count > 1 {
+        return words.closesAppForAllViewers(appName, count)
+    }
+    return words.closeAppConfirmBody
+}
+
+package func tvResolveLaneHeaderAction(
+    pc: ConnectionFact,
+    screen: PcScreenFact?,
+    moonlightRunning: Bool,
+    hasMac: Bool,
+    waking: Bool
+) -> TVLaneHeaderAction? {
+    if case .needsPairing = pc.state {
+        return .pair(pcId: pc.id)
+    }
+    if case .offline = pc.state {
+        return hasMac ? .wake(pcId: pc.id, waking: waking) : .reconnect(pcId: pc.id)
+    }
+    let placement = screen?.state?.video.placement ?? .none
+    let isV8 = tvIsMultiStreamPc(screen)
+    if placement == .selfDevice {
+        return isV8 ? .returnToStream(pcId: pc.id) : .stop(pcId: pc.id)
+    }
+    if case .cast = placement {
+        return isV8 ? .stopCasting(pcId: pc.id) : .stop(pcId: pc.id)
+    }
+    if tvMultiStreamHasOtherViewers(screen) {
+        return isV8 ? .joinStream(pcId: pc.id) : nil
+    }
+    if moonlightRunning {
+        return .stop(pcId: pc.id)
+    }
+    return nil
+}
+
+package func tvMultiStreamJoinState(
+    pcName: String,
+    facts: MultiStreamFacts,
+    words: L10n = .app
+) -> TVMultiStreamJoinState {
+    let attachId = facts.preferredAttachDisplayId ?? "primary"
+    let canVirtual = facts.canCreateVirtualDisplay
+    let physicalChoices = facts.unusedPhysicalDisplays.map { display in
+        let dims = display.width > 0 && display.height > 0
+            ? "\(display.width)×\(display.height) · \(display.refreshHz) Hz"
+            : "\(display.refreshHz) Hz"
+        return TVPhysicalDisplayChoice(
+            id: display.id,
+            title: display.name.isEmpty ? words.physicalMonitor : display.name,
+            subtitle: words.unusedPhysicalMonitorSubtitle(dims)
+        )
+    }
+    return TVMultiStreamJoinState(
+        title: pcName.isEmpty ? words.multiStreamJoinTitle : "\(words.multiStreamJoinTitle) · \(pcName)",
+        joinTitle: words.joinStreamAction,
+        joinSubtitle: words.watchOrPlayTogetherSubtitle,
+        joinDisplayId: attachId,
+        unusedPhysicalDisplays: physicalChoices,
+        startNewTitle: words.startNewScreenAction,
+        startNewSubtitle: words.ownVirtualScreenSubtitle,
+        startNewEnabled: canVirtual,
+        startNewDisabledNote: tvSeparateScreenDisabledNote(facts: facts, canVirtual: canVirtual, words: words),
+        sharedFocusNote: words.startNewScreenSharedFocusNote,
+        takeOverTitle: facts.isAdmin ? words.takeOverScreenAction : nil,
+        takeOverSubtitle: facts.isAdmin ? words.takeOverScreenSubtitle : nil,
+        confirmTakeOverTitle: words.confirmTakeOverTitle,
+        confirmTakeOverMessage: words.confirmTakeOverMessage,
+        cancelTitle: words.cancel
+    )
+}
+
+private func tvSeparateScreenDisabledNote(
+    facts: MultiStreamFacts,
+    canVirtual: Bool,
+    words: L10n
+) -> String? {
+    guard !canVirtual else { return nil }
+    let reason = (facts.separateScreenReason ?? facts.virtualDisplayUnavailableReason ?? "").lowercased()
+    if reason == "driver_outdated" || facts.virtualDisplayDriver?.versionState == .outdated {
+        return words.startNewScreenDriverOutdated
+    }
+    if reason == "driver_not_installed"
+        || reason == "driver_missing"
+        || facts.virtualDisplayDriver?.versionState == .notInstalled
+    {
+        return words.startNewScreenDriverMissing
+    }
+    if reason == "single_monitor" {
+        return words.startNewScreenSingleMonitor
+    }
+    if reason == "limit_reached" || facts.maxVirtualDisplays > 0 {
+        return words.virtualDisplayLimitReached
+    }
+    return words.startNewScreenDriverMissing
+}

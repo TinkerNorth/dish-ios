@@ -184,6 +184,7 @@ package final class ScreenMediaClient: Sendable {
             validated: validated,
             videoEnabled: videoEnabled,
             audioEnabled: effectiveAudio,
+            enableAudioHardware: enableAudioHardware,
             customVideoSink: customVideoSink
         )
         publishDescriptorMetadata(from: stream)
@@ -381,11 +382,16 @@ extension ScreenMediaClient {
         audioChannels: Int,
         enableAudioHardware: Bool
     ) -> Bool? {
-        if audioEnabled, !prevAudio || audioPlayer.activeChannels != ScreenAudioPlayer.sanitizedChannels(audioChannels) {
-            if !audioPlayer.start(channels: audioChannels, enableHardwareOutput: enableAudioHardware) {
+        let desired = ScreenAudioPlayer.sanitizedChannels(audioChannels)
+        if audioEnabled, !prevAudio {
+            if !audioPlayer.start(channels: desired, enableHardwareOutput: enableAudioHardware) {
                 callbacks.onAudioSystemStop()
                 return videoEnabled ? false : nil
             }
+        } else if audioEnabled, prevAudio, audioPlayer.activeChannels != desired {
+            // ERR-WIRE-15 / APP-EDGE-09: pause producer non-blocking so `MediaReceiveRunner`
+            // switches its pre-allocated 3-bank decoder BEFORE restarting `audioPlayer`.
+            audioPlayer.pauseProducerNonBlocking()
         } else if !audioEnabled, prevAudio {
             audioPlayer.stop()
         }

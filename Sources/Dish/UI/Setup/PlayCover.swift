@@ -58,7 +58,7 @@ struct PlayCover: View {
         .onChange(of: voiceOverEnabled, initial: true) { _, active in
             model.setPictureVoiceOverActive(active)
         }
-        .onChange(of: screenPlay.pictureOverlayVisible, initial: true) { _, visible in
+        .onChange(of: screenPlay.picturePlayOverlayStack.isBlockingRemoteInput, initial: true) { _, visible in
             model.setHardwareOverlayVisible(visible)
         }
         .onChange(of: model.hasPhysicalControllerConnected) { _, connected in
@@ -67,6 +67,7 @@ struct PlayCover: View {
         .statusBarHidden()
         .persistentSystemOverlays(.hidden)
         .defersSystemGestures(on: .all)
+        .preferredColorScheme(.dark)
         .environment(\.colorScheme, .dark)
     }
 
@@ -113,7 +114,17 @@ struct PlayCover: View {
             switchMultiStreamDisplay: { model.switchMultiStreamDisplay($0, on: pcId) },
             updateStreamInputPolicy: { streamId, policy in model.updateStreamInputPolicy(policy, streamId: streamId, on: pcId) },
             kickPeerStream: { model.stopPeerStream($0, on: pcId) },
-            setRosterPanicMute: { model.setRosterPanicMute($0, on: pcId) }
+            setRosterPanicMute: { model.setRosterPanicMute($0, on: pcId) },
+            refreshStreamsRoster: { model.refreshStreamsRoster(for: pcId) },
+            openSubmenu: { model.openPlayOverlaySubmenu($0, from: $1) },
+            openConfirmation: { model.openPlayOverlayConfirmation($0) },
+            popOverlayBack: { model.handlePlayOverlayBack(summonWhenEmpty: false) },
+            saveVideoForGame: model.saveActiveVideoSettingsForCurrentGame,
+            saveVideoForPc: model.saveActiveVideoSettingsForCurrentPc,
+            resetVideoQuickSettings: model.resetActiveVideoQuickSettings,
+            saveAudioForGame: model.saveActiveAudioSettingsForCurrentGame,
+            saveAudioForPc: model.saveActiveAudioSettingsForCurrentPc,
+            resetAudioQuickSettings: model.resetActiveAudioQuickSettings
         )
     }
 
@@ -153,7 +164,7 @@ struct PlayCover: View {
             forceClosePictureApp: model.forceCloseActivePictureApp,
             dismissStillRunning: model.dismissActiveStillRunningNotice,
             toggleOverlay: model.togglePictureOverlay,
-            summonOverlay: model.summonPictureOverlay,
+            summonOverlay: { model.summonPictureOverlay() },
             dismissOverlay: model.dismissPictureOverlay,
             setOverlayPaused: model.setPictureOverlayPaused
         )
@@ -178,7 +189,7 @@ struct PlayCover: View {
     }
 
     private func handlePhysicalControllerChanged(connected: Bool) {
-        guard connected else { return }
+        guard connected, controlMode?.showsGamepad == true else { return }
         controlMode = PlayControlMode.none
         navigation.showToast(ToastMessage(message: L10n.app.controllerConnectedHiddenToast, tone: .notice))
     }
@@ -269,7 +280,7 @@ struct PlayCoverBody<LivePill: View, LiveTelemetryHud: View>: View {
             if let picture = state.picture {
                 pictureChromeLayer(picture)
             }
-            if arranging {
+            if showingArrange {
                 PadArrangeView(
                     state: state.arrange,
                     selectSkin: actions.selectSkin,
@@ -278,7 +289,7 @@ struct PlayCoverBody<LivePill: View, LiveTelemetryHud: View>: View {
                     setStickBehavior: actions.setStickBehavior,
                     setHapticsEnabled: actions.setPadHaptics,
                     reset: actions.resetArrangement,
-                    done: { arranging = false }
+                    done: finishArranging
                 )
             }
             if let guardState = state.linkLostGuard {
@@ -310,6 +321,8 @@ struct PlayCoverBody<LivePill: View, LiveTelemetryHud: View>: View {
                     frameSource: frameSource,
                     takeLatestFrame: takePictureFrame,
                     maxFps: picture.maxFps,
+                    streamFps: picture.streamFps,
+                    pacingMode: picture.pacingMode,
                     isActive: true
                 )
                 .ignoresSafeArea()
@@ -374,7 +387,7 @@ struct PlayCoverBody<LivePill: View, LiveTelemetryHud: View>: View {
             pictureBannerOrDiagnostic(picture)
             if picture.showsSummonHandle {
                 PictureSummonHandle(label: picture.summonHandleLabel, summon: actions.summonOverlay)
-                    .padding(.top, DishSpace.s2)
+                    .padding(.top, picture.isRegularWidth ? DishSpace.s12 : DishSpace.s2)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             }
             if picture.showsQuickPill {
@@ -421,6 +434,17 @@ struct PlayCoverBody<LivePill: View, LiveTelemetryHud: View>: View {
         }
     }
 
+    private var showingArrange: Bool {
+        arranging ? true : (state.picture?.overlay.isArranging == true)
+    }
+
+    private func finishArranging() {
+        arranging = false
+        if state.picture?.overlay.isArranging == true {
+            actions.overlaySheets.popOverlayBack()
+        }
+    }
+
     private func handlePictureTap() {
         if state.screen == .picture {
             actions.toggleOverlay()
@@ -443,42 +467,6 @@ extension PlayCoverBody where LivePill == StaticPlayPill, LiveTelemetryHud == Em
             },
             liveTelemetryHud: { _ in EmptyView() }
         )
-    }
-}
-
-private struct PlayLinkLostOverlay: View {
-    let state: PlayLinkLostState
-    let reconnect: @MainActor () -> Void
-    let leave: @MainActor () -> Void
-
-    var body: some View {
-        ZStack {
-            DishTheme.scrim.ignoresSafeArea()
-            VStack(spacing: DishSpace.s6) {
-                RowGlyph(symbol: DishSymbol.warning, tint: DishTheme.error, fill: DishTheme.errorDim)
-                Text(state.title)
-                    .font(DishFont.title)
-                    .foregroundStyle(DishTheme.onSurface)
-                Text(state.body)
-                    .font(DishFont.body)
-                    .foregroundStyle(DishTheme.muted)
-                    .multilineTextAlignment(.center)
-                HStack(spacing: DishSpace.s6) {
-                    Button(state.leaveTitle, action: leave)
-                        .buttonStyle(DishCardActionStyle(emphasis: .tonal))
-                    Button(state.reconnectTitle, action: reconnect)
-                        .buttonStyle(DishCardActionStyle(emphasis: .prominent))
-                }
-            }
-            .padding(DishSpace.s12)
-            .frame(maxWidth: DishSize.iPadHomeColumn)
-            .background(RoundedRectangle(cornerRadius: DishSize.cardCorner, style: .continuous).fill(DishTheme.surface))
-            .overlay(
-                RoundedRectangle(cornerRadius: DishSize.cardCorner, style: .continuous)
-                    .strokeBorder(DishTheme.cardStroke, lineWidth: DishSize.contrastStroke)
-            )
-            .padding(DishSpace.page)
-        }
     }
 }
 

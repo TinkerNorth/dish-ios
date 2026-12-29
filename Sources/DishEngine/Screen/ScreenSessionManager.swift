@@ -83,6 +83,7 @@ package enum ScreenUiEvent: Equatable {
     case soundFailed(pcId: String)
     case nothingPlayable(pcId: String)
     case castTargetGone(pcId: String, targetId: String, targetName: String?)
+    case multiStreamFailed(pcId: String, code: String, fallbackDisplayId: String?, maxVirtualDisplays: Int?)
 }
 
 /// Coordinates Protocol 6 `/api/screen` control-plane state, live UDP 9880
@@ -118,6 +119,8 @@ package final class ScreenSessionManager {
     /// D-96 zero-chrome-at-rest: starts `false` when live video plays; summoned
     /// on demand by tap/handle/Esc and auto-dismisses after 4 s idle.
     package internal(set) var pictureOverlayVisible = false
+    /// Canonical LIFO Play overlay stack driving command bar, submenus, and confirmations.
+    package internal(set) var playOverlayStack = PlayOverlayStack()
     /// Latest unconsumed one-shot UI event for `ShellObserversLayer`.
     package internal(set) var pendingUiEvent: ScreenEventEnvelope?
     /// Live probed display geometry, max refresh rate, EDR headroom, and HDR modes (`D-103`).
@@ -162,6 +165,8 @@ package final class ScreenSessionManager {
     @ObservationIgnored var libraryEtags: [String: String] = [:]
     @ObservationIgnored var cachedFormatDescriptions: [String: VideoFormatDescriptionBox] = [:]
     @ObservationIgnored var activeStreamIds: [String: UInt32] = [:]
+    @ObservationIgnored var activeV8StreamIds: [String: String] = [:]
+    @ObservationIgnored var queuedUiEvents: [ScreenUiEvent] = []
     @ObservationIgnored var stateGeneration: [String: UInt64] = [:]
     @ObservationIgnored var refreshTasks: [String: Task<Void, Never>] = [:]
     @ObservationIgnored var targetPollTasks: [String: Task<Void, Never>] = [:]
@@ -370,11 +375,16 @@ package final class ScreenSessionManager {
         return kept
     }
 
-    /// Called when Dish returns to the foreground: refreshes `/api/screen` on
-    /// every live session that holds the screen grant.
+    /// Called when Dish returns to the foreground: refreshes `/api/screen` and
+    /// Protocol 8 `/api/screen/streams` on every live session holding the screen grant.
     package func enteredForeground() {
         for (pcId, conn) in wifi.connections where conn.hasLiveSession && conn.screenGranted {
             scheduleRefresh(for: pcId)
+            if wifi.speaksProtocol8(for: pcId) {
+                Task { [weak self] in
+                    _ = await self?.refreshStreamsRoster(for: pcId)
+                }
+            }
         }
     }
 
@@ -458,41 +468,6 @@ extension ScreenSessionManager {
         refreshTasks[pcId]?.cancel()
         refreshTasks[pcId] = Task { [weak self] in
             await self?.refreshScreenState(for: pcId)
-        }
-    }
-
-    // MARK: - Now Playing
-
-    private func wireNowPlaying() {
-        nowPlaying.setHandlers(
-            onPlay: { [weak self] in
-                guard let self, let pcId = nowPlayingPausedPcId ?? activeSoundPcId ?? lastPausedSoundPcId else { return }
-                nowPlayingPausedPcId = nil
-                lastPausedSoundPcId = nil
-                Task { [weak self] in
-                    await self?.resumeSoundFromNowPlaying(on: pcId)
-                }
-            },
-            onPause: { [weak self] in
-                guard let self, let pcId = activeSoundPcId else { return }
-                nowPlayingPausedPcId = pcId
-                lastPausedSoundPcId = pcId
-                nowPlaying.update(title: nowPlayingTitle, playing: false)
-                Task { [weak self] in
-                    await self?.pauseSoundFromSystem(on: pcId, keepNowPlayingPaused: true)
-                }
-            }
-        )
-    }
-
-    func syncNowPlaying() {
-        if let activePc = activeSoundPcId, let conn = wifi.get(activePc), conn.hasLiveSession {
-            nowPlaying.update(title: nowPlayingTitle, playing: true)
-        } else if let pausedPc = nowPlayingPausedPcId, let conn = wifi.get(pausedPc), conn.hasLiveSession, conn.screenGranted {
-            nowPlaying.update(title: nowPlayingTitle, playing: false)
-        } else {
-            nowPlayingPausedPcId = nil
-            nowPlaying.clear()
         }
     }
 }

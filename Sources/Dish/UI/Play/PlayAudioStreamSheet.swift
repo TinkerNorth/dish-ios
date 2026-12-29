@@ -6,9 +6,10 @@ import DishEngine
 import DishSharedUI
 import SwiftUI
 
-/// Rich D-105 live `Audio stream` sheet opened from `PictureCommandOverlay`.
-/// Isolates 2 Hz live health metrics inside `PlayAudioHealthObserver` so
-/// interactive controls stay completely calm while streaming.
+/// Rich D-105 / D-110 live `Audio stream` sheet opened from `PictureCommandOverlay`.
+/// Owns ALL live audio controls (`Mute on this device`, `AVRoutePickerView`,
+/// 4-mode `Where sound plays`, `Sound format`, `PC sound capture`, and Audio-only
+/// Save/Reset), isolating 2 Hz live health metrics inside `PlayAudioHealthObserver`.
 struct PlayAudioStreamSheet: View {
     let pcId: String
     let facts: AudioStreamFacts
@@ -25,10 +26,11 @@ struct PlayAudioStreamSheet: View {
         NavigationStack {
             List {
                 liveHealthSection
-                localMuteAndOutputSection
-                if state.isSatellite {
-                    streamRouteSection
+                if let mismatch = state.capturedMismatchBanner {
+                    mismatchSection(mismatch)
                 }
+                localMuteAndOutputSection
+                streamRouteSection
                 formatAndCaptureSection
                 if state.canSaveSession {
                     scopeSection
@@ -45,6 +47,7 @@ struct PlayAudioStreamSheet: View {
                 }
             }
         }
+        .preferredColorScheme(.dark)
         .presentationDetents([.medium, .large])
     }
 
@@ -55,6 +58,14 @@ struct PlayAudioStreamSheet: View {
             SectionEyebrow(title: state.healthSectionTitle, color: DishTheme.muted)
         }
         .listRowBackground(DishTheme.surface)
+    }
+
+    private func mismatchSection(_ message: String) -> some View {
+        Section {
+            ErrorBanner(tone: .warning, title: message, detail: nil)
+                .listRowInsets(EdgeInsets())
+        }
+        .listRowBackground(EmptyView())
     }
 
     private var localMuteAndOutputSection: some View {
@@ -78,26 +89,39 @@ struct PlayAudioStreamSheet: View {
         .listRowBackground(DishTheme.surface)
     }
 
+    @ViewBuilder
     private var streamRouteSection: some View {
-        Section {
-            if state.audioOnOtherDevice {
-                RowButton(action: bringSoundHere) {
-                    Label(state.bringSoundHereTitle, systemImage: DishSymbol.soundActive)
-                        .font(DishFont.headline)
-                        .foregroundStyle(DishTheme.primary)
+        if state.isSatellite {
+            Section {
+                if state.audioOnOtherDevice {
+                    RowButton(action: bringSoundHere) {
+                        Label(state.bringSoundHereTitle, systemImage: DishSymbol.soundActive)
+                            .font(DishFont.headline)
+                            .foregroundStyle(DishTheme.primary)
+                    }
+                    .accessibilityIdentifier("play.audio.bringHere")
                 }
-                .accessibilityIdentifier("play.audio.bringHere")
+                Picker(state.routeSectionTitle, selection: routeBinding) {
+                    ForEach(state.routeOptions) { option in
+                        Text(option.title).tag(option.value)
+                    }
+                }
+                .foregroundStyle(DishTheme.onSurface)
+                .disabled(!state.hostSupportsSound)
+            } header: {
+                SectionEyebrow(title: state.routeSectionTitle, color: DishTheme.muted)
             }
-            Picker(state.routeSectionTitle, selection: routeBinding) {
-                Text(state.withScreenTitle).tag(PlayAudioRouteChoice.withScreen)
-                Text(state.soundOffTitle).tag(PlayAudioRouteChoice.off)
+            .listRowBackground(DishTheme.surface)
+        } else if let note = state.moonlightRoutingNote {
+            Section {
+                Text(note)
+                    .font(DishFont.detail)
+                    .foregroundStyle(DishTheme.muted)
+            } header: {
+                SectionEyebrow(title: state.routeSectionTitle, color: DishTheme.muted)
             }
-            .pickerStyle(.segmented)
-            .disabled(!state.hostSupportsSound)
-        } header: {
-            SectionEyebrow(title: state.routeSectionTitle, color: DishTheme.muted)
+            .listRowBackground(DishTheme.surface)
         }
-        .listRowBackground(DishTheme.surface)
     }
 
     private var formatAndCaptureSection: some View {
@@ -152,14 +176,14 @@ struct PlayAudioStreamSheet: View {
 
     private var routeBinding: Binding<PlayAudioRouteChoice> {
         Binding(
-            get: { state.selectedRoute == .off ? .off : .withScreen },
+            get: { state.selectedRoute == .bringHere ? .withScreen : state.selectedRoute },
             set: { onSetRoute($0) }
         )
     }
 
     private var soundFormatBinding: Binding<StreamAudioPreset> {
         Binding(
-            get: { state.currentSettings.audio },
+            get: { state.currentSettings.audio == .mute ? .auto : state.currentSettings.audio },
             set: { next in onUpdateSettings { $0.audio = next } }
         )
     }

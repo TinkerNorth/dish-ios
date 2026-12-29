@@ -348,9 +348,9 @@ private func isTheRowsOwnWord(_ failure: ConnectionFailure) -> Bool {
     switch failure {
     case .controllerNotApplied, .noServersFound, .localNetworkDenied: false
     case .identityChanged, .protocolMismatch, .dishUpdateRequired, .satelliteUpdateRequired, .approvalDeclined,
-         .approvalTimedOut, .repairNeeded, .unreachable, .noSharedKey, .sessionRefused, .badSessionMaterial,
-         .sessionLinkFailed, .pairingRejected, .dataPathBlocked, .sessionReplaced, .serverBusy,
-         .satelliteStopped, .disconnectedOnPC: true
+         .approvalTimedOut, .pairingWindowClosed, .pairingRateLimited, .repairNeeded, .unreachable, .noSharedKey,
+         .sessionRefused, .badSessionMaterial, .sessionLinkFailed, .pairingRejected, .dataPathBlocked,
+         .sessionReplaced, .serverBusy, .satelliteStopped, .disconnectedOnPC: true
     }
 }
 
@@ -360,8 +360,8 @@ func needsThePerson(_ failure: ConnectionFailure) -> Bool {
     case .dataPathBlocked, .sessionReplaced, .identityChanged, .protocolMismatch, .dishUpdateRequired,
          .satelliteUpdateRequired, .repairNeeded, .sessionRefused, .badSessionMaterial, .sessionLinkFailed,
          .serverBusy, .satelliteStopped, .disconnectedOnPC: true
-    case .unreachable, .noSharedKey, .approvalDeclined, .approvalTimedOut, .pairingRejected, .controllerNotApplied,
-         .noServersFound, .localNetworkDenied: false
+    case .unreachable, .noSharedKey, .approvalDeclined, .approvalTimedOut, .pairingWindowClosed,
+         .pairingRateLimited, .pairingRejected, .controllerNotApplied, .noServersFound, .localNetworkDenied: false
     }
 }
 

@@ -42,6 +42,7 @@ extension ScreenMediaClient {
             validated: validated,
             videoEnabled: videoEnabled,
             audioEnabled: audioEnabled,
+            enableAudioHardware: enableAudioHardware,
             customVideoSink: customVideoSink
         )
         screenMediaTeardownQueue.async {
@@ -195,6 +196,7 @@ extension ScreenMediaClient {
         validated: ValidatedStream,
         videoEnabled: Bool,
         audioEnabled: Bool,
+        enableAudioHardware: Bool = true,
         customVideoSink: VideoFrameSink?
     ) -> MediaLoopConfig {
         let upKey = MediaCrypto.deriveMediaKey(
@@ -225,6 +227,7 @@ extension ScreenMediaClient {
             maxFrameBytes: Self.clampedMaxFrameBytes(stream.maxFrameBytes),
             videoEnabled: videoEnabled,
             audioEnabled: audioEnabled,
+            enableAudioHardware: enableAudioHardware,
             audioChannels: stream.audio?.channels ?? AudioRingBuffer.channels,
             reportEveryFrames: max(stream.reportEveryFrames, 1),
             customVideoSink: customVideoSink

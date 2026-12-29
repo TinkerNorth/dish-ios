@@ -18,6 +18,23 @@ extension WifiConnectionManager {
         return ProtocolConstants.settledSpeaksV8(conn.settledProtocolVersion)
     }
 
+    /// `GET /api/screen/streams` — fetches active v8 stream roster & viewer summary (`ERR-WIRE-09`).
+    func fetchScreenStreams(for id: String) async -> ScreenStreamsRosterResponseDto {
+        guard let conn = connections[id], conn.hasLiveSession else {
+            return ScreenStreamsRosterResponseDto()
+        }
+        let response = await http.getScreenStreams(
+            ip: conn.server.ip,
+            port: conn.server.httpPort,
+            deviceId: deviceId,
+            hmacProof: proofFor(id)
+        )
+        if response.verdict == .unauthorized || isTerminalAuthCode(response.code) {
+            handleTerminalAuth(id, loud: false)
+        }
+        return response
+    }
+
     /// `GET /api/screen/displays` — returns physical and virtual displays on a v8 host.
     func fetchScreenDisplays(for id: String) async -> ScreenDisplaysResponseDto {
         guard let conn = connections[id], conn.hasLiveSession else {
@@ -137,6 +154,34 @@ extension WifiConnectionManager {
         )
         handleMultiStreamAuth(response, for: id, conn: conn)
         return response
+    }
+
+    /// Ordered background `DELETE /api/screen/streams/{id}?stopApp=false` queued
+    /// ahead of `DELETE /api/connections/{id}` (`MS-IOS-08`).
+    func sendScreenStreamDeleteBeforeClose(
+        for id: String,
+        streamId: String,
+        acceptLanguage: String? = nil
+    ) {
+        guard let conn = connections[id], conn.hasLiveSession else { return }
+        let ip = conn.server.ip
+        let port = conn.server.httpPort
+        let did = deviceId
+        let proof = proofFor(id)
+        let http = http
+        let previous = pendingBackgroundStops[id]
+        pendingBackgroundStops[id] = Task {
+            _ = await previous?.value
+            _ = await http.deleteScreenStream(
+                ip: ip,
+                port: port,
+                streamId: streamId,
+                stopApp: false,
+                deviceId: did,
+                hmacProof: proof,
+                acceptLanguage: acceptLanguage
+            )
+        }
     }
 
     /// `POST /api/screen/overlay` — sets Chromecast receiver telemetry overlay mode.

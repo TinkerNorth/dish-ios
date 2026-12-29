@@ -6,7 +6,7 @@ import DishSharedUI
 import SwiftUI
 
 /// Protocol 8 join choice sheet presented when another viewer is actively
-/// streaming from a v8 Satellite PC ("Watch or play together" vs "My own virtual screen").
+/// streaming from a v8 Satellite PC (`D-106`, `D-112`, `MS-IOS-07`).
 struct MultiStreamJoinSheet: View {
     let pcId: String
     let appId: String?
@@ -25,6 +25,12 @@ struct MultiStreamJoinSheet: View {
             choose: chooseMode,
             cancel: { navigation.send(.closeSheet) }
         )
+        .onAppear(perform: refreshDisplays)
+    }
+
+    private func refreshDisplays() {
+        model.refreshHostDisplays(for: pcId)
+        model.refreshStreamsRoster(for: pcId)
     }
 
     private func chooseMode(_ mode: MultiStreamJoinMode) {
@@ -38,54 +44,20 @@ struct MultiStreamJoinSheetBody: View {
     let choose: @MainActor (MultiStreamJoinMode) -> Void
     let cancel: @MainActor () -> Void
 
+    @State private var confirmTakeOver = false
+
     var body: some View {
         NavigationStack {
             List {
-                Section {
-                    choiceRow(
-                        title: state.watchTogetherTitle,
-                        subtitle: state.watchTogetherSubtitle,
-                        symbol: DishSymbol.viewers,
-                        iconColor: DishTheme.primary,
-                        titleColor: DishTheme.onSurface,
-                        enabled: true
-                    ) {
-                        choose(.watchTogether(displayId: state.watchTogetherDisplayId))
-                    }
-                    choiceRow(
-                        title: state.ownVirtualTitle,
-                        subtitle: state.ownVirtualSubtitle,
-                        symbol: DishSymbol.picture,
-                        iconColor: state.ownVirtualIconColor,
-                        titleColor: state.ownVirtualTitleColor,
-                        enabled: state.ownVirtualEnabled
-                    ) {
-                        choose(.ownVirtualScreen)
-                    }
-                    if let limit = state.ownVirtualLimitNote {
-                        Text(limit)
-                            .font(DishFont.detail)
-                            .foregroundStyle(DishTheme.warning)
-                    }
+                joinSection
+                if !state.unusedPhysicalDisplays.isEmpty {
+                    unusedMonitorsSection
                 }
-                .listRowBackground(DishTheme.surface)
-
+                virtualDisplaySection
                 if let takeOverTitle = state.takeOverTitle,
                    let takeOverSubtitle = state.takeOverSubtitle
                 {
-                    Section {
-                        choiceRow(
-                            title: takeOverTitle,
-                            subtitle: takeOverSubtitle,
-                            symbol: DishSymbol.moveScreen,
-                            iconColor: DishTheme.primary,
-                            titleColor: DishTheme.onSurface,
-                            enabled: true
-                        ) {
-                            choose(.takeOver)
-                        }
-                    }
-                    .listRowBackground(DishTheme.surface)
+                    takeOverSection(title: takeOverTitle, subtitle: takeOverSubtitle)
                 }
             }
             .listStyle(.insetGrouped)
@@ -98,8 +70,95 @@ struct MultiStreamJoinSheetBody: View {
                     Button(state.cancelTitle, action: cancel)
                 }
             }
+            .confirmationDialog(
+                state.confirmTakeOverTitle,
+                isPresented: $confirmTakeOver,
+                titleVisibility: .visible
+            ) {
+                Button(state.confirmTakeOverAction, role: .destructive) {
+                    choose(.takeOver)
+                }
+                Button(state.cancelTitle, role: .cancel) {}
+            } message: {
+                Text(state.confirmTakeOverMessage)
+            }
         }
-        .presentationDetents([.medium])
+        .presentationDetents([.medium, .large])
+    }
+
+    private var joinSection: some View {
+        Section {
+            choiceRow(
+                title: state.watchTogetherTitle,
+                subtitle: state.watchTogetherSubtitle,
+                symbol: DishSymbol.viewers,
+                iconColor: DishTheme.primary,
+                titleColor: DishTheme.onSurface,
+                enabled: true
+            ) {
+                choose(.watchTogether(displayId: state.watchTogetherDisplayId))
+            }
+        }
+        .listRowBackground(DishTheme.surface)
+    }
+
+    private var unusedMonitorsSection: some View {
+        Section {
+            ForEach(state.unusedPhysicalDisplays) { display in
+                choiceRow(
+                    title: display.title,
+                    subtitle: display.subtitle,
+                    symbol: DishSymbol.picture,
+                    iconColor: DishTheme.primary,
+                    titleColor: DishTheme.onSurface,
+                    enabled: true
+                ) {
+                    choose(.unusedPhysicalDisplay(displayId: display.id))
+                }
+            }
+        }
+        .listRowBackground(DishTheme.surface)
+    }
+
+    private var virtualDisplaySection: some View {
+        Section {
+            choiceRow(
+                title: state.ownVirtualTitle,
+                subtitle: state.ownVirtualSubtitle,
+                symbol: DishSymbol.picture,
+                iconColor: state.ownVirtualIconColor,
+                titleColor: state.ownVirtualTitleColor,
+                enabled: state.ownVirtualEnabled
+            ) {
+                choose(.ownVirtualScreen)
+            }
+            if let limit = state.ownVirtualLimitNote {
+                Text(limit)
+                    .font(DishFont.detail)
+                    .foregroundStyle(DishTheme.warning)
+            }
+        } footer: {
+            Text(state.sharedFocusNote)
+                .font(DishFont.detail)
+                .foregroundStyle(DishTheme.muted)
+        }
+        .listRowBackground(DishTheme.surface)
+    }
+
+    private func takeOverSection(title: String, subtitle: String) -> some View {
+        Section {
+            choiceRow(
+                title: title,
+                subtitle: subtitle,
+                symbol: DishSymbol.moveScreen,
+                iconColor: DishTheme.error,
+                titleColor: DishTheme.error,
+                enabled: true
+            ) {
+                confirmTakeOver = true
+            }
+        }
+        .listRowBackground(DishTheme.surface)
     }
 
     private func choiceRow(

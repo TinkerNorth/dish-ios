@@ -48,8 +48,8 @@ final class SetupFlowUITests: XCTestCase {
         guide.tap()
         XCTAssertTrue(ShellUI.element(Self.welcomeTitle, in: app).waitForExistence(timeout: ShellUI.patience))
         app.buttons["Skip"].firstMatch.tap()
-        XCTAssertTrue(ShellUI.tab("Home", in: app).waitForExistence(timeout: ShellUI.patience))
-        XCTAssertTrue(ShellUI.tab("Home", in: app).isSelected, "Skip lands on Home from anywhere")
+        XCTAssertTrue(ShellUI.tab("Settings", in: app).waitForExistence(timeout: ShellUI.patience))
+        XCTAssertTrue(ShellUI.tab("Settings", in: app).isSelected, "NAV-IOS-6: Skip from Settings guide returns to Settings")
     }
 
     /// D-88 Place 2 Controllers shows hardware-only On-screen controller card (zero Open gamepad),

@@ -14,6 +14,7 @@ enum PlayCardAction: Hashable, Sendable {
     case closeApp(pcId: String, appId: String)
     case pressTile(pcId: String, appId: String, cardStaysInView: Bool)
     case showHere(pcId: String)
+    case joinStream(pcId: String)
     case soundHere(pcId: String, enabled: Bool)
     case soundWithScreen(pcId: String)
     case stop(pcId: String)
@@ -88,6 +89,7 @@ struct PlayCardState: Equatable, Identifiable {
     let destinationPill: PlayCardDestinationPillState?
     let castBanner: PlayCardCastBannerState?
     let tiles: [AppTileState]
+    let primaryButton: PlayCardBarButtonState?
     let soundButton: PlayCardSoundButtonState?
     let secondaryButton: PlayCardBarButtonState?
     let page: Page
@@ -103,6 +105,7 @@ struct PlayCardState: Equatable, Identifiable {
         destinationPill: PlayCardDestinationPillState? = nil,
         castBanner: PlayCardCastBannerState? = nil,
         tiles: [AppTileState],
+        primaryButton: PlayCardBarButtonState? = nil,
         soundButton: PlayCardSoundButtonState?,
         secondaryButton: PlayCardBarButtonState?,
         page: Page,
@@ -117,6 +120,7 @@ struct PlayCardState: Equatable, Identifiable {
         self.destinationPill = destinationPill
         self.castBanner = castBanner
         self.tiles = tiles
+        self.primaryButton = primaryButton
         self.soundButton = soundButton
         self.secondaryButton = secondaryButton
         self.page = page
@@ -148,6 +152,7 @@ func playCardState(
         destinationPill: buildPlayCardDestinationPill(pc, words: words),
         castBanner: buildPlayCardCastBanner(pc, words: words),
         tiles: tiles,
+        primaryButton: bar.primary,
         soundButton: bar.sound,
         secondaryButton: bar.secondary,
         page: .pcDetail(id: pc.id),
@@ -382,36 +387,34 @@ private func appTileAccessibilityLabel(appName: String, pcName: String, placemen
 // MARK: - Action Bar & Context Menu
 
 private struct PlayCardBar {
+    let primary: PlayCardBarButtonState?
     let sound: PlayCardSoundButtonState?
     let secondary: PlayCardBarButtonState?
 }
 
 private func buildActionBar(_ pc: PcScreenFact, pcName: String, resolved: ResolvedPlayStatus, words: L10n) -> PlayCardBar {
     if let fix = resolved.fixButton {
-        return PlayCardBar(sound: nil, secondary: fix)
+        return PlayCardBar(primary: nil, sound: nil, secondary: fix)
     }
-    guard resolved.showStreamActions else { return PlayCardBar(sound: nil, secondary: nil) }
+    guard resolved.showStreamActions else { return PlayCardBar(primary: nil, sound: nil, secondary: nil) }
     let placement = pc.state?.video.placement ?? .none
     let audioHere = pc.state?.audio.location == .selfDevice
-    let pictureElsewhere = switch placement {
-    case .otherDevice, .cast: true
-    case .none, .selfDevice: false
-    }
+    let pictureElsewhere = multiStreamHasOtherViewers(pc) || {
+        switch placement {
+        case .otherDevice, .cast: return true
+        case .none, .selfDevice: return false
+        }
+    }()
     let sound = (pictureElsewhere || audioHere)
         ? buildSoundButton(pc, pcName: pcName, audioHere: audioHere, resolved: resolved, words: words)
         : nil
-    let stop: PlayCardBarButtonState? = placement != .none
-        ? PlayCardBarButtonState(
-            id: "stop",
-            title: words.stopAction,
-            symbol: DishSymbol.stop,
-            emphasis: .tonal,
-            disabled: resolved.streamActionsDisabled,
-            accessibilityHint: pcName,
-            action: .stop(pcId: pc.id)
-        )
-        : nil
-    return PlayCardBar(sound: sound, secondary: stop)
+    let buttons = resolvePlayCardMultiStreamButtons(
+        pc,
+        pcName: pcName,
+        disabled: resolved.streamActionsDisabled,
+        words: words
+    )
+    return PlayCardBar(primary: buttons.primary, sound: sound, secondary: buttons.secondary)
 }
 
 private func buildSoundButton(
@@ -453,39 +456,6 @@ private func buildPlayCardMenu(_ pc: PcScreenFact, resolved: ResolvedPlayStatus,
     }
     guard pc.linkState == .connected, pc.accessDecision == .allowed else { return RowActionsState(open: open) }
     return RowActionsState(open: open, actions: livePlayCardMenuActions(pc, soundOffEverywhere: resolved.soundOffEverywhere, words: words))
-}
-
-private func livePlayCardMenuActions(
-    _ pc: PcScreenFact,
-    soundOffEverywhere: Bool,
-    words: L10n
-) -> [RowActionItem<PlayCardAction>] {
-    let placement = pc.state?.video.placement ?? .none
-    let audioHere = pc.state?.audio.location == .selfDevice
-    var actions: [RowActionItem<PlayCardAction>] = []
-    if placement != .selfDevice {
-        actions.append(RowActionItem(action: .showHere(pcId: pc.id), title: words.showHere, symbol: DishSymbol.picture, destructive: false))
-    }
-    if pc.soundSupported, !audioHere, placement != .selfDevice {
-        actions.append(RowActionItem(
-            action: .soundHere(pcId: pc.id, enabled: true),
-            title: words.soundHere,
-            symbol: DishSymbol.soundIdle,
-            destructive: false
-        ))
-    }
-    if pc.soundSupported, placement != .none, audioHere || soundOffEverywhere {
-        actions.append(RowActionItem(
-            action: .soundWithScreen(pcId: pc.id),
-            title: words.soundWithTheScreen,
-            symbol: DishSymbol.soundActive,
-            destructive: false
-        ))
-    }
-    if placement != .none || audioHere {
-        actions.append(RowActionItem(action: .stop(pcId: pc.id), title: words.stopAction, symbol: DishSymbol.stop, destructive: false))
-    }
-    return actions
 }
 
 private func playCardDetail(_ connection: ConnectionFact?, words: L10n) -> String {

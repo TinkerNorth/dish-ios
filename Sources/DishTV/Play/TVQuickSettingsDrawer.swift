@@ -6,13 +6,12 @@ import DishEngine
 import DishSharedUI
 import SwiftUI
 
-/// Trailing `380 pt` (`DishLayout.tvDrawerWidth`) slide-over 11-knob Stream
-/// Quick Settings drawer over live video (`D-97`, `D-101`, `D-103`, `D-105`):
-/// - Staged `draft` state with 350 ms debounce for Satellite Fast Path 1
-///   (`bitrate`, `pacingMode`, `soundStrategy`)
-/// - Explicit `Apply changes` / `Discard` for Fast Path 2/3 & ALL Moonlight edits
-/// - Bidirectional `.onMoveCommand` (`left` / `right`) cycling on every knob
-/// - Canonical 11-stop bitrate Auto vs Manual explanation + collapsible guide + 11th knob `PC sound capture`.
+/// Trailing `380 pt` (`TVMetrics.drawerWidth`) slide-over Video Stream Quick
+/// Settings drawer over live video (`D-97`, `D-103`, `D-110`, `NAV-TVOS-8`):
+/// - Strictly Video knobs ONLY (zero audio controls; hides Session mode on Moonlight)
+/// - Staged `draft` with 350 ms Fast Path 1 debounce flushed cleanly on dismiss
+/// - Explicit `Apply changes` / `Discard` guard for Fast Path 2/3 & Moonlight
+/// - Bidirectional `.onMoveCommand` (`left` / `right`) stepping on every knob.
 package struct TVQuickSettingsDrawer: View {
     let current: StreamQuickSettings
     var display = ScreenDisplayMetrics()
@@ -28,7 +27,9 @@ package struct TVQuickSettingsDrawer: View {
 
     @State private var draft: StreamQuickSettings
     @State private var debounceTask: Task<Void, Never>?
+    @State private var pendingFastPath1Flush = false
     @State private var showBitrateGuide = false
+    @State private var confirmDiscardPending = false
 
     private let words = L10n.app
 
@@ -64,11 +65,11 @@ package struct TVQuickSettingsDrawer: View {
     }
 
     private var hasPendingApply: Bool {
-        guard draft != current else { return false }
+        guard draft.videoSettings != current.videoSettings else { return false }
         if isMoonlight {
             return true
         }
-        let fastPath = StreamReconfigureFastPath.classify(from: current, to: draft, isSatellite: !isMoonlight)
+        let fastPath = StreamReconfigureFastPath.classify(from: current, to: draft, isSatellite: true)
         return fastPath == .fastPath2 || fastPath == .fastPath3
     }
 
@@ -96,11 +97,28 @@ package struct TVQuickSettingsDrawer: View {
                 .strokeBorder(DishTheme.outlineStrong, lineWidth: DishSize.contrastStroke)
         )
         .onChange(of: current) { _, updated in
-            if !hasPendingApply {
+            if !hasPendingApply, !pendingFastPath1Flush {
                 draft = updated
             }
         }
-        .onDisappear { debounceTask?.cancel() }
+        .onDisappear(perform: flushFastPath1OnDismiss)
+        .confirmationDialog(
+            words.discardPendingChangesTitle,
+            isPresented: $confirmDiscardPending,
+            titleVisibility: .visible
+        ) {
+            Button(words.applyChangesAction) {
+                applyDraftNow()
+                onDismiss()
+            }
+            Button(words.discardChangesAction, role: .destructive) {
+                discardDraft()
+                onDismiss()
+            }
+            Button(words.cancel, role: .cancel) {}
+        } message: {
+            Text(words.discardPendingChangesMessage)
+        }
         .focusSection()
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("play.quickSettingsDrawer")
@@ -108,7 +126,7 @@ package struct TVQuickSettingsDrawer: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: DishSpace.s1) {
-            Text(words.streamQualityTitle)
+            Text(words.videoStreamTitle)
                 .font(DishFont.headline)
                 .foregroundStyle(DishTheme.onSurface)
             Text(StreamSettingsFormatting.resolvedAutoSummary(display: display, words: words))
@@ -123,70 +141,58 @@ package struct TVQuickSettingsDrawer: View {
             id: "tv.quickSettings.resolution",
             label: words.resolutionLabel,
             value: StreamSettingsFormatting.resolutionLabel(draft.resolution, words: words),
-            step: { stepResolution($0) }
+            step: stepResolution
         )
         cycleRow(
             id: "tv.quickSettings.frameRate",
             label: words.frameRateLabel,
             value: StreamSettingsFormatting.frameRateLabel(draft.frameRate, words: words),
-            step: { stepFrameRate($0) }
+            step: stepFrameRate
         )
         cycleRow(
             id: "tv.quickSettings.hdr",
             label: words.hdrLabel,
             value: StreamSettingsFormatting.hdrLabel(draft.hdr, words: words),
-            step: { stepHdr($0) }
+            step: stepHdr
         )
         cycleRow(
             id: "tv.quickSettings.bitrate",
             label: words.bitrateLabel,
             value: StreamSettingsFormatting.bitrateLabel(draft.bitrate, explicitMbps: draft.bitrateMbps, words: words),
-            step: { stepBitrate($0) }
+            step: stepBitrate
         )
         cycleRow(
             id: "tv.quickSettings.pacing",
             label: words.framePacingLabel,
             value: StreamSettingsFormatting.pacingLabel(draft.pacingMode, words: words),
-            step: { stepPacing($0) }
+            step: stepPacing
         )
         cycleRow(
             id: "tv.quickSettings.codec",
             label: words.codecLabel,
             value: StreamSettingsFormatting.codecLabel(draft.codec, words: words),
-            step: { stepCodec($0) }
+            step: stepCodec
         )
         cycleRow(
             id: "tv.quickSettings.color",
             label: words.colorLabel,
             value: StreamSettingsFormatting.colorLabel(draft.color),
-            step: { stepColor($0) }
+            step: stepColor
         )
-        cycleRow(
-            id: "tv.quickSettings.audio",
-            label: words.soundFormatLabel,
-            value: StreamSettingsFormatting.audioLabel(draft.audio, words: words),
-            step: { stepAudio($0) }
-        )
-        if !isMoonlight {
-            cycleRow(
-                id: "tv.quickSettings.soundStrategy",
-                label: words.soundCaptureLabel,
-                value: StreamSettingsFormatting.soundStrategyLabel(draft.soundStrategy, words: words),
-                step: { stepSoundStrategy($0) }
-            )
-        }
         cycleRow(
             id: "tv.quickSettings.displayStrategy",
             label: words.displayStrategyLabel,
             value: StreamSettingsFormatting.displayStrategyLabel(draft.displayStrategy, words: words),
-            step: { stepDisplayStrategy($0) }
+            step: stepDisplayStrategy
         )
-        cycleRow(
-            id: "tv.quickSettings.sessionMode",
-            label: words.sessionModeLabel,
-            value: StreamSettingsFormatting.sessionModeLabel(draft.sessionMode, words: words),
-            step: { stepSessionMode($0) }
-        )
+        if !isMoonlight {
+            cycleRow(
+                id: "tv.quickSettings.sessionMode",
+                label: words.sessionModeLabel,
+                value: StreamSettingsFormatting.sessionModeLabel(draft.sessionMode, words: words),
+                step: stepSessionMode
+            )
+        }
     }
 
     private var bitrateExplanationText: String {
@@ -241,8 +247,8 @@ package struct TVQuickSettingsDrawer: View {
             Button(words.resetToDefault, action: onReset)
                 .buttonStyle(TVActionButtonStyle(emphasis: .subtle, compact: true))
                 .accessibilityIdentifier("tv.quickSettings.reset")
-        } else if draft != .defaults {
-            Button(words.resetToAuto, action: resetToAutoForSession)
+        } else if draft.videoSettings != StreamQuickSettings.defaults.videoSettings {
+            Button(words.resetToAuto, action: resetVideoToAuto)
                 .buttonStyle(TVActionButtonStyle(emphasis: .tonal, compact: true))
                 .accessibilityIdentifier("tv.quickSettings.reset")
         }
@@ -259,7 +265,7 @@ package struct TVQuickSettingsDrawer: View {
                     .accessibilityIdentifier("tv.quickSettings.discard")
             }
         } else {
-            Button(words.done, action: onDismiss)
+            Button(words.done, action: requestDismiss)
                 .buttonStyle(TVActionButtonStyle(emphasis: .filled, compact: true))
                 .accessibilityIdentifier("tv.quickSettings.done")
         }
@@ -304,32 +310,58 @@ package struct TVQuickSettingsDrawer: View {
 private extension TVQuickSettingsDrawer {
     func scheduleFastPath1DebounceIfEligible() {
         debounceTask?.cancel()
-        guard !isMoonlight, draft != current else { return }
-        let fastPath = StreamReconfigureFastPath.classify(from: current, to: draft, isSatellite: !isMoonlight)
+        pendingFastPath1Flush = false
+        guard !isMoonlight, draft.videoSettings != current.videoSettings else { return }
+        let fastPath = StreamReconfigureFastPath.classify(from: current, to: draft, isSatellite: true)
         guard fastPath == .fastPath1 else { return }
-        let pending = draft
+        let pending = draft.videoSettings
+        pendingFastPath1Flush = true
         debounceTask = Task { @MainActor in
             try? await Task.sleep(nanoseconds: 350_000_000)
             guard !Task.isCancelled else { return }
-            onUpdate { $0 = pending }
+            pendingFastPath1Flush = false
+            onUpdate { $0.videoSettings = pending }
         }
+    }
+
+    func flushFastPath1OnDismiss() {
+        debounceTask?.cancel()
+        debounceTask = nil
+        if pendingFastPath1Flush {
+            pendingFastPath1Flush = false
+            let pending = draft.videoSettings
+            onUpdate { $0.videoSettings = pending }
+        }
+    }
+
+    func requestDismiss() {
+        if hasPendingApply {
+            confirmDiscardPending = true
+            return
+        }
+        flushFastPath1OnDismiss()
+        onDismiss()
     }
 
     func applyDraftNow() {
         debounceTask?.cancel()
-        let pending = draft
-        onUpdate { $0 = pending }
+        pendingFastPath1Flush = false
+        let pending = draft.videoSettings
+        onUpdate { $0.videoSettings = pending }
     }
 
     func discardDraft() {
         debounceTask?.cancel()
+        pendingFastPath1Flush = false
         draft = current
     }
 
-    func resetToAutoForSession() {
+    func resetVideoToAuto() {
         debounceTask?.cancel()
-        draft = .defaults
-        onUpdate { $0 = .defaults }
+        pendingFastPath1Flush = false
+        draft.videoSettings = StreamQuickSettings.defaults.videoSettings
+        let resetVideo = draft.videoSettings
+        onUpdate { $0.videoSettings = resetVideo }
     }
 
     func stepResolution(_ delta: Int) {
@@ -362,14 +394,6 @@ private extension TVQuickSettingsDrawer {
 
     func stepColor(_ delta: Int) {
         mutateDraft { $0.color = shiftedCase($0.color, by: delta, in: gate.allowedColorModes) }
-    }
-
-    func stepAudio(_ delta: Int) {
-        mutateDraft { $0.audio = shiftedCase($0.audio, by: delta, in: StreamAudioPreset.allCases) }
-    }
-
-    func stepSoundStrategy(_ delta: Int) {
-        mutateDraft { $0.soundStrategy = shiftedCase($0.soundStrategy, by: delta, in: StreamSoundStrategyPreset.allCases) }
     }
 
     func stepDisplayStrategy(_ delta: Int) {

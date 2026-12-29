@@ -93,9 +93,11 @@ func gameLibraryPageState(
     searchQuery: String,
     selectedFilter: LibraryFilterKind,
     selectedSort: LibrarySortOrder,
+    screenPcs: [PcScreenFact] = [],
     window: WindowFacts = .phone,
     words: L10n = .app
 ) -> GameLibraryPageState {
+    let screenFact = screenPcs.first { $0.id == pcId }
     let pcName = paired.first(where: { $0.id == pcId }).map(connectionTitle) ?? words.libraryTitle
     let filtered = GameLibraryFormatting.filterAndSort(
         apps,
@@ -104,11 +106,19 @@ func gameLibraryPageState(
         sort: selectedSort,
         customAppIds: customSettingsAppIds
     )
-    let cards = makeLibraryCardGroups(filtered: filtered, pcId: pcId, customIds: customSettingsAppIds, words: words)
+    let cards = makeLibraryCardGroups(
+        filtered: filtered,
+        pcId: pcId,
+        customIds: customSettingsAppIds,
+        screenFact: screenFact,
+        words: words
+    )
     let hasActiveFilter = selectedFilter != .all || !searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     let isEmpty = cards.pinned.isEmpty && cards.posters.isEmpty
-    let availableLauncherW = max(DishSize.posterCardMinWidth + DishSpace.s12, window.widthPoints - window.pageInset * 2 - DishSpace.s8)
-    let launcherCardWidth = min(DishSize.iPadHomeColumn, availableLauncherW)
+    let launcherCardWidth = min(
+        DishSize.iPadHomeColumn,
+        max(DishSize.posterCardMinWidth + DishSpace.s12, window.widthPoints - window.pageInset * 2 - DishSpace.s8)
+    )
     return GameLibraryPageState(
         pcId: pcId,
         title: pcName,
@@ -118,12 +128,7 @@ func gameLibraryPageState(
         refreshTitle: words.refreshLibraryAction,
         sortTitle: words.sortLabel,
         sortOptions: librarySortOptions(selected: selectedSort, words: words),
-        filters: libraryFilterChips(
-            apps: apps,
-            customIds: customSettingsAppIds,
-            selected: selectedFilter,
-            words: words
-        ),
+        filters: libraryFilterChips(apps: apps, customIds: customSettingsAppIds, selected: selectedFilter, words: words),
         pinnedLaunchers: cards.pinned,
         posterGames: cards.posters,
         emptyTitle: isEmpty ? words.noMatchingApps : nil,
@@ -140,15 +145,16 @@ private func makeLibraryCardGroups(
     filtered: [ScreenAppDto],
     pcId: String,
     customIds: Set<String>,
+    screenFact: PcScreenFact?,
     words: L10n
 ) -> (pinned: [GameLibraryCardState], posters: [GameLibraryCardState]) {
     let launchers = filtered.filter(GameLibraryFormatting.isWidescreenLauncher)
     let games = filtered.filter { !GameLibraryFormatting.isWidescreenLauncher($0) }
     let pinned = launchers.map {
-        makeLibraryCard($0, pcId: pcId, isWidescreen: true, customIds: customIds, words: words)
+        makeLibraryCard($0, pcId: pcId, isWidescreen: true, customIds: customIds, screenFact: screenFact, words: words)
     }
     let posters = games.map {
-        makeLibraryCard($0, pcId: pcId, isWidescreen: false, customIds: customIds, words: words)
+        makeLibraryCard($0, pcId: pcId, isWidescreen: false, customIds: customIds, screenFact: screenFact, words: words)
     }
     return (pinned, posters)
 }
@@ -204,22 +210,56 @@ private func makeLibraryCard(
     pcId: String,
     isWidescreen: Bool,
     customIds: Set<String>,
+    screenFact: PcScreenFact?,
     words: L10n
 ) -> GameLibraryCardState {
     let display = appDisplayName(kind: app.kind, rawName: app.name, words: words)
     let isDesktop = app.id == ScreenDecisions.desktopAppId || app.kind == "desktop"
+    let icon = appIcon(for: app.kind)
+    let symbol: String = switch icon {
+    case let .symbol(name): name
+    case .bigPicture: DishSymbol.appGeneric
+    }
+    let viewerCount = screenFact.map(multiStreamViewerCount) ?? 1
+    let playTitle = resolvePlayCta(pc: screenFact, appId: app.id, words: words).title
+    return GameLibraryCardState(
+        id: app.id,
+        title: display.name,
+        symbol: symbol,
+        isBigPicture: icon == .bigPicture,
+        isWidescreen: isWidescreen,
+        sourceBadge: GameLibraryFormatting.sourceDisplayName(app.source, words: words),
+        artworkRequest: resolveLibraryArtwork(app: app, pcId: pcId, isWidescreen: isWidescreen, isDesktop: isDesktop),
+        pills: buildCardPills(app: app, isDesktop: isDesktop, hasCustom: customIds.contains(app.id), words: words),
+        closeConfirm: libraryCardCloseConfirm(
+            app: app,
+            displayName: display.name,
+            isDesktop: isDesktop,
+            viewerCount: viewerCount,
+            words: words
+        ),
+        menu: buildLibraryCardMenu(app: app, isDesktop: isDesktop, playTitle: playTitle, words: words),
+        accessibilityLabel: display.name
+    )
+}
+
+private func resolveLibraryArtwork(
+    app: ScreenAppDto,
+    pcId: String,
+    isWidescreen: Bool,
+    isDesktop: Bool
+) -> AppArtworkRequest? {
+    guard !isDesktop else { return nil }
     let preferredKind: AppArtKind = isWidescreen ? .hero : .cover
     let fallbackKind: AppArtKind = isWidescreen ? .cover : .hero
-    let resolvedKind: AppArtKind? = if isDesktop {
-        nil
-    } else if app.hasArtwork(for: preferredKind) {
+    let resolvedKind: AppArtKind? = if app.hasArtwork(for: preferredKind) {
         preferredKind
     } else if app.hasArtwork(for: fallbackKind) {
         fallbackKind
     } else {
         nil
     }
-    let artwork: AppArtworkRequest? = resolvedKind.map { kind in
+    return resolvedKind.map { kind in
         AppArtworkRequest(
             pcId: pcId,
             appId: app.id,
@@ -228,41 +268,35 @@ private func makeLibraryCard(
             maxPixelSize: isWidescreen ? 640 : 480
         )
     }
-    let icon = appIcon(for: app.kind)
-    let symbol: String = switch icon {
-    case let .symbol(name): name
-    case .bigPicture: DishSymbol.appGeneric
-    }
-    return GameLibraryCardState(
-        id: app.id,
-        title: display.name,
-        symbol: symbol,
-        isBigPicture: icon == .bigPicture,
-        isWidescreen: isWidescreen,
-        sourceBadge: GameLibraryFormatting.sourceDisplayName(app.source, words: words),
-        artworkRequest: artwork,
-        pills: buildCardPills(app: app, isDesktop: isDesktop, hasCustom: customIds.contains(app.id), words: words),
-        closeConfirm: libraryCardCloseConfirm(app: app, displayName: display.name, isDesktop: isDesktop, words: words),
-        menu: buildLibraryCardMenu(app: app, isDesktop: isDesktop, words: words),
-        accessibilityLabel: display.name
-    )
 }
 
 private func libraryCardCloseConfirm(
     app: ScreenAppDto,
     displayName: String,
     isDesktop: Bool,
+    viewerCount: Int,
     words: L10n
 ) -> CloseAppConfirmState? {
     guard app.running, !isDesktop else { return nil }
-    return closeAppConfirmState(appId: app.id, appName: displayName, pictureFollowsApp: false, words: words)
+    return closeAppConfirmState(
+        appId: app.id,
+        appName: displayName,
+        pictureFollowsApp: false,
+        activeViewerCount: viewerCount,
+        words: words
+    )
 }
 
-private func buildLibraryCardMenu(app: ScreenAppDto, isDesktop: Bool, words: L10n) -> RowActionsState<GameLibraryCardAction> {
+private func buildLibraryCardMenu(
+    app: ScreenAppDto,
+    isDesktop: Bool,
+    playTitle: String,
+    words: L10n
+) -> RowActionsState<GameLibraryCardAction> {
     var actions = [
         RowActionItem(
             action: GameLibraryCardAction.play(appId: app.id),
-            title: words.playSection,
+            title: playTitle,
             symbol: DishSymbol.resume,
             destructive: false
         ),

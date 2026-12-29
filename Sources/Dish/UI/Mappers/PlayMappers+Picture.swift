@@ -72,6 +72,9 @@ struct PictureCoverState: Equatable {
     let pcId: String
     let pcName: String
     let maxFps: Int
+    let streamFps: Int
+    let pacingMode: StreamPacingMode
+    let isRegularWidth: Bool
     let controlMode: PlayControlMode
     let overlayVisible: Bool
     let telemetryHudEnabled: Bool
@@ -116,6 +119,9 @@ func pictureCoverState(
         pcId: pcId,
         pcName: pcName,
         maxFps: screenPlay.displayMaxFps,
+        streamFps: screenPlay.pictureQuickSettings.frameRate.fps ?? screenPlay.displayMaxFps,
+        pacingMode: screenPlay.pictureQuickSettings.pacingMode,
+        isRegularWidth: window.width == .regular,
         controlMode: resolvedMode,
         overlayVisible: overlayVisible,
         telemetryHudEnabled: screenPlay.pictureTelemetryHudEnabled,

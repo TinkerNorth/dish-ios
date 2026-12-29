@@ -6,17 +6,21 @@ import DishEngine
 import DishSharedUI
 import SwiftUI
 
-/// Reusable 10-foot 10-knob stream settings control grid shared across Apple TV
-/// Global `TVSettingsView`, Per-PC `TVConnectionDetailView`, and Per-Game
-/// `TVGameDetailView` (`D-103`).
+/// Reusable 10-foot stream settings grid split cleanly into **Video** (with
+/// 11-stop Bitrate Guide) and **Audio** (`Sound format` + `PC sound capture`)
+/// across Apple TV Global `TVSettingsView`, Per-PC `TVConnectionDetailView`,
+/// and Per-Game `TVGameDetailView` (`D-103`, `D-110`).
 package struct TVStreamSettingsGrid: View {
     let current: StreamQuickSettings
     let display: ScreenDisplayMetrics
     var capabilities: StreamCapabilityGate?
     var sparseOverrides: SparseStreamSettings?
     var inherited: StreamQuickSettings?
+    var isMoonlight = false
     let onUpdate: @MainActor (@escaping (inout StreamQuickSettings) -> Void) -> Void
     let onReset: @MainActor () -> Void
+
+    @State private var showBitrateGuide = false
 
     private let words = L10n.app
     private let columns = Array(repeating: GridItem(.flexible(), spacing: DishSpace.s5), count: 2)
@@ -41,6 +45,9 @@ package struct TVStreamSettingsGrid: View {
             Text(StreamSettingsFormatting.resolvedAutoSummary(display: display, words: words))
                 .font(DishFont.detail)
                 .foregroundStyle(DishTheme.muted)
+            Text(words.videoSectionTitle)
+                .font(DishFont.eyebrow)
+                .foregroundStyle(DishTheme.muted)
             LazyVGrid(columns: columns, spacing: DishSpace.s4) {
                 knobButton(.resolution, label: words.resolutionLabel, action: cycleResolution)
                 knobButton(.frameRate, label: words.frameRateLabel, action: cycleFrameRate)
@@ -49,9 +56,20 @@ package struct TVStreamSettingsGrid: View {
                 knobButton(.pacingMode, label: words.framePacingLabel, action: cyclePacing)
                 knobButton(.codec, label: words.codecLabel, action: cycleCodec)
                 knobButton(.color, label: words.colorLabel, action: cycleColor)
-                knobButton(.audio, label: words.soundFormatLabel, action: cycleAudio)
                 knobButton(.displayStrategy, label: words.displayStrategyLabel, action: cycleDisplayStrategy)
-                knobButton(.sessionMode, label: words.sessionModeLabel, action: cycleSessionMode)
+                if !isMoonlight {
+                    knobButton(.sessionMode, label: words.sessionModeLabel, action: cycleSessionMode)
+                }
+            }
+            bitrateGuideSection
+            Text(words.audioSectionTitle)
+                .font(DishFont.eyebrow)
+                .foregroundStyle(DishTheme.muted)
+            LazyVGrid(columns: columns, spacing: DishSpace.s4) {
+                knobButton(.audio, label: words.soundFormatLabel, action: cycleAudio)
+                if !isMoonlight {
+                    knobButton(.soundStrategy, label: words.soundCaptureLabel, action: cycleSoundStrategy)
+                }
             }
             if canReset {
                 Button(resetLabel, action: onReset)
@@ -59,6 +77,21 @@ package struct TVStreamSettingsGrid: View {
             }
         }
         .focusSection()
+    }
+
+    private var bitrateGuideSection: some View {
+        VStack(alignment: .leading, spacing: DishSpace.s2) {
+            Button(words.bitrateGuideTitle) { showBitrateGuide.toggle() }
+                .buttonStyle(TVActionButtonStyle(emphasis: .subtle, compact: true))
+            if showBitrateGuide {
+                ForEach(StreamSettingsFormatting.bitrateGuideTiers(words: words)) { row in
+                    let line = "\(row.label): \(row.detail)"
+                    Text(line)
+                        .font(DishFont.caption)
+                        .foregroundStyle(DishTheme.muted)
+                }
+            }
+        }
     }
 
     private func knobButton(
@@ -138,8 +171,14 @@ package struct TVStreamSettingsGrid: View {
     }
 
     private func cycleAudio() {
-        let next = nextCase(after: current.audio, in: StreamAudioPreset.allCases)
+        let currentAudio = current.audio == .mute ? .auto : current.audio
+        let next = nextCase(after: currentAudio, in: StreamAudioPreset.selectableCases)
         onUpdate { $0.audio = next }
+    }
+
+    private func cycleSoundStrategy() {
+        let next = nextCase(after: current.soundStrategy, in: StreamSoundStrategyPreset.allCases)
+        onUpdate { $0.soundStrategy = next }
     }
 
     private func cycleDisplayStrategy() {

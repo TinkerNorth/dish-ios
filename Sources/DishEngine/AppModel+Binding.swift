@@ -126,10 +126,11 @@ package extension AppModel {
         )
     }
 
-    /// A pad iOS lists, or the on-screen gamepad, which is always one of
-    /// the controllers; nothing else can be bound.
+    /// A readable pad iOS lists, or the on-screen gamepad, which is always one of
+    /// the controllers; unreadable pads and unknown ids cannot be bound (`APP-EDGE-03`).
     private func bindablePad(_ slotId: String) -> BindablePad? {
         if let slot = pads.slots.first(where: { $0.id == slotId }) {
+            guard slot.readable else { return nil }
             return BindablePad(capabilities: slot.capabilities, family: slot.family.emulatedPad)
         }
         guard slotId == onScreenSlotId else { return nil }
@@ -337,10 +338,10 @@ package extension AppModel {
         followAttachedPads()
     }
 
-    /// The slots a binding may hold: the pads iOS lists, and the on-screen
-    /// gamepad, which is always one of the controllers.
+    /// The slots a binding may hold: readable pads iOS lists, and the on-screen
+    /// gamepad, which is always one of the controllers (`APP-EDGE-03`).
     internal var presentSlotIds: Set<String> {
-        Set(pads.slots.map(\.id)).union([onScreenSlotId])
+        Set(pads.slots.filter(\.readable).map(\.id)).union([onScreenSlotId])
     }
 
     // MARK: - Following the satellite

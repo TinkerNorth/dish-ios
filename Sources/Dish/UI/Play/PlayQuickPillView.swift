@@ -18,7 +18,7 @@ struct PlayQuickPillView: View {
             Button(action: onToggleKeyboard) {
                 Image(systemName: DishSymbol.keyboard)
                     .font(DishFont.detail)
-                    .foregroundStyle(DishTheme.onSurface)
+                    .foregroundStyle(DishTheme.playPillText)
                     .frame(width: DishSize.quickPillHeight, height: DishSize.quickPillHeight)
             }
             .buttonStyle(.round)
@@ -26,7 +26,7 @@ struct PlayQuickPillView: View {
             Button(action: onSummonOverlay) {
                 Image(systemName: DishSymbol.controls)
                     .font(DishFont.detail)
-                    .foregroundStyle(DishTheme.onSurface)
+                    .foregroundStyle(DishTheme.playPillText)
                     .frame(width: DishSize.quickPillHeight, height: DishSize.quickPillHeight)
             }
             .buttonStyle(.round)
@@ -34,8 +34,8 @@ struct PlayQuickPillView: View {
         }
         .padding(.horizontal, DishSpace.s2)
         .frame(height: DishSize.quickPillHeight)
-        .background(Capsule().fill(DishTheme.surfaceFloating))
-        .overlay(Capsule().strokeBorder(DishTheme.outlineStrong, lineWidth: DishSize.contrastStroke))
+        .background(Capsule().fill(DishTheme.playPillSurface))
+        .overlay(Capsule().strokeBorder(DishTheme.playPillBorder, lineWidth: DishSize.contrastStroke))
         .opacity(DishOpacity.touchPillIdle)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("play.quickPill")

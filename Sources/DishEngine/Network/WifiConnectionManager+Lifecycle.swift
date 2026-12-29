@@ -64,13 +64,16 @@ extension WifiConnectionManager {
             conn.markDisconnected()
             onConnectionDropped?(id)
             suppressRetry(id)
-            emit(.failure(serverId: id, .sessionReplaced, attempt: .silent))
+            let isKicked = CloseReason(rawValue: reasonByte) == .kicked
+            emit(.failure(
+                serverId: id,
+                isKicked ? .disconnectedOnPC : .sessionReplaced,
+                attempt: isKicked ? .own : .silent
+            ))
         case .backoffRetry:
             conn.parkStaleAwaitingRetry()
             onConnectionDropped?(id)
-            let close = CloseReason(rawValue: reasonByte) ?? .shutdown
-            let failure: ConnectionFailure = close == .kicked ? .disconnectedOnPC : .satelliteStopped
-            emit(.failure(serverId: id, failure, attempt: .silent))
+            emit(.failure(serverId: id, .satelliteStopped, attempt: .silent))
             scheduleRetry(id)
         }
     }

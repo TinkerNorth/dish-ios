@@ -285,6 +285,7 @@ private func pcDetailState(
             capabilities: options.capabilityGate,
             sparseOverrides: options.sparseQuickSettings,
             inherited: options.inheritedQuickSettings,
+            isSatellite: pc.kind == .satellite,
             words: words
         )
     )

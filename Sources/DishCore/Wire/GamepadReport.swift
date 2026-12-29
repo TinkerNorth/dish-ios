@@ -5,7 +5,7 @@
 /// the 16-bit button word, the two analog triggers and the four stick axes,
 /// plus the extended-buttons word (`ProtocolConstants.extButton*`) a session
 /// settled on version 4 sends behind them. A report is never a delta.
-package struct GamepadReport: Equatable {
+package struct GamepadReport: Equatable, Sendable {
     package let buttons: UInt16
     package let lt: UInt8
     package let rt: UInt8
@@ -33,6 +33,20 @@ package struct GamepadReport: Equatable {
         self.rx = rx
         self.ry = ry
         self.extButtons = extButtons
+    }
+
+    /// Returns a copy with all bits in `mask` cleared from `buttons`. Zero allocations.
+    package func strippingButtons(_ mask: UInt16) -> GamepadReport {
+        GamepadReport(
+            buttons: buttons & ~mask,
+            lt: lt,
+            rt: rt,
+            lx: lx,
+            ly: ly,
+            rx: rx,
+            ry: ry,
+            extButtons: extButtons
+        )
     }
 
     /// Every button up, every axis centred: what a release-all sends.

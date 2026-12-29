@@ -1,0 +1,219 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+// Copyright (C) 2026 Dish contributors.
+
+import DishCore
+import DishEngine
+import DishSharedUI
+import SwiftUI
+
+/// 10-foot Apple TV Protocol 8 Multi-Stream Join choice modal/drawer (`MS-TVOS-01`, `D-112`):
+/// initial focus lands on `Join stream`, followed by unused physical monitors,
+/// `Start new screen` (with honest disabled reason when unavailable + Windows
+/// shared-focus note), and Admin-only confirmed `Take over`.
+package struct TVMultiStreamJoinDrawer: View {
+    private enum JoinFocus: Hashable {
+        case join
+        case physical(String)
+        case startNew
+        case takeOver
+        case cancel
+    }
+
+    let pcId: String
+    let appId: String?
+    let onDismiss: @MainActor () -> Void
+
+    @Environment(AppModel.self) private var model
+    @FocusState private var focused: JoinFocus?
+    @State private var confirmTakeOver = false
+
+    private let words = L10n.app
+
+    package init(
+        pcId: String,
+        appId: String?,
+        onDismiss: @escaping @MainActor () -> Void
+    ) {
+        self.pcId = pcId
+        self.appId = appId
+        self.onDismiss = onDismiss
+    }
+
+    package var body: some View {
+        let pcName = model.screenPlayFacts.pcs.first { $0.id == pcId }?.pcName ?? ""
+        let state = tvMultiStreamJoinState(
+            pcName: pcName,
+            facts: model.multiStreamFacts(for: pcId),
+            words: words
+        )
+        ScrollView {
+            VStack(alignment: .leading, spacing: DishSpace.s8) {
+                header(state)
+                joinButton(state)
+                unusedPhysicalSection(state)
+                startNewSection(state)
+                if let takeOverTitle = state.takeOverTitle,
+                   let takeOverSubtitle = state.takeOverSubtitle
+                {
+                    takeOverSection(title: takeOverTitle, subtitle: takeOverSubtitle)
+                }
+            }
+            .tvOverscanSafeArea()
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(DishTheme.background.ignoresSafeArea())
+        .onAppear(perform: appear)
+        .confirmationDialog(
+            state.confirmTakeOverTitle,
+            isPresented: $confirmTakeOver,
+            titleVisibility: .visible
+        ) {
+            Button(state.takeOverTitle ?? words.takeOverScreenAction, role: .destructive) {
+                choose(.takeOver)
+            }
+            Button(state.cancelTitle, role: .cancel) {}
+        } message: {
+            Text(state.confirmTakeOverMessage)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("tv.multiStreamJoin")
+    }
+
+    private func header(_ state: TVMultiStreamJoinState) -> some View {
+        HStack {
+            Text(state.title)
+                .font(DishFont.title)
+                .foregroundStyle(DishTheme.onSurface)
+            Spacer(minLength: 0)
+            Button(state.cancelTitle, action: onDismiss)
+                .buttonStyle(TVActionButtonStyle(emphasis: .subtle, compact: true))
+                .focused($focused, equals: .cancel)
+                .accessibilityIdentifier("tv.multiStreamJoin.cancel")
+        }
+        .focusSection()
+    }
+
+    private func joinButton(_ state: TVMultiStreamJoinState) -> some View {
+        Button {
+            choose(.watchTogether(displayId: state.joinDisplayId))
+        } label: {
+            choiceRowContent(
+                title: state.joinTitle,
+                subtitle: state.joinSubtitle,
+                symbol: DishSymbol.viewers,
+                tint: DishTheme.primary,
+                enabled: true
+            )
+        }
+        .buttonStyle(TVRowButtonStyle())
+        .focused($focused, equals: .join)
+        .accessibilityIdentifier("tv.multiStreamJoin.join")
+    }
+
+    @ViewBuilder
+    private func unusedPhysicalSection(_ state: TVMultiStreamJoinState) -> some View {
+        if !state.unusedPhysicalDisplays.isEmpty {
+            VStack(alignment: .leading, spacing: DishSpace.s4) {
+                ForEach(state.unusedPhysicalDisplays) { display in
+                    Button {
+                        choose(.unusedPhysicalDisplay(displayId: display.id))
+                    } label: {
+                        choiceRowContent(
+                            title: display.title,
+                            subtitle: display.subtitle,
+                            symbol: DishSymbol.picture,
+                            tint: DishTheme.primary,
+                            enabled: true
+                        )
+                    }
+                    .buttonStyle(TVRowButtonStyle())
+                    .focused($focused, equals: .physical(display.id))
+                    .accessibilityIdentifier("tv.multiStreamJoin.physical.\(display.id)")
+                }
+            }
+            .focusSection()
+        }
+    }
+
+    private func startNewSection(_ state: TVMultiStreamJoinState) -> some View {
+        VStack(alignment: .leading, spacing: DishSpace.s3) {
+            Button {
+                choose(.ownVirtualScreen)
+            } label: {
+                choiceRowContent(
+                    title: state.startNewTitle,
+                    subtitle: state.startNewSubtitle,
+                    symbol: DishSymbol.picture,
+                    tint: state.startNewEnabled ? DishTheme.primary : DishTheme.disabled,
+                    enabled: state.startNewEnabled
+                )
+            }
+            .buttonStyle(TVRowButtonStyle())
+            .disabled(!state.startNewEnabled)
+            .focused($focused, equals: .startNew)
+            .accessibilityIdentifier("tv.multiStreamJoin.startNew")
+
+            if let note = state.startNewDisabledNote {
+                Text(note)
+                    .font(DishFont.detail)
+                    .foregroundStyle(DishTheme.warning)
+                    .accessibilityIdentifier("tv.multiStreamJoin.disabledNote")
+            }
+            Text(state.sharedFocusNote)
+                .font(DishFont.caption)
+                .foregroundStyle(DishTheme.muted)
+        }
+        .focusSection()
+    }
+
+    private func takeOverSection(title: String, subtitle: String) -> some View {
+        Button {
+            confirmTakeOver = true
+        } label: {
+            choiceRowContent(
+                title: title,
+                subtitle: subtitle,
+                symbol: DishSymbol.moveScreen,
+                tint: DishTheme.error,
+                enabled: true
+            )
+        }
+        .buttonStyle(TVRowButtonStyle())
+        .focused($focused, equals: .takeOver)
+        .accessibilityIdentifier("tv.multiStreamJoin.takeOver")
+    }
+
+    private func choiceRowContent(
+        title: String,
+        subtitle: String,
+        symbol: String,
+        tint: Color,
+        enabled: Bool
+    ) -> some View {
+        HStack(spacing: DishSpace.s6) {
+            Image(systemName: symbol)
+                .font(DishFont.headline)
+                .foregroundStyle(tint)
+            VStack(alignment: .leading, spacing: DishSpace.s1) {
+                Text(title)
+                    .font(DishFont.headline)
+                    .foregroundStyle(enabled ? DishTheme.onSurface : DishTheme.disabled)
+                Text(subtitle)
+                    .font(DishFont.detail)
+                    .foregroundStyle(DishTheme.muted)
+            }
+            Spacer(minLength: 0)
+        }
+    }
+
+    private func appear() {
+        focused = .join
+        model.refreshHostDisplays(for: pcId)
+        model.refreshStreamsRoster(for: pcId)
+    }
+
+    private func choose(_ mode: MultiStreamJoinMode) {
+        onDismiss()
+        model.joinMultiStream(mode: mode, appId: appId, on: pcId)
+    }
+}

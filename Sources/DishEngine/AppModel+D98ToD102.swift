@@ -51,6 +51,50 @@ package extension AppModel {
         return appId == ScreenDecisions.desktopAppId ? .desktop : .game
     }
 
+    // MARK: - Input Ownership & Virtual Mouse (`D-99`, `D-113`, `LH-XPLAT-10`)
+
+    internal func wireDesktopVirtualMouse() {
+        desktopVirtualMouse.onPointerRel = { [weak self] dx, dy, buttons, scrollV, scrollH in
+            self?.sendDesktopPointerRel(dx: dx, dy: dy, buttons: buttons, scrollV: scrollV, scrollH: scrollH)
+        }
+        desktopVirtualMouse.onKeyboard = { [weak self] down, hidUsage, modifiers in
+            self?.sendDesktopKeyboard(down: down, hidUsage: hidUsage, modifiers: modifiers)
+        }
+        desktopVirtualMouse.onToggleKeyboard = { [weak self] in
+            self?.onDesktopVirtualMouseToggleKeyboard?()
+        }
+    }
+
+    @discardableResult
+    func reconcileInputOwnership(tvOverlayOrShellFocused focusedOverride: Bool? = nil) -> InputOwnershipPlan {
+        if let focusedOverride {
+            tvOverlayOrShellFocused = focusedOverride
+        }
+        let activePcId = activePictureStreamPcId
+        let isPlayActive = activePcId != nil
+        let mode: SessionInputMode = activePcId.map { sessionInputMode(for: $0) } ?? .game
+        let overlayBlocking = screen.pictureOverlayVisible
+            || !screen.playOverlayStack.isEmpty
+            || hardwareInput.overlayVisibleWord.get()
+        let plan = resolveInputOwnership(InputOwnershipFacts(
+            platform: platformFamily,
+            isPlaySurfaceActive: isPlayActive,
+            isSceneActive: isSceneActive || isPlayActive,
+            sessionMode: mode,
+            overlayBlockingInput: overlayBlocking,
+            shellHasModalOrFocus: platformFamily == .tvOS && tvOverlayOrShellFocused,
+            hasPhysicalController: hasPhysicalControllerConnected,
+            hasOnScreenPadBound: activePcId != nil && network.hub.bindings[onScreenSlotId] == activePcId
+        ))
+        pads.source.processor.setOwnershipMode(plan.padFeedMode)
+        desktopVirtualMouse.setActive(plan.desktopVirtualMouseEnabled)
+        return plan
+    }
+
+    func setTvOverlayOrShellFocused(_ focused: Bool) {
+        _ = reconcileInputOwnership(tvOverlayOrShellFocused: focused)
+    }
+
     func setSessionInputMode(_ mode: SessionInputMode, for pcId: String) {
         sessionInputModes.updateState { current in
             var next = current
@@ -58,7 +102,7 @@ package extension AppModel {
             return next
         }
         if pcId == activePictureStreamPcId {
-            pads.source.processor.setGamepadForwardingSuppressed(mode == .desktop)
+            _ = reconcileInputOwnership()
             refreshHardwareDesktopInputTarget(for: pcId)
         }
         if let client = network.wifi.get(pcId)?.client {
@@ -75,7 +119,7 @@ package extension AppModel {
             return next
         }
         if pcId == activePictureStreamPcId {
-            pads.source.processor.setGamepadForwardingSuppressed(sessionInputMode(for: pcId) == .desktop)
+            _ = reconcileInputOwnership()
             refreshHardwareDesktopInputTarget(for: pcId)
         }
     }
@@ -126,32 +170,47 @@ package extension AppModel {
 
     func startHardwareKeyboardMouse() {
         let activePcId = activePictureStreamPcId
-        if let activePcId {
-            pads.source.processor.setGamepadForwardingSuppressed(sessionInputMode(for: activePcId) == .desktop)
-        }
         refreshHardwareDesktopInputTarget(for: activePcId)
         hardwareInput.onKeyEvent = nil
         hardwareInput.onMouseEvent = nil
-        hardwareInput.setOverlayVisible(screen.pictureOverlayVisible)
+        hardwareInput.setOverlayVisible(screen.pictureOverlayVisible || !screen.playOverlayStack.isEmpty)
         hardwareInput.onToggleOverlayChord = { [weak self] in
             Task { @MainActor in
                 self?.screen.togglePictureOverlay()
             }
         }
+        hardwareInput.onEscapePressed = { [weak self] in
+            Task { @MainActor in
+                self?.screen.handlePlayOverlayBack(summonWhenEmpty: false)
+            }
+        }
+        pads.source.processor.setPlayChordHandlers(
+            onOverlayChord: { [weak self] in
+                self?.screen.togglePictureOverlay()
+            },
+            onModeToggleChord: { [weak self] in
+                self?.toggleSessionInputMode()
+            }
+        )
         hardwareInput.start()
+        _ = reconcileInputOwnership()
     }
 
     func setHardwareOverlayVisible(_ visible: Bool) {
         hardwareInput.setOverlayVisible(visible)
+        _ = reconcileInputOwnership()
     }
 
     func stopHardwareKeyboardMouse() {
-        pads.source.processor.setGamepadForwardingSuppressed(false)
+        desktopVirtualMouse.stop()
+        pads.source.processor.setPlayChordHandlers(onOverlayChord: nil, onModeToggleChord: nil)
         hardwareInput.onToggleOverlayChord = nil
+        hardwareInput.onEscapePressed = nil
         hardwareInput.setOverlayVisible(false)
         hardwareInput.stop()
         hardwareInput.targetBox.store(nil)
         desktopTargetsByPc.removeAll()
+        _ = reconcileInputOwnership(tvOverlayOrShellFocused: true)
     }
 
     private func refreshHardwareDesktopInputTarget(for pcId: String?) {

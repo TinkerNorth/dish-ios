@@ -21,7 +21,7 @@ struct AudioHealthFactRow: Equatable, Identifiable {
     }
 }
 
-/// Complete declarative state for `PlayAudioStreamSheet`.
+/// Complete declarative state for `PlayAudioStreamSheet` (`D-105`, `D-110`).
 struct PlayAudioStreamSheetState: Equatable {
     let title: String
     let doneTitle: String
@@ -35,9 +35,10 @@ struct PlayAudioStreamSheetState: Equatable {
     let hostSupportsSound: Bool
     let audioOnOtherDevice: Bool
     let bringSoundHereTitle: String
-    let withScreenTitle: String
-    let soundOffTitle: String
+    let routeOptions: [QuickSettingOption<PlayAudioRouteChoice>]
     let selectedRoute: PlayAudioRouteChoice
+    let moonlightRoutingNote: String?
+    let capturedMismatchBanner: String?
     let soundFormatLabel: String
     let soundFormatOptions: [QuickSettingOption<StreamAudioPreset>]
     let soundCaptureLabel: String
@@ -59,22 +60,12 @@ func playAudioStreamSheetState(
     words: L10n = .app
 ) -> PlayAudioStreamSheetState {
     let isSatellite = !facts.isMoonlight
-    let selectedRoute: PlayAudioRouteChoice = switch facts.audioOn {
-    case .selfDevice: .withScreen
-    case .otherDevice, .cast: .bringHere
-    case .none: .off
-    }
-    let formatOptions = StreamAudioPreset.allCases.map {
-        QuickSettingOption(value: $0, title: StreamSettingsFormatting.audioLabel($0, words: words))
-    }
-    let captureOptions = StreamSoundStrategyPreset.allCases.map {
-        QuickSettingOption(value: $0, title: StreamSettingsFormatting.soundStrategyLabel($0, words: words))
-    }
+    let options = audioStreamPickerOptions(facts: facts, words: words)
     return PlayAudioStreamSheetState(
         title: words.audioStreamTitle,
         doneTitle: words.done,
         healthSectionTitle: words.audioLiveHealthSection,
-        routeSectionTitle: words.audioStreamRouteSection,
+        routeSectionTitle: words.whereSoundPlaysSection,
         outputSectionTitle: words.audioOutputDeviceSection,
         localMuteLabel: words.audioLocalMuteLabel,
         localMuteHint: words.audioLocalMuteHint,
@@ -83,13 +74,14 @@ func playAudioStreamSheetState(
         hostSupportsSound: facts.hostSupportsSound,
         audioOnOtherDevice: isSatellite && facts.audioOn == .otherDevice,
         bringSoundHereTitle: words.bringSoundHereAction,
-        withScreenTitle: words.withTheScreen,
-        soundOffTitle: words.soundOff,
-        selectedRoute: selectedRoute,
+        routeOptions: options.routes,
+        selectedRoute: resolveSelectedAudioRoute(facts: facts),
+        moonlightRoutingNote: isSatellite ? nil : words.audioMoonlightRoutingNote,
+        capturedMismatchBanner: resolveCapturedChannelMismatch(facts: facts, settings: settings, words: words),
         soundFormatLabel: words.soundFormatLabel,
-        soundFormatOptions: formatOptions,
+        soundFormatOptions: options.formats,
         soundCaptureLabel: words.soundCaptureLabel,
-        soundCaptureOptions: captureOptions,
+        soundCaptureOptions: options.captures,
         soundCaptureLocked: facts.strategyLockedByHost,
         soundCaptureLockedNote: facts.strategyLockedByHost ? words.soundStrategyLockedNote : nil,
         canSaveSession: hasLiveOverrides,
@@ -100,18 +92,70 @@ func playAudioStreamSheetState(
     )
 }
 
-/// Builds 2 Hz live audio health rows from `AudioStreamFacts` + lock-free `AudioHealthMetrics`.
+private func audioStreamPickerOptions(
+    facts: AudioStreamFacts,
+    words: L10n
+) -> (
+    formats: [QuickSettingOption<StreamAudioPreset>],
+    captures: [QuickSettingOption<StreamSoundStrategyPreset>],
+    routes: [QuickSettingOption<PlayAudioRouteChoice>]
+) {
+    let formats = StreamAudioPreset.selectableCases.map { preset in
+        let title: String = if preset == .auto, !facts.outputDeviceName.isEmpty {
+            words.audioAutoOutputSummary(
+                audioChannelLayoutText(facts.hardwareMaxOutputChannels),
+                facts.outputDeviceName
+            )
+        } else {
+            StreamSettingsFormatting.audioLabel(preset, words: words)
+        }
+        return QuickSettingOption(value: preset, title: title)
+    }
+    let captures = StreamSoundStrategyPreset.allCases.map {
+        QuickSettingOption(value: $0, title: StreamSettingsFormatting.soundStrategyLabel($0, words: words))
+    }
+    let routes: [QuickSettingOption<PlayAudioRouteChoice>] = [
+        QuickSettingOption(value: .withScreen, title: words.audioRouteThisDeviceOnly),
+        QuickSettingOption(value: .both, title: words.audioRouteHereAndPc),
+        QuickSettingOption(value: .pcOnly, title: words.audioRoutePcSpeakersOnly),
+        QuickSettingOption(value: .off, title: words.soundOff)
+    ]
+    return (formats, captures, routes)
+}
+
+private func resolveSelectedAudioRoute(facts: AudioStreamFacts) -> PlayAudioRouteChoice {
+    switch facts.audioOn {
+    case .selfDevice: .withScreen
+    case .otherDevice, .cast: .bringHere
+    case .none: .off
+    }
+}
+
+private func resolveCapturedChannelMismatch(
+    facts: AudioStreamFacts,
+    settings: StreamQuickSettings,
+    words: L10n
+) -> String? {
+    guard !facts.isMoonlight, let captured = facts.capturedChannels, captured > 0 else { return nil }
+    let desired = settings.audio.channels ?? max(facts.channels, facts.hardwareMaxOutputChannels)
+    guard desired > captured else { return nil }
+    return words.audioCapturedStereoBanner(
+        audioChannelLayoutText(captured),
+        audioChannelLayoutText(desired)
+    )
+}
+
+/// Builds 2 Hz live audio health rows from `AudioStreamFacts` + lock-free `AudioHealthMetrics` (`D-110`).
 func playAudioStreamLiveRows(
     facts: AudioStreamFacts,
     health: AudioHealthMetrics,
     locale: Locale = .current,
     words: L10n = .app
 ) -> [AudioHealthFactRow] {
-    let status = resolveAudioStatusRow(facts: facts, health: health, words: words)
-    var rows = [status]
-    let channels = max(facts.channels, health.channels)
-    let layoutText = audioChannelLayoutText(channels)
-    var formatParts = ["Opus", "48 kHz", "5 ms", layoutText]
+    var rows = [resolveAudioStatusRow(facts: facts, health: health, words: words)]
+    let channels = (health.isPlaying && health.channels > 0) ? health.channels : facts.channels
+    let frameMs = Int(health.frameDurationMs.rounded())
+    var formatParts = ["Opus", "48 kHz", "\(max(frameMs, 5)) ms", audioChannelLayoutText(channels)]
     if let kbps = facts.bitrateKbps, kbps > 0 {
         formatParts.append("\(kbps) kbps")
     }
@@ -120,6 +164,15 @@ func playAudioStreamLiveRows(
         label: words.audioFormatLabel,
         value: formatParts.joined(separator: lineSeparator)
     ))
+    let deviceName = health.outputDeviceName.isEmpty ? facts.outputDeviceName : health.outputDeviceName
+    if !deviceName.isEmpty {
+        let hwMax = max(health.hardwareMaxOutputChannels, facts.hardwareMaxOutputChannels)
+        rows.append(AudioHealthFactRow(
+            id: "outputDevice",
+            label: words.audioOutputDeviceLabel,
+            value: "\(deviceName) (\(audioChannelLayoutText(hwMax)))"
+        ))
+    }
     if !facts.isMoonlight, let strategy = resolveCaptureStrategyValue(facts: facts, locale: locale, words: words) {
         rows.append(AudioHealthFactRow(id: "capture", label: words.soundCaptureLabel, value: strategy))
     }
@@ -153,34 +206,55 @@ private func resolveAudioStatusRow(
     if !facts.hostSupportsSound {
         return AudioHealthFactRow(id: "status", label: words.audioStatusLabel, value: words.soundNotSupported, valueColor: DishTheme.muted)
     }
-    if facts.locallyMuted || health.locallyMuted {
+    if facts.recovering {
         return AudioHealthFactRow(
-            id: "status", label: words.audioStatusLabel, value: words.audioMutedLocallyStatus, valueColor: DishTheme.warning
+            id: "status",
+            label: words.audioStatusLabel,
+            value: words.audioRecoveringStatus,
+            valueColor: DishTheme.warning
         )
     }
-    if !facts.isMoonlight {
-        switch facts.audioOn {
-        case .otherDevice:
-            return AudioHealthFactRow(
-                id: "status", label: words.audioStatusLabel, value: words.onAnotherDevice, valueColor: DishTheme.warning
-            )
-        case .cast:
-            let target = facts.castTargetName ?? words.tvGeneric
-            return AudioHealthFactRow(
-                id: "status", label: words.audioStatusLabel, value: words.audioPlayingOnTarget(target), valueColor: DishTheme.primary
-            )
-        case .none:
-            return AudioHealthFactRow(id: "status", label: words.audioStatusLabel, value: words.soundOff, valueColor: DishTheme.muted)
-        case .selfDevice:
-            break
-        }
+    if facts.locallyMuted || health.locallyMuted {
+        return AudioHealthFactRow(
+            id: "status",
+            label: words.audioStatusLabel,
+            value: words.audioMutedLocallyStatus,
+            valueColor: DishTheme.warning
+        )
+    }
+    if !facts.isMoonlight, let remoteRow = resolveSatelliteAudioLocationStatusRow(facts: facts, words: words) {
+        return remoteRow
     }
     if health.isPlaying || health.bufferedFrames > 0 {
         return AudioHealthFactRow(
-            id: "status", label: words.audioStatusLabel, value: words.audioPlayingStatus, valueColor: DishTheme.success
+            id: "status",
+            label: words.audioStatusLabel,
+            value: words.audioPlayingStatus,
+            valueColor: DishTheme.success
         )
     }
     return AudioHealthFactRow(id: "status", label: words.audioStatusLabel, value: words.audioWaitingStatus, valueColor: DishTheme.muted)
+}
+
+private func resolveSatelliteAudioLocationStatusRow(
+    facts: AudioStreamFacts,
+    words: L10n
+) -> AudioHealthFactRow? {
+    switch facts.audioOn {
+    case .otherDevice:
+        AudioHealthFactRow(id: "status", label: words.audioStatusLabel, value: words.onAnotherDevice, valueColor: DishTheme.warning)
+    case .cast:
+        AudioHealthFactRow(
+            id: "status",
+            label: words.audioStatusLabel,
+            value: words.audioPlayingOnTarget(facts.castTargetName ?? words.tvGeneric),
+            valueColor: DishTheme.primary
+        )
+    case .none:
+        AudioHealthFactRow(id: "status", label: words.audioStatusLabel, value: words.soundOff, valueColor: DishTheme.muted)
+    case .selfDevice:
+        nil
+    }
 }
 
 private func resolveCaptureStrategyValue(

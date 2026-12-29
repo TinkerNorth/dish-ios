@@ -17,6 +17,9 @@ package struct AudioHealthMetrics: Equatable, Sendable {
     package let overrunFrames: Int
     package let hardwareBurstFrames: Int
     package let driftRate: Double
+    package let outputDeviceName: String
+    package let hardwareMaxOutputChannels: Int
+    package let frameDurationMs: Double
 
     package static let idle = AudioHealthMetrics(
         isRunning: false,
@@ -43,7 +46,10 @@ package struct AudioHealthMetrics: Equatable, Sendable {
         underrunFrames: Int,
         overrunFrames: Int,
         hardwareBurstFrames: Int,
-        driftRate: Double
+        driftRate: Double,
+        outputDeviceName: String = "",
+        hardwareMaxOutputChannels: Int = 2,
+        frameDurationMs: Double = 5.0
     ) {
         self.isRunning = isRunning
         self.isPlaying = isPlaying
@@ -56,6 +62,9 @@ package struct AudioHealthMetrics: Equatable, Sendable {
         self.overrunFrames = overrunFrames
         self.hardwareBurstFrames = hardwareBurstFrames
         self.driftRate = driftRate
+        self.outputDeviceName = outputDeviceName
+        self.hardwareMaxOutputChannels = hardwareMaxOutputChannels
+        self.frameDurationMs = frameDurationMs
     }
 
     package var queuedMs: Double {

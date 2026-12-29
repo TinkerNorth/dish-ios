@@ -318,6 +318,15 @@ private func tvPathBStatus(
         (words.operatorDeclined, DishTheme.error, false, true)
     case .timedOut:
         (words.codeExpired, DishTheme.muted, false, true)
+    case .pairingWindowClosed:
+        (words.pairingWindowClosed(pcName), DishTheme.error, false, true)
+    case let .rateLimited(seconds):
+        (
+            seconds > 0 ? words.pairingRateLimitedWait(pcName, seconds) : words.pairingRateLimitedMoment(pcName),
+            DishTheme.error,
+            false,
+            true
+        )
     case .identityChanged:
         (words.identityChanged, DishTheme.error, false, false)
     case .versionMismatch:

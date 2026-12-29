@@ -134,6 +134,10 @@ package extension ScreenSessionManager {
             let bound = autoBindUnboundControllers(pcId)
             if result.video.placement == .selfDevice {
                 emitEvent(.openPictureSurface(pcId: pcId))
+                if !bound.isEmpty {
+                    let pcName = wifi.knownServer(pcId)?.name ?? pcId
+                    emitEvent(.controllersAutoBound(pcId: pcId, pcName: pcName, slotIds: bound))
+                }
             } else if cardStaysInView, !bound.isEmpty {
                 let pcName = wifi.knownServer(pcId)?.name ?? pcId
                 emitEvent(.controllersAutoBound(pcId: pcId, pcName: pcName, slotIds: bound))
@@ -360,34 +364,6 @@ package extension ScreenSessionManager {
         }
     }
 
-    /// Dismisses the `<App> is still running.` escalation banner without force-closing.
-    func dismissStillRunningNotice(on pcId: String) {
-        updateSnapshot(for: pcId) { snap in
-            snap.stillRunningAppId = nil
-            snap.stillRunningAppName = nil
-            snap.stillRunningNoticeUntil = nil
-        }
-    }
-
-    func startTargetPolling(for pcId: String) {
-        cancelTargetPolling(for: pcId)
-        targetPollTasks[pcId] = wifi.startScreenTargetsPolling(for: pcId) { [weak self] targets in
-            self?.updateSnapshot(for: pcId) { $0.targets = targets }
-        }
-    }
-
-    func cancelTargetPolling(for pcId: String) {
-        targetPollTasks[pcId]?.cancel()
-        targetPollTasks.removeValue(forKey: pcId)
-    }
-
-    internal func cancelAllTargetPolling() {
-        for task in targetPollTasks.values {
-            task.cancel()
-        }
-        targetPollTasks.removeAll()
-    }
-
     // MARK: - Write execution & Media Client Sync
 
     private func releaseOtherPcIfNeeded(except pcId: String) async {
@@ -482,6 +458,9 @@ package extension ScreenSessionManager {
 
     internal func stopPictureForBackground(on pcId: String) {
         bumpStateGeneration(for: pcId)
+        if stopPictureForBackgroundV8(on: pcId) {
+            return
+        }
         let stopDeviceAudio = snapshots[pcId]?.state?.audio.location == .selfDevice
             && snapshots[pcId]?.state?.audio.parsedRoute == .device
         closeActivePicture(pcId: pcId)

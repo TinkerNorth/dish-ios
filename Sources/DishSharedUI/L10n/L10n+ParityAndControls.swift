@@ -228,7 +228,7 @@ package extension L10n {
     }
 
     var panicMuteGuestsAction: String {
-        catalog.text("Mute all guests")
+        catalog.text("Pause guest input")
     }
 
     var unmuteGuestsAction: String {
@@ -271,11 +271,11 @@ package extension L10n {
     }
 
     var moveScreenAction: String {
-        catalog.text("Move screen")
+        catalog.text("Move screen to…")
     }
 
     var pullHereAction: String {
-        catalog.text("Pull to this device")
+        catalog.text("Pull here")
     }
 
     var destinationSheetTitle: String {
@@ -341,7 +341,7 @@ package extension L10n {
     // MARK: - 5-Mode Translucent Controls & Soft Keyboard
 
     var controlModeClean: String {
-        catalog.text("Clean")
+        catalog.text("None")
     }
 
     var controlModeGamepad: String {
@@ -365,7 +365,7 @@ package extension L10n {
     }
 
     var resetZoomAction: String {
-        catalog.text("Reset")
+        catalog.format("Reset %lld%%", 100)
     }
 
     var overlayOpacityLabel: String {

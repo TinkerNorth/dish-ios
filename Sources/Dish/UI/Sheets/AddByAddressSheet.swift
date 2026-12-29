@@ -70,7 +70,7 @@ struct AddByAddressSheet: View {
         }
         navigation.send(.closeSheet)
         if nextId != editId {
-            navigation.send(.show(.pcDetail(id: nextId), in: .connections))
+            navigation.send(.rebindConnectionId(from: editId, to: nextId))
         }
     }
 

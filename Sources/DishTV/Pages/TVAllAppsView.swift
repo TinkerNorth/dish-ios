@@ -77,7 +77,7 @@ package struct TVAllAppsView: View {
                 if !launchers.isEmpty {
                     LazyVGrid(columns: launcherColumns, spacing: DishSpace.s6) {
                         ForEach(launchers) { tile in
-                            libraryCard(tile: tile, aspectRatio: 16.0 / 9.0, fetchArt: fetchArt)
+                            libraryCard(tile: tile, screen: screen, aspectRatio: 16.0 / 9.0, fetchArt: fetchArt)
                         }
                     }
                     .focusSection()
@@ -85,7 +85,7 @@ package struct TVAllAppsView: View {
                 if !posters.isEmpty {
                     LazyVGrid(columns: posterColumns, spacing: DishSpace.s6) {
                         ForEach(posters) { tile in
-                            libraryCard(tile: tile, aspectRatio: 2.0 / 3.0, fetchArt: fetchArt)
+                            libraryCard(tile: tile, screen: screen, aspectRatio: 2.0 / 3.0, fetchArt: fetchArt)
                         }
                     }
                     .focusSection()
@@ -127,7 +127,7 @@ package struct TVAllAppsView: View {
             }
             Button(words.cancel, role: .cancel) { closingApp = nil }
         } message: {
-            Text(words.closeAppConfirmBody)
+            Text(tvCloseAppConfirmMessage(appName: closingApp?.name ?? words.appStillRunning, screen: screen, words: words))
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("tv.allApps")
@@ -207,6 +207,7 @@ package struct TVAllAppsView: View {
 
     private func libraryCard(
         tile: TVPlayTileItem,
+        screen: PcScreenFact?,
         aspectRatio: CGFloat,
         fetchArt: @escaping DishArtworkFetcher
     ) -> some View {
@@ -218,11 +219,19 @@ package struct TVAllAppsView: View {
             tile: tile,
             aspectRatio: aspectRatio,
             fetchArt: fetchArt,
+            onPlay: { requestPlay(appId: tile.appId) },
+            playMenuTitle: tvResolvePlayCta(screen: screen, appId: tile.appId, words: words),
             onOpenDetail: { openDetail(appId: tile.appId) },
             onCloseApp: closeAction,
             action: { openDetail(appId: tile.appId) }
         )
         .focused($focusedAppId, equals: tile.appId)
+    }
+
+    private func requestPlay(appId: String) {
+        if case let .openJoinChoice(joinPcId, joinAppId) = model.requestPlay(appId: appId, on: pcId) {
+            shell.openMultiStreamJoin(pcId: joinPcId, appId: joinAppId)
+        }
     }
 
     private func clearFilter() {

@@ -9,6 +9,13 @@ import Foundation
 /// with pads bound being reached for, and every bound PC carrying a failure.
 package extension AppModel {
 
+    /// True while any live session has an active bound controller (`APP-EDGE-29`).
+    var hasLiveBoundController: Bool {
+        network.hub.connectionsWithoutLatency.contains { row in
+            sessionIsUp(row.live) && activeBindings(row.boundSlotIds) > 0
+        }
+    }
+
     /// True whenever at least one live, reconnecting, or bound-failed session
     /// exists; reads structural connection state without observing 1 Hz RTT ticks
     /// so `ShellView`'s `TabView` root does not re-evaluate while scrolling.
@@ -230,21 +237,25 @@ package extension AppModel {
     }
 
     /// The app left active focus (app switcher, lock screen, system sheet):
-    /// continuous discovery and Local Network watch pause immediately without closing live sessions yet.
+    /// flush neutral gamepad reports immediately (`APP-EDGE-05`), and pause
+    /// continuous discovery and Local Network watch without closing live sessions yet.
     func enteredInactive() {
         isSceneActive = false
+        pads.source.processor.zeroAndSendAll()
         localNetwork.pauseWatch()
         syncContinuousDiscovery()
     }
 
     /// The app is leaving the foreground: iOS will suspend it unless holding PC
-    /// sound alone in the background (D-91). Any picture showing on this device
-    /// stops immediately (`POST /api/screen {"video":"none"}` ordered strictly
-    /// BEFORE `DELETE /api/connections/{id}`); if sound alone is playing on one
-    /// PC, that PC's 9876 session and 9880 media lane stay alive while every
-    /// other session closes.
+    /// sound alone in the background (D-91). Flush neutral gamepad reports first
+    /// (`APP-EDGE-05`), then stop any picture showing on this device immediately
+    /// (`POST /api/screen {"video":"none"}` / `DELETE /api/screen/streams/{id}`
+    /// ordered strictly BEFORE `DELETE /api/connections/{id}`); if sound alone
+    /// is playing on one PC, that PC's 9876 session and 9880 media lane stay
+    /// alive while every other session closes.
     func enteredBackground(onNetworkDone: (@MainActor () -> Void)? = nil) {
         isSceneActive = false
+        pads.source.processor.zeroAndSendAll()
         localNetwork.pauseWatch()
         syncContinuousDiscovery()
         let keptSoundIds = screen.enteredBackground()

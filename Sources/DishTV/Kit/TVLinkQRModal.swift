@@ -31,17 +31,13 @@ package struct TVLinkQRModal: View {
                 .foregroundStyle(DishTheme.muted)
                 .multilineTextAlignment(.center)
             if let qrImage {
-                Image(decorative: qrImage, scale: 1.0)
-                    .interpolation(.none)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: TVMetrics.drawerWidth, height: TVMetrics.drawerWidth)
-                    .padding(DishSpace.s6)
-                    .background(
-                        RoundedRectangle(cornerRadius: TVMetrics.cardRadius, style: .continuous)
-                            .fill(DishTheme.onSurface)
-                    )
-                    .accessibilityIdentifier("tv.qrModal.image")
+                DishQRCodeSurface(
+                    image: qrImage,
+                    size: TVMetrics.drawerWidth,
+                    padding: DishSpace.s6,
+                    cornerRadius: TVMetrics.cardRadius
+                )
+                .accessibilityIdentifier("tv.qrModal.image")
             }
             Text(urlText)
                 .font(DishFont.mono)

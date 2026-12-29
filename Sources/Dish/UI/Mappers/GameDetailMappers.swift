@@ -46,20 +46,18 @@ func gameDetailSheetState(
     inheritedSettings: StreamQuickSettings,
     displayMetrics: ScreenDisplayMetrics = ScreenDisplayMetrics(),
     capabilities: StreamCapabilityGate? = nil,
+    screenPcs: [PcScreenFact] = [],
     now: Date = Date(),
     words: L10n = .app
 ) -> GameDetailSheetState {
-    let pcName = paired.first(where: { $0.id == pcId }).map(connectionTitle) ?? words.pc
+    let screenFact = screenPcs.first { $0.id == pcId }
+    let pc = paired.first(where: { $0.id == pcId })
     let app = apps.first(where: { $0.id == appId })
     let display = appDisplayName(kind: app?.kind ?? "game", rawName: app?.name ?? appId, words: words)
     let isDesktop = appId == ScreenDecisions.desktopAppId || app?.kind == "desktop"
     let art = resolveDetailArtwork(pcId: pcId, appId: appId, app: app, isDesktop: isDesktop)
     let metadata = buildGameMetadataRows(app: app, now: now, words: words)
     let icon = appIcon(for: app?.kind ?? "game")
-    let symbol: String = switch icon {
-    case let .symbol(name): name
-    case .bigPicture: DishSymbol.appGeneric
-    }
     let quick = streamQuickSettingsState(
         current: resolvedSettings,
         display: displayMetrics,
@@ -67,21 +65,20 @@ func gameDetailSheetState(
         sparseOverrides: sparseOverrides,
         inherited: inheritedSettings,
         titleOverride: words.gameSettingsTitle,
+        isSatellite: pc?.kind != .moonlight,
         words: words
     )
-    let isRunningApp = app?.running == true && !isDesktop
+    let running = app?.running == true && !isDesktop
     return GameDetailSheetState(
         pcId: pcId,
         appId: appId,
         title: display.name,
-        subtitle: pcName,
+        subtitle: pc.map(connectionTitle) ?? words.pc,
         doneTitle: words.done,
-        playTitle: words.playSection,
-        closeTitle: isRunningApp ? words.closeAppAction : nil,
-        closeConfirm: isRunningApp
-            ? closeAppConfirmState(appId: appId, appName: display.name, pictureFollowsApp: false, words: words)
-            : nil,
-        symbol: symbol,
+        playTitle: resolvePlayCta(pc: screenFact, appId: appId, words: words).title,
+        closeTitle: running ? words.closeAppAction : nil,
+        closeConfirm: detailCloseConfirm(running: running, appId: appId, name: display.name, screenFact: screenFact, words: words),
+        symbol: detailSymbolName(for: icon),
         isBigPicture: icon == .bigPicture,
         sourceBadge: GameLibraryFormatting.sourceDisplayName(app?.source, words: words),
         heroRequest: art.hero,
@@ -92,6 +89,30 @@ func gameDetailSheetState(
         quickSettings: quick,
         hasMetadata: !metadata.isEmpty
     )
+}
+
+private func detailCloseConfirm(
+    running: Bool,
+    appId: String,
+    name: String,
+    screenFact: PcScreenFact?,
+    words: L10n
+) -> CloseAppConfirmState? {
+    guard running else { return nil }
+    return closeAppConfirmState(
+        appId: appId,
+        appName: name,
+        pictureFollowsApp: false,
+        activeViewerCount: screenFact.map(multiStreamViewerCount) ?? 1,
+        words: words
+    )
+}
+
+private func detailSymbolName(for icon: AppTileIcon) -> String {
+    switch icon {
+    case let .symbol(name): name
+    case .bigPicture: DishSymbol.appGeneric
+    }
 }
 
 private func resolveDetailArtwork(

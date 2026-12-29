@@ -183,17 +183,13 @@ package struct TVPairSheet: View {
     private func companionQrSection(_ sat: TVPairSheetViewState.SatelliteState) -> some View {
         if let qrImage = TVQRCodeGenerator.generate(from: sat.companionQrPayload, scale: 6) {
             HStack(spacing: DishSpace.s5) {
-                Image(decorative: qrImage, scale: 1.0)
-                    .interpolation(.none)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: DishSize.welcomeMark, height: DishSize.welcomeMark)
-                    .padding(DishSpace.s2)
-                    .background(
-                        RoundedRectangle(cornerRadius: TVMetrics.tileRadius, style: .continuous)
-                            .fill(DishTheme.onSurface)
-                    )
-                    .accessibilityIdentifier("tv.pair.companionQr")
+                DishQRCodeSurface(
+                    image: qrImage,
+                    size: DishSize.welcomeMark,
+                    padding: DishSpace.s2,
+                    cornerRadius: TVMetrics.tileRadius
+                )
+                .accessibilityIdentifier("tv.pair.companionQr")
                 VStack(alignment: .leading, spacing: DishSpace.s2) {
                     Text(words.tvScanWithPhone)
                         .font(DishFont.subheadline.weight(.semibold))
@@ -214,7 +210,12 @@ package struct TVPairSheet: View {
                     .onSubmit(commitRename)
                 Button(words.done, action: commitRename)
                     .buttonStyle(TVActionButtonStyle(emphasis: .filled, compact: true))
+                Button(words.cancel, action: cancelRename)
+                    .buttonStyle(TVActionButtonStyle(emphasis: .subtle, compact: true))
             }
+            #if os(tvOS)
+            .onExitCommand(perform: cancelRename)
+            #endif
         } else {
             Button(words.tvRenameThisAppleTV) {
                 nameDraft = sat.deviceName
@@ -271,16 +272,12 @@ package struct TVPairSheet: View {
     private func moonlightWebUiQr(url: URL) -> some View {
         if let qr = TVQRCodeGenerator.generate(from: url.absoluteString, scale: 8) {
             HStack(spacing: DishSpace.s6) {
-                Image(decorative: qr, scale: 1.0)
-                    .interpolation(.none)
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: DishSize.welcomeMark + DishSpace.s12, height: DishSize.welcomeMark + DishSpace.s12)
-                    .padding(DishSpace.s3)
-                    .background(
-                        RoundedRectangle(cornerRadius: TVMetrics.tileRadius, style: .continuous)
-                            .fill(DishTheme.onSurface)
-                    )
+                DishQRCodeSurface(
+                    image: qr,
+                    size: DishSize.welcomeMark + DishSpace.s12,
+                    padding: DishSpace.s3,
+                    cornerRadius: TVMetrics.tileRadius
+                )
                 VStack(alignment: .leading, spacing: DishSpace.s2) {
                     Text(words.openWebUiAction)
                         .font(DishFont.headline)
@@ -296,6 +293,12 @@ package struct TVPairSheet: View {
     private func commitRename() {
         model.renameThisIPhone(serverId, to: nameDraft)
         renaming = false
+        sheetFocus = .rename
+    }
+
+    private func cancelRename() {
+        renaming = false
+        sheetFocus = .rename
     }
 
     private func cancelPairing() {

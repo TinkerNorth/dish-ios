@@ -163,12 +163,26 @@ package struct TVHomeView: View {
             .buttonStyle(TVActionButtonStyle(emphasis: .tonal, compact: true))
             .disabled(waking)
             .accessibilityIdentifier("tv.home.wake.\(pcId)")
-        case let .stop(pcId):
-            Button { model.stopScreenStreaming(on: pcId) } label: {
-                Label(words.stopAction, systemImage: DishSymbol.stop)
+        case let .joinStream(pcId):
+            laneIconButton(words.joinStreamAction, symbol: DishSymbol.viewers, emphasis: .filled, id: "tv.home.join.\(pcId)") {
+                shell.openMultiStreamJoin(pcId: pcId, appId: nil)
             }
-            .buttonStyle(TVActionButtonStyle(emphasis: .subtle, compact: true))
-            .accessibilityIdentifier("tv.home.stop.\(pcId)")
+        case let .returnToStream(pcId):
+            laneIconButton(words.returnToStreamAction, symbol: DishSymbol.resume, emphasis: .filled, id: "tv.home.return.\(pcId)") {
+                requestPlay(appId: nil, on: pcId)
+            }
+        case let .leaveStream(pcId):
+            laneIconButton(words.leaveStreamAction, symbol: DishSymbol.leaveStream, emphasis: .subtle, id: "tv.home.leave.\(pcId)") {
+                model.stopScreenStreaming(on: pcId)
+            }
+        case let .stopCasting(pcId):
+            laneIconButton(words.stopCastingAction, symbol: DishSymbol.stop, emphasis: .subtle, id: "tv.home.stop.\(pcId)") {
+                model.stopScreenStreaming(on: pcId)
+            }
+        case let .stop(pcId):
+            laneIconButton(words.stopAction, symbol: DishSymbol.stop, emphasis: .subtle, id: "tv.home.stop.\(pcId)") {
+                model.stopScreenStreaming(on: pcId)
+            }
         case let .reconnect(pcId):
             Button(words.connect) { model.reconnect(pcId) }
                 .buttonStyle(TVActionButtonStyle(emphasis: .tonal, compact: true))
@@ -178,6 +192,20 @@ package struct TVHomeView: View {
                 .buttonStyle(TVActionButtonStyle(emphasis: .filled, compact: true))
                 .accessibilityIdentifier("tv.home.pair.\(pcId)")
         }
+    }
+
+    private func laneIconButton(
+        _ title: String,
+        symbol: String,
+        emphasis: TVActionButtonStyle.Emphasis,
+        id: String,
+        action: @escaping @MainActor () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: symbol)
+        }
+        .buttonStyle(TVActionButtonStyle(emphasis: emphasis, compact: true))
+        .accessibilityIdentifier(id)
     }
 
     private func activeBindingsSection(_ controllers: [ControllerFact]) -> some View {
@@ -247,7 +275,13 @@ package struct TVHomeView: View {
         if lane.canWakeOnPlay {
             model.wakeAndPlay(pcId: lane.id, appId: tile.appId)
         } else {
-            model.pressPlayAppTile(appId: tile.appId, on: lane.id, cardStaysInView: false)
+            requestPlay(appId: tile.appId, on: lane.id)
+        }
+    }
+
+    private func requestPlay(appId: String?, on pcId: String) {
+        if case let .openJoinChoice(joinPcId, joinAppId) = model.requestPlay(appId: appId, on: pcId) {
+            shell.openMultiStreamJoin(pcId: joinPcId, appId: joinAppId)
         }
     }
 
@@ -276,6 +310,8 @@ package struct TVPlayTileCard: View {
     let tile: TVPlayTileItem
     var aspectRatio: CGFloat = 16.0 / 9.0
     var fetchArt: DishArtworkFetcher = noOpArtworkFetcher
+    var onPlay: (@MainActor () -> Void)?
+    var playMenuTitle: String?
     var onOpenDetail: (@MainActor () -> Void)?
     var onCloseApp: (@MainActor () -> Void)?
     let action: @MainActor () -> Void
@@ -339,7 +375,7 @@ package struct TVPlayTileCard: View {
 
     @ViewBuilder private var tileContextMenu: some View {
         if !tile.isAllApps {
-            Button(words.playSection, systemImage: DishSymbol.resume, action: action)
+            Button(playMenuTitle ?? words.playSection, systemImage: DishSymbol.resume, action: onPlay ?? action)
             if let onOpenDetail {
                 Button(words.detailsAndSettingsAction, systemImage: DishSymbol.quality, action: onOpenDetail)
             }

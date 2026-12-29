@@ -37,6 +37,25 @@ final class CodeShapeRulesTests: XCTestCase {
         XCTAssertEqual(offenders, [], "extract multi-statement inline closures into named helper methods")
     }
 
+    /// `LH-XPLAT-10` / `arch/03`: tvOS Play must NEVER bypass `PadFeed` +
+    /// `GamepadInputProcessor` by reading `GCExtendedGamepad`, installing
+    /// `pressedChangedHandler`, or polling `GCController.controllers()`.
+    func testNoDirectGameControllerHardwarePollingInDishTV() throws {
+        let banned = ["GCExtendedGamepad", "pressedChangedHandler", "GCController.controllers()"]
+        var offenders: [String] = []
+        for file in RepoFiles.swiftFiles(under: "Sources/DishTV") {
+            let lines = try RepoFiles.read(file).split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+            for (index, line) in lines.enumerated() {
+                let trimmed = line.trimmingCharacters(in: .whitespaces)
+                guard !trimmed.hasPrefix("//") else { continue }
+                for token in banned where trimmed.contains(token) {
+                    offenders.append("\(file):\(index + 1): banned direct GameController access '\(token)'")
+                }
+            }
+        }
+        XCTAssertEqual(offenders, [], "tvOS must route all controller input through DishEngine's PadFeed")
+    }
+
     private static func closureStatementLines(lines: [String], startIndex: Int) -> Int {
         guard let openBrace = lines[startIndex].firstIndex(of: "{") else { return 0 }
         let afterBrace = lines[startIndex][lines[startIndex].index(after: openBrace)...]

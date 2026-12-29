@@ -11,6 +11,7 @@ struct PcActions {
     let actScreen: @MainActor (PcScreenAction) -> Void
     let open: @MainActor (Page) -> Void
     let forget: @MainActor () -> Void
+    var openQuickSettings: @MainActor () -> Void = {}
     var updateQuickSettings: @MainActor (@escaping (inout StreamQuickSettings) -> Void) -> Void = { _ in }
     var resetQuickSettings: @MainActor () -> Void = {}
 
@@ -47,6 +48,7 @@ struct PcDetailPage: View {
                 actScreen: actScreen,
                 open: openPage,
                 forget: forget,
+                openQuickSettings: { navigation.send(.openSheet(.pcQuickSettings(pcId: id))) },
                 updateQuickSettings: { model.updateQuickSettings(for: id, $0) },
                 resetQuickSettings: { model.resetQuickSettings(for: id) }
             ),
@@ -79,7 +81,13 @@ struct PcDetailPage: View {
     private func actScreen(_ action: PcScreenAction) {
         switch action {
         case let .playApp(appId, cardStaysInView):
-            model.pressPlayAppTile(appId: appId, on: id, cardStaysInView: cardStaysInView)
+            if case let .openJoinChoice(joinPcId, joinAppId) = model.requestPlay(
+                appId: appId,
+                on: id,
+                cardStaysInView: cardStaysInView
+            ) {
+                navigation.send(.openSheet(.multiStreamJoin(pcId: joinPcId, appId: joinAppId)))
+            }
         case let .closeApp(appId):
             model.closeScreenApp(appId, on: id)
         case let .forceCloseApp(appId):
@@ -132,9 +140,9 @@ struct PcDetailPage: View {
         navigation.send(.openSheet(.addByAddressPrefilled(prefill)))
     }
 
-    /// The page pops before the PC goes, so it never reads gone.
+    /// Scrubs all stale pages for this PC across every tab before forgetting (`NAV-IOS-13`).
     private func forget() {
-        navigation.send(.pop)
+        navigation.send(.removePagesForConnection(id: id))
         model.forget(id)
     }
 }
@@ -184,7 +192,6 @@ private struct PcSections<LiveStatus: View, LiveTelemetry: View>: View {
 
     @State private var forgetAsked = false
     @State private var advancedExpanded = false
-    @State private var quickSettingsOpen = false
 
     var body: some View {
         Section {
@@ -285,7 +292,7 @@ private struct PcSections<LiveStatus: View, LiveTelemetry: View>: View {
                         .foregroundStyle(DishTheme.muted)
                 }
             }
-            RowButton { quickSettingsOpen = true } label: {
+            RowButton(action: actions.openQuickSettings) {
                 HStack(spacing: DishSpace.s4) {
                     Label(state.advanced.quickSettings.title, systemImage: DishSymbol.quality)
                         .font(DishFont.body)
@@ -309,14 +316,6 @@ private struct PcSections<LiveStatus: View, LiveTelemetry: View>: View {
             }
         }
         .listRowBackground(DishTheme.surface)
-        .sheet(isPresented: $quickSettingsOpen) {
-            StreamQuickSettingsSheet(
-                state: state.advanced.quickSettings,
-                update: actions.updateQuickSettings,
-                reset: actions.resetQuickSettings,
-                dismiss: { quickSettingsOpen = false }
-            )
-        }
         Section {
             ForEach(state.actions) { action in
                 RowButton { actions.act(action.action) } label: {

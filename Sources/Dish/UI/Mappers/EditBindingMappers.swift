@@ -70,6 +70,7 @@ struct EditBindingPageState: Equatable {
     let subtitle: String
     let content: EditBindingContent
     let shouldGuardLeave: Bool
+    let hidesTabBar: Bool
     let discardDialog: DiscardChangesDialogState
 }
 
@@ -97,6 +98,7 @@ func editBindingPageState(
     hasDraftOverride: Bool = false,
     userEditedDraft: Bool = false,
     rememberedEmulations: [String: EmulatedPad] = [:],
+    isCompactHeight: Bool = false,
     now: Date = Date(),
     words: L10n = .app
 ) -> EditBindingPageState {
@@ -107,6 +109,7 @@ func editBindingPageState(
                 subtitle: "",
                 content: .gone(message: words.controllerGone),
                 shouldGuardLeave: false,
+                hidesTabBar: isCompactHeight,
                 discardDialog: discardChangesDialogState(words: words)
             )
         }
@@ -135,6 +138,7 @@ func editBindingPageState(
             subtitle: editBindingControllerName(controller, words: words),
             content: .draft(draftState),
             shouldGuardLeave: draftState.shouldGuardLeave,
+            hidesTabBar: isCompactHeight,
             discardDialog: draftState.discardDialog
         )
     }

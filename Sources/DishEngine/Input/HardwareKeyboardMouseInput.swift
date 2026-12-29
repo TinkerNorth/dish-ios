@@ -97,6 +97,7 @@ package final class HardwareKeyboardMouseInput {
     package var onKeyEvent: (@Sendable (KeyCallbackEvent) -> Void)?
     package var onMouseEvent: (@Sendable (MouseCallbackEvent) -> Void)?
     package var onToggleOverlayChord: (@Sendable () -> Void)?
+    package var onEscapePressed: (@Sendable () -> Void)?
     package var onPeripheralChanged: (@MainActor () -> Void)?
     package let overlayVisibleWord = AtomicBool(false)
     package let targetBox: WaitFreeBox<DesktopInputTarget>
@@ -168,7 +169,12 @@ package final class HardwareKeyboardMouseInput {
     }
 
     package func setOverlayVisible(_ visible: Bool) {
+        let wasVisible = overlayVisibleWord.get()
         overlayVisibleWord.set(visible)
+        if visible, !wasVisible {
+            releaseAllHeldKeys()
+            releaseAllHeldMouseButtons()
+        }
     }
 
     private func releaseAllHeldKeys() {
@@ -196,7 +202,8 @@ package final class HardwareKeyboardMouseInput {
             keys: heldKeys,
             overlayFlag: overlayVisibleWord,
             callback: onKeyEvent,
-            toggleChord: onToggleOverlayChord
+            toggleChord: onToggleOverlayChord,
+            escapePressed: onEscapePressed
         )
     }
 
@@ -206,15 +213,25 @@ package final class HardwareKeyboardMouseInput {
         keys: HeldKeysBitmask,
         overlayFlag: AtomicBool,
         callback: (@Sendable (KeyCallbackEvent) -> Void)?,
-        toggleChord: (@Sendable () -> Void)?
+        toggleChord: (@Sendable () -> Void)?,
+        escapePressed: (@Sendable () -> Void)?
     ) {
         keyboardInput.keyChangedHandler = { input, _, keyCode, pressed in
             let usage = UInt16(truncatingIfNeeded: keyCode.rawValue)
             let mods = Self.modifiersMask(from: input)
-            if pressed, Self.isOverlayChord(usage: usage, modifiers: mods, overlayVisible: overlayFlag.get()) {
-                keys.drainAllHeld { held in
-                    box.withValue { $0?.sendKeyboard(down: false, hidUsage: held, modifiers: 0) }
+            let overlayOpen = overlayFlag.get()
+            if overlayOpen {
+                if pressed, usage == hidUsageEscape {
+                    Self.drainHeld(keys: keys, box: box)
+                    (escapePressed ?? toggleChord)?()
+                } else if pressed, Self.isOverlayToggleCombo(usage: usage, modifiers: mods) {
+                    Self.drainHeld(keys: keys, box: box)
+                    toggleChord?()
                 }
+                return
+            }
+            if pressed, Self.isOverlayToggleCombo(usage: usage, modifiers: mods) {
+                Self.drainHeld(keys: keys, box: box)
                 toggleChord?()
                 return
             }
@@ -227,44 +244,65 @@ package final class HardwareKeyboardMouseInput {
         }
     }
 
+    private nonisolated static func drainHeld(keys: HeldKeysBitmask, box: WaitFreeBox<DesktopInputTarget>) {
+        keys.drainAllHeld { held in
+            box.withValue { $0?.sendKeyboard(down: false, hidUsage: held, modifiers: 0) }
+        }
+    }
+
     package nonisolated static func isOverlayChord(usage: UInt16, modifiers: UInt8, overlayVisible: Bool) -> Bool {
         if overlayVisible, usage == hidUsageEscape {
             return true
         }
+        return isOverlayToggleCombo(usage: usage, modifiers: modifiers)
+    }
+
+    private nonisolated static func isOverlayToggleCombo(usage: UInt16, modifiers: UInt8) -> Bool {
         guard usage == hidUsageQ || usage == hidUsageO else { return false }
         let ctrlAltShift = HidToWin32Vk.modifierControl | HidToWin32Vk.modifierAlt | HidToWin32Vk.modifierShift
         let cmdOptShift = HidToWin32Vk.modifierMeta | HidToWin32Vk.modifierAlt | HidToWin32Vk.modifierShift
         return (modifiers & ctrlAltShift) == ctrlAltShift || (modifiers & cmdOptShift) == cmdOptShift
     }
+}
 
+private extension HardwareKeyboardMouseInput {
     #if !os(tvOS)
-    private func attachAllMice() {
+    func attachAllMice() {
         guard active else { return }
         for mouse in GCMouse.mice() {
             attachMouse(mouse)
         }
     }
 
-    private func attachMouse(_ mouse: GCMouse) {
+    func attachMouse(_ mouse: GCMouse) {
         guard let mouseInput = mouse.mouseInput else { return }
-        Self.installMouseHandlers(on: mouseInput, mask: buttonMask, box: targetBox, callback: onMouseEvent)
+        Self.installMouseHandlers(
+            on: mouseInput,
+            mask: buttonMask,
+            box: targetBox,
+            overlayFlag: overlayVisibleWord,
+            callback: onMouseEvent
+        )
     }
 
-    private nonisolated static func installMouseHandlers(
+    nonisolated static func installMouseHandlers(
         on mouseInput: GCMouseInput,
         mask: AtomicButtonMask,
         box: WaitFreeBox<DesktopInputTarget>,
+        overlayFlag: AtomicBool,
         callback: (@Sendable (MouseCallbackEvent) -> Void)?
     ) {
         mouseInput.mouseMovedHandler = { _, deltaX, deltaY in
+            guard !overlayFlag.get() else { return }
             let buttons = mask.load()
             let dx = Int16(clamping: Int(deltaX.rounded()))
             let dy = Int16(clamping: Int((-deltaY).rounded()))
             box.withValue { $0?.sendPointerRel(dx: dx, dy: dy, buttons: buttons, scrollV: 0, scrollH: 0) }
             callback?(MouseCallbackEvent(dx: dx, dy: dy, scrollV: 0, scrollH: 0, buttons: buttons))
         }
-        installMouseButtonHandlers(mouseInput, mask: mask, box: box, callback: callback)
+        installMouseButtonHandlers(mouseInput, mask: mask, box: box, overlayFlag: overlayFlag, callback: callback)
         mouseInput.scroll.valueChangedHandler = { _, xVal, yVal in
+            guard !overlayFlag.get() else { return }
             let buttons = mask.load()
             let sv = Int16(clamping: Int((yVal * Float(ProtocolConstants.scrollUnitsPerNotch)).rounded()))
             let sh = Int16(clamping: Int((xVal * Float(ProtocolConstants.scrollUnitsPerNotch)).rounded()))
@@ -274,36 +312,46 @@ package final class HardwareKeyboardMouseInput {
         }
     }
 
-    private nonisolated static func installMouseButtonHandlers(
+    nonisolated static func installMouseButtonHandlers(
         _ mouseInput: GCMouseInput,
         mask: AtomicButtonMask,
         box: WaitFreeBox<DesktopInputTarget>,
+        overlayFlag: AtomicBool,
         callback: (@Sendable (MouseCallbackEvent) -> Void)?
     ) {
-        mouseInput.leftButton.pressedChangedHandler = { _, _, pressed in
-            Self.updateButton(ProtocolConstants.pointerButtonLeft, pressed: pressed, mask: mask, box: box, callback: callback)
-        }
-        mouseInput.rightButton?.pressedChangedHandler = { _, _, pressed in
-            Self.updateButton(ProtocolConstants.pointerButtonRight, pressed: pressed, mask: mask, box: box, callback: callback)
-        }
-        mouseInput.middleButton?.pressedChangedHandler = { _, _, pressed in
-            Self.updateButton(ProtocolConstants.pointerButtonMiddle, pressed: pressed, mask: mask, box: box, callback: callback)
-        }
-        if let aux = mouseInput.auxiliaryButtons {
-            if !aux.isEmpty {
-                aux[0].pressedChangedHandler = { _, _, pressed in
-                    Self.updateButton(ProtocolConstants.pointerButtonX1, pressed: pressed, mask: mask, box: box, callback: callback)
-                }
-            }
-            if aux.count > 1 {
-                aux[1].pressedChangedHandler = { _, _, pressed in
-                    Self.updateButton(ProtocolConstants.pointerButtonX2, pressed: pressed, mask: mask, box: box, callback: callback)
-                }
-            }
+        let pairs: [(GCControllerButtonInput?, UInt8)] = [
+            (mouseInput.leftButton, ProtocolConstants.pointerButtonLeft),
+            (mouseInput.rightButton, ProtocolConstants.pointerButtonRight),
+            (mouseInput.middleButton, ProtocolConstants.pointerButtonMiddle),
+            (mouseInput.auxiliaryButtons?.first, ProtocolConstants.pointerButtonX1),
+            (mouseInput.auxiliaryButtons?.dropFirst().first, ProtocolConstants.pointerButtonX2)
+        ]
+        for (button, bit) in pairs {
+            bindMouseButton(button, bit: bit, mask: mask, box: box, overlayFlag: overlayFlag, callback: callback)
         }
     }
 
-    private func detachMouse(_ mouse: GCMouse) {
+    nonisolated static func bindMouseButton(
+        _ button: GCControllerButtonInput?,
+        bit: UInt8,
+        mask: AtomicButtonMask,
+        box: WaitFreeBox<DesktopInputTarget>,
+        overlayFlag: AtomicBool,
+        callback: (@Sendable (MouseCallbackEvent) -> Void)?
+    ) {
+        button?.pressedChangedHandler = { _, _, pressed in
+            Self.updateButton(
+                bit,
+                pressed: pressed,
+                mask: mask,
+                box: box,
+                overlayFlag: overlayFlag,
+                callback: callback
+            )
+        }
+    }
+
+    func detachMouse(_ mouse: GCMouse) {
         guard let input = mouse.mouseInput else { return }
         input.mouseMovedHandler = nil
         input.leftButton.pressedChangedHandler = nil
@@ -317,20 +365,22 @@ package final class HardwareKeyboardMouseInput {
         input.scroll.valueChangedHandler = nil
     }
 
-    private nonisolated static func updateButton(
+    nonisolated static func updateButton(
         _ bit: UInt8,
         pressed: Bool,
         mask: AtomicButtonMask,
         box: WaitFreeBox<DesktopInputTarget>,
+        overlayFlag: AtomicBool,
         callback: (@Sendable (MouseCallbackEvent) -> Void)?
     ) {
+        guard !overlayFlag.get() else { return }
         let buttons = mask.update(bit: bit, pressed: pressed)
         box.withValue { $0?.sendPointerRel(dx: 0, dy: 0, buttons: buttons, scrollV: 0, scrollH: 0) }
         callback?(MouseCallbackEvent(dx: 0, dy: 0, scrollV: 0, scrollH: 0, buttons: buttons))
     }
     #endif
 
-    private nonisolated static func modifiersMask(from input: GCKeyboardInput) -> UInt8 {
+    nonisolated static func modifiersMask(from input: GCKeyboardInput) -> UInt8 {
         var mask: UInt8 = 0
         if input.button(forKeyCode: .leftShift)?.isPressed == true || input.button(forKeyCode: .rightShift)?.isPressed == true {
             mask |= HidToWin32Vk.modifierShift

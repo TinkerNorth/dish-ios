@@ -48,51 +48,92 @@ package enum CastOverlayMode: String, Codable, Equatable, Hashable, Sendable, Ca
 /// Join decision chosen by the user when another viewer is already active on a v8 PC.
 package enum MultiStreamJoinMode: Equatable, Hashable, Sendable {
     case watchTogether(displayId: String)
+    case unusedPhysicalDisplay(displayId: String)
     case ownVirtualScreen
     case takeOver
 }
 
-/// Server-advertised multi-stream capability metadata inside `GET /api/screen`.
-/// Matches live Satellite `screen_json.cpp` (`maxStreams`, `maxCastLanes`,
-/// `maxVirtualDisplays`, `activeVirtualDisplays`, `panicMutedGuests`, nested
-/// `streams[]` & `displays[]`) while retaining legacy fallback keys.
+/// Server-advertised multi-stream capability metadata inside `GET /api/screen`
+/// and `GET /api/screen/streams` (`MS-IOS-02`, `MS-IOS-03`, `ERR-WIRE-09`).
 package struct MultiStreamMetaDto: Decodable, Equatable, Sendable {
     package var enabled: Bool
+    package var callerRole: String
     package var maxConcurrentStreams: Int
     package var maxCastLanes: Int
     package var maxVirtualDisplays: Int
     package var activeVirtualDisplays: Int?
+    package var activeStreamCount: Int?
+    package var activeViewerCount: Int?
+    package var activeVideoStreams: Int?
+    package var otherActiveVideoStreams: Int?
+    package var canJoinActiveStream: Bool?
+    package var canStartSeparateScreen: Bool?
+    package var canCreateVirtualDisplay: Bool?
+    package var hasUnusedPhysicalDisplay: Bool?
+    package var separateScreenReason: String?
+    package var virtualDisplayUnavailableReason: String?
+    package var capturedAudioChannels: Int?
     package var isAdmin: Bool
     package var panicMuted: Bool
     package var streams: [StreamRosterEntryDto]
     package var displays: [HostDisplayDto]
+    package var sessions: [MultiStreamSessionSummaryDto]
 
     package init(
         enabled: Bool = false,
+        callerRole: String = "guest",
         maxConcurrentStreams: Int = 1,
         maxCastLanes: Int = 0,
         maxVirtualDisplays: Int = 0,
         activeVirtualDisplays: Int? = nil,
+        activeStreamCount: Int? = nil,
+        activeViewerCount: Int? = nil,
+        activeVideoStreams: Int? = nil,
+        otherActiveVideoStreams: Int? = nil,
+        canJoinActiveStream: Bool? = nil,
+        canStartSeparateScreen: Bool? = nil,
+        canCreateVirtualDisplay: Bool? = nil,
+        hasUnusedPhysicalDisplay: Bool? = nil,
+        separateScreenReason: String? = nil,
+        virtualDisplayUnavailableReason: String? = nil,
+        capturedAudioChannels: Int? = nil,
         isAdmin: Bool = false,
         panicMuted: Bool = false,
         streams: [StreamRosterEntryDto] = [],
-        displays: [HostDisplayDto] = []
+        displays: [HostDisplayDto] = [],
+        sessions: [MultiStreamSessionSummaryDto] = []
     ) {
         self.enabled = enabled
+        self.callerRole = callerRole
         self.maxConcurrentStreams = maxConcurrentStreams
         self.maxCastLanes = maxCastLanes
         self.maxVirtualDisplays = maxVirtualDisplays
         self.activeVirtualDisplays = activeVirtualDisplays
-        self.isAdmin = isAdmin
+        self.activeStreamCount = activeStreamCount
+        self.activeViewerCount = activeViewerCount
+        self.activeVideoStreams = activeVideoStreams
+        self.otherActiveVideoStreams = otherActiveVideoStreams
+        self.canJoinActiveStream = canJoinActiveStream
+        self.canStartSeparateScreen = canStartSeparateScreen
+        self.canCreateVirtualDisplay = canCreateVirtualDisplay
+        self.hasUnusedPhysicalDisplay = hasUnusedPhysicalDisplay
+        self.separateScreenReason = separateScreenReason
+        self.virtualDisplayUnavailableReason = virtualDisplayUnavailableReason
+        self.capturedAudioChannels = capturedAudioChannels
+        self.isAdmin = isAdmin || callerRole == "admin"
         self.panicMuted = panicMuted
         self.streams = streams
         self.displays = displays
+        self.sessions = sessions
     }
 
     private enum CodingKeys: String, CodingKey {
-        case enabled, maxStreams, maxConcurrentStreams, maxCastLanes
-        case maxVirtualDisplays, activeVirtualDisplays, isAdmin
-        case panicMuted, panicMutedGuests, streams, displays
+        case enabled, supported, callerRole, maxStreams, maxConcurrentStreams, maxCastLanes
+        case maxVirtualDisplays, activeVirtualDisplays, activeStreamCount, activeViewerCount
+        case activeVideoStreams, otherActiveVideoStreams, canJoinActiveStream
+        case canStartSeparateScreen, canCreateVirtualDisplay, hasUnusedPhysicalDisplay
+        case separateScreenReason, virtualDisplayUnavailableReason, capturedAudioChannels
+        case isAdmin, panicMuted, panicMutedGuests, streams, displays, sessions
     }
 
     package init(from decoder: Decoder) throws {
@@ -104,14 +145,32 @@ package struct MultiStreamMetaDto: Decodable, Equatable, Sendable {
         maxCastLanes = try container.decodeIfPresent(Int.self, forKey: .maxCastLanes) ?? 0
         maxVirtualDisplays = try container.decodeIfPresent(Int.self, forKey: .maxVirtualDisplays) ?? 0
         activeVirtualDisplays = try container.decodeIfPresent(Int.self, forKey: .activeVirtualDisplays)
+        activeStreamCount = try container.decodeIfPresent(Int.self, forKey: .activeStreamCount)
+        activeViewerCount = try container.decodeIfPresent(Int.self, forKey: .activeViewerCount)
+        activeVideoStreams = try container.decodeIfPresent(Int.self, forKey: .activeVideoStreams)
+        otherActiveVideoStreams = try container.decodeIfPresent(Int.self, forKey: .otherActiveVideoStreams)
+        canJoinActiveStream = try container.decodeIfPresent(Bool.self, forKey: .canJoinActiveStream)
+        canStartSeparateScreen = try container.decodeIfPresent(Bool.self, forKey: .canStartSeparateScreen)
+        canCreateVirtualDisplay = try container.decodeIfPresent(Bool.self, forKey: .canCreateVirtualDisplay)
+        hasUnusedPhysicalDisplay = try container.decodeIfPresent(Bool.self, forKey: .hasUnusedPhysicalDisplay)
+        separateScreenReason = try nonEmpty(container.decodeIfPresent(String.self, forKey: .separateScreenReason))
+        virtualDisplayUnavailableReason = try nonEmpty(
+            container.decodeIfPresent(String.self, forKey: .virtualDisplayUnavailableReason)
+        )
+        capturedAudioChannels = try container.decodeIfPresent(Int.self, forKey: .capturedAudioChannels)
         let explicitEnabled = try container.decodeIfPresent(Bool.self, forKey: .enabled)
+            ?? container.decodeIfPresent(Bool.self, forKey: .supported)
         enabled = explicitEnabled ?? (maxS > 1 || maxVirtualDisplays > 0)
-        isAdmin = try container.decodeIfPresent(Bool.self, forKey: .isAdmin) ?? false
+        let role = try nonEmpty(container.decodeIfPresent(String.self, forKey: .callerRole)) ?? "guest"
+        callerRole = role
+        let explicitAdmin = try container.decodeIfPresent(Bool.self, forKey: .isAdmin)
+        isAdmin = explicitAdmin ?? (role == "admin")
         panicMuted = try container.decodeIfPresent(Bool.self, forKey: .panicMutedGuests)
             ?? container.decodeIfPresent(Bool.self, forKey: .panicMuted)
             ?? false
         streams = try container.decodeIfPresent([StreamRosterEntryDto].self, forKey: .streams) ?? []
         displays = try container.decodeIfPresent([HostDisplayDto].self, forKey: .displays) ?? []
+        sessions = try container.decodeIfPresent([MultiStreamSessionSummaryDto].self, forKey: .sessions) ?? []
     }
 }
 
@@ -286,7 +345,7 @@ package struct StreamRosterEntryDto: Decodable, Equatable, Sendable, Identifiabl
         pendingApproval = try container.decodeIfPresent(Bool.self, forKey: .pendingApproval) ?? false
         isSelf = try container.decodeIfPresent(Bool.self, forKey: .isSelf) ?? false
         let explicitCast = try container.decodeIfPresent(Bool.self, forKey: .isCast)
-        isCast = explicitCast ?? (transport == "cast_webrtc")
+        isCast = explicitCast ?? (transport == "cast" || transport == "cast_webrtc")
         bitrateKbps = try container.decodeIfPresent(Int.self, forKey: .bitrateKbps)
     }
 }
@@ -313,34 +372,4 @@ func decodeFlexibleStreamId<K: CodingKey>(
         }
     }
     return nil
-}
-
-/// `GET /api/screen/displays` response.
-package struct ScreenDisplaysResponseDto: Decodable, Equatable, Sendable, RestStamped {
-    package var epoch: UInt32 = 0
-    package var maxVirtualDisplays = 0
-    package var activeVirtualDisplays = 0
-    package var virtualDisplayDriver: String?
-    package var displays: [HostDisplayDto] = []
-    package var error: String?
-    package var code: String?
-    package var httpStatus = 0
-    package var reachable = false
-
-    package init() {}
-
-    private enum CodingKeys: String, CodingKey {
-        case epoch, maxVirtualDisplays, activeVirtualDisplays, virtualDisplayDriver, displays, error, code
-    }
-
-    package init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        epoch = try container.decodeIfPresent(UInt32.self, forKey: .epoch) ?? 0
-        maxVirtualDisplays = try container.decodeIfPresent(Int.self, forKey: .maxVirtualDisplays) ?? 0
-        activeVirtualDisplays = try container.decodeIfPresent(Int.self, forKey: .activeVirtualDisplays) ?? 0
-        virtualDisplayDriver = try nonEmpty(container.decodeIfPresent(String.self, forKey: .virtualDisplayDriver))
-        displays = try container.decodeIfPresent([HostDisplayDto].self, forKey: .displays) ?? []
-        error = try nonEmpty(container.decodeIfPresent(String.self, forKey: .error))
-        code = try nonEmpty(container.decodeIfPresent(String.self, forKey: .code))
-    }
 }

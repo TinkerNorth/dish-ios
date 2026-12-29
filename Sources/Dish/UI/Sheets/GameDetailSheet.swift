@@ -28,6 +28,7 @@ struct GameDetailSheet: View {
             inheritedSettings: model.inheritedStreamSettings(for: pcId, appId: appId),
             displayMetrics: model.displayMetrics,
             capabilities: model.streamCapabilityGate(for: pcId),
+            screenPcs: model.screenPlayFacts.pcs,
             now: model.clockNow
         )
         GameDetailSheetBody(
@@ -44,7 +45,9 @@ struct GameDetailSheet: View {
 
     private func playGame() {
         navigation.send(.closeSheet)
-        model.pressPlayAppTile(appId: appId, on: pcId, cardStaysInView: false)
+        if case let .openJoinChoice(joinPcId, joinAppId) = model.requestPlay(appId: appId, on: pcId) {
+            navigation.send(.openSheet(.multiStreamJoin(pcId: joinPcId, appId: joinAppId)))
+        }
     }
 
     private func closeGame() {

@@ -9,18 +9,27 @@ import DishEngine
 struct ControllerActionRouter {
     let model: AppModel
     let navigation: NavigationStore
+    var openRoot: (@MainActor (Page) -> Void)?
 
     @MainActor func perform(_ action: ControllerAction) {
         switch action {
-        case let .open(slotId): navigation.send(.push(.controller(id: slotId)))
-        case let .openBinding(slotId): navigation.send(.push(.editBinding(controllerId: slotId, preselectedPcId: nil)))
+        case let .open(slotId): openDestination(.controller(id: slotId))
+        case let .openBinding(slotId): openDestination(.editBinding(controllerId: slotId, preselectedPcId: nil))
         case .openGamepad: navigation.send(.openPlay(.gamepad))
         case let .openSurface(slotId, screen): openSurface(slotId, screen)
         case let .bind(slotId, connectionId): model.bind(slotId: slotId, to: connectionId)
         case let .unbind(slotId): model.unbind(slotId: slotId)
         case let .unbindIdle(slotId, control): unbindIdle(slotId, control)
         case let .reconnect(connectionId): model.connect(connectionId)
-        case .findPC: navigation.send(.select(.connections))
+        case .findPC: navigation.send(.switchTab(.connections))
+        }
+    }
+
+    @MainActor private func openDestination(_ page: Page) {
+        if let openRoot {
+            openRoot(page)
+        } else {
+            navigation.send(.push(page))
         }
     }
 

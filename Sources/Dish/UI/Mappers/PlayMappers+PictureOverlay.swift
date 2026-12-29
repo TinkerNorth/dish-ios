@@ -63,9 +63,14 @@ struct PictureOverlayState: Equatable {
     let telemetryFill: Color
     let telemetryInk: Color
     let moveScreenTitle: String?
+    let playOverlayStack: PlayOverlayStack
     let sound: PictureOverlaySoundState
     let controlsGroup: PictureOverlayControlsState
     let sheets: PictureOverlaySheetsState
+
+    var isArranging: Bool {
+        playOverlayStack.activeSubmenu == .arrange
+    }
 
     var topSoundBadge: PictureTopSoundBadge? {
         sound.topBadge
@@ -206,6 +211,7 @@ func pictureOverlayState(
         telemetryFill: telemetryOn ? DishTheme.primaryFill : DishTheme.surfaceDim,
         telemetryInk: telemetryOn ? DishTheme.onPrimaryFill : DishTheme.onSurface,
         moveScreenTitle: screenPlay.pictureIsSatellite ? words.moveScreenAction : nil,
+        playOverlayStack: screenPlay.picturePlayOverlayStack,
         sound: pictureOverlaySound(screenPlay, words: words),
         controlsGroup: pictureOverlayControlsGroup(
             screenPlay: screenPlay,
@@ -232,7 +238,7 @@ private func pictureOverlayControlsGroup(
         inputModeInk: isDesktop ? DishTheme.onPrimaryFill : DishTheme.onSurface,
         keyboardTitle: words.keyboardLabel,
         customizeTitle: words.customizeControlsAction,
-        qualityTitle: words.streamQualityTitle,
+        qualityTitle: words.videoStreamTitle,
         switchAppTitle: words.switchAppAction,
         switchableApps: pictureSwitchableApps(screenPlay),
         controlsTitle: words.controlsLabel,
@@ -253,7 +259,7 @@ private func pictureOverlaySheets(
         audioStreamSheet: playAudioStreamSheetState(
             facts: screenPlay.pictureAudioStreamFacts,
             settings: screenPlay.pictureQuickSettings,
-            hasLiveOverrides: screenPlay.pictureHasLiveSessionOverrides,
+            hasLiveOverrides: screenPlay.pictureHasLiveAudioOverrides,
             canSaveForGame: !screenPlay.pictureAppIsDesktop && screenPlay.pictureAppId != nil,
             words: words
         ),
@@ -280,8 +286,10 @@ private func pictureMultiStreamOverlayBadges(
     let policyTone = multi.myInputPolicy.map {
         inputPolicyChipTone($0, pendingApproval: multi.myPendingApproval)
     } ?? .neutral
-    let viewersTitle: String? = (multi.enabled && (multi.isAdmin || multi.roster.count > 1))
-        ? words.viewersCount(max(multi.activeStreams, multi.roster.count))
+    let viewerCount = max(multi.activeViewerCount, max(multi.activeStreams, multi.roster.count))
+    let viewersLabel = viewerCount == 1 ? words.singleViewerCount : words.viewersCount(viewerCount)
+    let viewersTitle: String? = (multi.enabled && (multi.isAdmin || viewerCount > 1))
+        ? viewersLabel
         : nil
     return (policyTitle, policyTone, viewersTitle)
 }
@@ -320,8 +328,9 @@ private func pictureQuickSettingsState(_ screenPlay: ScreenPlayFacts, words: L10
         display: screenPlay.displayMetrics,
         capabilities: screenPlay.pictureCapabilityGate,
         isLiveSession: true,
-        hasLiveOverrides: screenPlay.pictureHasLiveSessionOverrides,
+        hasLiveOverrides: screenPlay.pictureHasLiveVideoOverrides,
         canSaveForGame: !screenPlay.pictureAppIsDesktop && screenPlay.pictureAppId != nil,
+        isSatellite: screenPlay.pictureIsSatellite,
         words: words
     )
 }
@@ -380,5 +389,11 @@ private func pictureCloseConfirm(_ screenPlay: ScreenPlayFacts, words: L10n) -> 
           let appId = screenPlay.pictureAppId,
           appId != ScreenDecisions.desktopAppId,
           let appName = screenPlay.pictureAppName else { return nil }
-    return closeAppConfirmState(appId: appId, appName: appName, pictureFollowsApp: true, words: words)
+    return closeAppConfirmState(
+        appId: appId,
+        appName: appName,
+        pictureFollowsApp: true,
+        activeViewerCount: screenPlay.pictureMultiStreamFacts.activeViewerCount,
+        words: words
+    )
 }

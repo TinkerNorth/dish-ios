@@ -224,7 +224,7 @@ package extension AppModel {
         clearLiveSessionOverrides(for: pcId)
     }
 
-    private func dispatchLiveStreamReconfigure(
+    internal func dispatchLiveStreamReconfigure(
         from previous: StreamQuickSettings,
         to next: StreamQuickSettings,
         pcId: String
