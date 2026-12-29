@@ -199,11 +199,11 @@ package final class WifiConnectionManager: SatellitePairingHost, SatelliteSessio
         callbacks.onSlotRegistrationFailed?(slotId)
     }
 
-    func readCallback<T>(_ read: (Callbacks) -> T) -> T {
+    private func readCallback<T>(_ read: (Callbacks) -> T) -> T {
         read(callbacks)
     }
 
-    func updateCallback(_ mutate: (inout Callbacks) -> Void) {
+    private func updateCallback(_ mutate: (inout Callbacks) -> Void) {
         mutate(&callbacks)
     }
 }

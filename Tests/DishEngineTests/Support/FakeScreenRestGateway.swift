@@ -100,6 +100,7 @@ final class FakeScreenRestGateway: ScreenRestGateway {
         r.reachable = true
         return r
     }()
+
     var castOverlayResult = true
 
     private(set) var writeRequests: [(pcId: String, request: ScreenWriteRequest)] = []

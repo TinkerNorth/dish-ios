@@ -193,7 +193,7 @@ package extension ScreenControlPlaneCoordinator {
     ) async -> (succeeded: Bool, errorResponse: ScreenStateResponse?) {
         let quick = hostBridge.resolvedSettings(for: pcId, appId: appId)
         let spec = multiStream.displaySource(for: mode, quick: quick, displayMetrics: displayMetrics)
-        let resolvedAppId: String? = if let override = spec.appIdOverride { override } else { appId }
+        let resolvedAppId: String? = spec.appIdOverride ?? appId
         mediaHost.teardown(for: pcId)
         let prepared = prepareClient()
         let viewerDesc = prepared?.makeViewerDescription(

@@ -33,22 +33,22 @@ final class TypeSizeAndEncapsulationTests: XCTestCase {
 
     // MARK: - Bidirectional Shrinking Ratchets (burn non-RT debt to `[:]` by Wave 5)
 
-    private static let aggregateLocRatchet: [String: Int] = [
+    private static let aggregateLocRatchet = [
         "AppModel": 5850,
         "SatelliteClient": 1330,
         "ScreenAudioPlayer": 870
     ]
 
-    private static let fileSpanRatchet: [String: Int] = [
+    private static let fileSpanRatchet = [
         "AppModel": 26
     ]
 
-    private static let storedPropsRatchet: [String: Int] = [
+    private static let storedPropsRatchet = [
         "AppModel": 88,
         "SatelliteClient": 45
     ]
 
-    private static let crossExtMutableVarRatchet: [String: Int] = [
+    private static let crossExtMutableVarRatchet = [
         "AppModel": 38
     ]
 
@@ -161,15 +161,17 @@ private struct TypeMetric {
 }
 
 private enum TypeScanner {
-    private static let declPattern =
-        #"^\s*(?:(?:public|package|internal|fileprivate|private|open|final|indirect|nonisolated)\s+)*"#
-        + #"(class|actor|struct|enum)\s+([A-Z]\w*)\b"#
+    private static let declPattern = [
+        #"^\s*(?:(?:public|package|internal|fileprivate|private|open|final|indirect|nonisolated)\s+)*"#,
+        #"(class|actor|struct|enum)\s+([A-Z]\w*)\b"#
+    ].joined()
     private static let extPattern =
         #"^\s*(?:(?:public|package|internal|fileprivate|private|nonisolated)\s+)*extension\s+([A-Z]\w*)\b"#
-    private static let propPattern =
-        #"^(?:@\w+(?:\([^)]*\))?\s+)*"#
-        + #"(?:(?:public|package|internal|fileprivate|private|weak|unowned|lazy|nonisolated)\s+)*"#
-        + #"(?:(?:private|fileprivate|internal|package)\(set\)\s+)?(var|let)\s+([a-zA-Z_]\w*)\b"#
+    private static let propPattern = [
+        #"^(?:@\w+(?:\([^)]*\))?\s+)*"#,
+        #"(?:(?:public|package|internal|fileprivate|private|weak|unowned|lazy|nonisolated)\s+)*"#,
+        #"(?:(?:private|fileprivate|internal|package)\(set\)\s+)?(var|let)\s+([a-zA-Z_]\w*)\b"#
+    ].joined()
 
     private struct RegexBag {
         let decl: NSRegularExpression
@@ -191,7 +193,7 @@ private enum TypeScanner {
         )
         var results: [String: TypeMetric] = [:]
         for file in RepoFiles.swiftFiles(under: root) {
-            let clean = SwiftLexStripper.strip(try RepoFiles.read(file))
+            let clean = try SwiftLexStripper.strip(RepoFiles.read(file))
             let lines = clean.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
             scanFile(file: file, lines: lines, bag: bag, into: &results)
         }

@@ -121,163 +121,150 @@ package final class ScreenSessionManager: ScreenSessionStateOwner {
     }
 }
 
-extension ScreenSessionManager {
+package extension ScreenSessionManager {
 
     // MARK: - Projected Views & Configuration
 
-    package var onEvent: (@MainActor (ScreenUiEvent) -> Void)? {
+    var onEvent: (@MainActor (ScreenUiEvent) -> Void)? {
         get { runtime.onEvent }
         set { runtime.onEvent = newValue }
     }
 
-    package var telemetry: ScreenTelemetryStore {
+    var telemetry: ScreenTelemetryStore {
         closeWatch.telemetry
     }
 
-    package var pictureHoldingScreenAwake: Bool {
+    var pictureHoldingScreenAwake: Bool {
         closeWatch.pictureHoldingScreenAwake
     }
 
-    package var activeSoundPcId: String? {
+    var activeSoundPcId: String? {
         audioRoute.activeSoundPcId
     }
 
-    package var nowPlayingPausedPcId: String? {
+    var nowPlayingPausedPcId: String? {
         audioRoute.nowPlayingPausedPcId
     }
 
-    package var preferredDestinationByPc: [String: String] {
+    var preferredDestinationByPc: [String: String] {
         castController.preferredDestinationByPc
     }
 
-    package var castOverlayModeByPc: [String: CastOverlayMode] {
+    var castOverlayModeByPc: [String: CastOverlayMode] {
         castController.castOverlayModeByPc
     }
 
-    package var pcSessionStates: [String: ScreenPcState] {
+    var pcSessionStates: [String: ScreenPcState] {
         multiStream.pcSessionStates
     }
 
-    package var activeAudioRouteByPc: [String: StreamAudioRouteV8] {
+    var activeAudioRouteByPc: [String: StreamAudioRouteV8] {
         multiStream.activeAudioRouteByPc
     }
 
-    package var activeAudioSourceByPc: [String: ScreenAudioSourceV8] {
+    var activeAudioSourceByPc: [String: ScreenAudioSourceV8] {
         multiStream.activeAudioSourceByPc
     }
 
-    package var activePictureFrameSource: PictureFrameSource? {
+    var activePictureFrameSource: PictureFrameSource? {
         mediaHost.activeFrameSource(for: activePicturePcId)
     }
 
-    var mediaClients: [String: ScreenMediaClient] {
-        mediaHost.clients
-    }
-
-    var activeStreamIds: [String: UInt32] {
-        mediaHost.activeStreamIds
-    }
-
-    package var enableAudioHardware: Bool {
+    var enableAudioHardware: Bool {
         get { mediaHost.enableAudioHardware }
         set { mediaHost.enableAudioHardware = newValue }
     }
 
-    package var closeAppWatchDuration: TimeInterval {
+    var closeAppWatchDuration: TimeInterval {
         get { closeWatch.closeAppWatchDuration }
         set { closeWatch.closeAppWatchDuration = newValue }
     }
 
-    var lastTelemetryPublishAt: [String: Date] {
-        get { closeWatch.lastTelemetryPublishAt }
-        set { closeWatch.lastTelemetryPublishAt = newValue }
-    }
-
-    package func updateDisplayMetrics(_ metrics: ScreenDisplayMetrics) {
+    func updateDisplayMetrics(_ metrics: ScreenDisplayMetrics) {
         if displayMetrics != metrics {
             displayMetrics = metrics
         }
     }
 
-    package func updateNowPlayingTitle(_ title: String) {
+    func updateNowPlayingTitle(_ title: String) {
         audioRoute.updateTitle(title)
     }
 
-    package func updateAcceptLanguage(_ language: String?) {
+    func updateAcceptLanguage(_ language: String?) {
         acceptLanguage = language
     }
 
-    package func snapshot(for pcId: String) -> PcScreenSnapshot {
+    func snapshot(for pcId: String) -> PcScreenSnapshot {
         snapshots[pcId] ?? PcScreenSnapshot()
     }
 
-    package func rawTelemetrySnapshot(for pcId: String) -> ScreenStreamStats {
+    func rawTelemetrySnapshot(for pcId: String) -> ScreenStreamStats {
         closeWatch.rawTelemetrySnapshot(for: pcId)
     }
 
-    package func setLocalAudioMuted(_ muted: Bool, for pcId: String) {
+    func setLocalAudioMuted(_ muted: Bool, for pcId: String) {
         mediaHost.setLocalAudioMuted(muted, for: pcId)
     }
 
-    package func audioPlayerHealth(for pcId: String) -> AudioHealthMetrics {
+    func audioPlayerHealth(for pcId: String) -> AudioHealthMetrics {
         mediaHost.audioPlayerHealth(for: pcId)
     }
 
-    package func takeActiveVideoFormatDescription() -> CMVideoFormatDescription? {
+    func takeActiveVideoFormatDescription() -> CMVideoFormatDescription? {
         activeVideoFormatDescription(for: activePicturePcId)
     }
 
-    package func activeVideoFormatDescription(for pcId: String? = nil) -> CMVideoFormatDescription? {
+    func activeVideoFormatDescription(for pcId: String? = nil) -> CMVideoFormatDescription? {
         mediaHost.activeVideoFormatDescription(for: pcId ?? activePicturePcId)
     }
 
-    package func takeLatestPictureFrame() -> CVPixelBuffer? {
+    func takeLatestPictureFrame() -> CVPixelBuffer? {
         takeLatestPictureFrameWithHdr()?.buffer
     }
 
-    package func takeLatestPictureFrameWithHdr() -> (buffer: CVPixelBuffer, isHdr10: Bool)? {
+    func takeLatestPictureFrameWithHdr() -> (buffer: CVPixelBuffer, isHdr10: Bool)? {
         guard let taken = mediaHost.takeLatestFrameWithHdr(for: activePicturePcId) else { return nil }
         closeWatch.noteFrameAdvanced(framesPosted: taken.framesPosted)
         return taken.frame
     }
 
-    package func telemetrySnapshot(for pcId: String? = nil) -> ScreenTelemetrySnapshot {
+    func telemetrySnapshot(for pcId: String? = nil) -> ScreenTelemetrySnapshot {
         guard let targetId = pcId ?? activePicturePcId ?? audioRoute.activeSoundPcId else {
             return ScreenTelemetrySnapshot()
         }
         return mediaHost.telemetrySnapshot(for: targetId, stream: snapshots[targetId]?.state?.stream)
     }
 
-    package func diagnosticTrackers(
+    func diagnosticTrackers(
         for pcId: String,
         lossPercent: Double
     ) -> (startedSecondsAgo: TimeInterval, highLossDurationSeconds: TimeInterval, consecutiveDecodeFailures: Int) {
         closeWatch.diagnosticTrackers(for: pcId, lossPercent: lossPercent, isActivePicture: activePicturePcId == pcId)
     }
 
-    package func recordDecodeFailure(for pcId: String, failed: Bool) {
+    func recordDecodeFailure(for pcId: String, failed: Bool) {
         closeWatch.recordDecodeFailure(for: pcId, failed: failed)
     }
 
-    package func isHoldingSoundAlone(on pcId: String) -> Bool {
+    func isHoldingSoundAlone(on pcId: String) -> Bool {
         audioRoute.isHoldingSoundAlone(on: pcId, state: snapshots[pcId]?.state)
     }
 
-    package func backgroundKeptConnectionIds() -> Set<String> {
+    func backgroundKeptConnectionIds() -> Set<String> {
         audioRoute.backgroundKeptConnectionIds { snapshots[$0]?.state }
     }
 
-    package func currentPictureStatus() -> PicturePillStatus? {
+    func currentPictureStatus() -> PicturePillStatus? {
         guard let pcId = activePicturePcId else { return nil }
         return closeWatch.currentPictureStatus(for: snapshots[pcId] ?? PcScreenSnapshot())
     }
 
-    package func consumeUiEvent(_ id: UUID) {
+    func consumeUiEvent(_ id: UUID) {
         guard pendingUiEvent?.id == id else { return }
         pendingUiEvent = runtime.queuedUiEvents.isEmpty ? nil : ScreenEventEnvelope(event: runtime.queuedUiEvents.removeFirst())
     }
 
-    package func emitEvent(_ event: ScreenUiEvent) {
+    func emitEvent(_ event: ScreenUiEvent) {
         if pendingUiEvent == nil {
             pendingUiEvent = ScreenEventEnvelope(event: event)
         } else {
@@ -286,29 +273,29 @@ extension ScreenSessionManager {
         runtime.onEvent?(event)
     }
 
-    package func clearMultiStreamConflict(for pcId: String) {
+    func clearMultiStreamConflict(for pcId: String) {
         multiStream.clearConflict(for: pcId)
     }
 
-    package func activeV8StreamId(for pcId: String) -> String? {
+    func activeV8StreamId(for pcId: String) -> String? {
         multiStream.activeV8StreamId(for: pcId, state: snapshots[pcId]?.state)
     }
 
-    package func setPreferredDestination(_ target: String, on pcId: String) {
+    func setPreferredDestination(_ target: String, on pcId: String) {
         castController.setPreferredDestination(target, on: pcId)
     }
 
-    package func cancelTargetPolling(for pcId: String) {
+    func cancelTargetPolling(for pcId: String) {
         castController.cancelTargetPolling(for: pcId)
     }
 
-    package func startTargetPolling(for pcId: String) {
+    func startTargetPolling(for pcId: String) {
         castController.startTargetPolling(for: pcId) { [weak self] targets in
             self?.updateSnapshot(for: pcId) { $0.targets = targets }
         }
     }
 
-    package func dismissStillRunningNotice(on pcId: String) {
+    func dismissStillRunningNotice(on pcId: String) {
         updateSnapshot(for: pcId) { snap in
             snap.stillRunningAppId = nil
             snap.stillRunningAppName = nil
@@ -316,13 +303,13 @@ extension ScreenSessionManager {
         }
     }
 
-    package func clearAllPendingTiles() {
+    func clearAllPendingTiles() {
         for pcId in Array(snapshots.keys) where snapshots[pcId]?.pendingAppId != nil {
             updateSnapshot(for: pcId) { $0.pendingAppId = nil }
         }
     }
 
-    package func applyIncomingStats(_ stats: ScreenStreamStats, for pcId: String) {
+    func applyIncomingStats(_ stats: ScreenStreamStats, for pcId: String) {
         closeWatch.applyIncomingStats(stats, for: pcId, currentSnapshot: snapshot(for: pcId)) { hasPic, stalled, blocked in
             updateSnapshot(for: pcId) { snap in
                 snap.hasPicture = hasPic
@@ -330,5 +317,20 @@ extension ScreenSessionManager {
                 snap.videoBlocked = blocked
             }
         }
+    }
+}
+
+extension ScreenSessionManager {
+    var mediaClients: [String: ScreenMediaClient] {
+        mediaHost.clients
+    }
+
+    var activeStreamIds: [String: UInt32] {
+        mediaHost.activeStreamIds
+    }
+
+    var lastTelemetryPublishAt: [String: Date] {
+        get { closeWatch.lastTelemetryPublishAt }
+        set { closeWatch.lastTelemetryPublishAt = newValue }
     }
 }

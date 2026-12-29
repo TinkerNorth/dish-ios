@@ -286,9 +286,11 @@ private extension MoonlightSessionOrchestrator {
     func perform(_ effect: MoonlightSessionEffect, on conn: MoonlightConnection) async {
         switch effect {
         case .fetchServerInfo:
-            await run(conn.apply(await serverInfoEvent(conn)), on: conn)
+            let event = await serverInfoEvent(conn)
+            await run(conn.apply(event), on: conn)
         case .sendLaunch:
-            await run(conn.apply(await launchEvent(conn)), on: conn)
+            let event = await launchEvent(conn)
+            await run(conn.apply(event), on: conn)
         case .openRtsp:
             await run(conn.apply(.rtspReady), on: conn)
         case let .sendRtsp(step):
@@ -296,7 +298,8 @@ private extension MoonlightSessionOrchestrator {
             let ok = await attempts[conn.id]?.rtsp?.perform(step, config: cfg) ?? false
             await run(conn.apply(ok ? .rtspStepOk : .rtspFailed), on: conn)
         case .connectControl:
-            await run(conn.apply(await connectControl(conn)), on: conn)
+            let event = await connectControl(conn)
+            await run(conn.apply(event), on: conn)
         case .startStreaming:
             startStreaming(conn)
         case .sendTermination:

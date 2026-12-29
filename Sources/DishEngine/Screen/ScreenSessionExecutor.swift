@@ -7,7 +7,7 @@ import Foundation
 /// Callback bridge connecting `ScreenSessionExecutor` back to `ScreenSessionManager`'s
 /// observable state without retaining a strong reference cycle.
 @MainActor
-package protocol ScreenSessionStateOwner: AnyObject {
+protocol ScreenSessionStateOwner: AnyObject {
     var activePicturePcId: String? { get }
     var displayMetrics: ScreenDisplayMetrics { get }
     var currentAcceptLanguage: String? { get }
@@ -53,7 +53,7 @@ package final class ScreenSessionExecutor: ScreenEffectExecuting, ScreenSyncEffe
         self.controlPlane = controlPlane
     }
 
-    package func attachOwner(_ owner: any ScreenSessionStateOwner) {
+    func attachOwner(_ owner: any ScreenSessionStateOwner) {
         self.owner = owner
     }
 

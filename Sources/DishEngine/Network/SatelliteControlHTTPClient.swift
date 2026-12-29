@@ -8,20 +8,20 @@ import Synchronization
 /// Focused Satellite control-plane REST client covering `/api/connections`,
 /// `/controllers`, `/pair`, `/catalog`, `/server/capabilities`, `/diagnostics`,
 /// and `/api/host` power routes.
-package final class SatelliteControlHTTPClient: Sendable {
+final class SatelliteControlHTTPClient: Sendable {
     private let transport: SatelliteHTTPTransport
     /// Lock-free form-factor code (`0 = phone`, `1 = tablet`, `2 = tv`).
     private let formFactorCode = Atomic<Int>(SatelliteControlHTTPClient.initialFormFactorCode)
 
-    package init(transport: SatelliteHTTPTransport) {
+    init(transport: SatelliteHTTPTransport) {
         self.transport = transport
     }
 
-    package convenience init(pinVerifier: @escaping PinVerifier) {
+    convenience init(pinVerifier: @escaping PinVerifier) {
         self.init(transport: SatelliteHTTPTransport(pinVerifier: pinVerifier))
     }
 
-    package func setClientFormFactor(_ formFactor: String) {
+    func setClientFormFactor(_ formFactor: String) {
         let code = switch formFactor {
         case "tablet": 1
         case "tv": 2
@@ -30,7 +30,7 @@ package final class SatelliteControlHTTPClient: Sendable {
         formFactorCode.store(code, ordering: .relaxed)
     }
 
-    package var currentClientFormFactor: String {
+    var currentClientFormFactor: String {
         switch formFactorCode.load(ordering: .relaxed) {
         case 1: "tablet"
         case 2: "tv"
@@ -64,7 +64,7 @@ package final class SatelliteControlHTTPClient: Sendable {
         }
     }
 
-    package func putSession(
+    func putSession(
         ip: String,
         port: Int,
         deviceId: String,
@@ -97,7 +97,7 @@ package final class SatelliteControlHTTPClient: Sendable {
         return stamp(transport.decode(SessionResponse.self, from: raw), raw)
     }
 
-    package func getSession(
+    func getSession(
         ip: String,
         port: Int,
         connectionId: String,
@@ -116,7 +116,7 @@ package final class SatelliteControlHTTPClient: Sendable {
     }
 
     @discardableResult
-    package func deleteSession(
+    func deleteSession(
         ip: String,
         port: Int,
         connectionId: String,
@@ -134,7 +134,7 @@ package final class SatelliteControlHTTPClient: Sendable {
         return transport.ack(raw)
     }
 
-    package func putController(
+    func putController(
         ip: String,
         port: Int,
         connectionId: String,
@@ -154,7 +154,7 @@ package final class SatelliteControlHTTPClient: Sendable {
         return stamp(transport.decode(ControllerPutResponse.self, from: raw), raw)
     }
 
-    package func deleteController(
+    func deleteController(
         ip: String,
         port: Int,
         connectionId: String,
@@ -174,7 +174,7 @@ package final class SatelliteControlHTTPClient: Sendable {
     }
 
     @discardableResult
-    package func unpair(ip: String, port: Int, deviceId: String, hmacProof: String) async -> RestReply {
+    func unpair(ip: String, port: Int, deviceId: String, hmacProof: String) async -> RestReply {
         let raw = await transport.perform(SatelliteRouteSpec(
             path: "/api/pair",
             ip: ip,
@@ -186,7 +186,7 @@ package final class SatelliteControlHTTPClient: Sendable {
         return transport.ack(raw)
     }
 
-    package func getCatalog(ip: String, port: Int) async -> CatalogDTO {
+    func getCatalog(ip: String, port: Int) async -> CatalogDTO {
         let raw = await transport.perform(SatelliteRouteSpec(
             path: "/api/catalog",
             ip: ip,
@@ -196,7 +196,7 @@ package final class SatelliteControlHTTPClient: Sendable {
         return transport.decode(CatalogDTO.self, from: raw) ?? CatalogDTO()
     }
 
-    package func getCapabilities(ip: String, port: Int) async -> ServerCapabilitiesDTO {
+    func getCapabilities(ip: String, port: Int) async -> ServerCapabilitiesDTO {
         let raw = await transport.perform(SatelliteRouteSpec(
             path: "/api/server/capabilities",
             ip: ip,
@@ -208,7 +208,7 @@ package final class SatelliteControlHTTPClient: Sendable {
         return out
     }
 
-    package func getConnectionDiagnostics(
+    func getConnectionDiagnostics(
         ip: String,
         port: Int,
         connectionId: String,
@@ -226,7 +226,7 @@ package final class SatelliteControlHTTPClient: Sendable {
         )
     }
 
-    package func getHostInfo(
+    func getHostInfo(
         ip: String,
         port: Int,
         deviceId: String,
@@ -246,7 +246,7 @@ package final class SatelliteControlHTTPClient: Sendable {
         return out
     }
 
-    package func postHostSleep(
+    func postHostSleep(
         ip: String,
         port: Int,
         deviceId: String,

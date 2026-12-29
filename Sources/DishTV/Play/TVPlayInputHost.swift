@@ -73,6 +73,7 @@ package final class TVPlayInputHostController: GCEventViewController {
 
     @available(*, unavailable)
     required init?(coder: NSCoder) {
+        _ = coder
         return nil
     }
 

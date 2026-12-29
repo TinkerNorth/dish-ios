@@ -129,7 +129,8 @@ enum SatelliteSessionCodec {
     ) -> (token: UInt32, key: SymmetricKey)? {
         guard let tokenData = hexToBytes(tokenHex), tokenData.count == 4,
               let saltData = hexToBytes(saltHex),
-              saltData.count == ProtocolConstants.sessionSaltSize || saltData.count == ProtocolConstants.sessionSaltSizeV7 else {
+              saltData.count == ProtocolConstants.sessionSaltSize || saltData.count == ProtocolConstants.sessionSaltSizeV7 else
+        {
             return nil
         }
         let token = tokenData.reduce(UInt32(0)) { ($0 << 8) | UInt32($1) }

@@ -414,8 +414,10 @@ extension SatelliteSessionCoordinator {
                   pairingKey: pairingKey
               ),
               let udpPort = UInt16(exactly: server.udpPort),
-              let target = await SendTarget.resolveAsync(host: server.ip, udpPort: udpPort) else { return }
-        guard conn.hasLiveSession, conn.client === client, conn.sessionRevision == revision else { return }
+              let target = await SendTarget.resolveAsync(host: server.ip, udpPort: udpPort),
+              conn.hasLiveSession,
+              conn.client === client,
+              conn.sessionRevision == revision else { return }
         let negotiated = settleAccepted(echoedVersion: resp.protocolVersion)
         client.setConnectionParams(
             target: target,

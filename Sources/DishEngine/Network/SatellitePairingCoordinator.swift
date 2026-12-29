@@ -251,8 +251,11 @@ private extension SatellitePairingCoordinator {
             clientPin: clientPin,
             protocolVersion: offered
         )
-        guard !Task.isCancelled else { return }
-        guard await submissionNeedsPolling(submitted, conn: conn, server: server, clientPin: clientPin, offered: offered) else { return }
+        guard !Task.isCancelled,
+              await submissionNeedsPolling(submitted, conn: conn, server: server, clientPin: clientPin, offered: offered) else
+        {
+            return
+        }
         await pollApproval(conn: conn, server: server)
     }
 
@@ -312,7 +315,7 @@ private extension SatellitePairingCoordinator {
         return !Task.isCancelled
     }
 
-    func applyApprovalReply(
+    private func applyApprovalReply(
         _ status: PairStatusResponse,
         elapsedMs: Int,
         conn: WifiConnection,

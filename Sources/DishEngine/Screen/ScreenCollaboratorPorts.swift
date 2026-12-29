@@ -8,7 +8,7 @@ import Foundation
 @MainActor
 package protocol ScreenGrantRepository: AnyObject {
     func showsPlayCard(for pcId: String) -> Bool
-    func rememberedApps(for pcId: String) -> [ScreenAppDto]
+    func rememberedApps(for pcId: String) -> [RememberedScreenApp]
     func recordGrant(_ granted: Bool, for pcId: String)
     func recordApps(_ apps: [ScreenAppDto], for pcId: String)
 }

@@ -177,7 +177,8 @@ final class ScreenCoordinatorsUnitTests: XCTestCase {
     }
 
     func testCloseAndWatchCoordinatorThrottlesTelemetryAndTracksDiagnostics() {
-        let clock = ManualNow(start: Date(timeIntervalSince1970: 1000))
+        let clock = ManualNow()
+        clock.date = Date(timeIntervalSince1970: 1000)
         let watch = ScreenAppCloseAndWatchCoordinator(now: clock.read)
 
         var structuralCalls = 0
@@ -188,13 +189,13 @@ final class ScreenCoordinatorsUnitTests: XCTestCase {
         XCTAssertEqual(structuralCalls, 0)
         XCTAssertEqual(watch.telemetry.stats(for: "pc-1").fps, 60)
 
-        clock.advance(by: 0.2)
+        clock.date.addTimeInterval(0.2)
         watch.applyIncomingStats(ScreenStreamStats(fps: 58, hasPicture: true), for: "pc-1", currentSnapshot: snap) { _, _, _ in
             structuralCalls += 1
         }
         XCTAssertEqual(watch.telemetry.stats(for: "pc-1").fps, 60, "under 0.5 s interval must stay throttled")
 
-        clock.advance(by: 0.4)
+        clock.date.addTimeInterval(0.4)
         watch.applyIncomingStats(ScreenStreamStats(fps: 55, hasPicture: true), for: "pc-1", currentSnapshot: snap) { _, _, _ in
             structuralCalls += 1
         }
@@ -202,7 +203,7 @@ final class ScreenCoordinatorsUnitTests: XCTestCase {
 
         let first = watch.diagnosticTrackers(for: "pc-1", lossPercent: 8.0, isActivePicture: true)
         XCTAssertEqual(first.startedSecondsAgo, 0, accuracy: 0.01)
-        clock.advance(by: 12.0)
+        clock.date.addTimeInterval(12.0)
         watch.recordDecodeFailure(for: "pc-1", failed: true)
         let second = watch.diagnosticTrackers(for: "pc-1", lossPercent: 8.0, isActivePicture: true)
         XCTAssertEqual(second.startedSecondsAgo, 12.0, accuracy: 0.01)

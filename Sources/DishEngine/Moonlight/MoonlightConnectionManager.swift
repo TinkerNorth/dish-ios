@@ -25,7 +25,7 @@ package final class MoonlightConnectionManager: MoonlightSessionOrchestratorHost
     @ObservationIgnored private var runtime = RuntimeState()
 
     private struct RuntimeState {
-        var uniqueId: String
+        var uniqueId = ""
         var epochs: [String: Int] = [:]
         var onEvent: (@MainActor (MoonlightConnectionEvent) -> Void)?
         var onPoolChanged: (@MainActor () -> Void)?
@@ -152,68 +152,92 @@ package final class MoonlightConnectionManager: MoonlightSessionOrchestratorHost
         await probe(host)
     }
 
-    func readRuntime<T>(_ read: (RuntimeState) -> T) -> T {
+    private func readRuntime<T>(_ read: (RuntimeState) -> T) -> T {
         read(runtime)
     }
 
-    func mutateRuntime(_ edit: (inout RuntimeState) -> Void) {
+    private func mutateRuntime(_ edit: (inout RuntimeState) -> Void) {
         edit(&runtime)
     }
 }
 
-extension MoonlightConnectionManager {
-    package var discoveredHosts: [MoonlightHost] {
+package extension MoonlightConnectionManager {
+    var discoveredHosts: [MoonlightHost] {
         get { discoveryCoordinator.discoveredHosts }
         set { discoveryCoordinator.discoveredHosts = newValue }
     }
 
-    package var isScanning: Bool {
+    var isScanning: Bool {
         discoveryCoordinator.isScanning
     }
 
-    package var isContinuousDiscoveryActive: Bool {
+    var isContinuousDiscoveryActive: Bool {
         discoveryCoordinator.isContinuousDiscoveryActive
     }
 
-    package var verifiedHostIds: Set<String> {
+    var verifiedHostIds: Set<String> {
         prober.verifiedHostIds
     }
 
-    package var pairingInFlight: Set<String> {
+    var pairingInFlight: Set<String> {
         pairingCoordinator.pairingInFlight
     }
 
-    package var rememberedHosts: [RememberedMoonlightHost] {
+    var rememberedHosts: [RememberedMoonlightHost] {
         memory.rememberedHosts
     }
 
+    var hostApps: [String: [MoonlightApp]] {
+        prober.hostApps
+    }
+
+    var activeVideoHostId: String? {
+        get { videoHost.activeVideoHostId }
+        set { videoHost.activeVideoHostId = newValue }
+    }
+
+    var activeVideoAppId: String? {
+        videoHost.activeVideoAppId
+    }
+
+    var activeVideoAppName: String? {
+        videoHost.activeVideoAppName
+    }
+
+    var isSwitchingVideoStream: Bool {
+        videoHost.isSwitchingVideoStream
+    }
+
+    var resolveStreamConfig: (
+        @MainActor (_ hostId: String, _ appId: String) -> (config: MoonlightStreamConfig, virtualDisplay: Bool, doubleRefresh: Bool)
+    )? {
+        get { videoHost.resolveStreamConfig }
+        set { videoHost.resolveStreamConfig = newValue }
+    }
+
+    var onEvent: (@MainActor (MoonlightConnectionEvent) -> Void)? {
+        get { readRuntime(\.onEvent) }
+        set { mutateRuntime { $0.onEvent = newValue } }
+    }
+
+    var onVideoSurfaceEvent: (@MainActor (_ opened: Bool, _ hostId: String) -> Void)? {
+        get { videoHost.onVideoSurfaceEvent }
+        set { videoHost.onVideoSurfaceEvent = newValue }
+    }
+
+    var onPoolChanged: (@MainActor () -> Void)? {
+        get { readRuntime(\.onPoolChanged) }
+        set { mutateRuntime { $0.onPoolChanged = newValue } }
+    }
+}
+
+extension MoonlightConnectionManager {
     var rememberedBindings: [RememberedMoonlightBinding] {
         memory.rememberedBindings
     }
 
     var hostFacts: [String: MoonlightServerInfo] {
         prober.hostFacts
-    }
-
-    package var hostApps: [String: [MoonlightApp]] {
-        prober.hostApps
-    }
-
-    package var activeVideoHostId: String? {
-        get { videoHost.activeVideoHostId }
-        set { videoHost.activeVideoHostId = newValue }
-    }
-
-    package var activeVideoAppId: String? {
-        videoHost.activeVideoAppId
-    }
-
-    package var activeVideoAppName: String? {
-        videoHost.activeVideoAppName
-    }
-
-    package var isSwitchingVideoStream: Bool {
-        videoHost.isSwitchingVideoStream
     }
 
     var activeMediaReceiver: MoonlightMediaReceiver? {
@@ -227,28 +251,6 @@ extension MoonlightConnectionManager {
     var enableVideoAudioHardware: Bool {
         get { videoHost.enableVideoAudioHardware }
         set { videoHost.enableVideoAudioHardware = newValue }
-    }
-
-    package var resolveStreamConfig: (
-        @MainActor (_ hostId: String, _ appId: String) -> (config: MoonlightStreamConfig, virtualDisplay: Bool, doubleRefresh: Bool)
-    )? {
-        get { videoHost.resolveStreamConfig }
-        set { videoHost.resolveStreamConfig = newValue }
-    }
-
-    package var onEvent: (@MainActor (MoonlightConnectionEvent) -> Void)? {
-        get { readRuntime(\.onEvent) }
-        set { mutateRuntime { $0.onEvent = newValue } }
-    }
-
-    package var onVideoSurfaceEvent: (@MainActor (_ opened: Bool, _ hostId: String) -> Void)? {
-        get { videoHost.onVideoSurfaceEvent }
-        set { videoHost.onVideoSurfaceEvent = newValue }
-    }
-
-    package var onPoolChanged: (@MainActor () -> Void)? {
-        get { readRuntime(\.onPoolChanged) }
-        set { mutateRuntime { $0.onPoolChanged = newValue } }
     }
 
     var gateway: any MoonlightHostGateway {

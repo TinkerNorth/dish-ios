@@ -101,6 +101,7 @@ package final class FloatingStickSurfaceView: UIView {
 
     @available(*, unavailable)
     required init?(coder: NSCoder) {
+        _ = coder
         return nil
     }
 

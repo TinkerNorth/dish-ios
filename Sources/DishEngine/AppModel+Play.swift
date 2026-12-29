@@ -460,7 +460,7 @@ package extension AppModel {
         let appKey = "\(pcId)::\(appId ?? "default")"
         var next = sessionControlModes.state
         next[appKey] = PlayControlMode.none
-        sessionControlModes.set(next)
+        sessionControlModes.setState(next)
         return true
     }
 
@@ -468,7 +468,7 @@ package extension AppModel {
         let prefix = "\(pcId)::"
         let filtered = sessionControlModes.state.filter { !$0.key.hasPrefix(prefix) }
         if filtered.count != sessionControlModes.state.count {
-            sessionControlModes.set(filtered)
+            sessionControlModes.setState(filtered)
         }
     }
 }

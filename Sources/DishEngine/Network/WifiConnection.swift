@@ -230,16 +230,105 @@ package final class WifiConnection: Identifiable, FeedbackRouteTarget {
     }
 }
 
-extension WifiConnection {
-    package var latencyOneWayMs: Double? {
+package extension WifiConnection {
+    var latencyOneWayMs: Double? {
         telemetry.latencyOneWayMs
     }
 
-    package var hasReached: Bool {
+    var hasReached: Bool {
         get { health.hasReached }
         set { health.hasReached = newValue }
     }
 
+    var capabilitiesBackendAvailable: Bool? {
+        proto.backendApplyUnavailable ? false : proto.probedBackendAvailable
+    }
+
+    var otherSlots: Int {
+        get { health.otherSlots }
+        set { mutateHealth { $0.otherSlots = newValue } }
+    }
+
+    var pointerRefused: Bool {
+        get { health.pointerRefused }
+        set { mutateHealth { $0.pointerRefused = newValue } }
+    }
+
+    var mouseControlGranted: Bool {
+        get { grants.mouseControlGranted }
+        set {
+            mutateGrants { $0.mouseControlGranted = newValue }
+            client?.mouseControlGranted.set(newValue)
+        }
+    }
+
+    var mouseControlDenyReason: String? {
+        get { grants.mouseControlDenyReason }
+        set { mutateGrants { $0.mouseControlDenyReason = newValue } }
+    }
+
+    var screenGranted: Bool {
+        get { grants.screenGranted }
+        set {
+            mutateGrants { $0.screenGranted = newValue }
+            client?.screenGranted.set(newValue)
+        }
+    }
+
+    var screenDenyReason: String? {
+        get { grants.screenDenyReason }
+        set { mutateGrants { $0.screenDenyReason = newValue } }
+    }
+
+    var hostScreenPresent: Bool {
+        get { grants.hostScreenPresent }
+        set { mutateGrants { $0.hostScreenPresent = newValue } }
+    }
+
+    var hostScreenSupported: Bool {
+        get { grants.hostScreenSupported }
+        set { mutateGrants { $0.hostScreenSupported = newValue } }
+    }
+
+    var hostSoundSupported: Bool {
+        get { grants.hostSoundSupported }
+        set { mutateGrants { $0.hostSoundSupported = newValue } }
+    }
+
+    var hostScreenCapabilities: ServerHostScreenCapabilities {
+        get { grants.hostScreenCapabilities }
+        set { mutateGrants { $0.hostScreenCapabilities = newValue } }
+    }
+
+    var hostSoundCapabilities: ServerHostSoundCapabilities {
+        get { grants.hostSoundCapabilities }
+        set { mutateGrants { $0.hostSoundCapabilities = newValue } }
+    }
+
+    var lastScreenEpoch: UInt32 {
+        get { readRuntime(\.lastScreenEpoch) }
+        set {
+            mutateRuntime { $0.lastScreenEpoch = newValue }
+            client?.lastReadScreenEpoch.store(Int64(newValue))
+        }
+    }
+
+    var sessionPointerActive: Bool {
+        get { grants.sessionPointerActive }
+        set { mutateGrants { $0.sessionPointerActive = newValue } }
+    }
+
+    var lastCloseReason: CloseReason? {
+        health.lastCloseReason
+    }
+
+    func setFeedbackRoutes(_ routes: FeedbackRoutes) {
+        mutateRuntime { $0.feedbackRoutes = routes }
+        client?.setFeedbackRoutes(routes)
+    }
+}
+
+extension WifiConnection {
     var latencySamples: Int {
         get { readRuntime(\.latencySamples) }
         set { mutateRuntime { $0.latencySamples = newValue } }
@@ -262,94 +351,12 @@ extension WifiConnection {
         proto.backendApplyUnavailable
     }
 
-    package var capabilitiesBackendAvailable: Bool? {
-        proto.backendApplyUnavailable ? false : proto.probedBackendAvailable
-    }
-
     var settledProtocolVersion: Int {
         proto.settledVersion
     }
 
     var offeredProtocolVersion: Int {
         proto.offeredVersion
-    }
-
-    package var otherSlots: Int {
-        get { health.otherSlots }
-        set { mutateHealth { $0.otherSlots = newValue } }
-    }
-
-    package var pointerRefused: Bool {
-        get { health.pointerRefused }
-        set { mutateHealth { $0.pointerRefused = newValue } }
-    }
-
-    package var mouseControlGranted: Bool {
-        get { grants.mouseControlGranted }
-        set {
-            mutateGrants { $0.mouseControlGranted = newValue }
-            client?.mouseControlGranted.set(newValue)
-        }
-    }
-
-    package var mouseControlDenyReason: String? {
-        get { grants.mouseControlDenyReason }
-        set { mutateGrants { $0.mouseControlDenyReason = newValue } }
-    }
-
-    package var screenGranted: Bool {
-        get { grants.screenGranted }
-        set {
-            mutateGrants { $0.screenGranted = newValue }
-            client?.screenGranted.set(newValue)
-        }
-    }
-
-    package var screenDenyReason: String? {
-        get { grants.screenDenyReason }
-        set { mutateGrants { $0.screenDenyReason = newValue } }
-    }
-
-    package var hostScreenPresent: Bool {
-        get { grants.hostScreenPresent }
-        set { mutateGrants { $0.hostScreenPresent = newValue } }
-    }
-
-    package var hostScreenSupported: Bool {
-        get { grants.hostScreenSupported }
-        set { mutateGrants { $0.hostScreenSupported = newValue } }
-    }
-
-    package var hostSoundSupported: Bool {
-        get { grants.hostSoundSupported }
-        set { mutateGrants { $0.hostSoundSupported = newValue } }
-    }
-
-    package var hostScreenCapabilities: ServerHostScreenCapabilities {
-        get { grants.hostScreenCapabilities }
-        set { mutateGrants { $0.hostScreenCapabilities = newValue } }
-    }
-
-    package var hostSoundCapabilities: ServerHostSoundCapabilities {
-        get { grants.hostSoundCapabilities }
-        set { mutateGrants { $0.hostSoundCapabilities = newValue } }
-    }
-
-    package var lastScreenEpoch: UInt32 {
-        get { readRuntime(\.lastScreenEpoch) }
-        set {
-            mutateRuntime { $0.lastScreenEpoch = newValue }
-            client?.lastReadScreenEpoch.store(Int64(newValue))
-        }
-    }
-
-    package var sessionPointerActive: Bool {
-        get { grants.sessionPointerActive }
-        set { mutateGrants { $0.sessionPointerActive = newValue } }
-    }
-
-    package var lastCloseReason: CloseReason? {
-        health.lastCloseReason
     }
 
     var activeBusClosed: Bool {
@@ -404,11 +411,6 @@ extension WifiConnection {
     var onScreenStateNotice: (@MainActor (UInt32) -> Void)? {
         get { readRuntime(\.onScreenStateNotice) }
         set { mutateRuntime { $0.onScreenStateNotice = newValue } }
-    }
-
-    package func setFeedbackRoutes(_ routes: FeedbackRoutes) {
-        mutateRuntime { $0.feedbackRoutes = routes }
-        client?.setFeedbackRoutes(routes)
     }
 
     var hasFeedbackRoutes: Bool {
