@@ -63,7 +63,7 @@ package struct TVSettingsView: View {
                 .onExitCommand(perform: cancelDeviceNameEdit)
                 #endif
             } else {
-                Button(action: { beginEditingName(prefs.deviceName) }) {
+                Button { beginEditingName(prefs.deviceName) } label: {
                     deviceNameRowLabel(displayedName)
                 }
                 .buttonStyle(TVRowButtonStyle())

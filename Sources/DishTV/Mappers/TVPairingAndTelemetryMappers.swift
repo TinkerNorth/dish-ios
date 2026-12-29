@@ -125,16 +125,25 @@ package func tvTelemetryLines(
     )
 }
 
+private struct TVTelemetryHeadline {
+    let res: String
+    let fps: String
+    let codec: String?
+    let dr: String
+    let mbps: String?
+    let loss: String
+}
+
 private func tvTelemetryHeadlineParts(
     stats: ScreenStreamStats,
     snapshot: ScreenTelemetrySnapshot?,
     locale: Locale,
     words: L10n
-) -> (res: String, fps: String, codec: String?, dr: String, mbps: String?, loss: String) {
+) -> TVTelemetryHeadline {
     let mbps = stats.bitsPerSecond > 0
         ? words.telemetryMbps(String(format: "%.1f", locale: locale, Double(stats.bitsPerSecond) / 1_000_000.0))
         : nil
-    return (
+    return TVTelemetryHeadline(
         res: "\(stats.width)×\(stats.height)",
         fps: words.framesPerSecond(stats.fps),
         codec: (stats.codec ?? snapshot?.codec)?.uppercased(),

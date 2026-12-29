@@ -72,7 +72,7 @@ package struct TVControllerDetailView: View {
             } else {
                 ForEach(pcs) { pc in
                     let isBound = controller.destination?.id == pc.id
-                    Button(action: { toggleDestination(pcId: pc.id, isBound: isBound) }) {
+                    Button { toggleDestination(pcId: pc.id, isBound: isBound) } label: {
                         destinationRowLabel(pc: pc, isBound: isBound)
                     }
                     .buttonStyle(TVRowButtonStyle())
@@ -105,7 +105,7 @@ package struct TVControllerDetailView: View {
         VStack(alignment: .leading, spacing: DishSpace.s5) {
             TVSectionHeader(title: words.functions)
             ForEach(controller.features, id: \.feature) { item in
-                Button(action: { model.setControllerFeature(slotId: slotId, item.feature, enabled: !item.enabled) }) {
+                Button { model.setControllerFeature(slotId: slotId, item.feature, enabled: !item.enabled) } label: {
                     featureRowLabel(item)
                 }
                 .buttonStyle(TVRowButtonStyle())

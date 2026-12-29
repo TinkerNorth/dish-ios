@@ -11,6 +11,12 @@ import GameController
 import SwiftUI
 import UIKit
 
+struct TVPlayInputPolicyState {
+    let overlayVisible: Bool
+    let drawerOrDialogOpen: Bool
+    let inputMode: SessionInputMode
+}
+
 /// Callbacks wired from `TVPlayCover` into `TVPlayInputHostController`.
 package struct TVPlayHostCallbacks {
     package let onMenuPress: @MainActor () -> Void
@@ -154,19 +160,17 @@ package final class TVPlayInputHostController: GCEventViewController {
         maxFps: Int,
         streamFps: Int,
         pacingMode: StreamPacingMode,
-        overlayVisible: Bool,
-        drawerOrDialogOpen: Bool,
-        inputMode: SessionInputMode,
+        inputPolicy: TVPlayInputPolicyState,
         callbacks: TVPlayHostCallbacks
     ) {
         self.callbacks = callbacks
         currentMaxFps = max(maxFps, 24)
         currentStreamFps = max(streamFps, 24)
         currentPacingMode = pacingMode
-        self.overlayVisible = overlayVisible
-        self.drawerOrDialogOpen = drawerOrDialogOpen
-        if self.inputMode != inputMode {
-            self.inputMode = inputMode
+        overlayVisible = inputPolicy.overlayVisible
+        drawerOrDialogOpen = inputPolicy.drawerOrDialogOpen
+        if inputMode != inputPolicy.inputMode {
+            inputMode = inputPolicy.inputMode
             lastPanPoint = nil
         }
         metalView.takeLatestPictureFrame = takeLatestFrame
@@ -287,9 +291,11 @@ package struct TVPlayInputHostView: UIViewControllerRepresentable {
             maxFps: maxFps,
             streamFps: streamFps,
             pacingMode: pacingMode,
-            overlayVisible: overlayVisible,
-            drawerOrDialogOpen: drawerOrDialogOpen,
-            inputMode: inputMode,
+            inputPolicy: TVPlayInputPolicyState(
+                overlayVisible: overlayVisible,
+                drawerOrDialogOpen: drawerOrDialogOpen,
+                inputMode: inputMode
+            ),
             callbacks: callbacks
         )
     }

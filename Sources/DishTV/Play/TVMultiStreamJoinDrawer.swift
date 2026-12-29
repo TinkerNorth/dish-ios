@@ -126,7 +126,7 @@ package struct TVMultiStreamJoinDrawer: View {
     }
 
     private func joinButton(_ state: TVMultiStreamJoinState) -> some View {
-        Button(action: { choose(.watchTogether(displayId: state.joinDisplayId)) }) {
+        Button { choose(.watchTogether(displayId: state.joinDisplayId)) } label: {
             choiceRowContent(
                 title: state.joinTitle,
                 subtitle: state.joinSubtitle,
@@ -145,7 +145,7 @@ package struct TVMultiStreamJoinDrawer: View {
         if !state.unusedPhysicalDisplays.isEmpty {
             VStack(alignment: .leading, spacing: DishSpace.s4) {
                 ForEach(state.unusedPhysicalDisplays) { display in
-                    Button(action: { choose(.unusedPhysicalDisplay(displayId: display.id)) }) {
+                    Button { choose(.unusedPhysicalDisplay(displayId: display.id)) } label: {
                         choiceRowContent(
                             title: display.title,
                             subtitle: display.subtitle,
@@ -165,7 +165,7 @@ package struct TVMultiStreamJoinDrawer: View {
 
     private func startNewSection(_ state: TVMultiStreamJoinState) -> some View {
         VStack(alignment: .leading, spacing: DishSpace.s3) {
-            Button(action: { choose(.ownVirtualScreen) }) {
+            Button { choose(.ownVirtualScreen) } label: {
                 choiceRowContent(
                     title: state.startNewTitle,
                     subtitle: state.startNewSubtitle,
@@ -193,7 +193,7 @@ package struct TVMultiStreamJoinDrawer: View {
     }
 
     private func takeOverSection(title: String, subtitle: String) -> some View {
-        Button(action: { confirmTakeOver = true }) {
+        Button { confirmTakeOver = true } label: {
             choiceRowContent(
                 title: title,
                 subtitle: subtitle,

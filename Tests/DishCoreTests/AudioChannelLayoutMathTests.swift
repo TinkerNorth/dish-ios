@@ -50,10 +50,10 @@ final class AudioChannelLayoutMathTests: XCTestCase {
         // MPEG_7_1_C: [FL=0.1, FR=0.2, FC=0.3, LFE=0.4, SL=0.5, SR=0.6, RL=0.2, RR=0.9]
         let src71: [Float] = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.2, 0.9]
         var dst51 = [Float](repeating: 0, count: 6)
-        let ok86 = try src71.withUnsafeBufferPointer { s in
-            try dst51.withUnsafeMutableBufferPointer { d in
-                let srcBase = try XCTUnwrap(s.baseAddress)
-                let dstBase = try XCTUnwrap(d.baseAddress)
+        let ok86 = try src71.withUnsafeBufferPointer { srcBuf in
+            try dst51.withUnsafeMutableBufferPointer { dstBuf in
+                let srcBase = try XCTUnwrap(srcBuf.baseAddress)
+                let dstBase = try XCTUnwrap(dstBuf.baseAddress)
                 return AudioChannelLayoutMath.foldDownBS775(
                     src: srcBase,
                     dst: dstBase,
@@ -73,10 +73,10 @@ final class AudioChannelLayoutMathTests: XCTestCase {
 
         var dstStereo = [Float](repeating: 0, count: 2)
         let src51: [Float] = [0.2, 0.1, 0.4, 0.5, 0.2, 0.3]
-        let ok62 = try src51.withUnsafeBufferPointer { s in
-            try dstStereo.withUnsafeMutableBufferPointer { d in
-                let srcBase = try XCTUnwrap(s.baseAddress)
-                let dstBase = try XCTUnwrap(d.baseAddress)
+        let ok62 = try src51.withUnsafeBufferPointer { srcBuf in
+            try dstStereo.withUnsafeMutableBufferPointer { dstBuf in
+                let srcBase = try XCTUnwrap(srcBuf.baseAddress)
+                let dstBase = try XCTUnwrap(dstBuf.baseAddress)
                 return AudioChannelLayoutMath.foldDownBS775(
                     src: srcBase,
                     dst: dstBase,
