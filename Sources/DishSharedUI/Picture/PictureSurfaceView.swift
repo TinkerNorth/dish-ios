@@ -90,6 +90,7 @@ package final class PictureMetalUIView: UIView {
         super.init(frame: .zero)
         backgroundColor = .clear
         isOpaque = true
+        isUserInteractionEnabled = false
         configureLayer()
     }
 

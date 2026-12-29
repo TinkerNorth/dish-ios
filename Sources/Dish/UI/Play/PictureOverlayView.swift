@@ -137,6 +137,7 @@ struct PictureCommandOverlay: View {
     var toggleKeyboard: @MainActor () -> Void = {}
 
     @State private var closingApp: CloseAppConfirmState?
+    @State private var controlsOpen = false
     @State private var quickSettingsOpen = false
     @State private var switchAppOpen = false
     @State private var audioSheetOpen = false
@@ -146,7 +147,7 @@ struct PictureCommandOverlay: View {
     private var anyModalOpen: Bool {
         pictureOverlayAnyModalOpenExtended(
             closingDialog: closingApp != nil,
-            controlsOpen: false,
+            controlsOpen: controlsOpen,
             quickSettingsOpen: quickSettingsOpen,
             switchAppOpen: switchAppOpen,
             audioSheetOpen: audioSheetOpen,
@@ -325,20 +326,21 @@ private extension PictureCommandOverlay {
     var controlsRow: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: DishSpace.s2) {
-                ForEach(state.controlModes) { option in
-                    Button { selectControlMode(option.mode) } label: {
-                        Label(option.title, systemImage: option.symbol)
-                    }
-                    .buttonStyle(OverlayActionButtonStyle(fill: option.fill, ink: option.ink))
-                    .accessibilityAddTraits(option.selected ? .isSelected : [])
-                }
+                controlsMenu
                 keyboardButton
                 inputModeButton
-                Button(action: openArrangeFromOverlay) {
-                    Label(state.customizeTitle, systemImage: DishSymbol.arrange)
+                audioStreamButton
+                qualityButton
+                if let moveTitle = state.moveScreenTitle {
+                    Button { destinationOpen = true } label: {
+                        Label(moveTitle, systemImage: DishSymbol.moveScreen)
+                    }
+                    .buttonStyle(OverlayActionButtonStyle(fill: DishTheme.surfaceDim, ink: DishTheme.onSurface))
+                    .accessibilityIdentifier("play.overlay.moveScreen")
                 }
-                .buttonStyle(OverlayActionButtonStyle(fill: DishTheme.surfaceDim, ink: DishTheme.onSurface))
-                .accessibilityIdentifier("play.overlay.customize")
+                if !state.switchableApps.isEmpty {
+                    switchAppButton
+                }
             }
         }
         .fixedSize(horizontal: false, vertical: true)
@@ -352,19 +354,8 @@ private extension PictureCommandOverlay {
                 if let closeConfirm = state.closeAppConfirm {
                     closeAppButton(closeConfirm)
                 }
-                if !state.switchableApps.isEmpty {
-                    switchAppButton
-                }
-                if let moveTitle = state.moveScreenTitle {
-                    Button { destinationOpen = true } label: {
-                        Label(moveTitle, systemImage: DishSymbol.moveScreen)
-                    }
-                    .buttonStyle(OverlayActionButtonStyle(fill: DishTheme.surfaceDim, ink: DishTheme.onSurface))
-                    .accessibilityIdentifier("play.overlay.moveScreen")
-                }
-                qualityButton
-                audioStreamButton
                 telemetryButton
+                soundButton
             }
         }
         .fixedSize(horizontal: false, vertical: true)
@@ -405,13 +396,39 @@ private extension PictureCommandOverlay {
         .accessibilityIdentifier("play.overlay.telemetry")
     }
 
-    var audioStreamButton: some View {
-        Button { audioSheetOpen = true } label: {
-            Label(state.audioStreamTitle, systemImage: DishSymbol.audioStream)
+    var soundButton: some View {
+        Button(action: actions.togglePictureSound) {
+            Label(state.soundTitle, systemImage: state.soundSymbol)
         }
         .buttonStyle(OverlayActionButtonStyle(fill: state.soundFill, ink: state.soundInk))
         .disabled(state.soundDisabled)
         .accessibilityIdentifier("play.overlay.sound")
+    }
+
+    var audioStreamButton: some View {
+        Button { audioSheetOpen = true } label: {
+            Label(state.audioStreamTitle, systemImage: DishSymbol.audioStream)
+        }
+        .buttonStyle(OverlayActionButtonStyle(fill: DishTheme.surfaceDim, ink: DishTheme.onSurface))
+        .disabled(state.soundDisabled)
+        .accessibilityIdentifier("play.overlay.audioStream")
+    }
+
+    var controlsMenu: some View {
+        Button { controlsOpen = true } label: {
+            Label(state.controlsTitle, systemImage: DishSymbol.controls)
+        }
+        .buttonStyle(OverlayActionButtonStyle(fill: DishTheme.surfaceDim, ink: DishTheme.onSurface))
+        .popover(isPresented: $controlsOpen) {
+            PictureControlsPopover(
+                modes: state.controlModes,
+                customizeTitle: state.customizeTitle,
+                selectMode: { selectControlMode($0) },
+                openArrange: { openArrangeFromOverlay() }
+            )
+            .presentationCompactAdaptation(.popover)
+        }
+        .accessibilityIdentifier("play.overlay.controls")
     }
 
     var inputModeButton: some View {
@@ -451,11 +468,13 @@ private extension PictureCommandOverlay {
     }
 
     func selectControlMode(_ mode: PlayControlMode) {
+        controlsOpen = false
         actions.dismissOverlay()
         actions.selectControlMode(mode)
     }
 
     func openArrangeFromOverlay() {
+        controlsOpen = false
         actions.dismissOverlay()
         openArrange()
     }

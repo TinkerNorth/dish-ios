@@ -62,6 +62,48 @@ struct SwitchAppPopover: View {
     }
 }
 
+/// Compact popover listing the 5 D-108 control modes (`Clean`, `Trackpad`,
+/// `Direct touch`, `Gamepad`, `Hybrid`) plus Customize controls while keeping
+/// the command overlay's 4 s auto-dismiss timer paused for as long as it is open.
+struct PictureControlsPopover: View {
+    let modes: [PlayControlModeOption]
+    let customizeTitle: String
+    let selectMode: @MainActor (PlayControlMode) -> Void
+    let openArrange: @MainActor () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DishSpace.s2) {
+            ForEach(modes) { option in
+                RowButton { selectMode(option.mode) } label: {
+                    HStack(spacing: DishSpace.s4) {
+                        Label(option.title, systemImage: option.symbol)
+                            .font(DishFont.body)
+                            .foregroundStyle(DishTheme.onSurface)
+                        Spacer(minLength: DishSpace.s6)
+                        if option.selected {
+                            Image(systemName: DishSymbol.check)
+                                .font(DishFont.detail)
+                                .foregroundStyle(DishTheme.primary)
+                        }
+                    }
+                    .frame(minHeight: DishSize.cardActionHeight)
+                    .contentShape(Rectangle())
+                }
+            }
+            Divider()
+            RowButton(action: openArrange) {
+                Label(customizeTitle, systemImage: DishSymbol.arrange)
+                    .font(DishFont.body)
+                    .foregroundStyle(DishTheme.primary)
+                    .frame(maxWidth: .infinity, minHeight: DishSize.cardActionHeight, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+        }
+        .padding(.horizontal, DishSpace.s6)
+        .padding(.vertical, DishSpace.s4)
+    }
+}
+
 /// Capsule button style for peer actions in the D-96 Command Overlay.
 struct OverlayActionButtonStyle: ButtonStyle {
     let fill: Color

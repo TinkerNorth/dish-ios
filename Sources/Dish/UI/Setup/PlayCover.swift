@@ -47,7 +47,11 @@ struct PlayCover: View {
             livePill: { PlayLivePillObserver(buttonSize: $0) },
             liveTelemetryHud: { picture in PlayTelemetryHudObserver(picture: picture) }
         )
-        .background { PlayEdgeDeferralHost() }
+        .background {
+            PlayEdgeDeferralHost()
+                .frame(width: 0, height: 0)
+                .allowsHitTesting(false)
+        }
         .dimLayer()
         .onAppear { handleAppear(screenPlay: screenPlay) }
         .onDisappear(perform: handleDisappear)
@@ -279,12 +283,15 @@ struct PlayCoverBody<LivePill: View, LiveTelemetryHud: View>: View {
             if let guardState = state.linkLostGuard {
                 PlayLinkLostOverlay(state: guardState, reconnect: actions.reconnect, leave: actions.stop)
             }
+        }
+        .background {
             PlayImeProxyView(
                 isPresented: $keyboardVisible,
                 onKey: actions.sendDesktopKey,
                 onText: actions.sendDesktopText
             )
             .frame(width: 0, height: 0)
+            .allowsHitTesting(false)
         }
         .onGeometryChange(for: CGSize.self, of: \.size) { onMeasure($0) }
         .onChange(of: state.screen) { _, newScreen in
@@ -305,7 +312,9 @@ struct PlayCoverBody<LivePill: View, LiveTelemetryHud: View>: View {
                     isActive: true
                 )
                 .ignoresSafeArea()
+                .allowsHitTesting(false)
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .contentShape(Rectangle())
             .onTapGesture(perform: handlePictureTap)
             .accessibilityElement(children: .ignore)
@@ -412,9 +421,6 @@ struct PlayCoverBody<LivePill: View, LiveTelemetryHud: View>: View {
     }
 
     private func handlePictureTap() {
-        if state.hasPhysicalController {
-            return
-        }
         if state.screen == .picture {
             actions.toggleOverlay()
         } else {

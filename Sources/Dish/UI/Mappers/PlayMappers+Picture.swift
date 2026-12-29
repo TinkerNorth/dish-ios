@@ -125,7 +125,7 @@ func pictureCoverState(
         telemetryTopOffset: overlayVisible ? DishSize.telemetryHudOverlayOffset : 0,
         showsSummonHandle: (isTouchLayer || isDesktop) && !overlayVisible,
         summonHandleLabel: words.showOverlayControls,
-        showsQuickPill: !overlayVisible,
+        showsQuickPill: (isTouchLayer || isDesktop) && !overlayVisible,
         quickPillLabel: words.quickControlsMenuLabel,
         desktopOverlay: showsTouchSurface
             ? desktopOverlayState(touchStyle: touchStyle, videoWidth: videoDims.width, videoHeight: videoDims.height, words: words)
