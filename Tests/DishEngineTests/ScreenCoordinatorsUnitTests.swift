@@ -283,7 +283,7 @@ final class ScreenCoordinatorsUnitTests: XCTestCase {
     private final class CountingHostBridge: ScreenHostBridge {
         var isSceneActive = true
         var currentLinkKind: ViewerLinkKind = .wifi
-        var autoBoundSlotIds: [String] = ["pad-1"]
+        var autoBoundSlotIds = ["pad-1"]
         private(set) var autoBindCallCount = 0
 
         func resolvedSettings(for _: String, appId _: String?) -> StreamQuickSettings {
@@ -340,7 +340,7 @@ final class ScreenCoordinatorsUnitTests: XCTestCase {
         )
         XCTAssertNil(mgr.activePicturePcId, "failed media open must not strand activePicturePcId")
         XCTAssertNil(mgr.activeSoundPcId, "failed media open must not strand activeSoundPcId")
-        XCTAssertEqual(mgr.pcSessionStates["pc-no-ip"]?.ownership, .none, "failed media open must reset v8 ownership")
+        XCTAssertEqual(mgr.pcSessionStates["pc-no-ip"]?.ownership, ActiveMediaOwnership.none, "failed media open must reset v8 ownership")
         XCTAssertEqual(mgr.pcSessionStates["pc-no-ip"]?.isSelfStreaming, false)
         XCTAssertTrue(mgr.snapshot(for: "pc-no-ip").pictureFailedNotice)
         XCTAssertTrue(events.contains(.pictureFailed(pcId: "pc-no-ip")))
