@@ -3,6 +3,7 @@
 
 import AVFoundation
 import CoreMedia
+import CoreVideo
 import Darwin
 import DishCore
 import Foundation
@@ -110,15 +111,51 @@ package enum ScreenHardwareCaps {
         return codecs
     }
 
-    /// True when VideoToolbox exposes hardware HEVC 4:4:4 RExt decode
-    /// (A17 Pro / M-series / Apple TV 4K 4th gen+; avoids CPU software fallback
-    /// on A14/A15 Apple TV 4K 2nd/3rd gen!).
+    /// Cached one-time VideoToolbox hardware HEVC 4:4:4 RExt probe, completely
+    /// independent of `supportsHardwareAv1()` (works on M1/M2/M3/A17+ hardware
+    /// decoders without misclassifying AV1-less M1/M2 iPads as 4:4:4-incapable).
+    private static let cachedHardwareHevc444Support: Bool = probeHardwareHevc444()
+
+    /// True when VideoToolbox exposes hardware HEVC 4:4:4 RExt decode.
     package static func supportsHardwareChroma444(
         for codec: ScreenVideoCodec,
         hevc444HardwareDecode: Bool? = nil
     ) -> Bool {
         guard codec == .hevc else { return false }
-        return hevc444HardwareDecode ?? (VTIsHardwareDecodeSupported(kCMVideoCodecType_HEVC) && supportsHardwareAv1())
+        return hevc444HardwareDecode ?? cachedHardwareHevc444Support
+    }
+
+    private static func probeHardwareHevc444() -> Bool {
+        guard VTIsHardwareDecodeSupported(kCMVideoCodecType_HEVC) else { return false }
+        var formatDesc: CMVideoFormatDescription?
+        let status = CMVideoFormatDescriptionCreate(
+            allocator: kCFAllocatorDefault,
+            codecType: kCMVideoCodecType_HEVC,
+            width: 1920,
+            height: 1080,
+            extensions: nil,
+            formatDescriptionOut: &formatDesc
+        )
+        guard status == noErr, let formatDesc else { return false }
+        let spec: [CFString: Any] = [
+            kVTVideoDecoderSpecification_RequireHardwareAcceleratedVideoDecoder: true
+        ]
+        let attrs: [CFString: Any] = [
+            kCVPixelBufferPixelFormatTypeKey: kCVPixelFormatType_444YpCbCr8BiPlanarVideoRange
+        ]
+        var session: VTDecompressionSession?
+        let createRc = VTDecompressionSessionCreate(
+            allocator: kCFAllocatorDefault,
+            formatDescription: formatDesc,
+            decoderSpecification: spec as CFDictionary,
+            imageBufferAttributes: attrs as CFDictionary,
+            outputCallback: nil,
+            decompressionSessionOut: &session
+        )
+        if let session {
+            VTDecompressionSessionInvalidate(session)
+        }
+        return createRc == noErr
     }
 
     /// True when VideoToolbox exposes 10-bit hardware decode for `codec` (AV1 / HEVC Main10).
@@ -258,7 +295,7 @@ package enum ScreenHardwareCaps {
         return codecs.map { codec in
             let supports444 = supportsHardwareChroma444(
                 for: codec,
-                hevc444HardwareDecode: hevc444HardwareDecode ?? (hasHevc && hasAv1)
+                hevc444HardwareDecode: hevc444HardwareDecode
             )
             let hdrAllowed = shouldAdvertiseHdr10(
                 for: codec,

@@ -28,6 +28,7 @@ package struct TVPairSheet: View {
     @State private var pickerModel = TVPinPickerModel()
     @State private var renaming = false
     @State private var nameDraft = ""
+    @State private var finished = false
 
     private let words = L10n.app
 
@@ -58,7 +59,15 @@ package struct TVPairSheet: View {
             case .ended:
                 DishTheme.background
                     .ignoresSafeArea()
-                    .onAppear(perform: onDismiss)
+                    .onAppear {
+                        finished = true
+                        onDismiss()
+                    }
+            }
+        }
+        .onDisappear {
+            if !finished {
+                model.cancelPairing(serverId)
             }
         }
         .accessibilityElement(children: .contain)
@@ -66,27 +75,28 @@ package struct TVPairSheet: View {
     }
 
     private func satelliteBody(_ sat: TVPairSheetViewState.SatelliteState) -> some View {
-        VStack(alignment: .leading, spacing: DishSpace.s8) {
-            HStack {
-                Text(sat.title)
-                    .font(DishFont.title)
-                    .foregroundStyle(DishTheme.onSurface)
-                Spacer(minLength: 0)
-                Button(words.cancel, action: cancelPairing)
-                    .buttonStyle(TVActionButtonStyle(emphasis: .subtle, compact: true))
-                    .focused($sheetFocus, equals: .cancel)
-                    .accessibilityIdentifier("tv.pair.cancel")
+        ScrollView {
+            VStack(alignment: .leading, spacing: DishSpace.s8) {
+                HStack {
+                    Text(sat.title)
+                        .font(DishFont.title)
+                        .foregroundStyle(DishTheme.onSurface)
+                    Spacer(minLength: 0)
+                    Button(words.cancel, action: cancelPairing)
+                        .buttonStyle(TVActionButtonStyle(emphasis: .subtle, compact: true))
+                        .focused($sheetFocus, equals: .cancel)
+                        .accessibilityIdentifier("tv.pair.cancel")
+                }
+                .focusSection()
+                HStack(alignment: .top, spacing: DishSpace.s12) {
+                    pathBColumn(sat)
+                        .frame(maxWidth: .infinity, alignment: .topLeading)
+                    pathAColumn(sat)
+                        .frame(maxWidth: .infinity, alignment: .topLeading)
+                }
             }
-            .focusSection()
-            HStack(alignment: .top, spacing: DishSpace.s12) {
-                pathBColumn(sat)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                pathAColumn(sat)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            }
-            .frame(maxHeight: .infinity)
+            .tvOverscanSafeArea()
         }
-        .tvOverscanSafeArea()
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(DishTheme.background.ignoresSafeArea())
     }
@@ -289,6 +299,7 @@ package struct TVPairSheet: View {
     }
 
     private func cancelPairing() {
+        finished = true
         model.cancelPairing(serverId)
         onDismiss()
     }

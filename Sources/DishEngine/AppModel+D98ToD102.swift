@@ -33,6 +33,7 @@ package extension AppModel {
     func setDesktopTouchStyle(_ style: DesktopTouchStyle) {
         guard desktopTouchStyleSource.state != style else { return }
         desktopTouchStyleSource.updateState { _ in style }
+        screen.notePictureOverlayInteraction()
     }
 
     func sessionInputMode(for pcId: String) -> SessionInputMode {
@@ -113,9 +114,14 @@ package extension AppModel {
         target.sendPointerRel(dx: dx, dy: dy, buttons: buttons, scrollV: scrollV, scrollH: scrollH)
     }
 
+    func sendDesktopTouch(_ contacts: [Protocol7Wire.TouchContact], to pcId: String? = nil) {
+        guard !contacts.isEmpty, let target = resolveDesktopInputTarget(for: pcId) else { return }
+        contacts.withUnsafeBufferPointer { target.sendTouch(contacts: $0) }
+    }
+
     func sendDesktopPen(_ event: Protocol7Wire.PenEvent, to pcId: String? = nil) {
-        guard let targetId = pcId ?? activePictureStreamPcId else { return }
-        network.wifi.get(targetId)?.client?.sendPen(event)
+        guard let target = resolveDesktopInputTarget(for: pcId) else { return }
+        target.sendPen(event)
     }
 
     func startHardwareKeyboardMouse() {
@@ -126,11 +132,23 @@ package extension AppModel {
         refreshHardwareDesktopInputTarget(for: activePcId)
         hardwareInput.onKeyEvent = nil
         hardwareInput.onMouseEvent = nil
+        hardwareInput.setOverlayVisible(screen.pictureOverlayVisible)
+        hardwareInput.onToggleOverlayChord = { [weak self] in
+            Task { @MainActor in
+                self?.screen.togglePictureOverlay()
+            }
+        }
         hardwareInput.start()
+    }
+
+    func setHardwareOverlayVisible(_ visible: Bool) {
+        hardwareInput.setOverlayVisible(visible)
     }
 
     func stopHardwareKeyboardMouse() {
         pads.source.processor.setGamepadForwardingSuppressed(false)
+        hardwareInput.onToggleOverlayChord = nil
+        hardwareInput.setOverlayVisible(false)
         hardwareInput.stop()
         hardwareInput.targetBox.store(nil)
         desktopTargetsByPc.removeAll()
@@ -244,25 +262,93 @@ package extension AppModel {
     }
 
     func wakeAndPlay(pcId: String, appId: String) {
-        guard let mac = pcMacAddress(for: pcId) else {
-            pressPlayAppTile(appId: appId, on: pcId, cardStaysInView: false)
+        let effectiveId = resolveEffectivePcId(for: pcId)
+        guard let mac = pcMacAddress(for: effectiveId) else {
+            pressPlayAppTile(appId: appId, on: effectiveId, cardStaysInView: false)
             return
         }
-        let lastIp = network.wifi.knownServer(pcId)?.ip
-        wakingPcIdsSource.updateState { $0.union([pcId]) }
+        let lastIp = ConnectionHub.isMoonlight(effectiveId)
+            ? network.moonlight.store.host(id: effectiveId)?.address
+            : network.wifi.knownServer(effectiveId)?.ip
+        wakingPcIdsSource.updateState { $0.union([effectiveId]) }
         Task { [weak self] in
             let awake = await WakeOnLan.wakeAndWait(macAddress: mac, lastKnownIp: lastIp) { [weak self] in
                 await MainActor.run {
                     guard let self else { return false }
-                    let live = self.network.hub.summary(pcId)?.live
+                    let live = self.network.hub.summary(effectiveId)?.live
                     return live == .ready || live == .connected
                 }
             }
-            self?.wakingPcIdsSource.updateState { $0.subtracting([pcId]) }
+            self?.wakingPcIdsSource.updateState { $0.subtracting([effectiveId]) }
             if awake {
-                self?.pressPlayAppTile(appId: appId, on: pcId, cardStaysInView: false)
+                self?.pressPlayAppTile(appId: appId, on: effectiveId, cardStaysInView: false)
             }
         }
+    }
+
+    /// Auto-probes a manually typed address as Satellite first, falling back to
+    /// Moonlight if no Satellite responds (`AddByAddressSheet` `Auto` mode).
+    @discardableResult
+    func probeAndConnectHost(address: String, udpPort: String = "") -> Bool {
+        let trimmed = address.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return false }
+        if addByAddress(trimmed, udpPort: udpPort) {
+            return true
+        }
+        return connectCustomMoonlight(trimmed)
+    }
+
+    /// Resolves `preferredProtocol` override when both Satellite and Moonlight
+    /// records exist for the same physical PC (matched by MAC or IP address).
+    func resolveEffectivePcId(for pcId: String) -> String {
+        guard let preferred = quickSettings.settings(for: pcId).preferredProtocol else { return pcId }
+        let isCurrentlyMoonlight = ConnectionHub.isMoonlight(pcId)
+        if (preferred == .moonlight && isCurrentlyMoonlight) || (preferred == .satellite && !isCurrentlyMoonlight) {
+            return pcId
+        }
+        let peer = peerAddress(for: pcId, isMoonlight: isCurrentlyMoonlight)
+        if preferred == .moonlight {
+            return matchingMoonlightHostId(mac: peer.mac, ip: peer.ip) ?? pcId
+        }
+        return matchingSatelliteServerId(mac: peer.mac, ip: peer.ip) ?? pcId
+    }
+
+    /// True when the PC has both a paired Satellite record and a paired Moonlight record.
+    func hasDualProtocolPeer(for pcId: String) -> Bool {
+        let isMl = ConnectionHub.isMoonlight(pcId)
+        let peer = peerAddress(for: pcId, isMoonlight: isMl)
+        if isMl {
+            return matchingSatelliteServerId(mac: peer.mac, ip: peer.ip) != nil
+        }
+        return matchingMoonlightHostId(mac: peer.mac, ip: peer.ip) != nil
+    }
+
+    private func peerAddress(for pcId: String, isMoonlight: Bool) -> (mac: String?, ip: String?) {
+        let mac = pcMacAddress(for: pcId)
+        let ip = isMoonlight ? network.moonlight.store.host(id: pcId)?.address : network.wifi.knownServer(pcId)?.ip
+        return (mac, ip)
+    }
+
+    private func matchingMoonlightHostId(mac: String?, ip: String?) -> String? {
+        network.moonlight.store.hosts().first { host in
+            host.paired && addressesMatch(mac: mac, ip: ip, otherMac: host.macAddress, otherIp: host.address)
+        }?.id
+    }
+
+    private func matchingSatelliteServerId(mac: String?, ip: String?) -> String? {
+        network.wifi.rememberedServers.first { server in
+            addressesMatch(mac: mac, ip: ip, otherMac: server.macAddress, otherIp: server.ip)
+        }?.id
+    }
+
+    private func addressesMatch(mac: String?, ip: String?, otherMac: String?, otherIp: String?) -> Bool {
+        if let mac, mac == otherMac {
+            return true
+        }
+        if let ip, ip == otherIp {
+            return true
+        }
+        return false
     }
 
     func sleepPc(_ pcId: String) {
@@ -314,14 +400,15 @@ package extension AppModel {
 
     func activeStreamDiagnosticFix(for fact: PcScreenFact) -> StreamDiagnosticFix? {
         let liveStats = screen.telemetry.rawStats(for: fact.id)
+        let diag = screen.diagnosticTrackers(for: fact.id, lossPercent: liveStats.lossPercent)
         let inputs = StreamDiagnosticInputs(
-            streamStartedSecondsAgo: 0,
+            streamStartedSecondsAgo: diag.startedSecondsAgo,
             packetsReceived: liveStats.hasPicture ? 1 : 0,
             mediaPort: fact.state?.stream?.port ?? ProtocolConstants.defaultScreenPort,
             videoBlocked: fact.stats.videoBlocked,
             lossPercent: liveStats.lossPercent,
-            highLossDurationSeconds: liveStats.lossPercent > StreamDiagnosticClassifier.sustainedLossThresholdPercent ? 5.0 : 0,
-            consecutiveDecodeFailures: 0,
+            highLossDurationSeconds: diag.highLossDurationSeconds,
+            consecutiveDecodeFailures: diag.consecutiveDecodeFailures,
             activeCodec: liveStats.codec ?? fact.state?.stream?.video?.codec ?? "HEVC"
         )
         return StreamDiagnosticClassifier.classify(inputs)
@@ -332,14 +419,14 @@ package extension AppModel {
         case .udpPortBlocked:
             reconnect(pcId)
         case .headlessDisplayOff:
-            updateQuickSettings(for: pcId) { $0.virtualDisplay = true }
-            showScreenHere(on: pcId)
+            updateActivePictureQuickSettings { $0.displayStrategy = .virtual }
         case .sustainedPacketLoss:
-            updateQuickSettings(for: pcId) { $0.bitrate = $0.bitrate.steppedDown }
-            showScreenHere(on: pcId)
+            updateActivePictureQuickSettings {
+                $0.bitrate = $0.bitrate.steppedDown
+                $0.bitrateMbps = $0.bitrate.mbps
+            }
         case .decoderFallbackToH264:
-            updateQuickSettings(for: pcId) { $0.codec = .h264 }
-            showScreenHere(on: pcId)
+            updateActivePictureQuickSettings { $0.codec = .h264 }
         }
     }
 }

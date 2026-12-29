@@ -20,8 +20,10 @@ package struct TVAllAppsView: View {
     @Environment(TVShellState.self) private var shell
 
     @FocusState private var focusedAppId: String?
+    @State private var searchQuery = ""
     @State private var selectedFilter: LibraryFilterKind = .all
     @State private var selectedSort: LibrarySortOrder = .recommended
+    @State private var closingApp: (id: String, name: String)?
 
     private let words = L10n.app
     private let launcherColumns = Array(repeating: GridItem(.flexible(), spacing: DishSpace.s6), count: 4)
@@ -34,7 +36,7 @@ package struct TVAllAppsView: View {
         let customIds = model.customSettingsAppIds(for: pcId)
         let filtered = GameLibraryFormatting.filterAndSort(
             rawApps,
-            searchQuery: "",
+            searchQuery: searchQuery,
             filter: selectedFilter,
             sort: selectedSort,
             customAppIds: customIds
@@ -102,8 +104,31 @@ package struct TVAllAppsView: View {
             .tvOverscanSafeArea()
         }
         .background(DishTheme.background.ignoresSafeArea())
+        .searchable(text: $searchQuery, prompt: Text(words.searchLibraryPrompt))
         .navigationTitle(pcName)
         .onAppear { model.refreshGameLibrary(for: pcId, force: false) }
+        .confirmationDialog(
+            words.closeAppConfirmTitle(closingApp?.name ?? words.appStillRunning),
+            isPresented: Binding(
+                get: { closingApp != nil },
+                set: {
+                    if !$0 {
+                        closingApp = nil
+                    }
+                }
+            ),
+            titleVisibility: .visible
+        ) {
+            if let app = closingApp {
+                Button(words.closeAppAction, role: .destructive) {
+                    model.closeScreenApp(app.id, on: pcId)
+                    closingApp = nil
+                }
+            }
+            Button(words.cancel, role: .cancel) { closingApp = nil }
+        } message: {
+            Text(words.closeAppConfirmBody)
+        }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("tv.allApps")
     }
@@ -186,7 +211,9 @@ package struct TVAllAppsView: View {
         fetchArt: @escaping DishArtworkFetcher
     ) -> some View {
         let canClose = tile.isRunning && tile.appId != ScreenDecisions.desktopAppId
-        let closeAction: (@MainActor () -> Void)? = canClose ? { @MainActor in model.closeScreenApp(tile.appId, on: pcId) } : nil
+        let closeAction: (@MainActor () -> Void)? = canClose
+            ? { @MainActor in closingApp = (id: tile.appId, name: tile.title) }
+            : nil
         return TVPlayTileCard(
             tile: tile,
             aspectRatio: aspectRatio,
@@ -199,6 +226,7 @@ package struct TVAllAppsView: View {
     }
 
     private func clearFilter() {
+        searchQuery = ""
         selectedFilter = .all
     }
 

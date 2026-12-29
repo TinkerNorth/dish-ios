@@ -183,7 +183,9 @@ package struct TVShellView: View {
             shell.showToast(TVToastMessage(message: words.couldntPlayTheSound))
         case .nothingPlayable:
             shell.showToast(TVToastMessage(message: words.couldntStart))
-        case .openPictureSurface, .closePictureSurface, .castTargetGone:
+        case let .castTargetGone(_, _, targetName):
+            shell.showToast(TVToastMessage(message: words.castTargetUnavailable(targetName)))
+        case .openPictureSurface, .closePictureSurface:
             break
         }
     }

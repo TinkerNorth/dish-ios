@@ -72,6 +72,9 @@ final class MoonlightConnection: Identifiable {
     @ObservationIgnored let telemetry = ConnectionTelemetry()
     /// The hot path, read on the controller threads.
     nonisolated let link: MoonlightPadLink
+    /// Lock-free reference to the active `MoonlightControlSession` so RTP media
+    /// receive can trigger ENet `0x0302 REQUEST_IDR` with zero `@MainActor` hop or locks.
+    private nonisolated let idrSessionBox = WaitFreeBox<MoonlightControlSession>(nil, name: "moonlight.idrSession")
     /// Per-pad packed 64-bit `MoonlightRumbleMix` words owned by the host's
     /// serial `moonlightUdp` feedback path, zeroed on teardown and slot changes.
     nonisolated let rumbleMixes: [AtomicWord] = (0 ..< MoonlightProtocol.maxPads).map { _ in AtomicWord() }
@@ -136,6 +139,10 @@ final class MoonlightConnection: Identifiable {
         hdrHandlerMail.post(box)
     }
 
+    nonisolated func requestIdrFrame() {
+        idrSessionBox.withValue { $0?.sendIdrRequest() }
+    }
+
     func setEffectsRunner(_ runner: @escaping ([MoonlightSessionEffect]) -> Void) {
         effectsRunner = runner
     }
@@ -160,6 +167,7 @@ final class MoonlightConnection: Identifiable {
         self.pinger = pinger
         sessionAppId = appId
         sessionAppName = appName
+        idrSessionBox.store(session as? MoonlightControlSession)
         link.install(session)
         startTicking(session)
     }
@@ -179,6 +187,7 @@ final class MoonlightConnection: Identifiable {
         pinger = nil
         session?.stopAsync()
         session = nil
+        idrSessionBox.store(nil)
         link.clear()
         resetAllRumbleMixes()
         telemetry.update(nil)

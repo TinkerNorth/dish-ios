@@ -172,9 +172,6 @@ package struct TVSettingsView: View {
     private var destinationsSection: some View {
         VStack(alignment: .leading, spacing: DishSpace.s5) {
             TVSectionHeader(title: words.aboutAndSupportDish)
-            navRow(id: "tv.settings.support", title: words.supportDish, symbol: DishSymbol.check) {
-                shell.settingsPath.append(.support)
-            }
             navRow(id: "tv.settings.diagnostics", title: words.diagnostics, symbol: DishSymbol.diagnostics) {
                 shell.settingsPath.append(.diagnostics)
             }
@@ -186,6 +183,9 @@ package struct TVSettingsView: View {
             }
             navRow(id: "tv.settings.about", title: words.about, symbol: DishSymbol.info) {
                 shell.settingsPath.append(.about)
+            }
+            navRow(id: "tv.settings.support", title: words.supportDish, symbol: DishSymbol.heart) {
+                shell.settingsPath.append(.support)
             }
         }
         .focusSection()

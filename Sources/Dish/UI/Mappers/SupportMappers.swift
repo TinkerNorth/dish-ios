@@ -7,7 +7,7 @@ import SwiftUI
 
 /// The tips heart, on the Controllers toolbar, Settings › About and the
 /// Support Dish page.
-let heartSymbol = "heart.fill"
+let heartSymbol = DishSymbol.heart
 
 /// One tip's button: its name and the App Store's price for it.
 struct TipButtonState: Equatable, Identifiable {

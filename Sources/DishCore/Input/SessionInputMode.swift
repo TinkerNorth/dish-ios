@@ -3,11 +3,12 @@
 
 import Foundation
 
-/// Explicit session input mode (`D-99` Game Mode vs Desktop Mode).
-/// Automatically synced with host `sessionMode` and `0x0020 MSG_SESSION_MODE`.
+/// Explicit session input mode (`D-99` Desktop Mode vs Game Mode).
+/// Automatically synced with host `sessionMode` and `0x0020 MSG_SESSION_MODE`
+/// (`0x00 = DESKTOP`, `0x01 = GAME` matching `satellite/src/core/types.h`).
 package enum SessionInputMode: UInt8, Codable, Equatable, Sendable, CaseIterable {
-    case game = 0
-    case desktop = 1
+    case desktop = 0
+    case game = 1
 
     package var wireName: String {
         switch self {

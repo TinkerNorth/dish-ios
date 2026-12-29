@@ -24,7 +24,40 @@ struct StreamKnobBadgeState: Equatable {
     let tint: Color
 }
 
-/// Complete state for the D-103 10-knob Stream Settings sheet & inline sections
+/// Knob label strings grouped for concise `StreamQuickSettingsState` construction.
+struct QuickSettingsLabels: Equatable {
+    let resolution: String
+    let frameRate: String
+    let hdr: String
+    let bitrate: String
+    let pacing: String
+    let codec: String
+    let color: String
+    let audio: String
+    let soundStrategy: String
+    let displayStrategy: String
+    let sessionMode: String
+    let virtualDisplay: String
+    let protocolKey: String
+}
+
+/// Option lists grouped for concise `StreamQuickSettingsState` construction.
+struct QuickSettingsOptions: Equatable {
+    let resolutions: [QuickSettingOption<StreamResolutionPreset>]
+    let frameRates: [QuickSettingOption<StreamFrameRatePreset>]
+    let hdrModes: [QuickSettingOption<StreamHdrPreset>]
+    let bitrates: [QuickSettingOption<StreamBitratePreset>]
+    let pacingModes: [QuickSettingOption<StreamPacingMode>]
+    let codecs: [QuickSettingOption<StreamCodecPreset>]
+    let colorModes: [QuickSettingOption<StreamColorPreset>]
+    let audioModes: [QuickSettingOption<StreamAudioPreset>]
+    let soundStrategies: [QuickSettingOption<StreamSoundStrategyPreset>]
+    let displayStrategies: [QuickSettingOption<StreamDisplayStrategyPreset>]
+    let sessionModes: [QuickSettingOption<StreamSessionModePreset>]
+    let protocols: [QuickSettingOption<HostProtocolKind?>]
+}
+
+/// Complete state for the D-103 11-knob Stream Settings sheet & inline sections
 /// across Global defaults, Per-PC overrides, Per-Game overrides, and Live Session.
 struct StreamQuickSettingsState: Equatable {
     let title: String
@@ -36,29 +69,14 @@ struct StreamQuickSettingsState: Equatable {
     let saveForGameTitle: String?
     let saveForPcTitle: String?
     let canSaveSession: Bool
-    let resolutionLabel: String
-    let frameRateLabel: String
-    let hdrLabel: String
-    let bitrateLabel: String
-    let pacingLabel: String
-    let codecLabel: String
-    let colorLabel: String
-    let audioLabel: String
-    let displayStrategyLabel: String
-    let sessionModeLabel: String
-    let virtualDisplayLabel: String
-    let protocolLabel: String
-    let resolutions: [QuickSettingOption<StreamResolutionPreset>]
-    let frameRates: [QuickSettingOption<StreamFrameRatePreset>]
-    let hdrModes: [QuickSettingOption<StreamHdrPreset>]
-    let bitrates: [QuickSettingOption<StreamBitratePreset>]
-    let pacingModes: [QuickSettingOption<StreamPacingMode>]
-    let codecs: [QuickSettingOption<StreamCodecPreset>]
-    let colorModes: [QuickSettingOption<StreamColorPreset>]
-    let audioModes: [QuickSettingOption<StreamAudioPreset>]
-    let displayStrategies: [QuickSettingOption<StreamDisplayStrategyPreset>]
-    let sessionModes: [QuickSettingOption<StreamSessionModePreset>]
-    let protocols: [QuickSettingOption<HostProtocolKind?>]
+    let soundStrategyLocked: Bool
+    let soundStrategyLockedNote: String?
+    let bitrateExplanation: String
+    let bitrateGuideTitle: String
+    let bitrateGuideRows: [StreamSettingsFormatting.BitrateGuideRow]
+    let savedLegacyBitrateLabel: String?
+    let labels: QuickSettingsLabels
+    let options: QuickSettingsOptions
     let badges: [StreamSettingKnob: StreamKnobBadgeState]
     let current: StreamQuickSettings
 
@@ -76,12 +94,15 @@ func streamQuickSettingsState(
     isLiveSession: Bool = false,
     hasLiveOverrides: Bool = false,
     canSaveForGame: Bool = false,
+    isSatellite: Bool = true,
+    soundStrategyLocked: Bool = false,
     titleOverride: String? = nil,
     words: L10n = .app
 ) -> StreamQuickSettingsState {
     let gate = capabilities ?? StreamCapabilityGate.resolve(display: display)
     let canReset = quickSettingsCanReset(current: current, sparse: sparseOverrides, isLiveSession: isLiveSession, hasLive: hasLiveOverrides)
     let resetTitle = (sparseOverrides != nil || isLiveSession) ? words.resetToDefault : words.resetToAuto
+    let bitInfo = resolveBitrateGuidance(current: current, display: display, isSatellite: isSatellite, words: words)
     return StreamQuickSettingsState(
         title: titleOverride ?? words.streamQualityTitle,
         doneTitle: words.done,
@@ -92,18 +113,39 @@ func streamQuickSettingsState(
         saveForGameTitle: (isLiveSession && canSaveForGame) ? words.saveForThisGame : nil,
         saveForPcTitle: isLiveSession ? words.saveForThisPc : nil,
         canSaveSession: isLiveSession && hasLiveOverrides,
-        resolutionLabel: words.resolutionLabel,
-        frameRateLabel: words.frameRateLabel,
-        hdrLabel: words.hdrLabel,
-        bitrateLabel: words.bitrateLabel,
-        pacingLabel: words.framePacingLabel,
-        codecLabel: words.codecLabel,
-        colorLabel: words.colorLabel,
-        audioLabel: words.soundFormatLabel,
-        displayStrategyLabel: words.displayStrategyLabel,
-        sessionModeLabel: words.sessionModeLabel,
-        virtualDisplayLabel: words.virtualDisplay,
-        protocolLabel: words.protocolKey,
+        soundStrategyLocked: soundStrategyLocked,
+        soundStrategyLockedNote: soundStrategyLocked ? words.soundStrategyLockedNote : nil,
+        bitrateExplanation: bitInfo.explanation,
+        bitrateGuideTitle: words.bitrateGuideTitle,
+        bitrateGuideRows: StreamSettingsFormatting.bitrateGuideTiers(words: words),
+        savedLegacyBitrateLabel: bitInfo.savedLegacy,
+        labels: makeQuickSettingsLabels(words: words),
+        options: makeQuickSettingsOptions(gate: gate, words: words),
+        badges: buildKnobBadges(sparse: sparseOverrides, inherited: inherited, words: words),
+        current: current
+    )
+}
+
+private func makeQuickSettingsLabels(words: L10n) -> QuickSettingsLabels {
+    QuickSettingsLabels(
+        resolution: words.resolutionLabel,
+        frameRate: words.frameRateLabel,
+        hdr: words.hdrLabel,
+        bitrate: words.bitrateLabel,
+        pacing: words.framePacingLabel,
+        codec: words.codecLabel,
+        color: words.colorLabel,
+        audio: words.soundFormatLabel,
+        soundStrategy: words.soundCaptureLabel,
+        displayStrategy: words.displayStrategyLabel,
+        sessionMode: words.sessionModeLabel,
+        virtualDisplay: words.virtualDisplay,
+        protocolKey: words.protocolKey
+    )
+}
+
+private func makeQuickSettingsOptions(gate: StreamCapabilityGate, words: L10n) -> QuickSettingsOptions {
+    QuickSettingsOptions(
         resolutions: quickResolutionOptions(words: words),
         frameRates: quickFrameRateOptions(allowed: gate.allowedFrameRates, words: words),
         hdrModes: quickHdrOptions(allowed: gate.allowedHdrModes, words: words),
@@ -112,12 +154,36 @@ func streamQuickSettingsState(
         codecs: quickCodecOptions(allowed: gate.allowedCodecs, words: words),
         colorModes: quickColorOptions(allowed: gate.allowedColorModes),
         audioModes: quickAudioOptions(words: words),
+        soundStrategies: quickSoundStrategyOptions(words: words),
         displayStrategies: quickDisplayStrategyOptions(words: words),
         sessionModes: quickSessionModeOptions(words: words),
-        protocols: quickProtocolOptions(words: words),
-        badges: buildKnobBadges(sparse: sparseOverrides, inherited: inherited, words: words),
-        current: current
+        protocols: quickProtocolOptions(words: words)
     )
+}
+
+private func resolveBitrateGuidance(
+    current: StreamQuickSettings,
+    display: ScreenDisplayMetrics,
+    isSatellite: Bool,
+    words: L10n
+) -> (explanation: String, savedLegacy: String?) {
+    let dim = current.resolution.dimensions ?? (display.widthPx, display.heightPx)
+    let fps = current.frameRate.fps ?? display.maxFps
+    let hdrOn = current.hdr == .on || (current.hdr == .auto && display.supportsHdr10Display)
+    let autoRange = SatelliteAutoBitrateRange.estimate(width: dim.0, height: dim.1, fps: fps, hdr10: hdrOn)
+    let savedLegacy: String? = if let explicit = current.bitrateMbps, StreamBitratePreset.isSavedLegacyMbps(explicit) {
+        words.bitrateSavedLabel(explicit)
+    } else {
+        nil
+    }
+    let explanation = StreamSettingsFormatting.bitrateExplanation(
+        preset: current.bitrate,
+        explicitMbps: current.bitrateMbps,
+        isSatellite: isSatellite,
+        autoRange: autoRange,
+        words: words
+    )
+    return (explanation, savedLegacy)
 }
 
 private func quickSettingsCanReset(
@@ -223,6 +289,12 @@ private func quickAudioOptions(words: L10n) -> [QuickSettingOption<StreamAudioPr
     }
 }
 
+private func quickSoundStrategyOptions(words: L10n) -> [QuickSettingOption<StreamSoundStrategyPreset>] {
+    StreamSoundStrategyPreset.allCases.map {
+        QuickSettingOption(value: $0, title: StreamSettingsFormatting.soundStrategyLabel($0, words: words))
+    }
+}
+
 private func quickDisplayStrategyOptions(words: L10n) -> [QuickSettingOption<StreamDisplayStrategyPreset>] {
     StreamDisplayStrategyPreset.allCases.map {
         QuickSettingOption(value: $0, title: StreamSettingsFormatting.displayStrategyLabel($0, words: words))
@@ -251,10 +323,17 @@ struct DesktopOverlayState: Equatable {
     let keyboardTitle: String
     let doneTitle: String
     let isDirectTouch: Bool
+    let videoWidth: Int
+    let videoHeight: Int
     let keyChips: [DesktopKeyChipState]
 }
 
-func desktopOverlayState(touchStyle: DesktopTouchStyle, words: L10n = .app) -> DesktopOverlayState {
+func desktopOverlayState(
+    touchStyle: DesktopTouchStyle,
+    videoWidth: Int = 0,
+    videoHeight: Int = 0,
+    words: L10n = .app
+) -> DesktopOverlayState {
     DesktopOverlayState(
         touchStyle: touchStyle,
         touchStyleLabel: words.touchStyleLabel,
@@ -263,6 +342,8 @@ func desktopOverlayState(touchStyle: DesktopTouchStyle, words: L10n = .app) -> D
         keyboardTitle: words.keyboardLabel,
         doneTitle: words.done,
         isDirectTouch: touchStyle == .directTouch,
+        videoWidth: videoWidth,
+        videoHeight: videoHeight,
         keyChips: [
             DesktopKeyChipState(id: "esc", label: "Esc", hidUsage: 0x29),
             DesktopKeyChipState(id: "tab", label: "Tab", hidUsage: 0x2B),

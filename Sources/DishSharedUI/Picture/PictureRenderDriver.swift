@@ -223,6 +223,7 @@ private final class PictureRenderThreadContext: NSObject {
     var wakeCfFd: CFFileDescriptor?
     var lastFrame: (buffer: CVPixelBuffer, isHdr10: Bool)?
     var lastCursorSeq: UInt32 = 0
+    var lastViewportSeq: UInt32 = 0
     var appliedMaxFps = 0
 
     init(
@@ -287,17 +288,24 @@ private final class PictureRenderThreadContext: NSObject {
             }
             let cursorSeq = frameSource.cursor.updateSequence
             let cursorChanged = cursorSeq != lastCursorSeq || pendingBitmap != nil
+            let viewportSnap = frameSource.viewport.read()
+            let viewportChanged = viewportSnap.sequence != lastViewportSeq
             let redrawRequested = control.consumeRedrawPending()
             if let newFrame {
                 lastFrame = newFrame
             }
-            guard newFrame != nil || cursorChanged || redrawRequested, let frame = lastFrame else { return }
+            guard newFrame != nil || cursorChanged || viewportChanged || redrawRequested, let frame = lastFrame else { return }
             lastCursorSeq = cursorSeq
-            drawOrRequestModeSwitch(frame: frame, cursorState: frameSource.cursor.readState())
+            lastViewportSeq = viewportSnap.sequence
+            drawOrRequestModeSwitch(frame: frame, cursorState: frameSource.cursor.readState(), viewport: viewportSnap)
         }
     }
 
-    private func drawOrRequestModeSwitch(frame: (buffer: CVPixelBuffer, isHdr10: Bool), cursorState: CursorRenderState) {
+    private func drawOrRequestModeSwitch(
+        frame: (buffer: CVPixelBuffer, isHdr10: Bool),
+        cursorState: CursorRenderState,
+        viewport: ViewportTransformMailbox.Snapshot
+    ) {
         let desiredMode = PictureMetalSurfaceMode.resolve(
             pixelFormat: CVPixelBufferGetPixelFormatType(frame.buffer),
             isHdr10Flag: frame.isHdr10,
@@ -327,6 +335,7 @@ private final class PictureRenderThreadContext: NSObject {
             into: layer,
             mode: appliedMode,
             cursorState: cursorState,
+            viewportTransform: viewport,
             state: renderState
         )
     }

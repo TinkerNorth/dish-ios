@@ -24,6 +24,7 @@ package struct MoonlightStreamConfig: Equatable, Sendable {
     package var packetSize = 1024
     package var audioChannels = 2
     package var audioChannelMask = 3
+    package var startAudioMuted = false
     package var videoCodec: MoonlightVideoCodec = .h264
     package var hdr10 = false
     package var chroma444 = false

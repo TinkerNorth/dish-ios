@@ -10,12 +10,14 @@ enum ChipTone: Equatable {
     case success
     case primary
     case warning
+    case neutral
 
     var foreground: Color {
         switch self {
         case .success: DishTheme.success
         case .primary: DishTheme.primary
         case .warning: DishTheme.warning
+        case .neutral: DishTheme.muted
         }
     }
 
@@ -24,6 +26,7 @@ enum ChipTone: Equatable {
         case .success: DishTheme.successFill
         case .primary: DishTheme.primaryFill
         case .warning: DishTheme.warningFill
+        case .neutral: DishTheme.surfaceDim
         }
     }
 }

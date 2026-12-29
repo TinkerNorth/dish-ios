@@ -318,7 +318,13 @@ package extension AppModel {
 
     internal func moonlightLibraryApps(for pcId: String) -> [ScreenAppDto] {
         let activeId = network.moonlight.activeVideoHostId == pcId ? network.moonlight.activeVideoAppId : nil
-        return (network.moonlight.hostApps[pcId] ?? []).map { app in
+        let liveApps = network.moonlight.hostApps[pcId] ?? []
+        let sourceApps: [(id: String, title: String, hdr: Bool)] = if !liveApps.isEmpty {
+            liveApps.map { ($0.id, $0.title, $0.hdrSupported) }
+        } else {
+            (network.moonlight.store.host(id: pcId)?.cachedApps ?? []).map { ($0.id, $0.title, $0.hdrSupported) }
+        }
+        return sourceApps.map { app in
             let isLauncher = app.title.localizedCaseInsensitiveContains("desktop")
                 || app.title.localizedCaseInsensitiveContains("steam big picture")
             return ScreenAppDto(
@@ -330,7 +336,7 @@ package extension AppModel {
                 hasArt: true,
                 closable: true,
                 installed: true,
-                hdrSupported: app.hdrSupported
+                hdrSupported: app.hdr
             )
         }
     }
@@ -342,16 +348,29 @@ package extension AppModel {
         return screen.snapshot(for: pcId).scanningLibrary
     }
 
-    func refreshGameLibrary(for pcId: String, force: Bool = false) {
+    func refreshGameLibraryAsync(for pcId: String, force: Bool = false) async {
         if ConnectionHub.isMoonlight(pcId) {
             guard let host = network.moonlight.hostFor(pcId) else { return }
-            Task { [weak self] in
-                _ = await self?.network.moonlight.probe(host)
-            }
+            _ = await network.moonlight.probe(host)
+            persistMoonlightAppsIfAvailable(for: pcId)
             return
         }
+        _ = await screen.refreshLibrary(for: pcId, force: force)
+    }
+
+    func refreshGameLibrary(for pcId: String, force: Bool = false) {
         Task { [weak self] in
-            _ = await self?.screen.refreshLibrary(for: pcId, force: force)
+            await self?.refreshGameLibraryAsync(for: pcId, force: force)
+        }
+    }
+
+    private func persistMoonlightAppsIfAvailable(for pcId: String) {
+        let apps = network.moonlight.hostApps[pcId] ?? []
+        guard !apps.isEmpty, var record = network.moonlight.store.host(id: pcId) else { return }
+        let mapped = apps.map { RememberedMoonlightApp(id: $0.id, title: $0.title, hdrSupported: $0.hdrSupported) }
+        if record.cachedApps != mapped {
+            record.cachedApps = mapped
+            network.moonlight.store.put(record)
         }
     }
 

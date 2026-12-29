@@ -333,6 +333,10 @@ private struct SceneRoot {
             nowPlaying: SystemNowPlayingController()
         )
         harness?.apply(to: model)
+        model.updateClientFormFactor(isTablet: idiom == .pad)
+        model.onHostForgotten = { pcId in
+            Task { await AppArtworkCache.shared.evictHost(pcId: pcId) }
+        }
         model.updateNowPlayingTitle(L10n.app.pcSoundNowPlaying)
         model.updateAcceptLanguage(Locale.preferredLanguages.first)
         let navigation = makeNavigationStore(model: model)

@@ -72,7 +72,7 @@ package actor AppArtworkCache {
         fetch: @escaping @Sendable (_ ifNoneMatch: String?) async -> AppArtworkFetchResult
     ) async -> CGImage? {
         let clampedPx = max(64, min(maxPixelSize, 1920))
-        let diskKey = Self.stableHashKey(pcId: pcId, appId: appId, kind: kind)
+        let diskKey = Self.diskFileKey(pcId: pcId, appId: appId, kind: kind)
         let memKey = "\(diskKey):\(etag ?? ""):\(clampedPx)" as NSString
 
         if let cached = memory.object(forKey: memKey) {
@@ -109,8 +109,21 @@ package actor AppArtworkCache {
 
     /// Returns validated cached raw disk bytes for `(pcId, appId, kind)` if present on disk.
     package func cachedRawBytes(pcId: String, appId: String, kind: AppArtKind) -> Data? {
-        let diskKey = Self.stableHashKey(pcId: pcId, appId: appId, kind: kind)
+        let diskKey = Self.diskFileKey(pcId: pcId, appId: appId, kind: kind)
         return readValidatedDiskBytes(diskKey: diskKey)
+    }
+
+    /// Evicts all cached disk and memory artwork belonging to `pcId` (called on `forget(pcId)`).
+    package func evictHost(pcId: String) {
+        let prefix = Self.hostHashPrefix(pcId: pcId)
+        memory.removeAllObjects()
+        let fm = FileManager.default
+        guard let urls = try? fm.contentsOfDirectory(at: diskDirectory, includingPropertiesForKeys: nil, options: []) else {
+            return
+        }
+        for url in urls where url.lastPathComponent.hasPrefix(prefix) {
+            try? fm.removeItem(at: url)
+        }
     }
 
     /// Evicts all in-memory and disk entries (useful for tests or memory pressure).
@@ -174,6 +187,16 @@ package actor AppArtworkCache {
         for url in urls where !validFilenames.contains(url.lastPathComponent) {
             try? fm.removeItem(at: url)
         }
+    }
+
+    package nonisolated static func hostHashPrefix(pcId: String) -> String {
+        let digest = SHA256.hash(data: Data(pcId.utf8))
+        let hex = digest.prefix(4).map { String(format: "%02x", locale: ProtocolConstants.posixLocale, $0) }.joined()
+        return "\(hex)_"
+    }
+
+    package nonisolated static func diskFileKey(pcId: String, appId: String, kind: AppArtKind) -> String {
+        hostHashPrefix(pcId: pcId) + stableHashKey(pcId: pcId, appId: appId, kind: kind)
     }
 
     package nonisolated static func stableHashKey(pcId: String, appId: String, kind: AppArtKind) -> String {

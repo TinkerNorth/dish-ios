@@ -21,6 +21,7 @@ struct GameLibraryPage: View {
     @State private var searchQuery = ""
     @State private var selectedFilter: LibraryFilterKind = .all
     @State private var selectedSort: LibrarySortOrder = .recommended
+    @State private var closingApp: CloseAppConfirmState?
 
     var body: some View {
         let state = gameLibraryPageState(
@@ -42,8 +43,12 @@ struct GameLibraryPage: View {
             selectSort: selectSort,
             clearFilters: clearFilters,
             refresh: refreshLibrary,
-            act: performCardAction
+            refreshAsync: refreshLibraryAsync,
+            act: { performCardAction($0, state: state) }
         )
+        .modifier(CloseAppDialog(state: $closingApp) { appId in
+            model.closeScreenApp(appId, on: pcId)
+        })
         .onAppear(perform: appear)
     }
 
@@ -53,6 +58,10 @@ struct GameLibraryPage: View {
 
     private func refreshLibrary() {
         model.refreshGameLibrary(for: pcId, force: true)
+    }
+
+    private func refreshLibraryAsync() async {
+        await model.refreshGameLibraryAsync(for: pcId, force: true)
     }
 
     private func selectFilter(_ filter: LibraryFilterKind) {
@@ -68,14 +77,14 @@ struct GameLibraryPage: View {
         selectedFilter = .all
     }
 
-    private func performCardAction(_ action: GameLibraryCardAction) {
+    private func performCardAction(_ action: GameLibraryCardAction, state: GameLibraryPageState) {
         switch action {
         case let .play(appId):
             model.pressPlayAppTile(appId: appId, on: pcId, cardStaysInView: false)
         case let .openDetail(appId):
             navigation.send(.openSheet(.gameDetail(pcId: pcId, appId: appId)))
         case let .closeApp(appId):
-            model.closeScreenApp(appId, on: pcId)
+            closingApp = (state.pinnedLaunchers + state.posterGames).first { $0.id == appId }?.closeConfirm
         }
     }
 
@@ -100,6 +109,7 @@ struct GameLibraryPageBody: View {
     let selectSort: @MainActor (LibrarySortOrder) -> Void
     let clearFilters: @MainActor () -> Void
     let refresh: @MainActor () -> Void
+    var refreshAsync: (@MainActor () async -> Void)?
     let act: @MainActor (GameLibraryCardAction) -> Void
 
     var body: some View {
@@ -125,7 +135,7 @@ struct GameLibraryPageBody: View {
         }
         .background(DishTheme.background)
         .searchable(text: $searchQuery, prompt: Text(state.searchPrompt))
-        .refreshable { refresh() }
+        .refreshable { await performRefreshAsync() }
         .navigationTitle(state.title)
         .navigationSubtitle(state.subtitle)
         .navigationBarTitleDisplayMode(.inline)
@@ -174,9 +184,17 @@ struct GameLibraryPageBody: View {
             HStack(spacing: DishSpace.cardGap) {
                 ForEach(state.pinnedLaunchers) { card in
                     LibraryArtworkCard(card: card, fetchArt: fetchArt, act: act)
-                        .frame(width: DishSize.iPadHomeColumn)
+                        .frame(width: state.launcherCardWidth)
                 }
             }
+        }
+    }
+
+    private func performRefreshAsync() async {
+        if let refreshAsync {
+            await refreshAsync()
+        } else {
+            refresh()
         }
     }
 
@@ -236,12 +254,18 @@ private struct LibraryArtworkCard: View {
             ZStack(alignment: .bottomLeading) {
                 DishArtworkView(request: card.artworkRequest, contentMode: .fill, fetch: fetchArt) {
                     DishArtworkFallbackTile(
+                        appId: card.id,
                         title: card.title,
                         symbol: card.symbol,
                         isBigPicture: card.isBigPicture,
                         sourceBadge: card.sourceBadge
                     )
                 }
+                LinearGradient(
+                    colors: [DishTheme.artTopScrim, .clear],
+                    startPoint: .top,
+                    endPoint: .center
+                )
                 LinearGradient(
                     colors: [.clear, DishTheme.artScrim],
                     startPoint: .center,
@@ -271,9 +295,9 @@ private struct LibraryArtworkCard: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
             }
             .aspectRatio(aspectRatio, contentMode: .fit)
-            .clipShape(RoundedRectangle(cornerRadius: DishSize.cardCorner, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: DishSize.tileCorner, style: .continuous))
             .overlay(
-                RoundedRectangle(cornerRadius: DishSize.cardCorner, style: .continuous)
+                RoundedRectangle(cornerRadius: DishSize.tileCorner, style: .continuous)
                     .strokeBorder(DishTheme.cardStroke, lineWidth: DishSize.cardHairline)
             )
         }

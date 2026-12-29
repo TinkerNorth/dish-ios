@@ -89,6 +89,8 @@ struct GameDetailSheetBody: View {
     let resetSettings: @MainActor () -> Void
     let dismiss: @MainActor () -> Void
 
+    @State private var closingApp: CloseAppConfirmState?
+
     var body: some View {
         NavigationStack {
             List {
@@ -113,6 +115,7 @@ struct GameDetailSheetBody: View {
                 }
             }
         }
+        .modifier(CloseAppDialog(state: $closingApp) { _ in closeApp() })
     }
 
     private var heroSection: some View {
@@ -120,6 +123,7 @@ struct GameDetailSheetBody: View {
             ZStack(alignment: .bottomLeading) {
                 DishArtworkView(request: state.heroRequest, contentMode: .fill, fetch: fetchArt) {
                     DishArtworkFallbackTile(
+                        appId: state.appId,
                         title: state.title,
                         symbol: state.symbol,
                         isBigPicture: state.isBigPicture,
@@ -158,7 +162,7 @@ struct GameDetailSheetBody: View {
             .buttonStyle(DishCardActionStyle(emphasis: .prominent))
             .listRowInsets(EdgeInsets())
             if let closeTitle = state.closeTitle {
-                Button(action: closeApp) {
+                Button(action: askCloseApp) {
                     Label(closeTitle, systemImage: DishSymbol.closeApp)
                 }
                 .buttonStyle(DishCardActionStyle(emphasis: .tonal))
@@ -189,5 +193,9 @@ struct GameDetailSheetBody: View {
             }
         }
         .listRowBackground(DishTheme.surface)
+    }
+
+    private func askCloseApp() {
+        closingApp = state.closeConfirm
     }
 }

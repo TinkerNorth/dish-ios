@@ -25,20 +25,26 @@ package enum TVQRCodeGenerator {
         return context.createCGImage(scaled, from: scaled.extent)
     }
 
-    /// Builds a Companion pairing handoff URI (`dish://pair-relay`) carrying
-    /// the host address and Path B approval code for 1-tap iPhone scanning.
+    /// Builds a Companion pairing handoff URI (`dish://pair-relay?v=1&...`) carrying
+    /// the host address, protocol, and Path B approval PIN for 1-tap iPhone scanning.
     package static func companionPairingPayload(hostName: String, address: String, code: String) -> String {
         var components = URLComponents()
         components.scheme = "dish"
         components.host = "pair-relay"
         var items: [URLQueryItem] = [
-            URLQueryItem(name: "host", value: address),
-            URLQueryItem(name: "name", value: hostName)
+            URLQueryItem(name: "v", value: "1"),
+            URLQueryItem(name: "protocol", value: "satellite")
         ]
+        if !address.isEmpty {
+            items.append(URLQueryItem(name: "host", value: address))
+        }
+        if !hostName.isEmpty {
+            items.append(URLQueryItem(name: "name", value: hostName))
+        }
         if !code.isEmpty {
-            items.append(URLQueryItem(name: "code", value: code))
+            items.append(URLQueryItem(name: "pin", value: code))
         }
         components.queryItems = items
-        return components.string ?? "dish://pair-relay"
+        return components.string ?? "dish://pair-relay?v=1"
     }
 }

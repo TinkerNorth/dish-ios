@@ -45,10 +45,73 @@ package enum StreamSettingsFormatting {
 
     package static func bitrateLabel(_ preset: StreamBitratePreset, explicitMbps: Int? = nil, words: L10n = .app) -> String {
         if let explicitMbps {
+            if StreamBitratePreset.isSavedLegacyMbps(explicitMbps) {
+                return words.bitrateSavedLabel(explicitMbps)
+            }
             return words.telemetryMbps(String(explicitMbps))
         }
         guard let mbps = preset.mbps else { return words.moonlightAuto }
         return words.telemetryMbps(String(mbps))
+    }
+
+    package static func bitrateExplanation(
+        preset: StreamBitratePreset,
+        explicitMbps: Int? = nil,
+        isSatellite: Bool = true,
+        autoRange: SatelliteAutoBitrateRange? = nil,
+        words: L10n = .app
+    ) -> String {
+        if let explicitMbps, StreamBitratePreset.isSavedLegacyMbps(explicitMbps) {
+            return words.bitrateSavedLabel(explicitMbps)
+        }
+        switch preset {
+        case .auto:
+            if isSatellite, let range = autoRange {
+                return paragraph(
+                    words.bitrateTierAutoExplanation,
+                    words.bitrateAutoEstimate(range.startMbps, range.floorMbps, range.ceilingMbps)
+                )
+            }
+            return words.bitrateTierAutoExplanation
+        case .mbps5: return words.bitrateTier5Explanation
+        case .mbps10: return words.bitrateTier10Explanation
+        case .mbps20: return words.bitrateTier20Explanation
+        case .mbps35: return words.bitrateTier35Explanation
+        case .mbps50: return words.bitrateTier50Explanation
+        case .mbps80: return words.bitrateTier80Explanation
+        case .mbps100: return words.bitrateTier100Explanation
+        case .mbps150: return words.bitrateTier150Explanation
+        case .mbps200: return words.bitrateTier200Explanation
+        case .mbps250: return words.bitrateTier250Explanation
+        }
+    }
+
+    package struct BitrateGuideRow: Equatable, Identifiable, Sendable {
+        package let preset: StreamBitratePreset
+        package let label: String
+        package let detail: String
+
+        package var id: StreamBitratePreset {
+            preset
+        }
+    }
+
+    package static func bitrateGuideTiers(words: L10n = .app) -> [BitrateGuideRow] {
+        StreamBitratePreset.allCases.map { preset in
+            BitrateGuideRow(
+                preset: preset,
+                label: bitrateLabel(preset, words: words),
+                detail: bitrateExplanation(preset: preset, words: words)
+            )
+        }
+    }
+
+    package static func soundStrategyLabel(_ preset: StreamSoundStrategyPreset, words: L10n = .app) -> String {
+        switch preset {
+        case .auto: words.moonlightAuto
+        case .virtualSink: words.virtualSound
+        case .loopbackShared: words.sharedSpeakers
+        }
     }
 
     package static func pacingLabel(_ mode: StreamPacingMode, words: L10n = .app) -> String {
@@ -116,6 +179,7 @@ package enum StreamSettingsFormatting {
         case .codec: codecLabel(settings.codec, words: words)
         case .color: colorLabel(settings.color)
         case .audio: audioLabel(settings.audio, words: words)
+        case .soundStrategy: soundStrategyLabel(settings.soundStrategy, words: words)
         case .displayStrategy: displayStrategyLabel(settings.displayStrategy, words: words)
         case .sessionMode: sessionModeLabel(settings.sessionMode, words: words)
         }
@@ -291,15 +355,5 @@ package enum GameLibraryFormatting {
 
 /// Deterministic 1-2 character uppercase monogram for fallback box-art tiles (`D-104`).
 package func artworkMonogram(for title: String) -> String {
-    let words = title
-        .trimmingCharacters(in: .whitespacesAndNewlines)
-        .split(whereSeparator: { $0.isWhitespace || $0 == "-" || $0 == ":" })
-        .filter { !$0.isEmpty }
-    guard let first = words.first else { return "?" }
-    if words.count >= 2, let second = words.dropFirst().first,
-       let c1 = first.first, let c2 = second.first
-    {
-        return String([c1, c2]).uppercased()
-    }
-    return String(first.prefix(2)).uppercased()
+    DishFallbackArtHash.monogram(for: title)
 }

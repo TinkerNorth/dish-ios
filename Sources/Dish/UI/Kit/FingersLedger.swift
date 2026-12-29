@@ -4,13 +4,63 @@
 import Foundation
 import SwiftUI
 
-/// A finger on a control: which one, by the order it landed in, where it is
-/// in the control's bounds (y down), where it landed and when.
+/// A finger or Apple Pencil contact on a control: which one, by the order it
+/// landed in, where it is in the control's bounds (y down), where it landed,
+/// when, plus optional Pencil pressure/tilt/radius metadata (`D-108`).
 struct Finger: Equatable {
     let id: Int
     let location: CGPoint
     let origin: CGPoint
     let landedAt: TimeInterval
+    let isPencil: Bool
+    let force: CGFloat
+    let maxForce: CGFloat
+    let altitudeAngle: CGFloat
+    let azimuthAngle: CGFloat
+    let majorRadius: CGFloat
+
+    init(
+        id: Int,
+        location: CGPoint,
+        origin: CGPoint,
+        landedAt: TimeInterval,
+        isPencil: Bool = false,
+        force: CGFloat = 0,
+        maxForce: CGFloat = 0,
+        altitudeAngle: CGFloat = 0,
+        azimuthAngle: CGFloat = 0,
+        majorRadius: CGFloat = 0
+    ) {
+        self.id = id
+        self.location = location
+        self.origin = origin
+        self.landedAt = landedAt
+        self.isPencil = isPencil
+        self.force = force
+        self.maxForce = maxForce
+        self.altitudeAngle = altitudeAngle
+        self.azimuthAngle = azimuthAngle
+        self.majorRadius = majorRadius
+    }
+}
+
+/// Optional Pencil / touch contact geometry passed into `FingerLedger`.
+struct FingerSampleMeta: Equatable {
+    let isPencil: Bool
+    let force: CGFloat
+    let maxForce: CGFloat
+    let altitudeAngle: CGFloat
+    let azimuthAngle: CGFloat
+    let majorRadius: CGFloat
+
+    static let empty = FingerSampleMeta(
+        isPencil: false,
+        force: 0,
+        maxForce: 0,
+        altitudeAngle: 0,
+        azimuthAngle: 0,
+        majorRadius: 0
+    )
 }
 
 /// A finger that lifted: where it landed, where it lifted, how long it stayed.
@@ -51,21 +101,52 @@ struct FingerLedger<Key: Hashable>: Equatable {
         self.issued = issued
     }
 
-    mutating func landInPlace(_ key: Key, at location: CGPoint, time: TimeInterval) {
+    mutating func landInPlace(
+        _ key: Key,
+        at location: CGPoint,
+        time: TimeInterval,
+        meta: FingerSampleMeta = .empty
+    ) {
         guard ids[key] == nil else {
-            moveInPlace(key, to: location)
+            moveInPlace(key, to: location, meta: meta)
             return
         }
         let id = issued
         issued += 1
         ids[key] = id
-        fingers.append(Finger(id: id, location: location, origin: location, landedAt: time))
+        fingers.append(Finger(
+            id: id,
+            location: location,
+            origin: location,
+            landedAt: time,
+            isPencil: meta.isPencil,
+            force: meta.force,
+            maxForce: meta.maxForce,
+            altitudeAngle: meta.altitudeAngle,
+            azimuthAngle: meta.azimuthAngle,
+            majorRadius: meta.majorRadius
+        ))
     }
 
-    mutating func moveInPlace(_ key: Key, to location: CGPoint) {
+    mutating func moveInPlace(
+        _ key: Key,
+        to location: CGPoint,
+        meta: FingerSampleMeta = .empty
+    ) {
         guard let id = ids[key], let index = fingers.firstIndex(where: { $0.id == id }) else { return }
         let existing = fingers[index]
-        fingers[index] = Finger(id: id, location: location, origin: existing.origin, landedAt: existing.landedAt)
+        fingers[index] = Finger(
+            id: id,
+            location: location,
+            origin: existing.origin,
+            landedAt: existing.landedAt,
+            isPencil: meta.isPencil,
+            force: meta.force,
+            maxForce: meta.maxForce,
+            altitudeAngle: meta.altitudeAngle,
+            azimuthAngle: meta.azimuthAngle,
+            majorRadius: meta.majorRadius
+        )
     }
 
     mutating func liftInPlace(_ key: Key, at location: CGPoint, time: TimeInterval) -> FingerLift? {

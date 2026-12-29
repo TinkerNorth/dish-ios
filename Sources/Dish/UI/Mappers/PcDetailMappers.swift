@@ -196,6 +196,7 @@ func pcDetailPageState(
     deviceName: String = "",
     hasLearnedMac: Bool = false,
     waking: Bool = false,
+    hasDualProtocolPeer: Bool = false,
     quickSettings: StreamQuickSettings = .defaults,
     sparseQuickSettings: SparseStreamSettings = .empty,
     inheritedQuickSettings: StreamQuickSettings = .defaults,
@@ -214,6 +215,7 @@ func pcDetailPageState(
     let options = PcDetailOptions(
         hasLearnedMac: hasLearnedMac,
         waking: waking,
+        hasDualProtocolPeer: hasDualProtocolPeer,
         quickSettings: quickSettings,
         sparseQuickSettings: sparseQuickSettings,
         inheritedQuickSettings: inheritedQuickSettings,
@@ -276,6 +278,7 @@ private func pcDetailState(
         title: words.advanced,
         libraryTitle: words.libraryTitle,
         libraryPage: .gameLibrary(pcId: pc.id),
+        showProtocolPicker: options.hasDualProtocolPeer,
         quickSettings: streamQuickSettingsState(
             current: options.quickSettings,
             display: options.displayMetrics,

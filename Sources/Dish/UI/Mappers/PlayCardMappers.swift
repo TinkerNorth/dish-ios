@@ -19,6 +19,8 @@ enum PlayCardAction: Hashable, Sendable {
     case stop(pcId: String)
     case reconnect(pcId: String)
     case pairAgain(pcId: String)
+    case openDestination(pcId: String)
+    case openCastRemote(pcId: String)
     case updateDish
 }
 
@@ -83,12 +85,44 @@ struct PlayCardState: Equatable, Identifiable {
     let name: String
     let detail: String
     let status: PlayCardStatusState
+    let destinationPill: PlayCardDestinationPillState?
+    let castBanner: PlayCardCastBannerState?
     let tiles: [AppTileState]
     let soundButton: PlayCardSoundButtonState?
     let secondaryButton: PlayCardBarButtonState?
     let page: Page
     let headerAccessibilityLabel: String
     let menu: RowActionsState<PlayCardAction>
+
+    init(
+        id: String,
+        symbol: String,
+        name: String,
+        detail: String,
+        status: PlayCardStatusState,
+        destinationPill: PlayCardDestinationPillState? = nil,
+        castBanner: PlayCardCastBannerState? = nil,
+        tiles: [AppTileState],
+        soundButton: PlayCardSoundButtonState?,
+        secondaryButton: PlayCardBarButtonState?,
+        page: Page,
+        headerAccessibilityLabel: String,
+        menu: RowActionsState<PlayCardAction>
+    ) {
+        self.id = id
+        self.symbol = symbol
+        self.name = name
+        self.detail = detail
+        self.status = status
+        self.destinationPill = destinationPill
+        self.castBanner = castBanner
+        self.tiles = tiles
+        self.soundButton = soundButton
+        self.secondaryButton = secondaryButton
+        self.page = page
+        self.headerAccessibilityLabel = headerAccessibilityLabel
+        self.menu = menu
+    }
 }
 
 // MARK: - Mapping
@@ -111,6 +145,8 @@ func playCardState(
         name: pcName,
         detail: detail,
         status: resolved.status,
+        destinationPill: buildPlayCardDestinationPill(pc, words: words),
+        castBanner: buildPlayCardCastBanner(pc, words: words),
         tiles: tiles,
         soundButton: bar.sound,
         secondaryButton: bar.secondary,

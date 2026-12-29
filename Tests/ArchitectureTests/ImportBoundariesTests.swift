@@ -50,7 +50,7 @@ final class ImportBoundariesTests: XCTestCase {
         Layer(
             directory: "Sources/DishSharedUI",
             allowed: [
-                "Foundation", "SwiftUI", "UIKit", "Metal", "QuartzCore", "CoreVideo", "CoreFoundation",
+                "Foundation", "SwiftUI", "UIKit", "AVKit", "Metal", "QuartzCore", "CoreVideo", "CoreFoundation",
                 "CoreGraphics", "ImageIO", "CryptoKit", "Darwin", "Synchronization", "CDishSimd",
                 "DishCore", "DishEngine", "DishKernel", "DishTokens"
             ]

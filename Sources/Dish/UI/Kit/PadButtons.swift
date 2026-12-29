@@ -32,13 +32,19 @@ extension View {
 }
 
 /// A face button: a ring in the button's colour with its letter or glyph,
-/// filled while held, as wide as the page hands it.
+/// filled while held, translucent with contrast halo when `overlay == true`.
 struct FaceButton: View {
     let state: FaceButtonState
     let size: CGFloat
+    var overlay = false
+    var hapticsEnabled = false
     let onChange: (Bool) -> Void
 
     @State private var held = false
+
+    private var idleFill: Color {
+        overlay ? DishTheme.padOverlayFill : DishTheme.surfaceDim
+    }
 
     var body: some View {
         ZStack {
@@ -46,8 +52,11 @@ struct FaceButton: View {
                 .fill(DishTheme.padGlow)
                 .frame(width: size + DishSize.padGlow, height: size + DishSize.padGlow)
                 .opacity(layerOpacity(shown: held))
+            if overlay {
+                Circle().stroke(DishTheme.padOverlayHalo, lineWidth: DishSize.padOverlayHaloStroke)
+            }
             Circle()
-                .fill(held ? state.tint : DishTheme.surfaceDim)
+                .fill(held ? state.tint : idleFill)
             Circle().stroke(state.tint, lineWidth: DishSize.padHeldStroke)
             glyph.foregroundStyle(held ? DishTheme.onPrimary : state.tint)
         }
@@ -64,6 +73,13 @@ struct FaceButton: View {
 
     private func hold(_ isHeld: Bool) {
         held = isHeld
+        if hapticsEnabled {
+            if isHeld {
+                PadHapticsEngine.shared.buttonPress()
+            } else {
+                PadHapticsEngine.shared.buttonRelease()
+            }
+        }
         onChange(isHeld)
     }
 }
@@ -78,14 +94,31 @@ enum RoundPadFace: Equatable {
 struct RoundPadButton: View {
     let face: RoundPadFace
     var size: CGFloat = DishSize.padRound
+    var overlay = false
+    var hapticsEnabled = false
     let onChange: (Bool) -> Void
 
     @State private var held = false
 
+    private var idleFill: Color {
+        overlay ? DishTheme.padOverlayFill : DishTheme.surfaceDim
+    }
+
+    private var activeFill: Color {
+        overlay ? DishTheme.padOverlayActiveFill : DishTheme.primaryFill
+    }
+
+    private var idleStroke: Color {
+        overlay ? DishTheme.padOverlayStroke : DishTheme.outline
+    }
+
     var body: some View {
         ZStack {
-            Circle().fill(held ? DishTheme.primaryFill : DishTheme.surfaceDim)
-            Circle().stroke(held ? DishTheme.primary : DishTheme.outline, lineWidth: DishSize.padStroke)
+            if overlay {
+                Circle().stroke(DishTheme.padOverlayHalo, lineWidth: DishSize.padOverlayHaloStroke)
+            }
+            Circle().fill(held ? activeFill : idleFill)
+            Circle().stroke(held ? DishTheme.primary : idleStroke, lineWidth: DishSize.padStroke)
             content.foregroundStyle(held ? DishTheme.primary : DishTheme.muted)
         }
         .frame(width: size, height: size)
@@ -101,6 +134,9 @@ struct RoundPadButton: View {
 
     private func hold(_ isHeld: Bool) {
         held = isHeld
+        if hapticsEnabled, isHeld {
+            PadHapticsEngine.shared.tick()
+        }
         onChange(isHeld)
     }
 }
@@ -110,9 +146,23 @@ struct ShoulderButton: View {
     let title: String
     var width: CGFloat = DishSize.padShoulderWidth
     var height: CGFloat = DishSize.padShoulderHeight
+    var overlay = false
+    var hapticsEnabled = false
     let onChange: (Bool) -> Void
 
     @State private var held = false
+
+    private var idleFill: Color {
+        overlay ? DishTheme.padOverlayFill : DishTheme.surfaceDim
+    }
+
+    private var activeFill: Color {
+        overlay ? DishTheme.padOverlayActiveFill : DishTheme.primaryFill
+    }
+
+    private var idleStroke: Color {
+        overlay ? DishTheme.padOverlayStroke : DishTheme.outline
+    }
 
     var body: some View {
         Text(title)
@@ -121,13 +171,20 @@ struct ShoulderButton: View {
             .minimumScaleFactor(0.7)
             .foregroundStyle(held ? DishTheme.primary : DishTheme.onSurface)
             .frame(width: width, height: height)
-            .background(Capsule().fill(held ? DishTheme.primaryFill : DishTheme.surfaceDim))
-            .overlay(Capsule().stroke(held ? DishTheme.primary : DishTheme.outline, lineWidth: DishSize.padStroke))
+            .background(Capsule().fill(held ? activeFill : idleFill))
+            .overlay(Capsule().stroke(held ? DishTheme.primary : idleStroke, lineWidth: DishSize.padStroke))
             .onHold(Capsule(), hold)
     }
 
     private func hold(_ isHeld: Bool) {
         held = isHeld
+        if hapticsEnabled {
+            if isHeld {
+                PadHapticsEngine.shared.buttonPress()
+            } else {
+                PadHapticsEngine.shared.buttonRelease()
+            }
+        }
         onChange(isHeld)
     }
 }
@@ -136,15 +193,28 @@ struct ShoulderButton: View {
 /// and the touchpad's click zones.
 struct HoldPanel: View {
     let title: String
+    var overlay = false
     let onChange: (Bool) -> Void
 
     @State private var held = false
 
+    private var idleFill: Color {
+        overlay ? DishTheme.padOverlayFill : DishTheme.surface
+    }
+
+    private var activeFill: Color {
+        overlay ? DishTheme.padOverlayActiveFill : DishTheme.primaryFill
+    }
+
+    private var idleStroke: Color {
+        overlay ? DishTheme.padOverlayStroke : DishTheme.outline
+    }
+
     var body: some View {
         RoundedRectangle(cornerRadius: DishSize.mouseCorner)
-            .fill(held ? DishTheme.primaryFill : DishTheme.surface)
+            .fill(held ? activeFill : idleFill)
             .overlay(RoundedRectangle(cornerRadius: DishSize.mouseCorner).stroke(
-                held ? DishTheme.primary : DishTheme.outline,
+                held ? DishTheme.primary : idleStroke,
                 lineWidth: DishSize.padStroke
             ))
             .overlay(Text(title).font(DishFont.headline).foregroundStyle(DishTheme.onSurface))

@@ -353,6 +353,7 @@ struct PairResponse: Codable {
     var ok = false
     var pending = false
     var pinBurned = false
+    var retryAfterSec: Int?
     var error: String?
     var sharedKey: String?
     var protocolVersion = ProtocolConstants.protocolVersionWhenAbsent
@@ -362,7 +363,7 @@ struct PairResponse: Codable {
     var reachable = false
 
     private enum CodingKeys: String, CodingKey {
-        case ok, pending, pinBurned, error, sharedKey, protocolVersion
+        case ok, pending, pinBurned, retryAfterSec, error, sharedKey, protocolVersion
         case supportedProtocol = "supported"
         case supportedProtocolMin = "supportedMin"
     }
@@ -372,6 +373,7 @@ struct PairResponse: Codable {
         ok = try container.decodeIfPresent(Bool.self, forKey: .ok) ?? false
         pending = try container.decodeIfPresent(Bool.self, forKey: .pending) ?? false
         pinBurned = try container.decodeIfPresent(Bool.self, forKey: .pinBurned) ?? false
+        retryAfterSec = try container.decodeIfPresent(Int.self, forKey: .retryAfterSec)
         error = try container.decodeIfPresent(String.self, forKey: .error)
         sharedKey = try container.decodeIfPresent(String.self, forKey: .sharedKey)
         protocolVersion = try container.decodeIfPresent(Int.self, forKey: .protocolVersion)
@@ -384,6 +386,7 @@ struct PairResponse: Codable {
         ok: Bool = false,
         pending: Bool = false,
         pinBurned: Bool = false,
+        retryAfterSec: Int? = nil,
         error: String? = nil,
         sharedKey: String? = nil,
         protocolVersion: Int = ProtocolConstants.protocolVersionWhenAbsent,
@@ -395,6 +398,7 @@ struct PairResponse: Codable {
         self.ok = ok
         self.pending = pending
         self.pinBurned = pinBurned
+        self.retryAfterSec = retryAfterSec
         self.error = error
         self.sharedKey = sharedKey
         self.protocolVersion = protocolVersion

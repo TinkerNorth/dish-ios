@@ -288,6 +288,7 @@ package extension AppModel {
     func forget(_ id: String) {
         if ConnectionHub.isMoonlight(id) {
             forgetMoonlightHost(id)
+            onHostForgotten?(id)
             return
         }
         stopReaching(id)
@@ -300,6 +301,7 @@ package extension AppModel {
         network.hub.forgetBindings(of: id)
         network.wifi.forget(id: id)
         refreshRouting()
+        onHostForgotten?(id)
     }
 
     /// A satellite that wants a PIN opens its card; a failed attempt is kept

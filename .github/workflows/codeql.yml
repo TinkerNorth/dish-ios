@@ -34,7 +34,7 @@ jobs:
   analyze:
     name: Analyze (${{ matrix.language }})
     runs-on: macos-26
-    timeout-minutes: 60
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
@@ -64,10 +64,14 @@ jobs:
           build-mode: manual
           queries: security-extended,security-and-quality
 
+      # Bounded parallelism (-jobs 2) stays within macos-26 runner RAM while
+      # CodeQL traces every swift-frontend invocation, keeping 100% cold
+      # extraction of every Swift file and full query coverage intact.
       - name: Build
         run: |
           set -euo pipefail
           xcodebuild build \
+            -jobs 2 \
             -project Dish.xcodeproj \
             -scheme DishApp \
             -destination "generic/platform=iOS Simulator" \

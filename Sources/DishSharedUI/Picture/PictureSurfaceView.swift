@@ -90,6 +90,7 @@ package final class PictureMetalUIView: UIView {
         super.init(frame: .zero)
         backgroundColor = .clear
         isOpaque = true
+        isUserInteractionEnabled = false
         configureLayer()
     }
 
@@ -337,6 +338,7 @@ package final class PictureMetalUIView: UIView {
         if lastDrawableSize == .zero {
             syncDrawableSize()
         }
-        renderer.draw(pixelBuffer: buffer, into: metalLayer, mode: mode, cursorState: cursor)
+        let viewport = frameSource?.viewport.read() ?? .identity
+        renderer.draw(pixelBuffer: buffer, into: metalLayer, mode: mode, cursorState: cursor, viewportTransform: viewport)
     }
 }

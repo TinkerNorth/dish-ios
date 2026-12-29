@@ -19,6 +19,10 @@ struct MouseCover<LivePill: View>: View {
         state.mouse
     }
 
+    private var isOverlay: Bool {
+        state.picture != nil
+    }
+
     var body: some View {
         VStack(spacing: DishSpace.s6) {
             if state.picture == nil {
@@ -37,6 +41,7 @@ struct MouseCover<LivePill: View>: View {
             controlsArea
         }
         .padding(.vertical, DishSpace.s6)
+        .opacity(state.overlayOpacity)
     }
 
     @ViewBuilder private var controlsArea: some View {
@@ -65,21 +70,21 @@ struct MouseCover<LivePill: View>: View {
     }
 
     private var leftButton: some View {
-        HoldPanel(title: words.left) { actions.touch(.leftButton(held: $0)) }
+        HoldPanel(title: words.left, overlay: isOverlay) { actions.touch(.leftButton(held: $0)) }
     }
 
     private var scrollStrip: some View {
-        ScrollStrip(title: words.scroll, upSymbol: PlaySymbol.scrollUp, downSymbol: PlaySymbol.scrollDown) {
+        ScrollStrip(title: words.scroll, upSymbol: PlaySymbol.scrollUp, downSymbol: PlaySymbol.scrollDown, overlay: isOverlay) {
             actions.touch(.scroll(points: Float($0)))
         }
     }
 
     private var rightButton: some View {
-        HoldPanel(title: words.right) { actions.touch(.rightButton(held: $0)) }
+        HoldPanel(title: words.right, overlay: isOverlay) { actions.touch(.rightButton(held: $0)) }
     }
 
     private var movePad: some View {
-        MovePad(hint: words.hint) { actions.touch(fingerMove(0, $0)) }
+        MovePad(hint: words.hint, overlay: isOverlay) { actions.touch(fingerMove(0, $0)) }
     }
 }
 

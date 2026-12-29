@@ -18,6 +18,10 @@ struct TouchpadCover<LivePill: View>: View {
         state.touchpad
     }
 
+    private var isOverlay: Bool {
+        state.picture != nil
+    }
+
     var body: some View {
         VStack(spacing: DishSpace.s8) {
             if state.picture == nil {
@@ -30,14 +34,15 @@ struct TouchpadCover<LivePill: View>: View {
                     trailing: { EmptyView() }
                 )
             }
-            TwoFingerSurface(hint: words.hint) { actions.touch(fingerMove($0, $1)) }
+            TwoFingerSurface(hint: words.hint, overlay: isOverlay) { actions.touch(fingerMove($0, $1)) }
             HStack(spacing: DishSpace.s8) {
-                HoldPanel(title: words.click) { actions.touch(.clickZone(.left, held: $0)) }
-                HoldPanel(title: words.click) { actions.touch(.clickZone(.right, held: $0)) }
+                HoldPanel(title: words.click, overlay: isOverlay) { actions.touch(.clickZone(.left, held: $0)) }
+                HoldPanel(title: words.click, overlay: isOverlay) { actions.touch(.clickZone(.right, held: $0)) }
             }
             .frame(height: state.pad.metrics.clickZone)
         }
         .padding(.vertical, DishSpace.s6)
+        .opacity(state.overlayOpacity)
     }
 }
 

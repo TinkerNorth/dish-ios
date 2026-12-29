@@ -62,6 +62,10 @@ package final class SatelliteClient: Sendable {
     /// The last counter claimed by the sender thread, read anywhere by the
     /// re-key poll.
     let sendCounterWord = AtomicWord()
+    /// Monotonic Protocol 7 per-stream sequence counters (lock-free, zero alloc).
+    let keyboardSeq = Atomic<UInt32>(0)
+    let textSeq = Atomic<UInt32>(0)
+    let pointerAbsSeq = Atomic<UInt32>(0)
     /// The settled version, which picks the 0x000C shape.
     private let protocolVersionWord = AtomicWord(Int64(ProtocolConstants.protocolVersionWhenAbsent))
     /// The datagram's way out: `sendto`, or a test's stand-in.

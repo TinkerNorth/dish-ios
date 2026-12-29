@@ -12,12 +12,46 @@ package struct TVOverlayActions {
     package let leaveStream: @MainActor () -> Void
     package let closeApp: @MainActor (String) -> Void
     package let toggleInputMode: @MainActor () -> Void
+    package let openKeyboard: @MainActor () -> Void
     package let switchApp: @MainActor (String) -> Void
-    package let toggleSound: @MainActor () -> Void
+    package let openAudioDrawer: @MainActor () -> Void
+    package let openDestinationDrawer: @MainActor () -> Void
+    package let openRosterDrawer: @MainActor () -> Void
     package let cycleTelemetry: @MainActor () -> Void
     package let openQuickSettings: @MainActor () -> Void
     package let noteInteraction: @MainActor () -> Void
     package let setDialogOpen: @MainActor (Bool) -> Void
+
+    package init(
+        resume: @escaping @MainActor () -> Void,
+        leaveStream: @escaping @MainActor () -> Void,
+        closeApp: @escaping @MainActor (String) -> Void,
+        toggleInputMode: @escaping @MainActor () -> Void,
+        openKeyboard: @escaping @MainActor () -> Void = {},
+        switchApp: @escaping @MainActor (String) -> Void,
+        openAudioDrawer: @escaping @MainActor () -> Void = {},
+        openDestinationDrawer: @escaping @MainActor () -> Void = {},
+        openRosterDrawer: @escaping @MainActor () -> Void = {},
+        toggleSound: (@MainActor () -> Void)? = nil,
+        cycleTelemetry: @escaping @MainActor () -> Void,
+        openQuickSettings: @escaping @MainActor () -> Void,
+        noteInteraction: @escaping @MainActor () -> Void,
+        setDialogOpen: @escaping @MainActor (Bool) -> Void
+    ) {
+        self.resume = resume
+        self.leaveStream = leaveStream
+        self.closeApp = closeApp
+        self.toggleInputMode = toggleInputMode
+        self.openKeyboard = openKeyboard
+        self.switchApp = switchApp
+        self.openAudioDrawer = toggleSound ?? openAudioDrawer
+        self.openDestinationDrawer = openDestinationDrawer
+        self.openRosterDrawer = openRosterDrawer
+        self.cycleTelemetry = cycleTelemetry
+        self.openQuickSettings = openQuickSettings
+        self.noteInteraction = noteInteraction
+        self.setDialogOpen = setDialogOpen
+    }
 }
 
 /// Focus identifiers for `TVCommandOverlay`, placing initial focus squarely on
@@ -27,14 +61,17 @@ private enum TVOverlayFocus: Hashable {
     case leaveStream
     case closeApp
     case inputMode
+    case keyboard
     case switchApp
+    case moveScreen
+    case viewers
     case sound
     case telemetry
     case quickSettings
 }
 
-/// D-96 / D-97 / D-99 / D-101 translucent 10-foot Play Command Overlay inside
-/// Apple TV's `90 × 60 pt` safe area. Initial focus lands on `Leave stream`.
+/// D-96 / D-97 / D-99 / D-101 / D-105..D-107 translucent 10-foot Play Command Overlay
+/// inside Apple TV's `90 × 60 pt` safe area. Initial focus lands on `Leave stream`.
 package struct TVCommandOverlay: View {
     let screenPlay: ScreenPlayFacts
     let actions: TVOverlayActions
@@ -101,7 +138,7 @@ package struct TVCommandOverlay: View {
                 .lineLimit(1)
                 .accessibilityIdentifier("play.overlay.title")
             if screenPlay.pictureSoundSupported, !screenPlay.pictureSoundHere {
-                Button(action: actions.toggleSound) {
+                Button(action: actions.openAudioDrawer) {
                     Label(soundBadgeTitle, systemImage: DishSymbol.soundOff)
                 }
                 .buttonStyle(TVActionButtonStyle(emphasis: .tonal, compact: true))
@@ -144,6 +181,13 @@ package struct TVCommandOverlay: View {
                 .focused($focusedItem, equals: .inputMode)
                 .accessibilityIdentifier("play.overlay.inputMode")
 
+                Button(action: actions.openKeyboard) {
+                    Label(words.keyboardLabel, systemImage: DishSymbol.keyboard)
+                }
+                .buttonStyle(TVActionButtonStyle(emphasis: .subtle, compact: true))
+                .focused($focusedItem, equals: .keyboard)
+                .accessibilityIdentifier("play.overlay.keyboard")
+
                 if !screenPlay.pictureApps.isEmpty {
                     Button { showSwitchAppStrip.toggle() } label: {
                         Label(words.switchAppAction, systemImage: DishSymbol.switchApp)
@@ -153,8 +197,26 @@ package struct TVCommandOverlay: View {
                     .accessibilityIdentifier("play.overlay.switchApp")
                 }
 
-                Button(action: actions.toggleSound) {
-                    Label(soundButtonTitle, systemImage: soundButtonSymbol)
+                if screenPlay.pictureIsSatellite {
+                    Button(action: actions.openDestinationDrawer) {
+                        Label(words.moveScreenAction, systemImage: DishSymbol.moveScreen)
+                    }
+                    .buttonStyle(TVActionButtonStyle(emphasis: .subtle, compact: true))
+                    .focused($focusedItem, equals: .moveScreen)
+                    .accessibilityIdentifier("play.overlay.moveScreen")
+                }
+
+                if screenPlay.pictureMultiStreamFacts.enabled {
+                    Button(action: actions.openRosterDrawer) {
+                        Label(words.viewersCount(max(1, screenPlay.pictureMultiStreamFacts.roster.count)), systemImage: DishSymbol.viewers)
+                    }
+                    .buttonStyle(TVActionButtonStyle(emphasis: .subtle, compact: true))
+                    .focused($focusedItem, equals: .viewers)
+                    .accessibilityIdentifier("play.overlay.viewers")
+                }
+
+                Button(action: actions.openAudioDrawer) {
+                    Label(words.audioStreamTitle, systemImage: DishSymbol.audioStream)
                 }
                 .buttonStyle(TVActionButtonStyle(emphasis: screenPlay.pictureSoundHere ? .tonal : .subtle, compact: true))
                 .disabled(!screenPlay.pictureSoundSupported)
@@ -245,15 +307,6 @@ package struct TVCommandOverlay: View {
 
     private var soundBadgeTitle: String {
         screenPlay.pictureAudioState == .soundElsewhere ? words.soundElsewhere : words.soundMutedBadge
-    }
-
-    private var soundButtonTitle: String {
-        guard screenPlay.pictureSoundSupported else { return words.soundNotSupported }
-        return screenPlay.pictureSoundHere ? words.muteAction : words.unmuteAction
-    }
-
-    private var soundButtonSymbol: String {
-        screenPlay.pictureSoundSupported && screenPlay.pictureSoundHere ? DishSymbol.soundActive : DishSymbol.soundOff
     }
 
     private var telemetryButtonTitle: String {

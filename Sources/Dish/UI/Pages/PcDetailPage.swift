@@ -6,9 +6,6 @@ import DishEngine
 import DishSharedUI
 import SwiftUI
 
-/// What a PC page's buttons do: Re-pair opens the sheet, Connect/Disconnect
-/// move the session, Open mouse starts Protocol v5 pointer control, Forget
-/// drops the PC and pops the page.
 struct PcActions {
     let act: @MainActor (PcAction) -> Void
     let actScreen: @MainActor (PcScreenAction) -> Void
@@ -20,9 +17,6 @@ struct PcActions {
     @MainActor static let preview = PcActions(act: { _ in }, actScreen: { _ in }, open: { _ in }, forget: {})
 }
 
-/// Connections › a paired PC (D2, D-69, D-70, D-75, D-91): unified Satellite + Moonlight
-/// detail with Screen and sound, SlotMeterView, privacy-isolated elsewhere count,
-/// Protocol v5 Open mouse, TOFU security state, receiver capabilities, and Forget dialog.
 struct PcDetailPage: View {
     let id: String
 
@@ -40,6 +34,7 @@ struct PcDetailPage: View {
                 deviceName: model.preferencesFacts.deviceName,
                 hasLearnedMac: model.pcHasLearnedMac(for: id),
                 waking: model.isWakingPc(id),
+                hasDualProtocolPeer: model.hasDualProtocolPeer(for: id),
                 quickSettings: model.quickSettings(for: id),
                 sparseQuickSettings: model.perPcSparseSettings(for: id),
                 inheritedQuickSettings: model.globalStreamDefaults,
@@ -301,15 +296,17 @@ private struct PcSections<LiveStatus: View, LiveTelemetry: View>: View {
                         .foregroundStyle(DishTheme.muted)
                 }
             }
-            DisclosureGroup(state.advanced.title, isExpanded: $advancedExpanded) {
-                Picker(state.advanced.quickSettings.protocolLabel, selection: protocolBinding) {
-                    ForEach(state.advanced.quickSettings.protocols) { option in
-                        Text(option.title).tag(option.value)
+            if state.advanced.showProtocolPicker {
+                DisclosureGroup(state.advanced.title, isExpanded: $advancedExpanded) {
+                    Picker(state.advanced.quickSettings.protocolLabel, selection: protocolBinding) {
+                        ForEach(state.advanced.quickSettings.protocols) { option in
+                            Text(option.title).tag(option.value)
+                        }
                     }
+                    .foregroundStyle(DishTheme.onSurface)
                 }
                 .foregroundStyle(DishTheme.onSurface)
             }
-            .foregroundStyle(DishTheme.onSurface)
         }
         .listRowBackground(DishTheme.surface)
         .sheet(isPresented: $quickSettingsOpen) {

@@ -82,7 +82,14 @@ struct StreamSettingsKnobSections: View {
     let state: StreamQuickSettingsState
     let update: @MainActor (@escaping (inout StreamQuickSettings) -> Void) -> Void
 
+    @State private var bitrateGuideExpanded = false
+
     var body: some View {
+        videoAndBitrateSection
+        codecAudioAndModeSection
+    }
+
+    private var videoAndBitrateSection: some View {
         Section {
             knobPicker(
                 title: state.resolutionLabel,
@@ -102,12 +109,7 @@ struct StreamSettingsKnobSections: View {
                 selection: hdrBinding,
                 options: state.hdrModes
             )
-            knobPicker(
-                title: state.bitrateLabel,
-                knob: .bitrate,
-                selection: bitrateBinding,
-                options: state.bitrates
-            )
+            bitratePickerBlock
             knobPicker(
                 title: state.pacingLabel,
                 knob: .pacingMode,
@@ -118,7 +120,47 @@ struct StreamSettingsKnobSections: View {
             SettingsFooter(text: state.autoSummary)
         }
         .listRowBackground(DishTheme.surface)
+    }
 
+    private var bitratePickerBlock: some View {
+        VStack(alignment: .leading, spacing: DishSpace.s2) {
+            knobPicker(
+                title: state.bitrateLabel,
+                knob: .bitrate,
+                selection: bitrateBinding,
+                options: state.bitrates
+            )
+            if let savedLegacy = state.savedLegacyBitrateLabel {
+                Text(savedLegacy)
+                    .font(DishFont.detail)
+                    .foregroundStyle(DishTheme.primary)
+            }
+            Text(state.bitrateExplanation)
+                .font(DishFont.caption)
+                .foregroundStyle(DishTheme.muted)
+            DisclosureGroup(state.bitrateGuideTitle, isExpanded: $bitrateGuideExpanded) {
+                VStack(alignment: .leading, spacing: DishSpace.s2) {
+                    ForEach(state.bitrateGuideRows) { row in
+                        HStack(alignment: .top, spacing: DishSpace.s3) {
+                            Text(row.label)
+                                .font(DishFont.monoDetail)
+                                .monospacedDigit()
+                                .foregroundStyle(DishTheme.onSurface)
+                                .frame(minWidth: DishSize.cardBatteryColumn, alignment: .leading)
+                            Text(row.detail)
+                                .font(DishFont.caption)
+                                .foregroundStyle(DishTheme.muted)
+                        }
+                    }
+                }
+                .padding(.top, DishSpace.s2)
+            }
+            .font(DishFont.detail)
+            .foregroundStyle(DishTheme.primary)
+        }
+    }
+
+    private var codecAudioAndModeSection: some View {
         Section {
             knobPicker(
                 title: state.codecLabel,
@@ -138,6 +180,7 @@ struct StreamSettingsKnobSections: View {
                 selection: audioBinding,
                 options: state.audioModes
             )
+            soundStrategyPickerBlock
             knobPicker(
                 title: state.displayStrategyLabel,
                 knob: .displayStrategy,
@@ -152,6 +195,23 @@ struct StreamSettingsKnobSections: View {
             )
         }
         .listRowBackground(DishTheme.surface)
+    }
+
+    private var soundStrategyPickerBlock: some View {
+        VStack(alignment: .leading, spacing: DishSpace.s1) {
+            knobPicker(
+                title: state.soundStrategyLabel,
+                knob: .soundStrategy,
+                selection: soundStrategyBinding,
+                options: state.soundStrategies
+            )
+            .disabled(state.soundStrategyLocked)
+            if let lockedNote = state.soundStrategyLockedNote {
+                Text(lockedNote)
+                    .font(DishFont.caption)
+                    .foregroundStyle(DishTheme.muted)
+            }
+        }
     }
 
     private func knobPicker<Value: Hashable>(
@@ -241,6 +301,10 @@ struct StreamSettingsKnobSections: View {
 
     private var audioBinding: Binding<StreamAudioPreset> {
         Binding(get: { state.current.audio }, set: { next in update { $0.audio = next } })
+    }
+
+    private var soundStrategyBinding: Binding<StreamSoundStrategyPreset> {
+        Binding(get: { state.current.soundStrategy }, set: { next in update { $0.soundStrategy = next } })
     }
 
     private var displayStrategyBinding: Binding<StreamDisplayStrategyPreset> {

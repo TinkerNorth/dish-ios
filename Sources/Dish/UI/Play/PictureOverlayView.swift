@@ -6,124 +6,14 @@ import DishEngine
 import DishSharedUI
 import SwiftUI
 
-/// D-96 top-left opt-in Live Telemetry HUD: 2 Hz tabular mono, dark semi-transparent
-/// rounded badge, strictly non-interactive (`.allowsHitTesting(false)`), shifting
-/// smoothly below the command overlay top bar when summoned.
-struct PictureTelemetryHudView: View {
-    let state: TelemetryHudState
-    let topOffset: CGFloat
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: DishSpace.s1) {
-            ForEach(Array(state.lines.enumerated()), id: \.offset) { _, line in
-                Text(line)
-                    .font(DishFont.monoDetail)
-                    .monospacedDigit()
-                    .foregroundStyle(DishTheme.onSurface)
-                    .lineLimit(1)
-            }
-        }
-        .padding(.vertical, DishSpace.s4)
-        .padding(.horizontal, DishSpace.s5)
-        .background(
-            RoundedRectangle(cornerRadius: DishSize.bannerCorner, style: .continuous)
-                .fill(DishTheme.telemetryHudFill)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: DishSize.bannerCorner, style: .continuous)
-                .strokeBorder(DishTheme.cardStroke, lineWidth: DishSize.contrastStroke)
-        )
-        .padding(.top, topOffset)
-        .animation(DishMotion.pressOut, value: topOffset)
-        .allowsHitTesting(false)
-        .accessibilityElement(children: .combine)
-        .accessibilityIdentifier("play.telemetryHud")
-    }
-}
-
-/// D-96 priority-ordered transient non-blocking status banner shown top-center
-/// strictly for abnormal or in-flight states (`Starting…`, `Stopped responding`,
-/// `Screen not available`, `Closing…`, `<App> is still running.` + `Force close`,
-/// `Couldn’t play the sound`, `Sound off`).
-struct PictureBannerView: View {
-    let state: PictureBannerState
-    let forceClose: @MainActor (String) -> Void
-    let dismiss: @MainActor () -> Void
-    let setDialogOpen: @MainActor (Bool) -> Void
-
-    @State private var forceCloseDialog: CloseAppConfirmState?
-
-    var body: some View {
-        HStack(spacing: DishSpace.s4) {
-            StatusMarkView(mark: state.mark)
-            Text(state.text)
-                .font(DishFont.detail)
-                .foregroundStyle(state.textColor)
-                .lineLimit(2)
-            if let forceConfirm = state.forceCloseConfirm {
-                Button(forceConfirm.buttonTitle, action: askForceClose)
-                    .buttonStyle(DishFixButtonStyle(tint: DishTheme.error))
-                    .accessibilityIdentifier("play.banner.forceClose")
-            }
-            if let dismissTitle = state.dismissTitle {
-                Button(action: dismiss) {
-                    Image(systemName: DishSymbol.close)
-                        .font(DishFont.detail)
-                        .foregroundStyle(DishTheme.muted)
-                }
-                .buttonStyle(.round)
-                .accessibilityLabel(Text(dismissTitle))
-                .accessibilityIdentifier("play.banner.dismiss")
-            }
-        }
-        .padding(.vertical, DishSpace.s3)
-        .padding(.horizontal, DishSpace.s6)
-        .background(Capsule().fill(DishTheme.surfaceFloating))
-        .overlay(Capsule().strokeBorder(DishTheme.outlineStrong, lineWidth: DishSize.contrastStroke))
-        .shadow(
-            color: DishTheme.floatingShadow.color,
-            radius: DishTheme.floatingShadow.radius,
-            x: DishTheme.floatingShadow.x,
-            y: DishTheme.floatingShadow.y
-        )
-        .allowsHitTesting(state.forceCloseConfirm != nil)
-        .onChange(of: forceCloseDialog != nil) { _, open in setDialogOpen(open) }
-        .onDisappear { setDialogOpen(false) }
-        .modifier(CloseAppDialog(state: $forceCloseDialog, confirm: forceClose))
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("play.statusBanner")
-    }
-
-    private func askForceClose() {
-        forceCloseDialog = state.forceCloseConfirm
-    }
-}
-
-/// D-96 subtle top-center `36 × 4 pt` summon capsule inside a `44 pt` hit zone
-/// shown strictly when a touch layer (`Gamepad`/`Touchpad`/`Mouse`) is active
-/// over live video and the command overlay is hidden.
-struct PictureSummonHandle: View {
-    let label: String
-    let summon: @MainActor () -> Void
-
-    var body: some View {
-        Button(action: summon) {
-            Capsule()
-                .fill(DishTheme.summonHandle)
-                .frame(width: DishSize.summonHandleWidth, height: DishSize.summonHandleHeight)
-                .frame(minWidth: DishSize.cardActionHeight, minHeight: DishSize.cardActionHeight)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.capsule)
-        .accessibilityLabel(Text(label))
-        .accessibilityIdentifier("play.summonHandle")
-    }
-}
-
-/// D-96 on-demand translucent Command Overlay over a live PC video surface:
-/// soft top + bottom edge scrims, `<App> · <PC>` title + dismiss `×`, and a
-/// floating bottom peer-action cluster (`Resume`, `Leave stream`, `Close app`,
-/// `Telemetry`, `Mute`/`Unmute`, `Controls`).
+/// D-96 + D-105..D-108 2-row floating Command Overlay over live PC video:
+/// - Top bar: `<App> · <PC>`, Input Policy badge, Admin `N viewers` roster pill,
+///   sound warning badge, and dismiss `×`.
+/// - Row 1 (Controls & Input): `Controls` popover (5 modes + Customize),
+///   always-visible `Keyboard`, `Game`/`Desktop` mode, `Audio stream`, `Quality`,
+///   `Move screen`, `Switch app`.
+/// - Row 2 (Session & Media): `Resume`, `Leave stream`, `Close app`,
+///   `Telemetry`, and 1-tap `Sound` mute toggle.
 struct PictureCommandOverlay: View {
     let state: PictureOverlayState
     let actions: PlayActions
@@ -134,13 +24,19 @@ struct PictureCommandOverlay: View {
     @State private var controlsOpen = false
     @State private var quickSettingsOpen = false
     @State private var switchAppOpen = false
+    @State private var audioSheetOpen = false
+    @State private var destinationOpen = false
+    @State private var rosterOpen = false
 
     private var anyModalOpen: Bool {
-        pictureOverlayAnyModalOpen(
+        pictureOverlayAnyModalOpenExtended(
             closingDialog: closingApp != nil,
             controlsOpen: controlsOpen,
             quickSettingsOpen: quickSettingsOpen,
-            switchAppOpen: switchAppOpen
+            switchAppOpen: switchAppOpen,
+            audioSheetOpen: audioSheetOpen,
+            destinationOpen: destinationOpen,
+            rosterOpen: rosterOpen
         )
     }
 
@@ -150,13 +46,13 @@ struct PictureCommandOverlay: View {
             VStack(spacing: 0) {
                 topBar
                 Spacer(minLength: 0)
-                bottomCluster
+                bottomTwoRowDock
             }
             .padding(.horizontal, DishSpace.page)
             .padding(.vertical, DishSpace.s4)
         }
         .onChange(of: anyModalOpen) { _, open in actions.setOverlayPaused(open) }
-        .onDisappear { actions.setOverlayPaused(false) }
+        .onDisappear { handleOverlayDisappear() }
         .modifier(CloseAppDialog(state: $closingApp, confirm: actions.closePictureApp))
         .sheet(isPresented: $quickSettingsOpen) {
             StreamQuickSettingsSheet(
@@ -168,11 +64,73 @@ struct PictureCommandOverlay: View {
                 saveForPc: actions.saveSessionForPc
             )
         }
+        .sheet(isPresented: $audioSheetOpen) {
+            PlayAudioStreamSheet(
+                pcId: state.pcId,
+                facts: state.audioStreamFacts,
+                state: state.audioStreamSheet,
+                onSetLocalMuted: actions.overlaySheets.setLocalAudioMuted,
+                onSetRoute: actions.overlaySheets.setAudioStreamRoute,
+                onUpdateSettings: actions.updateQuickSettings,
+                onSaveForGame: actions.saveSessionForGame,
+                onSaveForPc: actions.saveSessionForPc,
+                onReset: actions.resetQuickSettings,
+                onDismiss: { audioSheetOpen = false }
+            )
+        }
+        .sheet(isPresented: $destinationOpen) {
+            PlayDestinationSheetBody(
+                state: state.destinationSheet,
+                selectTarget: selectDestinationTarget,
+                pullHere: pullDestinationHere,
+                stopTv: stopDestinationTv,
+                dismiss: { destinationOpen = false }
+            )
+            .onAppear(perform: actions.overlaySheets.startTargetsPolling)
+            .onDisappear(perform: actions.overlaySheets.stopTargetsPolling)
+        }
+        .sheet(isPresented: $rosterOpen) {
+            rosterSheetContent
+        }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("play.commandOverlay")
     }
 
-    private var scrimLayer: some View {
+    private var rosterSheetContent: some View {
+        StreamRosterSheet(
+            state: state.rosterSheet,
+            switchDisplay: actions.overlaySheets.switchMultiStreamDisplay,
+            updatePolicy: actions.overlaySheets.updateStreamInputPolicy,
+            kickViewer: actions.overlaySheets.kickPeerStream,
+            togglePanicMute: { actions.overlaySheets.setRosterPanicMute(!state.rosterPanicMuted) },
+            dismiss: { rosterOpen = false }
+        )
+    }
+
+    private func handleOverlayDisappear() {
+        if anyModalOpen {
+            actions.setOverlayPaused(false)
+        }
+    }
+
+    private func selectDestinationTarget(_ target: String) {
+        actions.overlaySheets.selectVideoTarget(target)
+        destinationOpen = false
+    }
+
+    private func pullDestinationHere() {
+        actions.overlaySheets.pullScreenHere()
+        destinationOpen = false
+    }
+
+    private func stopDestinationTv() {
+        actions.overlaySheets.stopStreamingOnTv()
+        destinationOpen = false
+    }
+}
+
+private extension PictureCommandOverlay {
+    var scrimLayer: some View {
         VStack(spacing: 0) {
             LinearGradient(
                 colors: [DishTheme.overlayScrim, .clear],
@@ -192,15 +150,25 @@ struct PictureCommandOverlay: View {
         .allowsHitTesting(false)
     }
 
-    private var topBar: some View {
-        HStack(spacing: DishSpace.s4) {
+    var topBar: some View {
+        HStack(spacing: DishSpace.s3) {
             Text(state.title)
                 .font(DishFont.headline)
                 .foregroundStyle(DishTheme.onSurface)
                 .lineLimit(1)
                 .accessibilityIdentifier("play.overlay.title")
+            if let policyTitle = state.inputPolicyBadgeTitle {
+                Chip(text: policyTitle, tone: state.inputPolicyBadgeTone)
+            }
+            if let viewersTitle = state.viewersBadgeTitle {
+                Button(action: openRosterSheet) {
+                    Label(viewersTitle, systemImage: DishSymbol.viewers)
+                }
+                .buttonStyle(OverlayActionButtonStyle(fill: DishTheme.surfaceFloating, ink: DishTheme.onSurface))
+                .accessibilityIdentifier("play.overlay.viewers")
+            }
             if let soundBadge = state.topSoundBadge {
-                Button(action: actions.togglePictureSound) {
+                Button(action: openAudioSheet) {
                     Label(soundBadge.title, systemImage: soundBadge.symbol)
                 }
                 .buttonStyle(OverlayActionButtonStyle(fill: DishTheme.warningFill, ink: DishTheme.warning))
@@ -221,30 +189,13 @@ struct PictureCommandOverlay: View {
         }
     }
 
-    private var bottomCluster: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: DishSpace.s3) {
-                resumeButton
-                leaveStreamButton
-                inputModeButton
-                if state.isDesktopMode {
-                    keyboardButton
-                }
-                if !state.switchableApps.isEmpty {
-                    switchAppButton
-                }
-                qualityButton
-                if let closeConfirm = state.closeAppConfirm {
-                    closeAppButton(closeConfirm)
-                }
-                telemetryButton
-                soundButton
-                controlsMenu
-            }
-            .padding(.horizontal, DishSpace.s4)
-            .padding(.vertical, DishSpace.s3)
+    var bottomTwoRowDock: some View {
+        VStack(spacing: DishSpace.s2) {
+            controlsRow
+            sessionRow
         }
-        .fixedSize(horizontal: false, vertical: true)
+        .padding(.horizontal, DishSpace.s4)
+        .padding(.vertical, DishSpace.s3)
         .background(
             RoundedRectangle(cornerRadius: DishSize.floatingCorner, style: .continuous)
                 .fill(DishTheme.surfaceFloating)
@@ -262,7 +213,45 @@ struct PictureCommandOverlay: View {
         .frame(maxWidth: DishSize.floatingBarMaxWidth)
     }
 
-    private var resumeButton: some View {
+    var controlsRow: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: DishSpace.s2) {
+                controlsMenu
+                keyboardButton
+                inputModeButton
+                audioStreamButton
+                qualityButton
+                if let moveTitle = state.moveScreenTitle {
+                    Button(action: openDestinationSheet) {
+                        Label(moveTitle, systemImage: DishSymbol.moveScreen)
+                    }
+                    .buttonStyle(OverlayActionButtonStyle(fill: DishTheme.surfaceDim, ink: DishTheme.onSurface))
+                    .accessibilityIdentifier("play.overlay.moveScreen")
+                }
+                if !state.switchableApps.isEmpty {
+                    switchAppButton
+                }
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    var sessionRow: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: DishSpace.s2) {
+                resumeButton
+                leaveStreamButton
+                if let closeConfirm = state.closeAppConfirm {
+                    closeAppButton(closeConfirm)
+                }
+                telemetryButton
+                soundButton
+            }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    var resumeButton: some View {
         Button(action: actions.dismissOverlay) {
             Label(state.resumeTitle, systemImage: DishSymbol.resume)
         }
@@ -270,7 +259,7 @@ struct PictureCommandOverlay: View {
         .accessibilityIdentifier("play.overlay.resume")
     }
 
-    private var leaveStreamButton: some View {
+    var leaveStreamButton: some View {
         Button(action: actions.stop) {
             Label(state.leaveStreamTitle, systemImage: DishSymbol.leaveStream)
         }
@@ -279,8 +268,8 @@ struct PictureCommandOverlay: View {
         .accessibilityIdentifier("play.overlay.leaveStream")
     }
 
-    private func closeAppButton(_ confirm: CloseAppConfirmState) -> some View {
-        Button { closingApp = confirm } label: {
+    func closeAppButton(_ confirm: CloseAppConfirmState) -> some View {
+        Button { openCloseAppDialog(confirm) } label: {
             Label(confirm.confirm, systemImage: DishSymbol.closeApp)
         }
         .buttonStyle(OverlayActionButtonStyle(fill: DishTheme.errorDim, ink: DishTheme.error))
@@ -288,8 +277,8 @@ struct PictureCommandOverlay: View {
         .accessibilityIdentifier("play.overlay.closeApp")
     }
 
-    private var telemetryButton: some View {
-        Button(action: actions.toggleTelemetryHud) {
+    var telemetryButton: some View {
+        Button(action: toggleTelemetry) {
             Label(state.telemetryTitle, systemImage: DishSymbol.telemetry)
         }
         .buttonStyle(OverlayActionButtonStyle(fill: state.telemetryFill, ink: state.telemetryInk))
@@ -297,8 +286,8 @@ struct PictureCommandOverlay: View {
         .accessibilityIdentifier("play.overlay.telemetry")
     }
 
-    private var soundButton: some View {
-        Button(action: actions.togglePictureSound) {
+    var soundButton: some View {
+        Button(action: toggleSound) {
             Label(state.soundTitle, systemImage: state.soundSymbol)
         }
         .buttonStyle(OverlayActionButtonStyle(fill: state.soundFill, ink: state.soundInk))
@@ -306,15 +295,41 @@ struct PictureCommandOverlay: View {
         .accessibilityIdentifier("play.overlay.sound")
     }
 
-    private var inputModeButton: some View {
-        Button(action: actions.toggleInputMode) {
+    var audioStreamButton: some View {
+        Button(action: openAudioSheet) {
+            Label(state.audioStreamTitle, systemImage: DishSymbol.audioStream)
+        }
+        .buttonStyle(OverlayActionButtonStyle(fill: DishTheme.surfaceDim, ink: DishTheme.onSurface))
+        .disabled(state.soundDisabled)
+        .accessibilityIdentifier("play.overlay.audioStream")
+    }
+
+    var controlsMenu: some View {
+        Button(action: openControlsPopover) {
+            Label(state.controlsTitle, systemImage: DishSymbol.controls)
+        }
+        .buttonStyle(OverlayActionButtonStyle(fill: DishTheme.surfaceDim, ink: DishTheme.onSurface))
+        .popover(isPresented: $controlsOpen) {
+            PictureControlsPopover(
+                modes: state.controlModes,
+                customizeTitle: state.customizeTitle,
+                selectMode: { selectControlMode($0) },
+                openArrange: { openArrangeFromOverlay() }
+            )
+            .presentationCompactAdaptation(.popover)
+        }
+        .accessibilityIdentifier("play.overlay.controls")
+    }
+
+    var inputModeButton: some View {
+        Button(action: toggleInputMode) {
             Label(state.inputModeTitle, systemImage: state.inputModeSymbol)
         }
         .buttonStyle(OverlayActionButtonStyle(fill: state.inputModeFill, ink: state.inputModeInk))
         .accessibilityIdentifier("play.overlay.inputMode")
     }
 
-    private var keyboardButton: some View {
+    var keyboardButton: some View {
         Button(action: openKeyboardFromOverlay) {
             Label(state.keyboardTitle, systemImage: DishSymbol.keyboard)
         }
@@ -322,16 +337,16 @@ struct PictureCommandOverlay: View {
         .accessibilityIdentifier("play.overlay.keyboard")
     }
 
-    private var qualityButton: some View {
-        Button { quickSettingsOpen = true } label: {
+    var qualityButton: some View {
+        Button(action: openQualitySheet) {
             Label(state.qualityTitle, systemImage: DishSymbol.quality)
         }
         .buttonStyle(OverlayActionButtonStyle(fill: DishTheme.surfaceDim, ink: DishTheme.onSurface))
         .accessibilityIdentifier("play.overlay.quality")
     }
 
-    private var switchAppButton: some View {
-        Button { switchAppOpen = true } label: {
+    var switchAppButton: some View {
+        Button(action: openSwitchAppPopover) {
             Label(state.switchAppTitle, systemImage: DishSymbol.switchApp)
         }
         .buttonStyle(OverlayActionButtonStyle(fill: DishTheme.surfaceDim, ink: DishTheme.onSurface))
@@ -342,86 +357,83 @@ struct PictureCommandOverlay: View {
         .accessibilityIdentifier("play.overlay.switchApp")
     }
 
-    private var controlsMenu: some View {
-        Button { controlsOpen = true } label: {
-            Label(state.controlsTitle, systemImage: DishSymbol.controls)
-        }
-        .buttonStyle(OverlayActionButtonStyle(fill: DishTheme.surfaceDim, ink: DishTheme.onSurface))
-        .popover(isPresented: $controlsOpen) {
-            PictureControlsPopover(
-                controls: state.controls,
-                arrangeTitle: state.arrangeTitle,
-                selectControl: selectControl,
-                openArrange: openArrangeFromOverlay
-            )
-            .presentationCompactAdaptation(.popover)
-        }
-        .accessibilityIdentifier("play.overlay.controls")
+    func toggleTelemetry() {
+        actions.noteOverlayInteraction()
+        actions.toggleTelemetryHud()
     }
 
-    private func selectControl(_ next: PlayScreen) {
+    func toggleSound() {
+        actions.noteOverlayInteraction()
+        actions.togglePictureSound()
+    }
+
+    func toggleInputMode() {
+        actions.noteOverlayInteraction()
+        actions.toggleInputMode()
+    }
+
+    func openControlsPopover() {
+        actions.noteOverlayInteraction()
+        actions.setOverlayPaused(true)
+        controlsOpen = true
+    }
+
+    func openAudioSheet() {
+        actions.noteOverlayInteraction()
+        actions.setOverlayPaused(true)
+        audioSheetOpen = true
+    }
+
+    func openQualitySheet() {
+        actions.noteOverlayInteraction()
+        actions.setOverlayPaused(true)
+        quickSettingsOpen = true
+    }
+
+    func openDestinationSheet() {
+        actions.noteOverlayInteraction()
+        actions.setOverlayPaused(true)
+        destinationOpen = true
+    }
+
+    func openSwitchAppPopover() {
+        actions.noteOverlayInteraction()
+        actions.setOverlayPaused(true)
+        switchAppOpen = true
+    }
+
+    func openRosterSheet() {
+        actions.noteOverlayInteraction()
+        actions.setOverlayPaused(true)
+        rosterOpen = true
+    }
+
+    func openCloseAppDialog(_ confirm: CloseAppConfirmState) {
+        actions.noteOverlayInteraction()
+        actions.setOverlayPaused(true)
+        closingApp = confirm
+    }
+
+    func selectControlMode(_ mode: PlayControlMode) {
         controlsOpen = false
         actions.dismissOverlay()
-        actions.selectScreen(next)
+        actions.selectControlMode(mode)
     }
 
-    private func openArrangeFromOverlay() {
+    func openArrangeFromOverlay() {
         controlsOpen = false
         actions.dismissOverlay()
         openArrange()
     }
 
-    private func openKeyboardFromOverlay() {
+    func openKeyboardFromOverlay() {
         actions.dismissOverlay()
         toggleKeyboard()
     }
 
-    private func selectSwitchApp(_ appId: String) {
+    func selectSwitchApp(_ appId: String) {
         switchAppOpen = false
         actions.dismissOverlay()
         actions.switchPictureApp(appId)
-    }
-}
-
-/// Compact popover listing D-96 touch control layers while keeping the
-/// command overlay's 4 s auto-dismiss timer paused for as long as it is open.
-private struct PictureControlsPopover: View {
-    let controls: [PlayPillControlOption]
-    let arrangeTitle: String?
-    let selectControl: @MainActor (PlayScreen) -> Void
-    let openArrange: @MainActor () -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: DishSpace.s2) {
-            ForEach(controls) { option in
-                RowButton { selectControl(option.screen) } label: {
-                    HStack(spacing: DishSpace.s4) {
-                        Label(option.title, systemImage: option.symbol)
-                            .font(DishFont.body)
-                            .foregroundStyle(DishTheme.onSurface)
-                        Spacer(minLength: DishSpace.s6)
-                        if option.selected {
-                            Image(systemName: DishSymbol.check)
-                                .font(DishFont.detail)
-                                .foregroundStyle(DishTheme.primary)
-                        }
-                    }
-                    .frame(minHeight: DishSize.cardActionHeight)
-                    .contentShape(Rectangle())
-                }
-            }
-            if let arrangeTitle {
-                Divider()
-                RowButton(action: openArrange) {
-                    Label(arrangeTitle, systemImage: DishSymbol.arrange)
-                        .font(DishFont.body)
-                        .foregroundStyle(DishTheme.primary)
-                        .frame(maxWidth: .infinity, minHeight: DishSize.cardActionHeight, alignment: .leading)
-                        .contentShape(Rectangle())
-                }
-            }
-        }
-        .padding(.horizontal, DishSpace.s6)
-        .padding(.vertical, DishSpace.s4)
     }
 }

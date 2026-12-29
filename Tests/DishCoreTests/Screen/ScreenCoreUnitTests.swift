@@ -305,7 +305,7 @@ final class ScreenCoreUnitTests: XCTestCase {
     }
 
     func testProtocolSixHeartbeatAndScreenStateWireCommands() {
-        XCTAssertEqual(ProtocolConstants.protocolVersion, 7)
+        XCTAssertEqual(ProtocolConstants.protocolVersion, 8)
         XCTAssertTrue(ProtocolConstants.settledSpeaksV6(6))
         XCTAssertFalse(ProtocolConstants.settledSpeaksV6(5))
         XCTAssertEqual(ProtocolConstants.msgScreenState, 0x0018)

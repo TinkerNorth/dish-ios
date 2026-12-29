@@ -5,10 +5,31 @@ import AudioToolbox
 import AVFoundation
 import Foundation
 
+/// Pure route-change outcome distinguishing D-91 personal headphone unplug privacy
+/// (iOS/iPadOS only) from HDMI/AirPlay/USB-C/tvOS output route recovery.
+package enum AudioRouteLossDecision: Equatable, Sendable {
+    case stopForPersonalHeadphonePrivacy
+    case recoverOutput
+    case ignore
+}
+
 /// RemoteIO `AudioUnit`, `AVAudioSession`, and interruption/route-change
 /// lifecycle helpers for `ScreenAudioPlayer`. Every hardware/XPC call executes
 /// strictly OUTSIDE `outputState`'s lock on `screenAudioControlQueue`.
 extension ScreenAudioPlayer {
+
+    private static let personalOutputPortTypes: Set = [
+        "Headphones",
+        "BluetoothA2DPOutput",
+        "BluetoothHFP",
+        "BluetoothLE",
+        "USBAudio",
+        "HeadsetMic"
+    ]
+    private static let builtInSpeakerPortTypes: Set = [
+        "Speaker",
+        "Receiver"
+    ]
 
     struct DetachSnapshot {
         let audioUnitAddress: Int
@@ -17,9 +38,36 @@ extension ScreenAudioPlayer {
         let observers: [ObserverBox]
     }
 
+    /// Pure classifier deciding whether an `AVAudioSession.routeChangeNotification`
+    /// triggers D-91 personal headphone privacy stop, automatic RemoteIO rebuild,
+    /// or no action.
+    package static func classifyRouteChange(
+        isTvOS: Bool,
+        reasonRaw: UInt,
+        previousOutputPortTypes: [String],
+        currentOutputPortTypes: [String]
+    ) -> AudioRouteLossDecision {
+        guard let reason = AVAudioSession.RouteChangeReason(rawValue: reasonRaw) else { return .ignore }
+        switch reason {
+        case .oldDeviceUnavailable:
+            if !isTvOS {
+                let leftPersonal = previousOutputPortTypes.contains { personalOutputPortTypes.contains($0) }
+                let landedOnBuiltIn = currentOutputPortTypes.contains { builtInSpeakerPortTypes.contains($0) }
+                if leftPersonal, landedOnBuiltIn {
+                    return .stopForPersonalHeadphonePrivacy
+                }
+            }
+            return .recoverOutput
+        case .newDeviceAvailable, .categoryChange, .override, .routeConfigurationChange, .wakeFromSleep:
+            return .recoverOutput
+        default:
+            return .ignore
+        }
+    }
+
     /// Detaches handles under a brief lock hold, then stops RemoteIO, deactivates
     /// `AVAudioSession`, and removes observers strictly OUTSIDE any lock.
-    func teardownOutputUnlocked() {
+    func teardownOutputUnlocked(disposeNativeUnit: Bool = true) {
         let detached = outputState.withLock { state -> DetachSnapshot in
             let snap = DetachSnapshot(
                 audioUnitAddress: state.audioUnitAddress,
@@ -33,7 +81,8 @@ extension ScreenAudioPlayer {
             state.observers = []
             return snap
         }
-        if let raw = UnsafeMutableRawPointer(bitPattern: detached.audioUnitAddress) {
+        unitPlaying.set(false)
+        if disposeNativeUnit, let raw = UnsafeMutableRawPointer(bitPattern: detached.audioUnitAddress) {
             let unit = AudioComponentInstance(raw)
             if detached.unitStarted {
                 AudioOutputUnitStop(unit)
@@ -41,7 +90,7 @@ extension ScreenAudioPlayer {
             AudioUnitUninitialize(unit)
             AudioComponentInstanceDispose(unit)
         }
-        if detached.audioSessionActive {
+        if disposeNativeUnit, detached.audioSessionActive {
             try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         }
         for box in detached.observers {
@@ -62,7 +111,6 @@ extension ScreenAudioPlayer {
         ring.reconfigure(channels: negotiatedChannels)
         var unit = buildRemoteIOUnit(channels: negotiatedChannels)
         if unit == nil, negotiatedChannels > 2 {
-            // Stereo fallback when the active hardware route rejects surround RemoteIO.
             outputChannelsWord.store(AudioRingBuffer.channels, ordering: .releasing)
             ring.reconfigure(channels: AudioRingBuffer.channels)
             unit = buildRemoteIOUnit(channels: AudioRingBuffer.channels)
@@ -89,6 +137,7 @@ extension ScreenAudioPlayer {
             state.audioSessionActive = true
             state.observers = observers
         }
+        unitPlaying.set(true)
         return true
     }
 
@@ -102,6 +151,8 @@ extension ScreenAudioPlayer {
             try session.setPreferredSampleRate(Opus5msDecoder.sampleRate)
             try session.setPreferredIOBufferDuration(0.005)
             try session.setActive(true)
+            let burstFrames = max(Int((session.ioBufferDuration * Opus5msDecoder.sampleRate).rounded()), 64)
+            hardwareBurstFramesWord.store(burstFrames, ordering: .relaxed)
             let desiredChannels = min(requestedChannels, max(session.maximumOutputNumberOfChannels, 2))
             if desiredChannels > 2 {
                 try? session.setPreferredOutputNumberOfChannels(desiredChannels)
@@ -222,18 +273,25 @@ extension ScreenAudioPlayer {
                 player.handleInterruption(typeRaw: typeRaw, optionsRaw: optionsRaw)
             }
         }
-        let routeChange = center.addObserver(
-            forName: AVAudioSession.routeChangeNotification,
-            object: nil,
-            queue: nil
-        ) { [weak self] note in
+        let routeChange = center.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: nil) { [weak self] note in
             guard let player = self else { return }
             let reasonRaw = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt
+            let prevRoute = note.userInfo?[AVAudioSessionRouteChangePreviousRouteKey] as? AVAudioSessionRouteDescription
+            let prevPorts = prevRoute?.outputs.map(\.portType.rawValue) ?? []
             screenAudioControlQueue.async {
-                player.handleRouteChange(reasonRaw: reasonRaw)
+                let currPorts = AVAudioSession.sharedInstance().currentRoute.outputs.map(\.portType.rawValue)
+                player.handleRouteChange(reasonRaw: reasonRaw, previousOutputPortTypes: prevPorts, currentOutputPortTypes: currPorts)
             }
         }
-        return [ObserverBox(interruption), ObserverBox(routeChange)]
+        let mediaReset = center.addObserver(
+            forName: AVAudioSession.mediaServicesWereResetNotification, object: nil, queue: nil
+        ) { [weak self] _ in
+            guard let player = self else { return }
+            screenAudioControlQueue.async {
+                player.handleMediaServicesReset()
+            }
+        }
+        return [ObserverBox(interruption), ObserverBox(routeChange), ObserverBox(mediaReset)]
     }
 
     func handleInterruption(typeRaw: UInt?, optionsRaw: UInt?) {
@@ -256,24 +314,61 @@ extension ScreenAudioPlayer {
         }
     }
 
-    func handleRouteChange(reasonRaw: UInt?) {
-        guard let reasonRaw, let reason = AVAudioSession.RouteChangeReason(rawValue: reasonRaw) else { return }
+    func handleRouteChange(
+        reasonRaw: UInt?,
+        previousOutputPortTypes: [String] = [],
+        currentOutputPortTypes: [String] = []
+    ) {
+        guard let reasonRaw, running.get() else { return }
         #if os(tvOS)
-        if reason == .routeConfigurationChange, running.get() {
-            let session = AVAudioSession.sharedInstance()
-            let maxChannels = session.maximumOutputNumberOfChannels
-            let desired = min(activeChannels, max(maxChannels, 2))
-            if desired > 2 {
-                try? session.setPreferredOutputNumberOfChannels(desired)
-            }
-            return
-        }
+        let isTvOS = true
+        #else
+        let isTvOS = false
         #endif
-        if reason == .oldDeviceUnavailable, running.get() {
+        let decision = Self.classifyRouteChange(
+            isTvOS: isTvOS,
+            reasonRaw: reasonRaw,
+            previousOutputPortTypes: previousOutputPortTypes,
+            currentOutputPortTypes: currentOutputPortTypes
+        )
+        switch decision {
+        case .stopForPersonalHeadphonePrivacy:
             running.set(false)
             controlEpoch.wrappingAdd(1, ordering: .acquiringAndReleasing)
             performStopOnControlThread()
             onSystemAudioStop()
+        case .recoverOutput:
+            let epoch = controlEpoch.load(ordering: .acquiring)
+            recoverOutputUnlocked(retryStep: 0, expectedEpoch: epoch)
+        case .ignore:
+            break
+        }
+    }
+
+    func handleMediaServicesReset() {
+        closeProducer()
+        teardownOutputUnlocked(disposeNativeUnit: false)
+        ring.reset()
+        guard running.get() else { return }
+        let epoch = controlEpoch.load(ordering: .acquiring)
+        recoverOutputUnlocked(retryStep: 0, expectedEpoch: epoch)
+    }
+
+    func recoverOutputUnlocked(retryStep: Int, expectedEpoch: Int) {
+        guard running.get(), controlEpoch.load(ordering: .acquiring) == expectedEpoch else { return }
+        closeProducer()
+        teardownOutputUnlocked()
+        let requested = activeChannels
+        if startAudioOutputUnlocked(requestedChannels: requested, expectedEpoch: expectedEpoch) {
+            producerState.store(ProducerState.open, ordering: .releasing)
+            return
+        }
+        guard running.get(),
+              controlEpoch.load(ordering: .acquiring) == expectedEpoch,
+              retryStep < Self.retryBackoffMs.count else { return }
+        let delayMs = Self.retryBackoffMs[retryStep]
+        screenAudioControlQueue.asyncAfter(deadline: .now() + .milliseconds(delayMs)) { [weak self] in
+            self?.recoverOutputUnlocked(retryStep: retryStep + 1, expectedEpoch: expectedEpoch)
         }
     }
 
@@ -283,6 +378,7 @@ extension ScreenAudioPlayer {
             state.unitStarted = false
             return state.audioUnitAddress
         }
+        unitPlaying.set(false)
         if let raw = UnsafeMutableRawPointer(bitPattern: addr) {
             AudioOutputUnitStop(AudioComponentInstance(raw))
         }
@@ -293,14 +389,21 @@ extension ScreenAudioPlayer {
             guard !state.unitStarted else { return 0 }
             return state.audioUnitAddress
         }
-        guard let raw = UnsafeMutableRawPointer(bitPattern: addr) else { return }
-        try? AVAudioSession.sharedInstance().setActive(true)
-        if AudioOutputUnitStart(AudioComponentInstance(raw)) == noErr {
-            outputState.withLock { state in
-                if state.audioUnitAddress == addr {
-                    state.unitStarted = true
+        if let raw = UnsafeMutableRawPointer(bitPattern: addr) {
+            try? AVAudioSession.sharedInstance().setActive(true)
+            if AudioOutputUnitStart(AudioComponentInstance(raw)) == noErr {
+                outputState.withLock { state in
+                    if state.audioUnitAddress == addr {
+                        state.unitStarted = true
+                    }
                 }
+                unitPlaying.set(true)
+                return
             }
+        }
+        if running.get() {
+            let epoch = controlEpoch.load(ordering: .acquiring)
+            recoverOutputUnlocked(retryStep: 0, expectedEpoch: epoch)
         }
     }
 }

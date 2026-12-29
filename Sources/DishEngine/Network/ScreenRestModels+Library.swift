@@ -22,12 +22,14 @@ package struct HostInfoDto: Decodable, Equatable, Sendable, RestStamped {
     package init() {}
 
     private enum CodingKeys: String, CodingKey {
-        case hostname, macAddress, macAddresses, canSleep, protocolVersion, error, code
+        case hostName, hostname, macAddress, macAddresses, canSleep, protocolVersion, error, code
     }
 
     package init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        hostname = try container.decodeIfPresent(String.self, forKey: .hostname) ?? ""
+        let camelHost = try nonEmpty(container.decodeIfPresent(String.self, forKey: .hostName))
+        let lowerHost = try nonEmpty(container.decodeIfPresent(String.self, forKey: .hostname))
+        hostname = camelHost ?? lowerHost ?? ""
         var macs = try container.decodeIfPresent([String].self, forKey: .macAddresses) ?? []
         if let single = try nonEmpty(container.decodeIfPresent(String.self, forKey: .macAddress)), !macs.contains(single) {
             macs.insert(single, at: 0)
@@ -272,11 +274,21 @@ package struct AppArtworkFetchResult: Equatable, Sendable {
     package let data: Data?
     package let etag: String?
     package let notModified: Bool
+    package let variant: String?
+    package let aspect: String?
 
-    package init(data: Data? = nil, etag: String? = nil, notModified: Bool = false) {
+    package init(
+        data: Data? = nil,
+        etag: String? = nil,
+        notModified: Bool = false,
+        variant: String? = nil,
+        aspect: String? = nil
+    ) {
         self.data = data
         self.etag = etag
         self.notModified = notModified
+        self.variant = variant
+        self.aspect = aspect
     }
 }
 
@@ -287,15 +299,28 @@ package struct CastTargetDto: Decodable, Equatable, Sendable, Identifiable {
     package var kind: String
     package var name: String
     package var model: String?
+    package var capabilityTier: String?
+    package var nativeDish: NativeDishTargetDto?
 
-    package init(id: String = "", kind: String = "cast", name: String = "", model: String? = nil) {
+    package init(
+        id: String = "",
+        kind: String = "cast",
+        name: String = "",
+        model: String? = nil,
+        capabilityTier: String? = nil,
+        nativeDish: NativeDishTargetDto? = nil
+    ) {
         self.id = id
         self.kind = kind
         self.name = name
         self.model = model
+        self.capabilityTier = capabilityTier
+        self.nativeDish = nativeDish
     }
 
-    private enum CodingKeys: String, CodingKey { case id, kind, name, model }
+    private enum CodingKeys: String, CodingKey {
+        case id, kind, name, model, capabilityTier, nativeDish
+    }
 
     package init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -303,11 +328,14 @@ package struct CastTargetDto: Decodable, Equatable, Sendable, Identifiable {
         kind = try container.decodeIfPresent(String.self, forKey: .kind) ?? "cast"
         name = try container.decodeIfPresent(String.self, forKey: .name) ?? ""
         model = try nonEmpty(container.decodeIfPresent(String.self, forKey: .model))
+        capabilityTier = try nonEmpty(container.decodeIfPresent(String.self, forKey: .capabilityTier))
+        nativeDish = try container.decodeIfPresent(NativeDishTargetDto.self, forKey: .nativeDish)
     }
 }
 
 package struct ScreenTargetsResponse: Decodable, Equatable, Sendable, RestStamped {
     package var searching = false
+    package var castBlocked = false
     package var targets: [CastTargetDto] = []
     package var error: String?
     package var code: String?
@@ -316,11 +344,12 @@ package struct ScreenTargetsResponse: Decodable, Equatable, Sendable, RestStampe
 
     package init() {}
 
-    private enum CodingKeys: String, CodingKey { case searching, targets, error, code }
+    private enum CodingKeys: String, CodingKey { case searching, castBlocked, targets, error, code }
 
     package init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         searching = try container.decodeIfPresent(Bool.self, forKey: .searching) ?? false
+        castBlocked = try container.decodeIfPresent(Bool.self, forKey: .castBlocked) ?? false
         targets = try container.decodeIfPresent([CastTargetDto].self, forKey: .targets) ?? []
         error = try nonEmpty(container.decodeIfPresent(String.self, forKey: .error))
         code = try nonEmpty(container.decodeIfPresent(String.self, forKey: .code))

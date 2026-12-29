@@ -70,7 +70,7 @@ package func tvPairSheetViewState(
         address: pairing.server.ip,
         code: attempt.clientPin
     )
-    return TVPairSheetViewState(kind: .satellite(.init(
+    return TVPairSheetViewState(kind: .satellite(TVPairSheetViewState.SatelliteState(
         title: words.pairWith(name),
         pcName: name,
         address: pairing.server.ip,
@@ -91,10 +91,12 @@ package func tvPairSheetViewState(
     )))
 }
 
-/// Formats the 10-foot `Off | Compact | Full` Telemetry HUD lines (`D-96`, `D-101`).
+/// Formats the 10-foot `Off | Compact | Full` Telemetry HUD lines (`D-96`, `D-101`, `D-105` 14-field Full HUD).
 package func tvTelemetryLines(
     mode: TelemetryHudMode,
     stats: ScreenStreamStats,
+    snapshot: ScreenTelemetrySnapshot? = nil,
+    audioHealth: AudioHealthMetrics? = nil,
     audioState: TelemetryAudioState,
     locale: Locale = .current,
     words: L10n = .app
@@ -102,35 +104,153 @@ package func tvTelemetryLines(
     guard mode.isVisible, stats.hasPicture, stats.width > 0, stats.height > 0 else { return [] }
     let res = "\(stats.width)×\(stats.height)"
     let fps = words.framesPerSecond(stats.fps)
-    let codec = stats.codec?.uppercased()
-    let hdr = stats.hdr10 ? words.hdr10 : nil
+    let codec = (stats.codec ?? snapshot?.codec)?.uppercased()
+    let dr = (stats.hdr10 || snapshot?.hdrActive == true) ? words.hdr10 : words.sdr
     let mbps = stats.bitsPerSecond > 0
         ? words.telemetryMbps(String(format: "%.1f", locale: locale, Double(stats.bitsPerSecond) / 1_000_000.0))
         : nil
     let loss = words.telemetryLossPercent(String(format: "%.1f", locale: locale, max(0, stats.lossPercent)))
 
     if mode == .compact {
-        let line1 = [res, fps, codec, hdr].compactMap(\.self).joined(separator: lineSeparator)
+        let line1 = [res, fps, codec, stats.hdr10 ? words.hdr10 : nil].compactMap(\.self).joined(separator: lineSeparator)
         let line2 = [stats.latencyMs.map(words.latency), mbps, loss].compactMap(\.self).joined(separator: lineSeparator)
         return [line1, line2].filter { !$0.isEmpty }
     }
-    var lines: [String] = [[res, fps, codec, hdr].compactMap(\.self).joined(separator: lineSeparator)]
+    var lines: [String] = [[res, fps, codec, dr].compactMap(\.self).joined(separator: lineSeparator)]
+    if let snap = snapshot {
+        let rate = [mbps, loss, stats.latencyMs.map(words.latency)].compactMap(\.self).joined(separator: lineSeparator)
+        if !rate.isEmpty {
+            lines.append(rate)
+        }
+        lines.append(contentsOf: tvFullStageLines(
+            stats: stats,
+            snap: snap,
+            audioHealth: audioHealth,
+            audioState: audioState,
+            locale: locale,
+            words: words
+        ))
+    } else {
+        lines.append(contentsOf: tvLegacyTelemetryLines(
+            stats: stats,
+            mbps: mbps,
+            loss: loss,
+            audioState: audioState,
+            words: words
+        ))
+    }
+    return lines
+}
+
+private func tvLegacyTelemetryLines(
+    stats: ScreenStreamStats,
+    mbps: String?,
+    loss: String,
+    audioState: TelemetryAudioState,
+    words: L10n
+) -> [String] {
+    var out: [String] = []
     let latency = [
         stats.latencyMs.map(words.latency),
         stats.rttMs.map(words.telemetryRtt),
         stats.decodeMs.map(words.telemetryDecode)
     ].compactMap(\.self).joined(separator: lineSeparator)
     if !latency.isEmpty {
-        lines.append(latency)
+        out.append(latency)
     }
-    let audioText: String = switch audioState {
+    let rateAudio = [mbps, loss, tvAudioLabel(audioState, words: words)]
+        .compactMap(\.self)
+        .joined(separator: lineSeparator)
+    if !rateAudio.isEmpty {
+        out.append(rateAudio)
+    }
+    return out
+}
+
+private func tvFullStageLines(
+    stats: ScreenStreamStats,
+    snap: ScreenTelemetrySnapshot,
+    audioHealth: AudioHealthMetrics?,
+    audioState: TelemetryAudioState,
+    locale: Locale,
+    words: L10n
+) -> [String] {
+    let hostLine = tvHostStageLine(snap, locale: locale, words: words)
+    let netLine = tvNetClientStageLine(stats: stats, snap: snap, locale: locale, words: words)
+    let tailLine = tvStrategyAudioStageLine(snap: snap, audioHealth: audioHealth, audioState: audioState, words: words)
+    return [hostLine, netLine, tailLine].filter { !$0.isEmpty }
+}
+
+private func tvHostStageLine(_ snap: ScreenTelemetrySnapshot, locale: Locale, words: L10n) -> String {
+    var parts: [String] = []
+    if snap.captureUs > 0 {
+        parts.append(words.telemetryCaptureMs(String(format: "%.1f", locale: locale, Double(snap.captureUs) / 1000.0)))
+    }
+    if snap.encodeUs > 0 {
+        let enc = words.telemetryEncodeMs(String(format: "%.1f", locale: locale, Double(snap.encodeUs) / 1000.0))
+        parts.append(snap.encoderName.map { "\(enc) (\($0))" } ?? (snap.softwareEncoder ? "\(enc) (SW)" : enc))
+    }
+    if snap.hostQueueUs > 0 {
+        parts.append(words.telemetryQueueMs(String(format: "%.1f", locale: locale, Double(snap.hostQueueUs) / 1000.0)))
+    }
+    return parts.joined(separator: lineSeparator)
+}
+
+private func tvNetClientStageLine(
+    stats: ScreenStreamStats,
+    snap: ScreenTelemetrySnapshot,
+    locale: Locale,
+    words: L10n
+) -> String {
+    var parts: [String] = []
+    if let rtt = stats.rttMs {
+        parts.append(words.telemetryRtt(rtt))
+    }
+    if snap.jitterUs > 0 {
+        parts.append(words.telemetryJitterMs(String(format: "%.1f", locale: locale, snap.jitterMs)))
+    }
+    if let dec = stats.decodeMs {
+        parts.append(words.telemetryDecode(dec))
+    }
+    if snap.clientPresentUs > 0 {
+        parts.append(words.telemetryPresentMs(String(format: "%.1f", locale: locale, Double(snap.clientPresentUs) / 1000.0)))
+    }
+    if snap.framesDropped > 0 {
+        parts.append(words.telemetryDroppedCount(snap.framesDropped))
+    }
+    return parts.joined(separator: lineSeparator)
+}
+
+private func tvStrategyAudioStageLine(
+    snap: ScreenTelemetrySnapshot,
+    audioHealth: AudioHealthMetrics?,
+    audioState: TelemetryAudioState,
+    words: L10n
+) -> String {
+    var tail: [String] = []
+    if snap.strategyActive == "virtual_driver_encode" || snap.strategyActive == "virtual_capture" {
+        tail.append(snap.virtualRefreshHz > 0 ? "\(words.virtualDisplay) \(words.hertz(snap.virtualRefreshHz))" : words.virtualDisplay)
+    } else if snap.strategyActive == "physical_mirror" {
+        tail.append(words.physicalMonitor)
+    }
+    if snap.soundStrategyActive == "virtual_sink" {
+        tail.append(words.virtualSound)
+    } else if snap.soundStrategyActive == "loopback_shared" {
+        tail.append(words.sharedSpeakers)
+    }
+    let ch = audioHealth?.channels ?? 2
+    let layout = ch == 8 ? "7.1" : (ch == 6 ? "5.1" : "2.0")
+    tail.append("\(tvAudioLabel(audioState, words: words)) · \(layout)")
+    return tail.joined(separator: lineSeparator)
+}
+
+private func tvAudioLabel(_ state: TelemetryAudioState, words: L10n) -> String {
+    switch state {
     case .soundOn: words.soundOn
     case .soundOff: words.soundOff
     case .soundElsewhere: words.soundElsewhere
     case .noSound: words.noSound
     }
-    lines.append([mbps, loss, audioText].compactMap(\.self).joined(separator: lineSeparator))
-    return lines
 }
 
 /// Formats a `StreamDiagnosticFix` into human-readable message + single-click fix title.
@@ -208,6 +328,8 @@ private func tvPathBStatus(
 private func tvPinErrorText(_ rejection: PinRejection, pcName: String, rejections: Int, words: L10n) -> String {
     let base: String = switch rejection {
     case .wrongPin: words.pinNotAccepted(pcName)
+    case let .pinBurned(retryAfterSec):
+        retryAfterSec.map { words.pinBurnedRetryWait($0) } ?? words.codeChangesOnRefresh
     case .pending: words.notApprovedYet(pcName)
     case .versionMismatch: words.differentSatelliteVersion(pcName)
     case .unreachable: words.couldNotReach(pcName)

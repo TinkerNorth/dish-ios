@@ -46,7 +46,7 @@ struct PlayLinkLostState: Equatable {
     let leaveTitle: String
 }
 
-/// PadArrange editor labels and current per-(skin, orientation) layout.
+/// PadArrange editor labels and current per-(skin, orientation) layout + D-108 overlay prefs.
 struct PadArrangeState: Equatable {
     let title: String
     let skinTitle: String
@@ -55,6 +55,14 @@ struct PadArrangeState: Equatable {
     let sizeLabel: String
     let showTitle: String
     let hideTitle: String
+    let opacityLabel: String
+    let overlayOpacity: Double
+    let stickModeLabel: String
+    let stickFloatingTitle: String
+    let stickFixedTitle: String
+    let stickBehavior: PadStickBehavior
+    let feedbackLabel: String
+    let hapticsEnabled: Bool
     let skin: PadSkin
     let skinOptions: [PadSkinOption]
     let orientation: PadArrangeOrientation
@@ -130,6 +138,11 @@ struct PlayCoverState: Equatable {
     let arrange: PadArrangeState
     /// Link-loss guard overlay after 5 s disconnect grace.
     let linkLostGuard: PlayLinkLostState?
+    /// Superimposed translucent opacity (`0.15...0.90`, default `0.40`).
+    let overlayOpacity: Double
+    let overlayFloatingSticks: Bool
+    let overlayHapticsEnabled: Bool
+    let hasPhysicalController: Bool
 }
 
 /// The SF Symbols the play screens, their rows and the gamepad's centre draw.
@@ -163,6 +176,11 @@ func playCoverState(
     screen: PlayScreen,
     window: WindowFacts,
     playSize: CGSize? = nil,
+    overlayOpacity: Double = OverlayOpacityBounds.defaultOpacity,
+    stickBehavior: PadStickBehavior = .floatingTethered,
+    hapticsEnabled: Bool = true,
+    controlMode: PlayControlMode? = nil,
+    hasPhysicalController: Bool = false,
     words: L10n = .app
 ) -> PlayCoverState {
     playCoverState(
@@ -173,6 +191,11 @@ func playCoverState(
         screen: screen,
         window: window,
         playSize: playSize,
+        overlayOpacity: overlayOpacity,
+        stickBehavior: stickBehavior,
+        hapticsEnabled: hapticsEnabled,
+        controlMode: controlMode,
+        hasPhysicalController: hasPhysicalController,
         words: words
     )
 }
@@ -186,18 +209,33 @@ func playCoverState(
     window: WindowFacts,
     playSize: CGSize? = nil,
     hasPicture: Bool = false,
+    overlayOpacity: Double = OverlayOpacityBounds.defaultOpacity,
+    stickBehavior: PadStickBehavior = .floatingTethered,
+    hapticsEnabled: Bool = true,
+    controlMode: PlayControlMode? = nil,
+    hasPhysicalController: Bool = false,
     words: L10n = .app
 ) -> PlayCoverState {
-    let emulateAs = play?.emulateAs ?? InputKind.onScreen.defaultEmulation
-    let skin = play?.skin ?? PadSkin(emulatedPad: emulateAs)
-    let hasTrackpad = skin.hasTouchpad || emulateAs.hasTouchpad
-    let gamepad = gamepadCoverState(skin: skin, words: words)
-    let features = PadSkinFeatures(hasTrackpad: hasTrackpad, hasLightbar: gamepad.hasLightbar, hasMicMute: gamepad.hasMicMute)
-    let size = effectivePlaySize(playSize, fallback: window)
-    let pad = padLayout(window, playSize: size, features: features)
-    let picture = pictureCoverState(screenPlay: screenPlay, activeScreen: screen, window: window, words: words)
+    let padSetup = resolvePlayPadSetup(play: play, window: window, playSize: playSize, words: words)
+    let resolvedControlMode = controlMode ?? defaultControlMode(for: screen, screenPlay: screenPlay)
+    let picture = pictureCoverState(
+        screenPlay: screenPlay,
+        activeScreen: screen,
+        controlMode: resolvedControlMode,
+        window: window,
+        words: words
+    )
     let showingPicture = hasPicture || picture != nil
     let pill = effectivePlayPill(screenPlay: screenPlay, session: session, destination: play?.destination, lowPower: lowPower, words: words)
+    let arrange = padArrangeState(
+        play: play,
+        skin: padSetup.skin,
+        orientation: padSetup.pad.mode.arrangeOrientation,
+        overlayOpacity: overlayOpacity,
+        stickBehavior: stickBehavior,
+        hapticsEnabled: hapticsEnabled,
+        words: words
+    )
     return PlayCoverState(
         screen: screen,
         ground: showingPicture ? DishTheme.pictureGround : DishTheme.background,
@@ -205,20 +243,65 @@ func playCoverState(
         pill: pill,
         back: words.back,
         backHint: showingPicture ? words.pictureStopsHereAppKeepsRunning : "",
-        trackpad: hasTrackpad,
-        gamepad: gamepad,
+        trackpad: padSetup.hasTrackpad,
+        gamepad: padSetup.gamepad,
         mouse: mouseCoverState(pointerRefused: play?.pointerRefused == true, words: words),
-        mouseLayout: mouseSurfaceLayout(for: size),
-        touchpad: TouchpadCoverState(
-            symbol: PlaySymbol.touchpad,
-            eyebrow: words.carriesTouchpad,
-            click: words.click,
-            hint: words.touchpadHint
-        ),
-        pad: pad,
-        arrange: padArrangeState(play: play, skin: skin, orientation: pad.mode.arrangeOrientation, words: words),
-        linkLostGuard: showingPicture ? nil : playLinkLostState(play: play, words: words)
+        mouseLayout: mouseSurfaceLayout(for: padSetup.size),
+        touchpad: touchpadCoverState(words: words),
+        pad: padSetup.pad,
+        arrange: arrange,
+        linkLostGuard: showingPicture ? nil : playLinkLostState(play: play, words: words),
+        overlayOpacity: showingPicture ? OverlayOpacityBounds.clamp(overlayOpacity) : 1.0,
+        overlayFloatingSticks: showingPicture && stickBehavior == .floatingTethered,
+        overlayHapticsEnabled: hapticsEnabled,
+        hasPhysicalController: hasPhysicalController
     )
+}
+
+private struct PlayPadSetup {
+    let skin: PadSkin
+    let hasTrackpad: Bool
+    let gamepad: GamepadCoverState
+    let size: CGSize
+    let pad: PadLayout
+}
+
+private func resolvePlayPadSetup(
+    play: PlayFacts?,
+    window: WindowFacts,
+    playSize: CGSize?,
+    words: L10n
+) -> PlayPadSetup {
+    let emulateAs = play?.emulateAs ?? InputKind.onScreen.defaultEmulation
+    let skin = play?.skin ?? PadSkin(emulatedPad: emulateAs)
+    let hasTrackpad = skin.hasTouchpad || emulateAs.hasTouchpad
+    let gamepad = gamepadCoverState(skin: skin, words: words)
+    let features = PadSkinFeatures(hasTrackpad: hasTrackpad, hasLightbar: gamepad.hasLightbar, hasMicMute: gamepad.hasMicMute)
+    let size = effectivePlaySize(playSize, fallback: window)
+    let pad = padLayout(window, playSize: size, features: features)
+    return PlayPadSetup(skin: skin, hasTrackpad: hasTrackpad, gamepad: gamepad, size: size, pad: pad)
+}
+
+private func touchpadCoverState(words: L10n) -> TouchpadCoverState {
+    TouchpadCoverState(
+        symbol: PlaySymbol.touchpad,
+        eyebrow: words.carriesTouchpad,
+        click: words.click,
+        hint: words.touchpadHint
+    )
+}
+
+private func defaultControlMode(for screen: PlayScreen, screenPlay: ScreenPlayFacts) -> PlayControlMode {
+    switch screen {
+    case .gamepad: .gamepad
+    case .mouse, .touchpad: .trackpad
+    case .picture:
+        if screenPlay.pictureSessionInputMode == .desktop {
+            screenPlay.pictureDesktopTouchStyle == .directTouch ? .directTouch : .trackpad
+        } else {
+            .none
+        }
+    }
 }
 
 private func mouseCoverState(pointerRefused: Bool, words: L10n) -> MouseCoverState {
@@ -240,6 +323,9 @@ private func mouseCoverState(pointerRefused: Bool, words: L10n) -> MouseCoverSta
 func onScreenPadArrangeState(
     preferences: OnScreenPadPreferencesFact,
     orientation: PadArrangeOrientation = .landscape,
+    overlayOpacity: Double = OverlayOpacityBounds.defaultOpacity,
+    stickBehavior: PadStickBehavior = .floatingTethered,
+    hapticsEnabled: Bool = true,
     words: L10n = .app
 ) -> PadArrangeState {
     let arrangement = orientation == .landscape ? preferences.landscapeArrangement : preferences.uprightArrangement
@@ -251,6 +337,14 @@ func onScreenPadArrangeState(
         sizeLabel: words.sizeLabel,
         showTitle: words.showControl,
         hideTitle: words.hideControl,
+        opacityLabel: words.overlayOpacityLabel,
+        overlayOpacity: overlayOpacity,
+        stickModeLabel: words.stickModeLabel,
+        stickFloatingTitle: words.stickModeFloating,
+        stickFixedTitle: words.stickModeFixed,
+        stickBehavior: stickBehavior,
+        feedbackLabel: words.padFeedbackLabel,
+        hapticsEnabled: hapticsEnabled,
         skin: preferences.skin,
         skinOptions: PadSkin.allCases.map { PadSkinOption(skin: $0, title: padSkinTitle($0, words: words)) },
         orientation: orientation,
@@ -263,6 +357,9 @@ private func padArrangeState(
     play: PlayFacts?,
     skin: PadSkin,
     orientation: PadArrangeOrientation,
+    overlayOpacity: Double,
+    stickBehavior: PadStickBehavior,
+    hapticsEnabled: Bool,
     words: L10n
 ) -> PadArrangeState {
     let arrangement = orientation == .landscape
@@ -276,6 +373,14 @@ private func padArrangeState(
         sizeLabel: words.sizeLabel,
         showTitle: words.showControl,
         hideTitle: words.hideControl,
+        opacityLabel: words.overlayOpacityLabel,
+        overlayOpacity: overlayOpacity,
+        stickModeLabel: words.stickModeLabel,
+        stickFloatingTitle: words.stickModeFloating,
+        stickFixedTitle: words.stickModeFixed,
+        stickBehavior: stickBehavior,
+        feedbackLabel: words.padFeedbackLabel,
+        hapticsEnabled: hapticsEnabled,
         skin: skin,
         skinOptions: PadSkin.allCases.map { PadSkinOption(skin: $0, title: padSkinTitle($0, words: words)) },
         orientation: orientation,

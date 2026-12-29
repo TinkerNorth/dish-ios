@@ -42,6 +42,8 @@ final class PairingClient: Sendable {
         /// Path B accepted: poll `/api/pair/status` for the operator's decision.
         case pendingApproval
         case authRequired
+        /// 429 or `pinBurned` lockout: wait for `retryAfterSec` before retrying.
+        case pinBurned(retryAfterSec: Int?)
         /// 409 with the satellite's range; `settleRejected` decides whether
         /// a lower offer can still open a session (contract §Versioning).
         case versionMismatch(supported: Int, supportedMin: Int)
@@ -58,6 +60,9 @@ final class PairingClient: Sendable {
         }
         if response.httpStatus == 409 {
             return .versionMismatch(supported: response.supportedProtocol, supportedMin: response.supportedProtocolMin)
+        }
+        if response.httpStatus == 429 || response.pinBurned || response.error == ProtocolConstants.pairErrorPinBurned {
+            return .pinBurned(retryAfterSec: response.retryAfterSec)
         }
         if response.pending {
             return .pendingApproval
@@ -155,9 +160,21 @@ final class PairingClient: Sendable {
 
         do {
             let (data, response) = try await session.data(for: req)
-            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            let httpResponse = response as? HTTPURLResponse
+            let status = httpResponse?.statusCode ?? 0
+            let headerRetry = httpResponse?.value(forHTTPHeaderField: "Retry-After").flatMap(Int.init)
             guard !data.isEmpty, var parsed = try? JSONDecoder().decode(PairResponse.self, from: data) else {
-                return PairResponse(ok: false, error: "malformed response", httpStatus: status)
+                return PairResponse(
+                    ok: false,
+                    pinBurned: status == 429,
+                    retryAfterSec: headerRetry,
+                    error: "malformed response",
+                    httpStatus: status,
+                    reachable: status == 429
+                )
+            }
+            if parsed.retryAfterSec == nil {
+                parsed.retryAfterSec = headerRetry
             }
             parsed.httpStatus = status
             parsed.reachable = true

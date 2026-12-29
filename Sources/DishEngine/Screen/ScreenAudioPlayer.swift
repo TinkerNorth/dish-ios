@@ -47,7 +47,9 @@ func screenAudioRenderCallback(
 ///   waits, `AudioOutputUnit*`, or `AVAudioSession` XPC IPC.
 package final class ScreenAudioPlayer: Sendable {
 
-    private enum ProducerState {
+    static let retryBackoffMs: [Int] = [100, 250, 500, 1000, 2000]
+
+    enum ProducerState {
         static let open = 0
         static let writing = 1
         static let closing = 2
@@ -87,7 +89,9 @@ package final class ScreenAudioPlayer: Sendable {
     let outputState = TrackedLock(OutputState(), "screen.audioOutput")
     let inputChannelsWord: Atomic<Int>
     let outputChannelsWord: Atomic<Int>
-    private let producerState = Atomic<Int>(ProducerState.closed)
+    let hardwareBurstFramesWord = Atomic<Int>(240)
+    let unitPlaying = AtomicBool(false)
+    let producerState = Atomic<Int>(ProducerState.closed)
     let controlEpoch = Atomic<Int>(0)
     let running = AtomicBool(false)
     private let everStarted = AtomicBool(false)
@@ -139,6 +143,31 @@ package final class ScreenAudioPlayer: Sendable {
 
     package var isRunning: Bool {
         running.get()
+    }
+
+    package var isLocalMuted: Bool {
+        ring.isLocalMuted
+    }
+
+    package func setLocalMuted(_ muted: Bool) {
+        ring.setLocalMuted(muted)
+    }
+
+    /// Lock-free health snapshot for 2 Hz UI / diagnostics (zero locks, zero XPC).
+    package func healthSnapshot() -> AudioHealthMetrics {
+        AudioHealthMetrics(
+            isRunning: running.get(),
+            isPlaying: unitPlaying.get(),
+            locallyMuted: ring.isLocalMuted,
+            channels: activeChannels,
+            hardwareOutputChannels: hardwareOutputChannels,
+            bufferedFrames: ring.bufferedFrames,
+            targetDepthFrames: ring.targetDepthFrames,
+            underrunFrames: ring.totalUnderrunFrames,
+            overrunFrames: ring.totalOverrunFrames,
+            hardwareBurstFrames: hardwareBurstFramesWord.load(ordering: .relaxed),
+            driftRate: ring.currentDriftRate
+        )
     }
 
     /// Lock-free producer write into `ring`, rejected cleanly when the player
@@ -229,14 +258,41 @@ package final class ScreenAudioPlayer: Sendable {
         let epoch = controlEpoch.wrappingAdd(1, ordering: .acquiringAndReleasing).newValue
         running.set(true)
         screenAudioControlQueue.async {
-            if !self.performStart(
+            self.startWithBoundedRetry(
                 channels: desired,
                 enableHardwareOutput: enableHardwareOutput,
-                expectedEpoch: epoch
-            ), self.controlEpoch.load(ordering: .acquiring) == epoch {
-                self.onSystemAudioStop()
-            }
+                expectedEpoch: epoch,
+                retryStep: 0
+            )
         }
+    }
+
+    private func startWithBoundedRetry(
+        channels: Int,
+        enableHardwareOutput: Bool,
+        expectedEpoch: Int,
+        retryStep: Int
+    ) {
+        guard controlEpoch.load(ordering: .acquiring) == expectedEpoch else { return }
+        if performStart(channels: channels, enableHardwareOutput: enableHardwareOutput, expectedEpoch: expectedEpoch) {
+            return
+        }
+        guard controlEpoch.load(ordering: .acquiring) == expectedEpoch else { return }
+        if enableHardwareOutput, retryStep < Self.retryBackoffMs.count {
+            running.set(true)
+            let delayMs = Self.retryBackoffMs[retryStep]
+            screenAudioControlQueue.asyncAfter(deadline: .now() + .milliseconds(delayMs)) { [weak self] in
+                self?.startWithBoundedRetry(
+                    channels: channels,
+                    enableHardwareOutput: enableHardwareOutput,
+                    expectedEpoch: expectedEpoch,
+                    retryStep: retryStep + 1
+                )
+            }
+            return
+        }
+        running.set(false)
+        onSystemAudioStop()
     }
 
     package func stop() {
@@ -316,7 +372,9 @@ package final class ScreenAudioPlayer: Sendable {
         producerState.store(ProducerState.open, ordering: .releasing)
         return true
     }
+}
 
+extension ScreenAudioPlayer {
     private func signalProducerDrained() {
         guard producerDrainWriteFd >= 0 else { return }
         var byte: UInt8 = 1
@@ -331,7 +389,7 @@ package final class ScreenAudioPlayer: Sendable {
         }
     }
 
-    private func closeProducer() {
+    func closeProducer() {
         while true {
             let current = producerState.load(ordering: .sequentiallyConsistent)
             switch current {

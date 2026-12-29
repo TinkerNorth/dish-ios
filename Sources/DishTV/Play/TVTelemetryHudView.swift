@@ -19,13 +19,21 @@ package struct TVTelemetryHudView: View {
 
     package var body: some View {
         let stats = model.livePictureTelemetry(for: pcId)
-        let lines = tvTelemetryLines(mode: mode, stats: stats, audioState: audioState)
+        let snap = model.screenTelemetrySnapshot(for: pcId)
+        let health = model.audioStreamHealth(for: pcId)
+        let lines = tvTelemetryLines(
+            mode: mode,
+            stats: stats,
+            snapshot: snap,
+            audioHealth: health,
+            audioState: audioState
+        )
         if !lines.isEmpty {
             VStack(alignment: .leading, spacing: DishSpace.s2) {
-                ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
+                ForEach(Array(lines.enumerated()), id: \.offset) { index, line in
                     Text(line)
                         .font(hudFont)
-                        .foregroundStyle(DishTheme.onSurface)
+                        .foregroundStyle(index == 0 ? DishTheme.telemetryHudText : DishTheme.telemetryHudMuted)
                         .lineLimit(1)
                 }
             }
@@ -33,11 +41,11 @@ package struct TVTelemetryHudView: View {
             .padding(.vertical, DishSpace.s4)
             .background(
                 RoundedRectangle(cornerRadius: TVMetrics.tileRadius, style: .continuous)
-                    .fill(DishTheme.telemetryHudFill)
+                    .fill(DishTheme.telemetryHudScrim)
             )
             .overlay(
                 RoundedRectangle(cornerRadius: TVMetrics.tileRadius, style: .continuous)
-                    .strokeBorder(DishTheme.cardStroke, lineWidth: DishSize.contrastStroke)
+                    .strokeBorder(DishTheme.telemetryHudBorder, lineWidth: DishSize.contrastStroke)
             )
             .padding(.top, overlayVisible ? TVMetrics.space24 + DishSpace.s12 : 0)
             .animation(DishMotion.pressOut, value: overlayVisible)

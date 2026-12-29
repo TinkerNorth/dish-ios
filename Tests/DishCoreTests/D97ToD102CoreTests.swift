@@ -47,7 +47,7 @@ final class D97ToD102CoreTests: XCTestCase {
     // MARK: - Protocol 7 Wire Encoders & Decoders (Zero Collision with 0x0018)
 
     func testProtocol7OpcodesAndPointerKeyboardEncoders() {
-        XCTAssertEqual(ProtocolConstants.protocolVersion, 7)
+        XCTAssertEqual(ProtocolConstants.protocolVersion, 8)
         XCTAssertEqual(ProtocolConstants.msgScreenState, 0x0018)
         XCTAssertEqual(ProtocolConstants.msgKeyboard, 0x0019)
         XCTAssertEqual(ProtocolConstants.msgText, 0x001A)
@@ -68,39 +68,45 @@ final class D97ToD102CoreTests: XCTestCase {
         XCTAssertEqual(ptrV7.count, 24)
 
         let kbd = Protocol7Wire.keyboardPayload(
-            Protocol7Wire.KeyboardEvent(flags: 1, hidUsage: 0x04, modifiers: 0x01, keyCode: 0x41, eventTimeUs: 1000)
+            Protocol7Wire.KeyboardEvent(hidUsage: 0x04, flags: 1, modifiers: 0x01, seq: 1, eventTimeUs: 1000)
         )
         XCTAssertEqual(kbd.count, 10)
         XCTAssertEqual(HidToWin32Vk.win32Vk(forHidUsage: 0x04), 0x41)
         XCTAssertEqual(HidToWin32Vk.win32Vk(forHidUsage: 0x29), 0x1B)
-        XCTAssertEqual(Protocol7Wire.textPayload("hello").count, 9)
-        XCTAssertEqual(Protocol7Wire.pointerAbsPayload(Protocol7Wire.PointerAbsEvent(buttons: 1, xNorm: 32768, yNorm: 16384)).count, 16)
-        XCTAssertEqual(Protocol7Wire.pointerRelPayload(Protocol7Wire.PointerRelEvent(buttons: 2, dx: -12, dy: 24)).count, 14)
+        XCTAssertEqual(Protocol7Wire.textPayload("hello", seq: 1).count, 9)
+        XCTAssertEqual(
+            Protocol7Wire.pointerAbsPayload(Protocol7Wire.PointerAbsEvent(xNorm: 32768, yNorm: 16384, buttons: 1)).count,
+            16
+        )
+        XCTAssertEqual(
+            Protocol7Wire.pointerRelPayload(Protocol7Wire.PointerRelEvent(dx: -12, dy: 24, buttons: 2)).count,
+            14
+        )
     }
 
     func testProtocol7TouchPenClipboardSessionModeAndQrUri() {
         let touch = Protocol7Wire.touchPayload(contacts: [
-            Protocol7Wire.TouchContact(contactId: 1, phase: 1, xNorm: 1000, yNorm: 2000),
-            Protocol7Wire.TouchContact(contactId: 2, phase: 2, xNorm: 3000, yNorm: 4000)
+            Protocol7Wire.TouchContact(pointerId: 1, eventType: 1, xNorm: 1000, yNorm: 2000),
+            Protocol7Wire.TouchContact(pointerId: 2, eventType: 2, xNorm: 3000, yNorm: 4000)
         ])
         XCTAssertEqual(touch.count, 4 + 2 * 14)
 
         let pen = Protocol7Wire.penPayload(
-            Protocol7Wire.PenEvent(flags: 1, xNorm: 500, yNorm: 600, pressure: 40000, tiltX: -15, tiltY: 20)
+            Protocol7Wire.PenEvent(eventType: 1, toolAndButtons: 0x11, xNorm: 500, yNorm: 600, pressure: 40000, tiltXDeg: -15, tiltYDeg: 20)
         )
         XCTAssertEqual(pen.count, 18)
 
         let clipIn = Protocol7Wire.ClipboardChunk(
-            direction: 1,
+            transferId: 7,
+            chunkIdx: 0,
+            chunkTotal: 1,
+            flags: 0,
             mimeType: 0,
-            sequence: 7,
-            totalLength: 5,
-            chunkOffset: 0,
             payload: Data("paste".utf8)
         )
         XCTAssertEqual(Protocol7Wire.parseClipboard(Protocol7Wire.clipboardPayload(clipIn)), clipIn)
 
-        let modeIn = Protocol7Wire.SessionModeMessage(mode: .desktop, flags: 1, epoch: 9)
+        let modeIn = Protocol7Wire.SessionModeMessage(mode: .desktop, reason: 1, flags: 1, screenEpoch: 9)
         XCTAssertEqual(Protocol7Wire.parseSessionMode(Protocol7Wire.sessionModePayload(modeIn)), modeIn)
 
         let qr = Protocol7QrUri.parse("dish://pair?host=192.168.1.42&port=9443&pin=123456&mid=pc1&mac=aa-bb-cc-dd-ee-ff")

@@ -72,7 +72,11 @@ struct HomePage: View {
         case let .closeApp(pcId, appId):
             model.closeScreenApp(appId, on: pcId)
         case let .pressTile(pcId, appId, cardStaysInView):
-            model.pressPlayAppTile(appId: appId, on: pcId, cardStaysInView: cardStaysInView)
+            if model.needsMultiStreamJoinChoice(on: pcId) {
+                navigation.send(.openSheet(.multiStreamJoin(pcId: pcId, appId: appId)))
+            } else {
+                model.pressPlayAppTile(appId: appId, on: pcId, cardStaysInView: cardStaysInView)
+            }
         case let .showHere(pcId):
             model.showScreenHere(on: pcId)
         case let .soundHere(pcId, enabled):
@@ -85,6 +89,10 @@ struct HomePage: View {
             model.reconnect(pcId)
         case let .pairAgain(pcId):
             navigation.send(.openSheet(.pair(serverId: pcId)))
+        case let .openDestination(pcId):
+            navigation.send(.openSheet(.playDestination(pcId: pcId)))
+        case let .openCastRemote(pcId):
+            navigation.send(.openSheet(.castRemote(pcId: pcId)))
         case .updateDish:
             if let url = DishLinks.website {
                 openURL(url)

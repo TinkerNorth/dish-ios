@@ -32,7 +32,7 @@ final class AddressMappersTests: XCTestCase {
         let state = sheet()
         XCTAssertEqual(state.title, "Custom connection")
         XCTAssertEqual(state.transportLabel, "Connection type")
-        XCTAssertEqual(state.transportOptions.map(\.title), ["Satellite", "Moonlight host"])
+        XCTAssertEqual(state.transportOptions.map(\.title), ["Auto", "Satellite", "Moonlight host"])
         XCTAssertTrue(state.showsUdpAdvanced)
         XCTAssertEqual(state.prompt, "Enter the PC’s IP address or hostname.")
         XCTAssertEqual(state.placeholder, "192.168.1.50")

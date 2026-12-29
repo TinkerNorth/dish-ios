@@ -12,6 +12,7 @@ excluded:
   - .swiftpm
   - .claude
   - Dish.xcodeproj
+  - Sources/DishTokens/DishTokens.swift
 
 line_length:
   warning: 140
