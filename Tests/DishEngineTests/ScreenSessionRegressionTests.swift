@@ -21,7 +21,7 @@ final class ScreenSessionRegressionTests: XCTestCase {
         fixture.satellite.screenSupported = true
         fixture.satellite.soundSupported = true
         fixture.satellite.allowScreen = true
-        fixture.model.screen.enableAudioHardware = false
+        fixture.container.screen.enableAudioHardware = false
     }
 
     override func tearDown() async throws {
@@ -39,17 +39,17 @@ final class ScreenSessionRegressionTests: XCTestCase {
         fixture.satellite.screenPostHandler = Self.makePictureHandler(hostSalt: hostSalt, streamId: 31)
 
         var events: [ScreenUiEvent] = []
-        fixture.model.screen.onEvent = { events.append($0) }
+        fixture.container.screen.onEvent = { events.append($0) }
 
-        await fixture.model.screen.pressAppTile(appId: "desktop", on: fixture.serverId, cardStaysInView: false)
-        XCTAssertEqual(fixture.model.screen.activePicturePcId, fixture.serverId)
-        XCTAssertNotNil(fixture.model.screen.mediaClients[fixture.serverId])
+        await fixture.container.screen.pressAppTile(appId: "desktop", on: fixture.serverId, cardStaysInView: false)
+        XCTAssertEqual(fixture.container.screen.activePicturePcId, fixture.serverId)
+        XCTAssertNotNil(fixture.container.screen.mediaClients[fixture.serverId])
 
         // Unexpected heartbeat death must immediately notify ScreenSessionManager.
         fixture.network.wifi.handleDead(fixture.serverId)
-        XCTAssertNil(fixture.model.screen.activePicturePcId)
-        XCTAssertNil(fixture.model.screen.activeSoundPcId)
-        XCTAssertNil(fixture.model.screen.mediaClients[fixture.serverId])
+        XCTAssertNil(fixture.container.screen.activePicturePcId)
+        XCTAssertNil(fixture.container.screen.activeSoundPcId)
+        XCTAssertNil(fixture.container.screen.mediaClients[fixture.serverId])
         XCTAssertTrue(events.contains(.closePictureSurface(pcId: fixture.serverId)))
     }
 
@@ -59,26 +59,26 @@ final class ScreenSessionRegressionTests: XCTestCase {
         let hostSalt = String(repeating: "22", count: 16)
         fixture.satellite.screenPostHandler = Self.makePictureHandler(hostSalt: hostSalt, streamId: 32)
 
-        await fixture.model.screen.pressAppTile(appId: "desktop", on: fixture.serverId, cardStaysInView: false)
-        XCTAssertEqual(fixture.model.screen.activePicturePcId, fixture.serverId)
+        await fixture.container.screen.pressAppTile(appId: "desktop", on: fixture.serverId, cardStaysInView: false)
+        XCTAssertEqual(fixture.container.screen.activePicturePcId, fixture.serverId)
 
         // Close-notify (kicked) tears down picture and media client.
         fixture.network.wifi.handleClose(fixture.serverId, reasonByte: CloseReason.kicked.rawValue)
-        XCTAssertNil(fixture.model.screen.activePicturePcId)
-        XCTAssertNil(fixture.model.screen.mediaClients[fixture.serverId])
+        XCTAssertNil(fixture.container.screen.activePicturePcId)
+        XCTAssertNil(fixture.container.screen.mediaClients[fixture.serverId])
 
         // Reconnect and test terminal auth revocation.
-        fixture.model.connect(fixture.serverId)
+        fixture.container.connectionsStore.connect(fixture.serverId)
         let back = await fixture.waitUntil(timeout: 5) {
             self.fixture.network.wifi.get(self.fixture.serverId)?.state == .live
         }
         XCTAssertTrue(back)
-        await fixture.model.screen.pressAppTile(appId: "desktop", on: fixture.serverId, cardStaysInView: false)
-        XCTAssertEqual(fixture.model.screen.activePicturePcId, fixture.serverId)
+        await fixture.container.screen.pressAppTile(appId: "desktop", on: fixture.serverId, cardStaysInView: false)
+        XCTAssertEqual(fixture.container.screen.activePicturePcId, fixture.serverId)
 
         fixture.network.wifi.handleTerminalAuth(fixture.serverId, loud: false)
-        XCTAssertNil(fixture.model.screen.activePicturePcId)
-        XCTAssertNil(fixture.model.screen.mediaClients[fixture.serverId])
+        XCTAssertNil(fixture.container.screen.activePicturePcId)
+        XCTAssertNil(fixture.container.screen.mediaClients[fixture.serverId])
     }
 
     func testStopStreamingStopsOtherDevicePictureAndSelfCastWithDeviceSound() async throws {
@@ -93,8 +93,8 @@ final class ScreenSessionRegressionTests: XCTestCase {
          "audio":{"on":"other","route":"picture"},
          "stream":null,"ended":null}
         """
-        _ = await fixture.model.screen.refreshScreenState(for: fixture.serverId)
-        await fixture.model.screen.stopStreaming(on: fixture.serverId)
+        _ = await fixture.container.screen.refreshScreenState(for: fixture.serverId)
+        await fixture.container.screen.stopStreaming(on: fixture.serverId)
         let otherStop = try XCTUnwrap(fixture.satellite.screenPosts.last)
         XCTAssertEqual(otherStop["video"] as? String, "none")
         XCTAssertNil(otherStop["audio"])
@@ -107,8 +107,8 @@ final class ScreenSessionRegressionTests: XCTestCase {
          "audio":{"on":"self","route":"device"},
          "stream":null,"ended":null}
         """
-        _ = await fixture.model.screen.refreshScreenState(for: fixture.serverId)
-        await fixture.model.screen.stopStreaming(on: fixture.serverId)
+        _ = await fixture.container.screen.refreshScreenState(for: fixture.serverId)
+        await fixture.container.screen.stopStreaming(on: fixture.serverId)
         let castStop = try XCTUnwrap(fixture.satellite.screenPosts.last)
         XCTAssertEqual(castStop["video"] as? String, "none")
         XCTAssertEqual(castStop["audio"] as? String, "none")
@@ -125,15 +125,15 @@ final class ScreenSessionRegressionTests: XCTestCase {
         secondSatellite.screenPostHandler = Self.makeSoundAloneHandler(hostSalt: saltB, streamId: 42)
 
         // Start muted picture on PC A (activePicturePcId == A, activeSoundPcId == nil).
-        await fixture.model.screen.pressAppTile(appId: "desktop", on: fixture.serverId, cardStaysInView: false)
-        XCTAssertEqual(fixture.model.screen.activePicturePcId, fixture.serverId)
-        XCTAssertNil(fixture.model.screen.activeSoundPcId)
+        await fixture.container.screen.pressAppTile(appId: "desktop", on: fixture.serverId, cardStaysInView: false)
+        XCTAssertEqual(fixture.container.screen.activePicturePcId, fixture.serverId)
+        XCTAssertNil(fixture.container.screen.activeSoundPcId)
 
         // Start sound alone on PC B -> must stop PC A's picture via {"video":"none"}!
-        await fixture.model.screen.setSoundHere(true, on: secondId)
+        await fixture.container.screen.setSoundHere(true, on: secondId)
         XCTAssertEqual(fixture.satellite.screenPosts.last?["video"] as? String, "none")
-        XCTAssertNil(fixture.model.screen.activePicturePcId)
-        XCTAssertEqual(fixture.model.screen.activeSoundPcId, secondId)
+        XCTAssertNil(fixture.container.screen.activePicturePcId)
+        XCTAssertEqual(fixture.container.screen.activeSoundPcId, secondId)
     }
 
     func testMouseOverLivePictureAimsSessionPointerAndClosePlayStopsPictureOnce() async {
@@ -142,29 +142,29 @@ final class ScreenSessionRegressionTests: XCTestCase {
         let hostSalt = String(repeating: "55", count: 16)
         fixture.satellite.screenPostHandler = Self.makePictureHandler(hostSalt: hostSalt, streamId: 51)
 
-        await fixture.model.screen.pressAppTile(appId: "desktop", on: fixture.serverId, cardStaysInView: false)
-        fixture.model.openPlay(.picture)
-        XCTAssertEqual(fixture.model.screen.activePicturePcId, fixture.serverId)
+        await fixture.container.screen.pressAppTile(appId: "desktop", on: fixture.serverId, cardStaysInView: false)
+        fixture.container.playStore.openPlay(.picture)
+        XCTAssertEqual(fixture.container.screen.activePicturePcId, fixture.serverId)
 
         // Switching to Mouse over a live picture (0 bound controllers) must aim the PC's session pointer!
-        fixture.model.openPlay(.mouse)
-        XCTAssertEqual(fixture.model.playFacts?.screen, .mouse)
-        XCTAssertEqual(fixture.model.playFacts?.targetConnectionId, fixture.serverId)
+        fixture.container.playStore.openPlay(.mouse)
+        XCTAssertEqual(fixture.container.playStore.playFacts?.screen, .mouse)
+        XCTAssertEqual(fixture.container.playStore.playFacts?.targetConnectionId, fixture.serverId)
         XCTAssertEqual(fixture.network.wifi.get(fixture.serverId)?.sessionPointerActive, true)
 
         // Switching back to Picture clears sessionPointerActive.
-        fixture.model.openPlay(.picture)
+        fixture.container.playStore.openPlay(.picture)
         XCTAssertEqual(fixture.network.wifi.get(fixture.serverId)?.sessionPointerActive, false)
 
         // Pill menu open prevents auto-hide of a summoned overlay until dismissed.
-        fixture.model.summonPictureOverlay()
-        fixture.model.setPicturePillMenuOpen(true)
-        XCTAssertFalse(fixture.model.playOverlay.isPillHidden)
-        fixture.model.setPicturePillMenuOpen(false)
+        fixture.container.playStore.performOverlay(.summon(initialFocus: nil))
+        fixture.container.playStore.performOverlay(.setHold(.pillMenu, active: true))
+        XCTAssertFalse(fixture.container.playOverlay.isPillHidden)
+        fixture.container.playStore.performOverlay(.setHold(.pillMenu, active: false))
 
         // Non-Back cover dismissal (`closePlay()`) stops the active picture stream once.
         let postsBefore = fixture.satellite.screenPosts.count
-        fixture.model.closePlay()
+        fixture.container.playStore.closePlay()
         let stopped = await fixture.waitUntil(timeout: 5) {
             self.fixture.satellite.screenPosts.count > postsBefore
                 && self.fixture.satellite.screenPosts.last?["video"] as? String == "none"
@@ -176,23 +176,23 @@ final class ScreenSessionRegressionTests: XCTestCase {
     func testD96ZeroChromeAtRestOverlayAutoDismissAndPause() async throws {
         let live = await fixture.connectPaired()
         XCTAssertTrue(live)
-        fixture.model.playOverlay.autoHideDuration = 0.12
+        fixture.container.playOverlay.autoHideDuration = 0.12
         fixture.satellite.screenPostHandler = Self.makeSteamPictureHandler(hostSalt: String(repeating: "66", count: 16), streamId: 61)
 
-        await fixture.model.screen.pressAppTile(appId: "steamBigPicture", on: fixture.serverId, cardStaysInView: false)
-        XCTAssertFalse(fixture.model.playOverlay.isOverlayVisible, "D-96: zero chrome at rest on open")
+        await fixture.container.screen.pressAppTile(appId: "steamBigPicture", on: fixture.serverId, cardStaysInView: false)
+        XCTAssertFalse(fixture.container.playOverlay.isOverlayVisible, "D-96: zero chrome at rest on open")
 
-        fixture.model.togglePictureOverlay()
-        XCTAssertTrue(fixture.model.playOverlay.isOverlayVisible)
-        let dismissed = await fixture.waitUntil(timeout: 3) { !self.fixture.model.playOverlay.isOverlayVisible }
+        fixture.container.playStore.performOverlay(.toggle)
+        XCTAssertTrue(fixture.container.playOverlay.isOverlayVisible)
+        let dismissed = await fixture.waitUntil(timeout: 3) { !self.fixture.container.playOverlay.isOverlayVisible }
         XCTAssertTrue(dismissed, "overlay must auto-dismiss after inactivity")
 
-        fixture.model.summonPictureOverlay()
-        fixture.model.setPictureOverlayPaused(true)
+        fixture.container.playStore.performOverlay(.summon(initialFocus: nil))
+        fixture.container.playStore.performOverlay(.setOverlayPaused(true))
         try await Task.sleep(nanoseconds: 220_000_000)
-        XCTAssertTrue(fixture.model.playOverlay.isOverlayVisible, "overlay must stay open while dialog is active")
-        fixture.model.setPictureOverlayPaused(false)
-        let dismissedAfterResume = await fixture.waitUntil(timeout: 3) { !self.fixture.model.playOverlay.isOverlayVisible }
+        XCTAssertTrue(fixture.container.playOverlay.isOverlayVisible, "overlay must stay open while dialog is active")
+        fixture.container.playStore.performOverlay(.setOverlayPaused(false))
+        let dismissedAfterResume = await fixture.waitUntil(timeout: 3) { !self.fixture.container.playOverlay.isOverlayVisible }
         XCTAssertTrue(dismissedAfterResume)
     }
 
@@ -200,23 +200,23 @@ final class ScreenSessionRegressionTests: XCTestCase {
         let live = await fixture.connectPaired()
         XCTAssertTrue(live)
         let hostSalt = String(repeating: "66", count: 16)
-        fixture.model.screen.closeAppWatchDuration = 0.15
+        fixture.container.screen.closeAppWatchDuration = 0.15
         fixture.satellite.screenPostHandler = Self.makeSteamPictureHandler(hostSalt: hostSalt, streamId: 61)
         fixture.satellite.screenDeleteAppForceHandler = Self.makeTwoStageDeleteHandler(hostSalt: hostSalt, streamId: 61)
 
-        await fixture.model.screen.pressAppTile(appId: "steamBigPicture", on: fixture.serverId, cardStaysInView: false)
-        await fixture.model.screen.closeApp("desktop", on: fixture.serverId)
-        await fixture.model.screen.forceCloseApp("desktop", on: fixture.serverId)
+        await fixture.container.screen.pressAppTile(appId: "steamBigPicture", on: fixture.serverId, cardStaysInView: false)
+        await fixture.container.screen.closeApp("desktop", on: fixture.serverId)
+        await fixture.container.screen.forceCloseApp("desktop", on: fixture.serverId)
         XCTAssertTrue(fixture.satellite.screenDeletes.isEmpty, "Desktop must never emit DELETE /api/screen/apps/desktop")
 
-        await fixture.model.screen.closeApp("steamBigPicture", on: fixture.serverId)
+        await fixture.container.screen.closeApp("steamBigPicture", on: fixture.serverId)
         XCTAssertEqual(fixture.satellite.screenDeletes, ["steamBigPicture"])
         XCTAssertTrue(fixture.satellite.screenForceDeletes.isEmpty)
         let timedOut = await fixture.waitUntil(timeout: 3) {
-            self.fixture.model.screen.snapshot(for: self.fixture.serverId).stillRunningAppId == "steamBigPicture"
+            self.fixture.container.screen.snapshot(for: self.fixture.serverId).stillRunningAppId == "steamBigPicture"
         }
         XCTAssertTrue(timedOut, "app still running after grace window must surface Force close")
-        await fixture.model.screen.forceCloseApp("steamBigPicture", on: fixture.serverId)
+        await fixture.container.screen.forceCloseApp("steamBigPicture", on: fixture.serverId)
         XCTAssertEqual(fixture.satellite.screenForceDeletes, ["steamBigPicture"])
     }
 
@@ -249,14 +249,14 @@ final class ScreenSessionRegressionTests: XCTestCase {
         fixture.satellite.screenPostHandler = Self.makePictureHandler(hostSalt: hostSalt, streamId: 71)
         for _ in 0 ..< 5 {
             fixture.network.wifi.handleClose(fixture.serverId, reasonByte: CloseReason.kicked.rawValue)
-            XCTAssertNil(fixture.model.screen.activePicturePcId)
-            fixture.model.connect(fixture.serverId)
+            XCTAssertNil(fixture.container.screen.activePicturePcId)
+            fixture.container.connectionsStore.connect(fixture.serverId)
             let back = await fixture.waitUntil(timeout: 5) {
                 self.fixture.network.wifi.get(self.fixture.serverId)?.state == .live
             }
             XCTAssertTrue(back)
-            await fixture.model.screen.pressAppTile(appId: "desktop", on: fixture.serverId, cardStaysInView: false)
-            XCTAssertEqual(fixture.model.screen.activePicturePcId, fixture.serverId)
+            await fixture.container.screen.pressAppTile(appId: "desktop", on: fixture.serverId, cardStaysInView: false)
+            XCTAssertEqual(fixture.container.screen.activePicturePcId, fixture.serverId)
         }
     }
 }

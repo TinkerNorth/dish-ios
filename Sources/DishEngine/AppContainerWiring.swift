@@ -79,14 +79,25 @@ private func makeCoreCoordinators(_ inputs: CoreContainerInputs) -> CoreCoordina
         library: library,
         desktopInput: desktopInput
     )
+    let wol = WakeOnLanCoordinator(
+        network: inputs.network,
+        quickSettings: streamSettings.quickSettings,
+        wakeSender: inputs.seams.wakeSender
+    )
+    let custom = CustomConnectionCoordinator(
+        network: inputs.network,
+        pads: inputs.pads,
+        connections: connections,
+        pairing: pairing
+    )
     return CoreCoordinatorSet(
         streamSettings: streamSettings,
         library: library,
-        wol: WakeOnLanCoordinator(network: inputs.network, quickSettings: streamSettings.quickSettings, wakeSender: inputs.seams.wakeSender),
+        wol: wol,
         discovery: discovery,
         connections: connections,
         pairing: pairing,
-        custom: CustomConnectionCoordinator(network: inputs.network, pads: inputs.pads, connections: connections, pairing: pairing),
+        custom: custom,
         binding: binding,
         desktopInput: desktopInput,
         surfaceDeps: surfaceDeps

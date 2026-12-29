@@ -170,11 +170,21 @@ private func tvAudioCaptureStrategyText(facts: AudioStreamFacts, words: L10n) ->
 }
 
 private func tvAudioStatusText(facts: AudioStreamFacts, health: AudioHealthMetrics, words: L10n) -> String {
-    if facts.recovering { return words.audioRecoveringStatus }
-    if facts.locallyMuted || health.locallyMuted { return words.audioMutedLocallyStatus }
-    if !facts.isMoonlight, facts.audioOn == .otherDevice { return words.onAnotherDevice }
-    if !facts.isMoonlight, facts.audioOn == .none { return words.soundOff }
-    if health.isPlaying || health.bufferedFrames > 0 { return words.audioPlayingStatus }
+    if facts.recovering {
+        return words.audioRecoveringStatus
+    }
+    if facts.locallyMuted || health.locallyMuted {
+        return words.audioMutedLocallyStatus
+    }
+    if !facts.isMoonlight, facts.audioOn == .otherDevice {
+        return words.onAnotherDevice
+    }
+    if !facts.isMoonlight, facts.audioOn == .none {
+        return words.soundOff
+    }
+    if health.isPlaying || health.bufferedFrames > 0 {
+        return words.audioPlayingStatus
+    }
     return words.audioWaitingStatus
 }
 
@@ -182,7 +192,9 @@ private func tvAudioStatusColor(facts: AudioStreamFacts, health: AudioHealthMetr
     if facts.recovering || facts.locallyMuted || health.locallyMuted || (!facts.isMoonlight && facts.audioOn == .otherDevice) {
         return DishTheme.warning
     }
-    if health.isPlaying || health.bufferedFrames > 0 { return DishTheme.success }
+    if health.isPlaying || health.bufferedFrames > 0 {
+        return DishTheme.success
+    }
     return DishTheme.muted
 }
 

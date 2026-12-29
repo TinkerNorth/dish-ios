@@ -42,13 +42,13 @@ public struct DishScene: Scene {
         _root = State(initialValue: OnFirstUse { SceneRoot(orientation: orientation, idiom: idiom) })
     }
 
-    private var container: AppContainer { root.value.container }
-    private var playStore: PlaySessionStore { container.playStore }
-    private var connectionsStore: ConnectionsStore { container.connectionsStore }
-    private var controllersStore: ControllersStore { container.controllersStore }
-    private var settingsStore: SettingsStore { container.settingsStore }
-    private var navigation: NavigationStore { root.value.navigation }
-    private var router: IntentRouter { root.value.router }
+    private var container: AppContainer {
+        root.value.container
+    }
+
+    private var navigation: NavigationStore {
+        root.value.navigation
+    }
 
     public var body: some Scene {
         windowHandingIntentsTheRouter()
@@ -58,7 +58,7 @@ public struct DishScene: Scene {
     /// the kept build made, so the one router is handed over here, once,
     /// before any intent reaches the app.
     private func windowHandingIntentsTheRouter() -> some Scene {
-        router.register { AppDependencyManager.shared.add(dependency: $0) }
+        root.value.router.register { AppDependencyManager.shared.add(dependency: $0) }
         return WindowGroup {
             ShellView()
                 .dishStores(container)
@@ -67,12 +67,12 @@ public struct DishScene: Scene {
                 .environment(\.appVersion, shortVersion(of: .main))
                 .environment(\.thirdPartyNotice, root.value.thirdPartyNotice)
                 .modifier(WindowReader { currentWindow = $0 })
-                .preferredColorScheme(colorScheme(for: settingsStore.preferencesFacts.appearance))
+                .preferredColorScheme(colorScheme(for: container.settingsStore.preferencesFacts.appearance))
                 .onChange(
                     of: idleTimerDisabled(
-                        sessions: connectionsStore.liveSessionsWithoutLatency,
-                        preferences: settingsStore.preferencesFacts,
-                        pictureHoldingAwake: playStore.pictureHoldingScreenAwake
+                        sessions: container.connectionsStore.liveSessionsWithoutLatency,
+                        preferences: container.settingsStore.preferencesFacts,
+                        pictureHoldingAwake: container.playStore.pictureHoldingScreenAwake
                     ),
                     initial: true
                 ) { holdScreenOn($1) }
@@ -96,8 +96,8 @@ public struct DishScene: Scene {
         }
         .commands {
             DishCommands(
-                connectionsStore: connectionsStore,
-                controllersStore: controllersStore,
+                connectionsStore: container.connectionsStore,
+                controllersStore: container.controllersStore,
                 navigation: navigation,
                 isSplitTab: commandsSplitTab
             )
@@ -109,7 +109,7 @@ public struct DishScene: Scene {
     }
 
     private var pairedExportEntries: [PairedExportEntry] {
-        connectionsStore.pairedConnectionsWithoutLatency.map { pc in
+        container.connectionsStore.pairedConnectionsWithoutLatency.map { pc in
             PairedExportEntry(
                 id: pc.id,
                 name: connectionTitle(pc),
@@ -121,7 +121,7 @@ public struct DishScene: Scene {
     }
 
     private func syncPairedExports() {
-        let paired = connectionsStore.pairedConnectionsWithoutLatency
+        let paired = container.connectionsStore.pairedConnectionsWithoutLatency
         UIApplication.shared.shortcutItems = dynamicQuickActions(paired: paired).map(uiApplicationShortcutItem)
         updateAppShortcuts()
         root.value.spotlightSync.sync(paired.map(pcEntity))
@@ -131,9 +131,9 @@ public struct DishScene: Scene {
         guard let route = parseDishURL(url) else { return }
         let plan = dishURLPlan(
             route,
-            canScan: connectionsStore.canScanLocalNetwork,
-            controllers: controllersStore.controllersFacts.controllers,
-            paired: connectionsStore.pairedConnectionsWithoutLatency
+            canScan: container.connectionsStore.canScanLocalNetwork,
+            controllers: container.controllersStore.controllersFacts.controllers,
+            paired: container.connectionsStore.pairedConnectionsWithoutLatency
         )
         executeExternalPlan(plan, isDim: route == .dim)
     }
@@ -144,7 +144,7 @@ public struct DishScene: Scene {
     }
 
     private func handleQuickAction(_ action: QuickAction) {
-        let plan = quickActionPlan(for: action, paired: connectionsStore.pairedConnectionsWithoutLatency)
+        let plan = quickActionPlan(for: action, paired: container.connectionsStore.pairedConnectionsWithoutLatency)
         executeExternalPlan(plan, isDim: false)
     }
 
@@ -158,7 +158,7 @@ public struct DishScene: Scene {
     }
 
     private func executeExternalPlanOverSetup(_ plan: DishURLPlan, isDim: Bool, completion: (@MainActor () -> Void)?) {
-        if isSetupWalkPastStageOne(controllersStore.setup) {
+        if isSetupWalkPastStageOne(container.controllersStore.setup) {
             if navigation.state.sheet != nil {
                 queuedExternalPlan = QueuedExternalPlan(plan: plan, isDim: isDim)
                 return
@@ -201,8 +201,8 @@ public struct DishScene: Scene {
             navigation.send(.closePlay)
         }
         switch aim {
-        case let .mouse(connectionId): playStore.aimMouse(at: connectionId)
-        case let .slot(slotId): playStore.aimPlay(at: slotId)
+        case let .mouse(connectionId): container.playStore.aimMouse(at: connectionId)
+        case let .slot(slotId): container.playStore.aimPlay(at: slotId)
         }
     }
 
@@ -210,7 +210,7 @@ public struct DishScene: Scene {
         guard plan.startScan || plan.toastMessage != nil else { return nil }
         return {
             if plan.startScan {
-                connectionsStore.startScan()
+                container.connectionsStore.startScan()
             }
             if let message = plan.toastMessage {
                 navigation.showToast(ToastMessage(message: message, tone: .notice))
@@ -237,7 +237,7 @@ public struct DishScene: Scene {
             root.value.backgroundCloseTask.end(on: UIApplication.shared)
             orientation.bindQuickActionHandler { handleQuickAction($0) }
             syncDisplayMetrics()
-            settingsStore.updateAcceptLanguage(Locale.preferredLanguages.first)
+            container.settingsStore.updateAcceptLanguage(Locale.preferredLanguages.first)
             container.enteredForeground()
             watchTouches()
             dim(navigation.state.dimmed)
@@ -274,7 +274,7 @@ public struct DishScene: Scene {
             currentEdrHeadroom: Double(screen.currentEDRHeadroom),
             hdrModes: ScreenHardwareCaps.availableHdrModes()
         )
-        settingsStore.updateDisplayMetrics(metrics)
+        container.settingsStore.updateDisplayMetrics(metrics)
     }
 
     private func dim(_ dimmed: Bool) {
@@ -285,7 +285,7 @@ public struct DishScene: Scene {
     /// A watcher on every window, once: a touch restarts the low-power count
     /// and lifts the dim, wherever it lands.
     private func watchTouches() {
-        let connections = connectionsStore
+        let connections = container.connectionsStore
         let navigation = navigation
         for window in windowScenes.flatMap(\.windows) where !(window.gestureRecognizers ?? []).contains(where: { $0 is TouchWatcher }) {
             let watcher = TouchWatcher(target: nil, action: nil)

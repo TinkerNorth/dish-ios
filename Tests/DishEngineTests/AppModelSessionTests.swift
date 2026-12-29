@@ -23,16 +23,16 @@ final class AppModelSessionTests: XCTestCase {
     }
 
     func testNoSessionWhileNothingIsUp() {
-        XCTAssertNil(fixture.model.shellFacts.session)
+        XCTAssertNil(fixture.container.shellFacts.session)
     }
 
     func testALiveSatelliteStreamsWithItsPadsAndTheLatencyOffItsWindow() async {
         let live = await fixture.connectPaired()
         XCTAssertTrue(live)
-        fixture.model.bind(slotId: "pad", to: fixture.serverId)
-        let measured = await fixture.waitUntil(timeout: 8) { self.fixture.model.shellFacts.session?.latencyMs != nil }
+        fixture.container.controllersStore.bind(slotId: "pad", to: fixture.serverId)
+        let measured = await fixture.waitUntil(timeout: 8) { self.fixture.container.shellFacts.session?.latencyMs != nil }
         XCTAssertTrue(measured, "the window seeds from the heartbeat acks")
-        let session = fixture.model.shellFacts.session
+        let session = fixture.container.shellFacts.session
         XCTAssertEqual(session?.pcName, "Den PC")
         XCTAssertEqual(session?.pads, 1)
         XCTAssertEqual(session?.phase, .streaming)
@@ -44,7 +44,7 @@ final class AppModelSessionTests: XCTestCase {
         let conn = try XCTUnwrap(fixture.network.wifi.get(fixture.serverId))
         try XCTUnwrap(conn.client).missedAcks.set(ProtocolConstants.heartbeatMissNotResponding)
         conn.aliveTick()
-        XCTAssertEqual(fixture.model.shellFacts.session?.phase, .stoppedResponding)
+        XCTAssertEqual(fixture.container.shellFacts.session?.phase, .stoppedResponding)
     }
 
     func testReconnectClosesAFalteringSessionAndOpensItAgain() async throws {
@@ -54,7 +54,7 @@ final class AppModelSessionTests: XCTestCase {
         let first = try XCTUnwrap(conn.client)
         first.missedAcks.set(ProtocolConstants.heartbeatMissNotResponding)
         conn.aliveTick()
-        fixture.model.reconnect()
+        fixture.container.connectionsStore.reconnectAllFailed()
         let again = await fixture.waitUntil { conn.state == .live && conn.client !== first }
         XCTAssertTrue(again, "a fresh session on a fresh client")
         XCTAssertEqual(fixture.satellite.sessionPuts.count, 2)
@@ -64,12 +64,12 @@ final class AppModelSessionTests: XCTestCase {
     /// accessory's reconnecting until its session is up.
     func testReachingForAPCWithPadsBoundShowsAsReconnecting() async {
         fixture.prePair()
-        fixture.model.bind(slotId: "pad", to: fixture.serverId)
-        XCTAssertEqual(fixture.model.sessionFacts.session?.phase, .reconnecting)
-        XCTAssertEqual(fixture.model.sessionFacts.session?.pcName, "Den PC")
-        XCTAssertEqual(fixture.model.sessionFacts.session?.pads, 1)
-        XCTAssertNil(fixture.model.sessionFacts.session?.latencyMs)
-        let streaming = await fixture.waitUntil { self.fixture.model.sessionFacts.session?.phase == .streaming }
+        fixture.container.controllersStore.bind(slotId: "pad", to: fixture.serverId)
+        XCTAssertEqual(fixture.container.connectionsStore.sessionFacts.session?.phase, .reconnecting)
+        XCTAssertEqual(fixture.container.connectionsStore.sessionFacts.session?.pcName, "Den PC")
+        XCTAssertEqual(fixture.container.connectionsStore.sessionFacts.session?.pads, 1)
+        XCTAssertNil(fixture.container.connectionsStore.sessionFacts.session?.latencyMs)
+        let streaming = await fixture.waitUntil { self.fixture.container.connectionsStore.sessionFacts.session?.phase == .streaming }
         XCTAssertTrue(streaming)
     }
 
@@ -78,15 +78,15 @@ final class AppModelSessionTests: XCTestCase {
     func testASilentReconnectIsNotTheAccessorys() async {
         let live = await fixture.connectPaired()
         XCTAssertTrue(live)
-        fixture.model.bind(slotId: "pad", to: fixture.serverId)
-        let settled = await fixture.waitUntil { self.fixture.model.reaching.state.isEmpty }
+        fixture.container.controllersStore.bind(slotId: "pad", to: fixture.serverId)
+        let settled = await fixture.waitUntil { self.fixture.container.reaching.state.isEmpty }
         XCTAssertTrue(settled, "the reach is forgotten once the link settled")
-        fixture.model.enteredBackground()
-        XCTAssertNil(fixture.model.sessionFacts.session)
-        fixture.model.enteredForeground()
+        fixture.container.enteredBackground()
+        XCTAssertNil(fixture.container.connectionsStore.sessionFacts.session)
+        fixture.container.enteredForeground()
         XCTAssertEqual(fixture.network.wifi.get(fixture.serverId)?.state, .linking, "the sweep reaches for the PC")
-        XCTAssertNil(fixture.model.sessionFacts.session, "a silent reach shows no accessory")
-        let back = await fixture.waitUntil { self.fixture.model.sessionFacts.session?.phase == .streaming }
+        XCTAssertNil(fixture.container.connectionsStore.sessionFacts.session, "a silent reach shows no accessory")
+        let back = await fixture.waitUntil { self.fixture.container.connectionsStore.sessionFacts.session?.phase == .streaming }
         XCTAssertTrue(back)
     }
 
@@ -95,28 +95,32 @@ final class AppModelSessionTests: XCTestCase {
     func testTheAccessoryCarriesABoundPCsFailure() async throws {
         let live = await fixture.connectPaired()
         XCTAssertTrue(live)
-        fixture.model.bind(slotId: "pad", to: fixture.serverId)
-        let applied = await fixture.waitUntil { self.fixture.model.bindingProgress == .done }
+        fixture.container.controllersStore.bind(slotId: "pad", to: fixture.serverId)
+        let applied = await fixture.waitUntil { self.fixture.container.bindingProgress == .done }
         XCTAssertTrue(applied)
         let conn = try XCTUnwrap(fixture.network.wifi.get(fixture.serverId))
         try XCTUnwrap(conn.client).sessionCloseReason.set(Int(CloseReason.replaced.rawValue))
         conn.aliveTick()
-        XCTAssertEqual(fixture.model.sessionFacts.session?.phase, .failed(.sessionReplaced))
-        XCTAssertEqual(fixture.model.sessionFacts.session?.pcName, "Den PC")
-        XCTAssertEqual(fixture.model.sessionFacts.session?.id, fixture.serverId)
-        fixture.model.reconnect()
-        XCTAssertEqual(fixture.model.sessionFacts.session?.phase, .reconnecting, "Reconnect reaches for it and says so")
-        let back = await fixture.waitUntil { self.fixture.model.sessionFacts.session?.phase == .streaming }
+        XCTAssertEqual(fixture.container.connectionsStore.sessionFacts.session?.phase, .failed(.sessionReplaced))
+        XCTAssertEqual(fixture.container.connectionsStore.sessionFacts.session?.pcName, "Den PC")
+        XCTAssertEqual(fixture.container.connectionsStore.sessionFacts.session?.id, fixture.serverId)
+        fixture.container.connectionsStore.reconnectAllFailed()
+        XCTAssertEqual(
+            fixture.container.connectionsStore.sessionFacts.session?.phase,
+            .reconnecting,
+            "Reconnect reaches for it and says so"
+        )
+        let back = await fixture.waitUntil { self.fixture.container.connectionsStore.sessionFacts.session?.phase == .streaming }
         XCTAssertTrue(back)
     }
 
     func testTheBackgroundClosesEverySessionAndTheForegroundReachesForThem() async {
         let live = await fixture.connectPaired()
         XCTAssertTrue(live)
-        fixture.model.enteredBackground()
-        XCTAssertNil(fixture.model.shellFacts.session)
-        fixture.model.enteredForeground()
-        let back = await fixture.waitUntil { self.fixture.model.shellFacts.session != nil }
+        fixture.container.enteredBackground()
+        XCTAssertNil(fixture.container.shellFacts.session)
+        fixture.container.enteredForeground()
+        let back = await fixture.waitUntil { self.fixture.container.shellFacts.session != nil }
         XCTAssertTrue(back)
     }
 
