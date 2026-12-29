@@ -200,18 +200,12 @@ package final class SatelliteHTTPTransport: Sendable {
     }
 
     private struct ErrorBody: Decodable {
-        let error: String?
         let code: String?
     }
 
     package func ack(_ raw: HTTPRawReply) -> RestReply {
-        let body = decode(ErrorBody.self, from: raw)
-        return RestReply(
-            httpStatus: raw.status,
-            reachable: raw.reachable,
-            error: body?.error,
-            code: body?.code
-        )
+        let code = decode(ErrorBody.self, from: raw)?.code ?? ""
+        return RestReply(status: raw.status, bodyParsed: raw.reachable, code: code)
     }
 
     package func encodePathSegment(_ raw: String) -> String {
