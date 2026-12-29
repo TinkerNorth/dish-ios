@@ -19,7 +19,7 @@ struct CastCompanionRemoteSheet: View {
         let state = castCompanionRemoteState(pcs: model.screenPlayFacts.pcs, pcId: pcId)
         CastCompanionRemoteSheetBody(
             state: state,
-            setPrivateListening: setPrivateListening,
+            setPrivateListening: { setPrivateListening($0) },
             setOverlayMode: { model.setCastOverlayMode($0, on: pcId) },
             pullHere: pullHere,
             openPad: openPad,
@@ -151,10 +151,10 @@ struct CastCompanionRemoteSheetBody: View {
     }
 
     private var soundBinding: Binding<Bool> {
-        Binding(get: { state.isPrivateListening }, set: setPrivateListening)
+        Binding(get: { state.isPrivateListening }, set: { setPrivateListening($0) })
     }
 
     private var overlayBinding: Binding<CastOverlayMode> {
-        Binding(get: { state.overlayMode }, set: setOverlayMode)
+        Binding(get: { state.overlayMode }, set: { setOverlayMode($0) })
     }
 }

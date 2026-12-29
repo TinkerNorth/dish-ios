@@ -180,7 +180,7 @@ struct PadArrangeView: View {
             Slider(
                 value: Binding(
                     get: { state.overlayOpacity },
-                    set: setOverlayOpacity
+                    set: { setOverlayOpacity($0) }
                 ),
                 in: OverlayOpacityBounds.minOpacity ... OverlayOpacityBounds.maxOpacity
             )
@@ -191,7 +191,7 @@ struct PadArrangeView: View {
     private var stickModePicker: some View {
         Picker(
             state.stickModeLabel,
-            selection: Binding(get: { state.stickBehavior }, set: setStickBehavior)
+            selection: Binding(get: { state.stickBehavior }, set: { setStickBehavior($0) })
         ) {
             Text(state.stickFloatingTitle).tag(PadStickBehavior.floatingTethered)
             Text(state.stickFixedTitle).tag(PadStickBehavior.fixedAnchored)
@@ -203,7 +203,7 @@ struct PadArrangeView: View {
     private var hapticsToggle: some View {
         Toggle(
             state.feedbackLabel,
-            isOn: Binding(get: { state.hapticsEnabled }, set: setHapticsEnabled)
+            isOn: Binding(get: { state.hapticsEnabled }, set: { setHapticsEnabled($0) })
         )
         .font(DishFont.detail)
         .foregroundStyle(DishTheme.onSurface)

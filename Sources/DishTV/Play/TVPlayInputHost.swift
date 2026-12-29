@@ -6,6 +6,7 @@ import CoreMedia
 import DishCore
 import DishEngine
 import DishSharedUI
+import Foundation
 import GameController
 import SwiftUI
 import UIKit
@@ -43,8 +44,7 @@ package final class TVPlayInputHostController: GCEventViewController {
     private var desktopDisplayLink: CADisplayLink?
     private var lastTickUptimeMs: UInt64 = 0
     private var lastMenuHandledMs: UInt64 = 0
-    private var connectObserver: NSObjectProtocol?
-    private var disconnectObserver: NSObjectProtocol?
+    private var observers: [NotificationCenter.ObservationToken] = []
 
     init(
         frameSource: PictureFrameSource?,
@@ -241,17 +241,17 @@ package final class TVPlayInputHostController: GCEventViewController {
             attachControllerChords(controller)
         }
         let center = NotificationCenter.default
-        connectObserver = center.addObserver(forName: .GCControllerDidConnect, object: nil, queue: .main) { [weak self] note in
-            guard let controller = note.object as? GCController else { return }
-            MainActor.assumeIsolated { self?.attachControllerChords(controller) }
+        for observer in observers {
+            center.removeObserver(observer)
         }
-        disconnectObserver = center.addObserver(forName: .GCControllerDidDisconnect, object: nil, queue: .main) { [weak self] note in
-            guard let controller = note.object as? GCController else { return }
-            MainActor.assumeIsolated {
-                self?.detachControllerChords(controller)
-                self?.handleControllerDisconnected(controller)
-            }
-        }
+        observers.removeAll()
+        observers.append(center.addObserver(of: GCController.self, for: .didConnect) { [weak self] message in
+            self?.attachControllerChords(message.controller)
+        })
+        observers.append(center.addObserver(of: GCController.self, for: .didDisconnect) { [weak self] message in
+            self?.detachControllerChords(message.controller)
+            self?.handleControllerDisconnected(message.controller)
+        })
         syncDesktopDisplayLink()
     }
 
@@ -293,14 +293,11 @@ package final class TVPlayInputHostController: GCEventViewController {
 
     private func stopInputMonitoring() {
         stopDesktopDisplayLink()
-        if let connectObserver {
-            NotificationCenter.default.removeObserver(connectObserver)
-            self.connectObserver = nil
+        let center = NotificationCenter.default
+        for observer in observers {
+            center.removeObserver(observer)
         }
-        if let disconnectObserver {
-            NotificationCenter.default.removeObserver(disconnectObserver)
-            self.disconnectObserver = nil
-        }
+        observers.removeAll()
         for controller in GCController.controllers() {
             detachControllerChords(controller)
         }
