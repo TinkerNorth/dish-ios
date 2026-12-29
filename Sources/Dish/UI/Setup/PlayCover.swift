@@ -174,7 +174,7 @@ struct PlayCover: View {
 
     private func handlePhysicalControllerChanged(connected: Bool) {
         guard connected else { return }
-        controlMode = .none
+        controlMode = PlayControlMode.none
         navigation.showToast(ToastMessage(message: L10n.app.controllerConnectedHiddenToast, tone: .notice))
     }
 

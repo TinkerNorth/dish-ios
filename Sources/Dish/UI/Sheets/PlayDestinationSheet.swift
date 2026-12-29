@@ -129,7 +129,7 @@ struct PlayDestinationSheetBody: View {
     private var chromecastSection: some View {
         Section {
             if let warning = state.firewallWarning {
-                ErrorBanner(tone: .notice, title: warning, detail: nil)
+                ErrorBanner(tone: .warning, title: warning, detail: nil)
                     .listRowInsets(EdgeInsets())
             }
             ForEach(state.chromecastOptions) { option in

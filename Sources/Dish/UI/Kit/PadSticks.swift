@@ -14,7 +14,7 @@ struct PadStickControl: View {
     var floating = false
     var overlay = false
     var hapticsEnabled = false
-    let onMove: (CGVector?) -> Void
+    let onMove: @MainActor (CGVector?) -> Void
 
     var body: some View {
         ZStack {
