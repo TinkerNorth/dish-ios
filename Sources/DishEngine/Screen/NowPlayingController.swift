@@ -5,7 +5,7 @@ import Foundation
 import MediaPlayer
 
 /// Abstraction over iOS Lock Screen / Control Center Now Playing controls so
-/// `AppModel` and unit tests can drive D-91 audio controls cleanly.
+/// `AppContainer` and unit tests can drive D-91 audio controls cleanly.
 @MainActor
 package protocol NowPlayingControlling: AnyObject {
     func update(title: String, playing: Bool)

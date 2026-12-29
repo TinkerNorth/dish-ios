@@ -2,48 +2,77 @@
 // Copyright (C) 2026 Dish contributors.
 
 import DishCore
+import DishKernel
 import Foundation
 import Observation
 
-/// The setup cover's intents: each applies the setup machine to the walk and
-/// runs what it asks for. The walk's end is the navigation's business; the
-/// model only drops the walk when `endSetup` is called.
-package extension AppModel {
+/// Layer-3 non-`@Observable` coordinator owning the Setup Cover wizard state
+/// machine, Local Network primer observation, Bluetooth pairing baseline detection,
+/// and review-step binding handoff.
+@MainActor
+package final class SetupWizardCoordinator {
+    let setupSource = StateSource<SetupState?>(initial: nil)
+
+    private let onboarding: OnboardingPreferenceStore
+    private let localNetwork: any LocalNetworkAccess
+    private let pads: ControllerStack
+    private let network: NetworkStack
+    private var bluetoothBaselineIds: Set<String>?
+    private var hooks = Hooks()
+
+    struct Hooks {
+        var onSyncDiscovery: (@MainActor () -> Void)?
+        var onAdoptOnScreen: (@MainActor (SetupDraft) -> Void)?
+        var onSetEmulatedType: (@MainActor (String, EmulatedPad) -> Void)?
+        var onBind: (@MainActor (String, String) -> Void)?
+        var onCustomHostResolvedId: (@MainActor () -> String?)?
+        var onClearPendingCustomSetup: (@MainActor () -> Void)?
+    }
+
+    package init(
+        onboarding: OnboardingPreferenceStore,
+        localNetwork: any LocalNetworkAccess,
+        pads: ControllerStack,
+        network: NetworkStack
+    ) {
+        self.onboarding = onboarding
+        self.localNetwork = localNetwork
+        self.pads = pads
+        self.network = network
+    }
+
+    func wire(_ configure: (inout Hooks) -> Void) {
+        configure(&hooks)
+    }
+
+    var setup: SetupState? {
+        setupSource.state
+    }
+
+    var isOnDestinationStep: Bool {
+        setup?.step == .localNetworkPrimer || setup?.step == .pickPC
+    }
 
     func startSetup(_ start: SetupStart) {
         let opened = setup ?? SetupState(start: start)
         apply(.begin(at: start), to: opened)
-        syncContinuousDiscovery()
+        hooks.onSyncDiscovery?()
     }
 
     func endSetup() {
-        setupBluetoothBaselineIds = nil
-        pendingSetupCustomConnectionId = nil
-        pendingSetupCustomMoonlight = false
+        bluetoothBaselineIds = nil
+        hooks.onClearPendingCustomSetup?()
         setupSource.setState(nil)
-        syncContinuousDiscovery()
+        hooks.onSyncDiscovery?()
     }
 
-    internal var isOnSetupDestinationStep: Bool {
-        setup?.step == .localNetworkPrimer || setup?.step == .pickPC
-    }
-
-    internal func advanceSetupFromCustomConnection(id: String, kind: ConnectionKind) {
-        pendingSetupCustomConnectionId = nil
-        pendingSetupCustomMoonlight = false
-        guard isOnSetupDestinationStep else { return }
+    func advanceFromCustomConnection(id: String, kind: ConnectionKind) {
+        hooks.onClearPendingCustomSetup?()
+        guard isOnDestinationStep else { return }
         switch kind {
         case .satellite, .bluetooth: pickSetupDestination(.satellite(id: id))
         case .moonlight: pickSetupDestination(.moonlightHost(id: id))
         }
-    }
-
-    internal func resolvePendingSetupCustomSatellite() {
-        guard let setupId = pendingSetupCustomConnectionId,
-              !ConnectionHub.isMoonlight(setupId),
-              let conn = network.wifi.get(setupId),
-              conn.state == .live else { return }
-        advanceSetupFromCustomConnection(id: setupId, kind: .satellite)
     }
 
     func setupNext() {
@@ -82,6 +111,13 @@ package extension AppModel {
         applyToWalk(.bind)
     }
 
+    func checkBluetoothControllerAttached() {
+        guard setup?.step == .bluetoothPairing, let baseline = bluetoothBaselineIds,
+              let newPad = pads.slots.first(where: { $0.link == .bluetooth && !baseline.contains($0.id) }) else { return }
+        bluetoothBaselineIds = nil
+        pickSetupInput(.detectedPad(id: newPad.id, family: newPad.family.emulatedPad))
+    }
+
     private func applyToWalk(_ event: SetupEvent) {
         guard let walk = setup else { return }
         apply(event, to: walk)
@@ -91,53 +127,43 @@ package extension AppModel {
         let previousStep = walk.step
         let step = reduceSetup(walk, event, localNetwork: localNetwork.status)
         setupSource.setState(step.state)
-        syncSetupBluetoothListener(previousStep: previousStep, currentStep: step.state.step)
+        syncBluetoothListener(previousStep: previousStep, currentStep: step.state.step)
         step.effects.forEach(run)
-        syncContinuousDiscovery()
+        hooks.onSyncDiscovery?()
     }
 
-    private func syncSetupBluetoothListener(previousStep: SetupStep, currentStep: SetupStep) {
+    private func syncBluetoothListener(previousStep: SetupStep, currentStep: SetupStep) {
         if currentStep == .bluetoothPairing, previousStep != .bluetoothPairing {
-            setupBluetoothBaselineIds = Set(pads.slots.filter { $0.link == .bluetooth }.map(\.id))
+            bluetoothBaselineIds = Set(pads.slots.filter { $0.link == .bluetooth }.map(\.id))
         } else if currentStep != .bluetoothPairing {
-            setupBluetoothBaselineIds = nil
+            bluetoothBaselineIds = nil
         }
-    }
-
-    internal func checkSetupBluetoothControllerAttached() {
-        guard setup?.step == .bluetoothPairing, let baseline = setupBluetoothBaselineIds,
-              let newPad = pads.slots.first(where: { $0.link == .bluetooth && !baseline.contains($0.id) }) else { return }
-        setupBluetoothBaselineIds = nil
-        pickSetupInput(.detectedPad(id: newPad.id, family: newPad.family.emulatedPad))
     }
 
     private func run(_ effect: SetupEffect) {
         switch effect {
         case .askLocalNetwork: askLocalNetwork()
-        case .scan: scanAfterThePrimer()
+        case .scan: scanAfterPrimer()
         case let .bind(draft):
-            adoptOnScreen(draft)
+            hooks.onAdoptOnScreen?(draft)
             bindDraft(draft)
         case .ended: break
         }
     }
 
-    /// The first browse makes iOS put its question; the walk moves on when
-    /// the status leaves unknown.
     private func askLocalNetwork() {
         onboarding.markLocalNetworkPrimed()
         localNetwork.ask()
         network.wifi.autoReconnectAll()
         awaitLocalNetworkAnswer()
-        syncContinuousDiscovery()
+        hooks.onSyncDiscovery?()
     }
 
-    /// The walk's own scan comes after the question was asked or answered.
-    private func scanAfterThePrimer() {
+    private func scanAfterPrimer() {
         onboarding.markLocalNetworkPrimed()
         localNetwork.scan()
         network.moonlight.startDiscovery()
-        syncContinuousDiscovery()
+        hooks.onSyncDiscovery?()
     }
 
     private func awaitLocalNetworkAnswer() {
@@ -156,18 +182,13 @@ package extension AppModel {
         }
     }
 
-    /// Review's Bind: the pad the walk names, a pad iOS sees or the on-screen
-    /// gamepad, bound to the PC it picked or added by address, with the pick
-    /// and the motion switch the walk chose. A way in with no pad yet, and a
-    /// Moonlight host, bind nothing.
     private func bindDraft(_ draft: SetupDraft) {
         guard let slotId = draftSlotId(draft.input), let connectionId = draftConnectionId(draft.destination) else { return }
-        setEmulatedType(slotId: slotId, draft.emulateAs)
+        hooks.onSetEmulatedType?(slotId, draft.emulateAs)
         pads.switches.set(.motion, draft.motion, for: slotId)
-        bind(slotId: slotId, to: connectionId)
+        hooks.onBind?(slotId, connectionId)
     }
 
-    /// The slot the draft names; the wired and Bluetooth ways in have no pad yet.
     private func draftSlotId(_ input: InputKind?) -> String? {
         switch input {
         case let .detectedPad(id, _): id
@@ -176,13 +197,11 @@ package extension AppModel {
         }
     }
 
-    /// The PC the draft names: the satellite or Moonlight host it picked, or
-    /// the host resolved by address.
     private func draftConnectionId(_ destination: DestinationPick?) -> String? {
         switch destination {
         case let .satellite(id): id
         case let .moonlightHost(id): id
-        case .byAddress: addedByAddress?.id ?? customMoonlightHostId
+        case .byAddress: hooks.onCustomHostResolvedId?()
         case nil: nil
         }
     }

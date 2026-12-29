@@ -1,0 +1,90 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+// Copyright (C) 2026 Dish contributors.
+
+import DishCore
+import DishKernel
+import Foundation
+
+/// Optional dependency overrides for `AppContainer` construction (production scenes
+/// pass system seams; headless unit tests pass deterministic in-memory fakes).
+package struct AppContainerSeams {
+    package var diagnostics: DiagnosticsSource
+    package var pasteboard: any Pasteboard
+    package var devicePort: DevicePort
+    package var lowPowerTicker: any Ticker
+    package var dimDriftTicker: any Ticker
+    package var applyBudgetTicker: any Ticker
+    package var playGraceTicker: any Ticker
+    package var streamDebounceTicker: any Ticker
+    package var reachability: any NetworkReachability
+    package var padArrange: PadArrangeStore
+    package var globalStreamSettings: GlobalStreamSettingsStore?
+    package var quickSettings: StreamQuickSettingsStore?
+    package var perGameStreamSettings: PerGameStreamSettingsStore?
+    package var deviceBattery: any DeviceBattery
+    package var batteryTicker: any Ticker
+    package var identity: DeviceIdentity
+    package var mailer: any DiagnosticsMailer
+    package var diagnosticsFolder: URL
+    package var deviceConditions: any DeviceConditions
+    package var benchTicker: any Ticker
+    package var benchClock: any BenchClock
+    package var phoneHaptics: Bool
+    package var nowPlaying: any NowPlayingControlling
+    package var wakeSender: any WakePacketSending
+    package var now: @MainActor () -> Date
+
+    package init(
+        diagnostics: DiagnosticsSource = DiagnosticsSource(ticker: TimerTicker()),
+        pasteboard: any Pasteboard = InertPasteboard(),
+        devicePort: DevicePort = .usbC,
+        lowPowerTicker: any Ticker = TimerTicker(),
+        dimDriftTicker: any Ticker = TimerTicker(),
+        applyBudgetTicker: any Ticker = TimerTicker(),
+        playGraceTicker: any Ticker = TimerTicker(),
+        streamDebounceTicker: any Ticker = TimerTicker(),
+        reachability: any NetworkReachability = InertNetworkReachability(),
+        padArrange: PadArrangeStore = PadArrangeStore(),
+        globalStreamSettings: GlobalStreamSettingsStore? = nil,
+        quickSettings: StreamQuickSettingsStore? = nil,
+        perGameStreamSettings: PerGameStreamSettingsStore? = nil,
+        deviceBattery: any DeviceBattery = InertDeviceBattery(),
+        batteryTicker: any Ticker = TimerTicker(),
+        identity: DeviceIdentity = .unknown,
+        mailer: any DiagnosticsMailer = InertDiagnosticsMailer(),
+        diagnosticsFolder: URL = defaultDiagnosticsFolder(),
+        deviceConditions: any DeviceConditions = InertDeviceConditions(),
+        benchTicker: any Ticker = TimerTicker(mode: .common),
+        benchClock: any BenchClock = SystemBenchClock(),
+        phoneHaptics: Bool = phoneHasHaptics(),
+        nowPlaying: any NowPlayingControlling = InertNowPlayingController(),
+        wakeSender: any WakePacketSending = LiveWakePacketSender(),
+        now: @escaping @MainActor () -> Date = Date.init
+    ) {
+        self.diagnostics = diagnostics
+        self.pasteboard = pasteboard
+        self.devicePort = devicePort
+        self.lowPowerTicker = lowPowerTicker
+        self.dimDriftTicker = dimDriftTicker
+        self.applyBudgetTicker = applyBudgetTicker
+        self.playGraceTicker = playGraceTicker
+        self.streamDebounceTicker = streamDebounceTicker
+        self.reachability = reachability
+        self.padArrange = padArrange
+        self.globalStreamSettings = globalStreamSettings
+        self.quickSettings = quickSettings
+        self.perGameStreamSettings = perGameStreamSettings
+        self.deviceBattery = deviceBattery
+        self.batteryTicker = batteryTicker
+        self.identity = identity
+        self.mailer = mailer
+        self.diagnosticsFolder = diagnosticsFolder
+        self.deviceConditions = deviceConditions
+        self.benchTicker = benchTicker
+        self.benchClock = benchClock
+        self.phoneHaptics = phoneHaptics
+        self.nowPlaying = nowPlaying
+        self.wakeSender = wakeSender
+        self.now = now
+    }
+}

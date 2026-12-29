@@ -234,8 +234,16 @@ extension MoonlightConnectionManager {
         videoHost.activeVideoFrameSource
     }
 
+    package func activeVideoFormatBox() -> VideoFormatDescriptionBox? {
+        videoHost.activeVideoFormatBox()
+    }
+
     package func activeVideoFormatDescription() -> CMVideoFormatDescription? {
         videoHost.activeVideoFormatDescription()
+    }
+
+    package func takeLatestDecodedVideoFrame() -> DecodedPictureFrame? {
+        videoHost.takeLatestDecodedVideoFrame()
     }
 
     package func activeVideoDisplaySignal() -> (refreshHz: Int, isHdr10: Bool)? {

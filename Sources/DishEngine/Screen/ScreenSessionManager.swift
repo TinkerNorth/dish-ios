@@ -214,8 +214,16 @@ package extension ScreenSessionManager {
         activeVideoFormatDescription(for: activePicturePcId)
     }
 
+    func activeVideoFormatBox(for pcId: String? = nil) -> VideoFormatDescriptionBox? {
+        mediaHost.activeVideoFormatBox(for: pcId ?? activePicturePcId)
+    }
+
     func activeVideoFormatDescription(for pcId: String? = nil) -> CMVideoFormatDescription? {
-        mediaHost.activeVideoFormatDescription(for: pcId ?? activePicturePcId)
+        activeVideoFormatBox(for: pcId)?.formatDescription
+    }
+
+    func takeLatestDecodedPictureFrame() -> DecodedPictureFrame? {
+        takeLatestPictureFrameWithHdr().map { DecodedPictureFrame(buffer: $0.buffer, isHdr10: $0.isHdr10) }
     }
 
     func takeLatestPictureFrame() -> CVPixelBuffer? {

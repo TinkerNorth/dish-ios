@@ -1,17 +1,30 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // Copyright (C) 2026 Dish contributors.
 
+import DishCore
+import DishKernel
 import Foundation
 
-/// Support Dish's intents. Each returns the task that asks the App Store, so
-/// a test can wait for the answer; a view drops it.
-package extension AppModel {
+/// Layer-3 non-`@Observable` coordinator owning StoreKit Support Dish tip
+/// shelf loading, purchase execution, and purchase restoration.
+@MainActor
+package final class SupportTipsCoordinator {
+    let supportSource = StateSource<SupportFacts>(initial: .initial)
+    private let tips: any TipStore
+
+    package init(tips: any TipStore) {
+        self.tips = tips
+    }
+
+    var supportFacts: SupportFacts {
+        supportSource.state
+    }
+
     @discardableResult
     func loadTips() -> Task<Void, Never> {
         Task { await fetchTips() }
     }
 
-    /// Ignored while another tip or a Restore is waiting on the App Store.
     @discardableResult
     func tip(_ tier: TipTier) -> Task<Void, Never> {
         guard !supportSource.state.busy else { return Task {} }
@@ -25,9 +38,7 @@ package extension AppModel {
         setTipMoment(.restoring)
         return Task { await restorePurchases() }
     }
-}
 
-extension AppModel {
     private func fetchTips() async {
         let shelf: TipShelf
         do {
@@ -64,7 +75,6 @@ extension AppModel {
     }
 }
 
-/// The App Store's products smallest first; none is no shelf at all.
 func tipShelf(_ products: [TipProduct]) -> TipShelf {
     let ordered = TipTier.allCases.compactMap { tier in products.first { $0.tier == tier } }
     return ordered.isEmpty ? .unavailable : .ready(ordered)

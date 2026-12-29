@@ -25,17 +25,29 @@ package struct BindingDraftSeed: Equatable {
     }
 }
 
-package extension AppModel {
-    /// Remembered per-PC `EmulatedPad` map keyed by connection id for `slotId` (D-5).
+/// Layer-3 non-`@Observable` coordinator owning remembered per-PC emulations,
+/// unified `EditBindingPage` draft seeding, and automatic standing-binding recall.
+@MainActor
+package final class BindingMemoryCoordinator {
+    private let pads: ControllerStack
+    private let network: NetworkStack
+    private let binding: BindingApplyCoordinator
+
+    var readControllerFacts: (@MainActor () -> [ControllerFact])?
+    var readPairedFacts: (@MainActor () -> [ConnectionFact])?
+
+    package init(pads: ControllerStack, network: NetworkStack, binding: BindingApplyCoordinator) {
+        self.pads = pads
+        self.network = network
+        self.binding = binding
+    }
+
     func rememberedEmulations(slotId: String) -> [String: EmulatedPad] {
         pads.perPcEmulation.allRemembered(slotId: slotId)
     }
 
-    /// Initial draft values for `EditBindingPage` (D-82, D-88): honors an explicit
-    /// `preselectedPcId`, keeps the current binding when bound, or pre-selects a
-    /// single ready/selectable PC plus its remembered `EmulatedPad` (D-5) when unbound.
     func unifiedBindingDraftSeed(slotId: String, preselectedPcId: String? = nil) -> BindingDraftSeed {
-        let controller = controllerFacts.first { $0.id == slotId }
+        let controller = (readControllerFacts?() ?? []).first { $0.id == slotId }
         let fallback = controller?.emulateAs ?? InputKind.onScreen.defaultEmulation
         let selectable = selectableBindingPCs(slotId: slotId)
         if let preselectedPcId, let target = selectable.first(where: { $0.id == preselectedPcId }) {
@@ -68,8 +80,40 @@ package extension AppModel {
         )
     }
 
+    func bindingDraftSeed(slotId: String) -> (destinationId: String?, emulateAs: EmulatedPad) {
+        let controller = (readControllerFacts?() ?? []).first { $0.id == slotId }
+        return (controller?.destination?.id, controller?.emulateAs ?? InputKind.onScreen.defaultEmulation)
+    }
+
+    func observeBindingMemory() {
+        withObservationTracking {
+            _ = pads.slots
+            _ = network.wifi.connections
+            _ = network.wifi.rememberedServers
+            _ = network.moonlight.rememberedHosts
+        } onChange: { [weak self] in
+            Task { @MainActor [weak self] in self?.standingBindingsMoved() }
+        }
+    }
+
+    func restoreStandingBindings() {
+        let due = network.hub.takeDueStandingBindings(
+            present: binding.presentSlotIds,
+            satellites: Set(network.wifi.connections.keys).union(network.wifi.rememberedServers.map(\.id)),
+            hosts: Set(network.moonlight.rememberedHosts.map(\.id))
+        )
+        for standing in due {
+            binding.bind(slotId: standing.slotId, to: standing.connectionId)
+        }
+    }
+
+    private func standingBindingsMoved() {
+        restoreStandingBindings()
+        observeBindingMemory()
+    }
+
     private func selectableBindingPCs(slotId: String) -> [ConnectionFact] {
-        pairedFacts.filter { pc in
+        (readPairedFacts?() ?? []).filter { pc in
             guard pc.state != .needsPairing else { return false }
             return pc.boundControllerIds.contains(slotId) || pc.boundControllerIds.count + pc.otherSlots < pc.maxControllers
         }
@@ -89,49 +133,5 @@ package extension AppModel {
             return selectable.first
         }
         return nil
-    }
-
-    /// Initial draft values for binding state tests (current destination & emulated pad).
-    func bindingDraftSeed(slotId: String) -> (destinationId: String?, emulateAs: EmulatedPad) {
-        let controller = controllersFacts.controllers.first { $0.id == slotId }
-        return (controller?.destination?.id, controller?.emulateAs ?? InputKind.onScreen.defaultEmulation)
-    }
-}
-
-/// Bindings survive a restart, as the desktops' standing bindings and
-/// Android's Moonlight ones do: a remembered binding is bound again without
-/// the user once its pad is attached (the on-screen gamepad is always
-/// present) and its destination is known here (a satellite pooled or
-/// remembered, a Moonlight host on record), whichever comes last.
-extension AppModel {
-
-    /// Watches the pads, the pool, and the satellites and hosts on record;
-    /// the change is settled by the time the task runs, so what it reads is
-    /// the new state.
-    func observeBindingMemory() {
-        withObservationTracking {
-            _ = pads.slots
-            _ = network.wifi.connections
-            _ = network.wifi.rememberedServers
-            _ = network.moonlight.rememberedHosts
-        } onChange: { [weak self] in
-            Task { @MainActor [weak self] in self?.standingBindingsMoved() }
-        }
-    }
-
-    private func standingBindingsMoved() {
-        restoreStandingBindings()
-        observeBindingMemory()
-    }
-
-    func restoreStandingBindings() {
-        let due = network.hub.takeDueStandingBindings(
-            present: presentSlotIds,
-            satellites: Set(network.wifi.connections.keys).union(network.wifi.rememberedServers.map(\.id)),
-            hosts: Set(network.moonlight.rememberedHosts.map(\.id))
-        )
-        for standing in due {
-            bind(slotId: standing.slotId, to: standing.connectionId)
-        }
     }
 }

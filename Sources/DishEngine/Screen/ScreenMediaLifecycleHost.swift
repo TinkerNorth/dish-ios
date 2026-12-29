@@ -52,7 +52,7 @@ package final class ScreenMediaLifecycleHost {
         return client.frameSource
     }
 
-    package func activeVideoFormatDescription(for pcId: String?) -> CMVideoFormatDescription? {
+    package func activeVideoFormatBox(for pcId: String?) -> VideoFormatDescriptionBox? {
         guard let pcId else { return nil }
         guard let client = clients[pcId] else {
             cachedFormatDescriptions.removeValue(forKey: pcId)
@@ -61,7 +61,11 @@ package final class ScreenMediaLifecycleHost {
         if let fresh = client.formatDescriptionMailbox.takeLatest() {
             cachedFormatDescriptions[pcId] = fresh
         }
-        return cachedFormatDescriptions[pcId]?.formatDescription
+        return cachedFormatDescriptions[pcId]
+    }
+
+    package func activeVideoFormatDescription(for pcId: String?) -> CMVideoFormatDescription? {
+        activeVideoFormatBox(for: pcId)?.formatDescription
     }
 
     package func takeLatestFrameWithHdr(
