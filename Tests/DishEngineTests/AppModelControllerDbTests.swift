@@ -45,7 +45,7 @@ final class AppModelControllerDbTests: XCTestCase {
         diagnosticsFolder = freshCacheFolder(self)
     }
 
-    private func model(_ pads: [ControllerSlot], cached: [String: Data]? = nil) throws -> AppModel {
+    private func makeContainer(_ pads: [ControllerSlot], cached: [String: Data]? = nil) throws -> AppContainer {
         let defaults = try TestDefaults.fresh(self)
         let cache = ControllerDbCache(directory: folder)
         if let cached {
@@ -58,7 +58,12 @@ final class AppModelControllerDbTests: XCTestCase {
             preferences: ControllerDbPreferenceStore(defaults: defaults),
             ticker: ticker
         )
-        return AppModel(
+        var seams = AppContainerSeams()
+        seams.diagnostics = DiagnosticsSource(ticker: ManualTicker())
+        seams.identity = DeviceIdentity(appVersion: "1.1.0", appBuild: "7", model: "iPhone18,1", systemVersion: "26.1")
+        seams.mailer = mailer
+        seams.diagnosticsFolder = diagnosticsFolder
+        return AppContainer(
             onboarding: OnboardingPreferenceStore(defaults: defaults),
             appearance: AppearancePreferenceStore(defaults: defaults),
             device: DevicePreferenceStore(defaults: defaults),
@@ -70,46 +75,43 @@ final class AppModelControllerDbTests: XCTestCase {
             tips: RecordedTipStore(shelf: .success([])),
             motionSensor: FakeMotionSensor(),
             resendTicker: ManualTicker(),
-            diagnostics: DiagnosticsSource(ticker: ManualTicker()),
             controllerDb: store,
-            identity: DeviceIdentity(appVersion: "1.1.0", appBuild: "7", model: "iPhone18,1", systemVersion: "26.1"),
-            mailer: mailer,
-            diagnosticsFolder: diagnosticsFolder
+            seams: seams
         )
     }
 
-    private func fact(_ model: AppModel, _ id: String) throws -> ControllerFact {
-        try XCTUnwrap(model.controllersFacts.controllers.first { $0.id == id })
+    private func fact(_ container: AppContainer, _ id: String) throws -> ControllerFact {
+        try XCTUnwrap(container.controllersStore.controllersFacts.controllers.first { $0.id == id })
     }
 
     // MARK: - A pad's record
 
     func testASteamControllerOverBluetoothCarriesItsRecord() throws {
-        let model = try model([Self.steam2026])
-        let record = try fact(model, Self.steam2026.id).record
+        let container = try makeContainer([Self.steam2026])
+        let record = try fact(container, Self.steam2026.id).record
         XCTAssertEqual(record, ControllerRecordFact(id: "valve-steam-controller-2026-bluetooth", verification: .verified))
-        XCTAssertEqual(try fact(model, Self.steam2026.id).source, .bluetooth(vendorId: 0x28DE, productId: 0x1303))
+        XCTAssertEqual(try fact(container, Self.steam2026.id).source, .bluetooth(vendorId: 0x28DE, productId: 0x1303))
     }
 
     func testAPadGameControllerReadsCarriesNoRecord() throws {
-        let model = try model([Self.xbox])
-        XCTAssertNil(try fact(model, Self.xbox.id).record)
-        XCTAssertEqual(try fact(model, Self.xbox.id).source, .gameController(category: "Xbox One"))
+        let container = try makeContainer([Self.xbox])
+        XCTAssertNil(try fact(container, Self.xbox.id).record)
+        XCTAssertEqual(try fact(container, Self.xbox.id).source, .gameController(category: "Xbox One"))
     }
 
     func testAPadOverBluetoothTheDatabaseDoesNotKnowCarriesNoRecord() throws {
-        XCTAssertNil(try fact(model([Self.unknownOverBluetooth]), Self.unknownOverBluetooth.id).record)
+        XCTAssertNil(try fact(makeContainer([Self.unknownOverBluetooth]), Self.unknownOverBluetooth.id).record)
     }
 
     func testAPadShowsOnlyTheIssuesOnBluetooth() throws {
-        let model = try model([Self.steam2026], cached: ControllerDbFixtures.publishedFiles(version: 2))
-        let record = try XCTUnwrap(fact(model, Self.steam2026.id).record)
+        let container = try makeContainer([Self.steam2026], cached: ControllerDbFixtures.publishedFiles(version: 2))
+        let record = try XCTUnwrap(fact(container, Self.steam2026.id).record)
         XCTAssertEqual(record.issues.map(\.id), ["triton-ble-lag"], "the USB issue is not this pad's")
     }
 
     func testTheFactsCarryTheStatusAndTheStringsInForce() throws {
-        let model = try model([], cached: ControllerDbFixtures.publishedFiles(version: 2))
-        let facts = model.shellFacts.controllerDb
+        let container = try makeContainer([], cached: ControllerDbFixtures.publishedFiles(version: 2))
+        let facts = container.shellFacts.controllerDb
         XCTAssertEqual(facts.status.activeVersion, 2)
         XCTAssertEqual(facts.status.source, .cache)
         XCTAssertEqual(facts.strings.issueTitle("triton-ble-lag", locale: "de"), "Eingaben kommen spät an")
@@ -118,26 +120,26 @@ final class AppModelControllerDbTests: XCTestCase {
     // MARK: - The schedule and Settings
 
     func testTheCheckIsArmedAtLaunchAndOnlyInTheForeground() throws {
-        let model = try model([])
+        let container = try makeContainer([])
         XCTAssertEqual(ticker.starts, [10])
-        model.enteredBackground()
+        container.enteredBackground()
         XCTAssertFalse(ticker.running)
-        model.enteredForeground()
+        container.enteredForeground()
         XCTAssertTrue(ticker.running)
     }
 
     func testTheSwitchIsSettingsIntent() throws {
-        let model = try model([])
-        model.setControllerDbChecks(false)
-        XCTAssertFalse(model.controllerDbFacts.status.checksEnabled)
+        let container = try makeContainer([])
+        container.settingsStore.setControllerDbChecks(false)
+        XCTAssertFalse(container.settingsStore.controllerDbFacts.status.checksEnabled)
         XCTAssertFalse(ticker.running)
     }
 
     func testCheckNowIsSettingsIntent() async throws {
-        let model = try model([])
-        model.checkControllerDbNow()
-        await model.controllerDb.settle()
+        let container = try makeContainer([])
+        container.settingsStore.checkControllerDbNow()
+        await container.controllerDb.settle()
         XCTAssertEqual(gateway.requests, [.manifest(etag: nil)])
-        XCTAssertEqual(model.controllerDbFacts.status.lastCheckResult, .offline)
+        XCTAssertEqual(container.settingsStore.controllerDbFacts.status.lastCheckResult, .offline)
     }
 }

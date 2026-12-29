@@ -609,7 +609,8 @@ them; V13 holds every file under `Sources/Dish` but the scene's own:
 | V11 | No boolean rules | `&&`, `\|\|` | pages |
 | V12 | No fallback words | `??`, `.isEmpty ?` | pages |
 | V13 | No window traits | `@Environment(\.horizontalSizeClass)`, `@Environment(\.verticalSizeClass)`, `userInterfaceIdiom` | every file under `Sources/Dish` but the scene and its seams (`DishScene.swift`, `Scene/`, `ShellEnvironment.swift`); a page takes `windowFacts` from the environment and hands it to its mapper |
-| V14 | A page reads its slice | `model.shellFacts` anywhere but `DiagnosticsPage.swift`, the one page that reads across the slices | every view |
+| V14 | A page reads its narrow slice | `.shellFacts` anywhere in views; `homePlayCardsFacts` in `TVShellView`; `playOverlayFacts` in Home / PC Detail pages | every view |
+| V15 | View store-member budget | more than 20 distinct `<storeVar>.<member>` accesses per view file across `Sources/Dish` and `Sources/DishTV` | every view |
 
 "Pages" are every view but the components, which own their states (K2): the
 kit and `Theme.swift`. A choice a page would have made is a mapper's: a colour

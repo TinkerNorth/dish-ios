@@ -6,7 +6,7 @@ import Foundation
 import XCTest
 @testable import DishEngine
 
-/// Tests `ScreenSessionManager` + `AppModel` integration:
+/// Tests `ScreenSessionManager` + `AppContainer` integration:
 /// - Backgrounding while holding sound ALONE keeps that single PC's 9876 session
 ///   and 9880 media lane alive.
 /// - Backgrounding while showing a picture sends `{"video":"none"}` and closes

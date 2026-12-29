@@ -163,7 +163,7 @@ a pure function under `Sources/Dish/UI/Mappers/<Page>Mappers.swift` returning
 an `Equatable` view-state struct whose last parameter is `words: L10n = .app`,
 tested in `Tests/DishTests/Mappers/<Page>MappersTests.swift`, one test per flow
 (empty, content, each variant). Never an expression inside a `body`:
-`ViewPurityTests` rules V1 to V14 read every view for a clock, IO, formatting,
+`ViewPurityTests` rules V1 to V15 read every view for a clock, IO, formatting,
 an engine object, a decision on a fact, a picked token, a boolean rule, a
 fallback word or a size class or idiom of its own: the scene reads the device
 and the window once and hands them down (`windowFacts`), and a page passes
@@ -359,7 +359,7 @@ Dish clients follow, so a fact ported between clients keeps its shape.
 | `ThemeTokenTests` | no raw colour, font size or kit size; `DESIGN.md` lists every token; every token outside the shared palette is drawn |
 | `InteractionFeedbackTests` | every control answers the finger: `.plain`, `.borderless`, `NavigationLink` and `Link` nowhere under `Sources/Dish`, a kit file that draws a `Button` names its style, and a control that tracks a finger reads it from the kit's touch surface, so `DragGesture` and `SpatialEventGesture` are used nowhere under `Sources/Dish` |
 | `StoreKitConfigurationTests` | `App/Dish.storekit` declares the three tips as consumables under the identifiers `TipTier` asks for, and the scheme's run action uses it |
-| `ViewPurityTests` | rules V1 to V14 of [`docs/UI_CONTRACT.md`](docs/UI_CONTRACT.md) |
+| `ViewPurityTests` | rules V1 to V15 of [`docs/UI_CONTRACT.md`](docs/UI_CONTRACT.md) |
 | `DeviceFamilyTests` | the app targets the iPhone and the iPad; the Info.plist turns an iPad all four ways and an iPhone upright or on its side; CI and `ci-local.sh` run the UI tests on the same iPad |
 | `PrivacyUsageTests` | a framework the engine imports that asks the person (CoreBluetooth) has its question in the Info.plist, without which iOS terminates the app; every question is worded in the six languages in `App/Resources/InfoPlist.xcstrings` |
 | `NavigationCoverageTests` | every tab, page and cover is worded, built, tested and drawn |

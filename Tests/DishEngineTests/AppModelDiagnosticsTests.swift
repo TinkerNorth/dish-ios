@@ -9,7 +9,7 @@ import XCTest
 /// test drives, over a LAN with nothing on it.
 @MainActor
 private struct DiagnosedModel {
-    let model: AppModel
+    let container: AppContainer
     let source: FakeControllerSource
     let ticker = ManualTicker()
     let uptime = ManualUptime()
@@ -18,7 +18,10 @@ private struct DiagnosedModel {
     init(_ test: XCTestCase, pads: [ControllerSlot] = []) throws {
         let defaults = try TestDefaults.fresh(test)
         source = FakeControllerSource(slots: pads)
-        model = AppModel(
+        var seams = AppContainerSeams()
+        seams.diagnostics = DiagnosticsSource(ticker: ticker, clockUs: uptime.readMicroseconds)
+        seams.pasteboard = pasteboard
+        container = AppContainer(
             onboarding: OnboardingPreferenceStore(defaults: defaults),
             appearance: AppearancePreferenceStore(defaults: defaults),
             device: DevicePreferenceStore(defaults: defaults),
@@ -30,18 +33,17 @@ private struct DiagnosedModel {
             tips: RecordedTipStore(shelf: .success([])),
             motionSensor: FakeMotionSensor(),
             resendTicker: ManualTicker(),
-            diagnostics: DiagnosticsSource(ticker: ticker, clockUs: uptime.readMicroseconds),
-            pasteboard: pasteboard,
-            controllerDb: .offline(defaults: defaults)
+            controllerDb: .offline(defaults: defaults),
+            seams: seams
         )
     }
 
     var snapshot: DiagnosticsSnapshot {
-        model.shellFacts.diagnostics
+        container.shellFacts.diagnostics
     }
 
     var events: [DiagnosticsEvent] {
-        model.shellFacts.diagnosticsEvents
+        container.shellFacts.diagnosticsEvents
     }
 }
 
@@ -86,7 +88,7 @@ final class AppModelDiagnosticsTests: XCTestCase {
 
     func testDiagnosticsAppearingReadsASnapshotAndStartsTheTick() throws {
         let diagnosed = try DiagnosedModel(self, pads: [Self.dualSense])
-        diagnosed.model.pageAppeared(.diagnostics)
+        diagnosed.container.diagnosticsStore.pageAppeared(.diagnostics)
         XCTAssertEqual(diagnosed.ticker.starts, [1])
         XCTAssertEqual(diagnosed.snapshot.hosts, [], "nothing is paired")
         let pad = try XCTUnwrap(diagnosed.snapshot.pads.first)
@@ -99,7 +101,7 @@ final class AppModelDiagnosticsTests: XCTestCase {
 
     func testATickReadsEachPadsRateOffItsRecord() throws {
         let diagnosed = try DiagnosedModel(self, pads: [Self.dualSense])
-        diagnosed.model.pageAppeared(.diagnostics)
+        diagnosed.container.diagnosticsStore.pageAppeared(.diagnostics)
         let feed = diagnosed.source.processor.feed(for: "pad")
         for buttons in 1 ... 10 {
             feed.publish(GamepadReport(buttons: UInt16(buttons)))
@@ -112,7 +114,7 @@ final class AppModelDiagnosticsTests: XCTestCase {
 
     func testATickReadsEachPadsTouchRateOffItsRecord() throws {
         let diagnosed = try DiagnosedModel(self, pads: [Self.dualSense])
-        diagnosed.model.pageAppeared(.diagnostics)
+        diagnosed.container.diagnosticsStore.pageAppeared(.diagnostics)
         let feed = diagnosed.source.processor.feed(for: "pad")
         for _ in 0 ..< 10 {
             feed.publishTouchpad(TouchpadSample(finger0: .none, finger1: .none, buttonPressed: false))
@@ -124,24 +126,24 @@ final class AppModelDiagnosticsTests: XCTestCase {
 
     func testTheControllerPageTicksTheSameSourceWhileItShows() throws {
         let diagnosed = try DiagnosedModel(self, pads: [Self.dualSense])
-        diagnosed.model.pageAppeared(.controller)
+        diagnosed.container.diagnosticsStore.pageAppeared(.controller)
         XCTAssertEqual(diagnosed.ticker.starts, [1])
         XCTAssertEqual(diagnosed.snapshot.pads.first?.controller.id, "pad")
-        diagnosed.model.pageDisappeared(.controller)
+        diagnosed.container.diagnosticsStore.pageDisappeared(.controller)
         XCTAssertFalse(diagnosed.ticker.running)
     }
 
     func testDiagnosticsDisappearingStopsTheTick() throws {
         let diagnosed = try DiagnosedModel(self)
-        diagnosed.model.pageAppeared(.diagnostics)
+        diagnosed.container.diagnosticsStore.pageAppeared(.diagnostics)
         XCTAssertTrue(diagnosed.ticker.running)
-        diagnosed.model.pageDisappeared(.diagnostics)
+        diagnosed.container.diagnosticsStore.pageDisappeared(.diagnostics)
         XCTAssertFalse(diagnosed.ticker.running)
     }
 
     func testCopyReachesThePasteboardSeam() throws {
         let diagnosed = try DiagnosedModel(self)
-        diagnosed.model.copyToPasteboard("the report")
+        diagnosed.container.diagnosticsStore.copyToPasteboard("the report")
         XCTAssertEqual(diagnosed.pasteboard.copies, ["the report"])
     }
 
@@ -162,8 +164,8 @@ final class AppModelDiagnosticsTests: XCTestCase {
     func testTheOnScreenGamepadIsNeverLoggedAsAttachedOrDetached() async throws {
         let diagnosed = try DiagnosedModel(self)
         XCTAssertEqual(diagnosed.events, [])
-        diagnosed.model.openPlay(.gamepad)
-        diagnosed.model.closePlay()
+        diagnosed.container.playStore.openPlay(.gamepad)
+        diagnosed.container.playStore.closePlay()
         let quiet = await settled { diagnosed.events.isEmpty }
         XCTAssertTrue(quiet, "\(diagnosed.events)")
     }
@@ -183,7 +185,7 @@ final class AppModelDiagnosticsSessionTests: XCTestCase {
     }
 
     override func tearDown() async throws {
-        fixture?.model.pageDisappeared(.diagnostics)
+        fixture?.container.diagnosticsStore.pageDisappeared(.diagnostics)
         fixture?.tearDown()
         fixture = nil
         try await super.tearDown()
@@ -192,13 +194,13 @@ final class AppModelDiagnosticsSessionTests: XCTestCase {
     func testALiveSessionTellsItsCountersAndItsBoundPad() async throws {
         let live = await fixture.connectPaired()
         XCTAssertTrue(live)
-        fixture.model.bind(slotId: "pad", to: fixture.serverId)
-        let applied = await fixture.waitUntil { self.fixture.model.bindingProgress == .done }
+        fixture.container.controllersStore.bind(slotId: "pad", to: fixture.serverId)
+        let applied = await fixture.waitUntil { self.fixture.container.bindingProgress == .done }
         XCTAssertTrue(applied)
-        let measured = await fixture.waitUntil(timeout: 8) { self.fixture.model.shellFacts.session?.latencyMs != nil }
+        let measured = await fixture.waitUntil(timeout: 8) { self.fixture.container.shellFacts.session?.latencyMs != nil }
         XCTAssertTrue(measured, "the window seeds from the heartbeat acks")
-        fixture.model.pageAppeared(.diagnostics)
-        let host = try XCTUnwrap(fixture.model.shellFacts.diagnostics.hosts.first)
+        fixture.container.diagnosticsStore.pageAppeared(.diagnostics)
+        let host = try XCTUnwrap(fixture.container.shellFacts.diagnostics.hosts.first)
         XCTAssertEqual(host.summary.name, "Den PC")
         XCTAssertTrue(host.facts.live)
         XCTAssertEqual(host.facts.settledProtocol, ProtocolConstants.protocolVersion)
@@ -206,11 +208,11 @@ final class AppModelDiagnosticsSessionTests: XCTestCase {
         XCTAssertGreaterThan(host.counters.received, 0, "its ack came back")
         XCTAssertEqual(host.counters.replayGuard, host.counters.received, "every datagram so far was fresh")
         XCTAssertGreaterThan(host.facts.latency.samples, 0)
-        let pad = try XCTUnwrap(fixture.model.shellFacts.diagnostics.pads.first)
+        let pad = try XCTUnwrap(fixture.container.shellFacts.diagnostics.pads.first)
         XCTAssertEqual(pad.controller.destination?.name, "Den PC")
         XCTAssertEqual(pad.wire?.controllerIndex, 0)
         XCTAssertEqual(pad.wire?.confirmed, true)
-        let kinds = fixture.model.shellFacts.diagnosticsEvents.map(\.kind)
+        let kinds = fixture.container.shellFacts.diagnosticsEvents.map(\.kind)
         XCTAssertTrue(kinds.contains(.linkChanged), "the link came up: \(kinds)")
         XCTAssertTrue(kinds.contains(.padBound), "the pad bound: \(kinds)")
     }

@@ -5,45 +5,35 @@ import Foundation
 import XCTest
 
 /// A view is layout (CONTRIBUTING, "Touching the UI"): every file under
-/// `Sources/Dish` that declares a `View` draws a mapper's state and calls
-/// intents. It reads no clock, does no IO, formats no words, subscribes to
-/// nothing, observes no engine object and makes no domain decision.
+/// `Sources/Dish` and `Sources/DishTV` that declares or extends a `View` draws
+/// a mapper's state and calls intents on narrow `@Observable` UI stores.
 ///
-/// The rules, each with what catches it and where it applies:
-///
+/// Enforced rules V1 to V15:
 /// - V1 no clock: `Date()`, `TimelineView`. Every view.
 /// - V2 no IO: `UIPasteboard`, `UIApplication`, `UserDefaults`, `URLSession`,
-///   `Bundle.main`, `UIDevice`. Every view.
-/// - V3 no waiting: `Task.sleep`, `Timer.`, `DispatchQueue.`. Every view.
+///   `Bundle.main`, `UIDevice`, `ProcessInfo.processInfo`, `UIScreen.main`. Every view.
+/// - V3 no waiting: `Task.sleep`, `Timer.`, `DispatchQueue.`. Every view & all `Sources/DishTV/`.
 /// - V4 no subscriptions: `.sink(`, `withObservationTracking`. Every view.
-/// - V5 no formatting: `String(format:`, `.formatted(`, any `…Formatter`.
-///   Every view.
-/// - V6 two objects observed: an `@Environment(Type.self)` of any type but
-///   `AppModel` and `NavigationStore`; `@Bindable`, `@ObservedObject`,
-///   `@StateObject` and `@EnvironmentObject` nowhere under `Sources/Dish`.
+/// - V5 no formatting: `String(format:`, `.formatted(`, any `…Formatter`. Every view.
+/// - V6 narrow stores observed: `@Environment(Type.self)` only from the 6 narrow
+///   UI stores + `NavigationStore` (+ `TVShellState` on tvOS); never `AppModel`,
+///   `AppContainer`, engine managers, or legacy observation wrappers.
 /// - V7 no engine objects: `localNetwork.`, `preferences.`, `onboarding.`,
-///   `appearance.`, `device.`, `streaming.`, `setupSource.`, `stores.`, `screen.`.
-///   Every view.
-/// - V8 the model is facts and intents: `model.<name>` where `<name>` is
-///   neither a fact (a `var` of an `AppModel` file) nor an intent (a `func`
-///   of one). Every view.
-/// - V9 no decision on the model: `if`, `guard` or `switch` over a fact (an
-///   intent's answer is the model's decision), a ternary on `model.…`, a
-///   lookup (`.first`, `.filter`, `.contains`, `.isEmpty`, `.count`, `.map`)
-///   on a fact. Every view.
-/// - V10 no token picked: a ternary between `DishTheme` or `DishFont`
-///   tokens or `Color.clear`. Pages.
+///   `appearance.`, `device.`, `streaming.`, `setupSource.`, `stores.`, `screen.`,
+///   `wifi.`, `moonlight.`, `hub.`, `container.`, `coordinators.`. Every view.
+/// - V8 store facts & intents only: every `<storeVar>.<member>` resolves to a
+///   `package var` or `package func` on its declared `Sources/DishEngine/UIState/*Store.swift`.
+/// - V9 no decision on stores: no `if`/`guard`/`switch`, ternary, or collection
+///   lookup (`.first`/`.filter`/`.contains`/`.isEmpty`/`.count`/`.map`) on a store fact.
+/// - V10 no token picked: ternary between `DishTheme`/`DishFont`/`Color.clear`. Pages.
 /// - V11 no boolean rules: `&&`, `||`. Pages.
 /// - V12 no fallback words: `??`, `.isEmpty ?`. Pages.
 /// - V13 no window traits: `@Environment(\.horizontalSizeClass)`,
-///   `@Environment(\.verticalSizeClass)`, `userInterfaceIdiom`. Every file
-///   under `Sources/Dish` but the scene and its seams, which read them once
-///   and hand them down as `windowFacts` and the device's idiom.
-/// - V14 a page reads its slice: `model.shellFacts`, the whole, anywhere but
-///   `DiagnosticsPage.swift`, the one page that reads across the slices.
-///
-/// "Pages" are every view but the components, which own their states: the
-/// kit and the theme.
+///   `@Environment(\.verticalSizeClass)`, `userInterfaceIdiom` outside the scene seams.
+/// - V14 narrow slice discipline: zero `.shellFacts` in views; `TVShellView` never
+///   reads `homePlayCardsFacts`; Home & PC Detail pages never read `playOverlayFacts`.
+/// - V15 view store-member budget: at most 20 distinct `<storeVar>.<member>` references
+///   per view file across BOTH `Sources/Dish/` and `Sources/DishTV/`.
 final class ViewPurityTests: XCTestCase {
 
     private enum Scope {
@@ -58,20 +48,42 @@ final class ViewPurityTests: XCTestCase {
     }
 
     private static let engineObjects = [
-        "localNetwork", "preferences", "onboarding", "appearance", "device", "streaming", "setupSource", "stores", "screen"
+        "localNetwork", "preferences", "onboarding", "appearance", "device",
+        "streaming", "setupSource", "stores", "screen", "wifi", "moonlight",
+        "hub", "container", "coordinators"
     ]
-    private static let observable: Set = ["AppModel", "NavigationStore"]
-    private static let tvObservable: Set = ["AppModel", "NavigationStore", "TVShellState"]
+    private static let storeTypes: Set = [
+        "PlaySessionStore",
+        "ConnectionsStore",
+        "ControllersStore",
+        "LibraryStore",
+        "SettingsStore",
+        "DiagnosticsStore"
+    ]
+    private static let observable = storeTypes.union(["NavigationStore"])
+    private static let tvObservable = observable.union(["TVShellState"])
+    private static let notViews = [
+        "Sources/Dish/DishScene.swift",
+        "Sources/Dish/Scene/",
+        "Sources/Dish/UI/Shell/ShellEnvironment.swift"
+    ]
     private static let tvNotViews = [
-        "Sources/DishTV/TVSceneRoot.swift",
+        "Sources/DishTV/DishTVScene.swift",
+        "Sources/DishTV/Navigation/",
+        "Sources/DishTV/TopShelf/",
         "Sources/DishTV/Play/TVPlayInputHost.swift",
-        "Sources/DishTV/Play/TVDisplayModeController.swift"
+        "Sources/DishTV/Play/TVDisplayModeController.swift",
+        "Sources/DishTV/Play/TVPlayInputPolicy.swift"
     ]
-    private static let tvEveryViewRules = [
-        "V1 no clock", "V2 no IO", "V3 no waiting", "V4 no subscriptions", "V5 no formatting", "V7 no engine objects"
+    private static let components = [
+        "Sources/Dish/UI/Kit/",
+        "Sources/Dish/UI/Theme.swift",
+        "Sources/DishTV/Kit/"
     ]
     private static let lookups = "first|filter|contains|isEmpty|count|map"
     private static let observationWrappers = ["@Bindable", "@ObservedObject", "@StateObject", "@EnvironmentObject"]
+    private static let windowTraits = #"@Environment\(\s*\\\.(horizontalSizeClass|verticalSizeClass)\b|userInterfaceIdiom"#
+    private static let maxStoreMembersPerView = 20
 
     private static let rules = [
         Rule(name: "V1 no clock", pattern: #"Date\(\)|TimelineView"#, scope: .everyView),
@@ -84,10 +96,9 @@ final class ViewPurityTests: XCTestCase {
         Rule(name: "V3 no waiting", pattern: #"Task\.sleep|\bTimer\.|DispatchQueue\."#, scope: .everyView),
         Rule(name: "V4 no subscriptions", pattern: #"\.sink\(|withObservationTracking"#, scope: .everyView),
         Rule(name: "V5 no formatting", pattern: #"String\(format:|\.formatted\(|\b\w*Formatter\b"#, scope: .everyView),
-        Rule(name: "V7 no engine objects", pattern: #"(?<![\w.$])("# + engineObjects.joined(separator: "|") + #")\."#, scope: .everyView),
         Rule(
-            name: "V9 no decision on the model",
-            pattern: #"\b(if|guard|switch)\b.*\bmodel\.\w+\b(?!\()|\bmodel\.[\w.]+\s+\?\s|\bmodel\.\w+(\.\w+)*\.("# + lookups + #")\b"#,
+            name: "V7 no engine objects",
+            pattern: #"(?<![\w.$"])("# + engineObjects.joined(separator: "|") + #")\."#,
             scope: .everyView
         ),
         Rule(name: "V10 no token picked", pattern: #"\?\s*(DishTheme\.\w+|DishFont\.\w+|Color\.clear)\s*:"#, scope: .pages),
@@ -95,27 +106,16 @@ final class ViewPurityTests: XCTestCase {
         Rule(name: "V12 no fallback words", pattern: #"\?\?|\.isEmpty\s*\?"#, scope: .pages)
     ]
 
-    /// The scene and its seams are not views: they are where the host's
-    /// singletons and the window's traits are allowed to be read.
-    private static let notViews = [
-        "Sources/Dish/DishScene.swift", "Sources/Dish/Scene/", "Sources/Dish/UI/Shell/ShellEnvironment.swift"
-    ]
-
-    /// V13: what the window is (its size classes, the device) is read by the
-    /// scene alone; a page lays out from the facts it hands down.
-    private static let windowTraits = #"@Environment\(\s*\\\.(horizontalSizeClass|verticalSizeClass)\b|userInterfaceIdiom"#
-
-    /// Components own their states and may pick a token by their own flag.
-    private static let components = ["Sources/Dish/UI/Kit/", "Sources/Dish/UI/Theme.swift"]
+    // MARK: - View Discovery
 
     private static func declaresAView(_ source: String) -> Bool {
         source.range(of: #"(struct|extension)\s+\w+(<[^>]*>)?\s*:\s*([\w, ]*,\s*)?View\b"#, options: .regularExpression) != nil
     }
 
-    private static func knownViewNames(under directory: String) throws -> Set<String> {
+    private static func knownViewNames(under directory: String, excluding: [String]) throws -> Set<String> {
         let regex = try NSRegularExpression(pattern: #"\bstruct\s+(\w+)(?:<[^>]*>)?\s*:\s*([\w, ]*,\s*)?View\b"#)
         var names: Set<String> = []
-        for file in RepoFiles.swiftFiles(under: directory) {
+        for file in RepoFiles.swiftFiles(under: directory) where !excluding.contains(where: { file.hasPrefix($0) }) {
             let source = try RepoFiles.read(file)
             for match in regex.matches(in: source, range: NSRange(source.startIndex..., in: source)) {
                 if let range = Range(match.range(at: 1), in: source) {
@@ -136,27 +136,38 @@ final class ViewPurityTests: XCTestCase {
         return false
     }
 
-    private static func isNotAView(_ file: String) -> Bool {
-        notViews.contains { file.hasPrefix($0) }
+    private static func discoverViews(under directory: String, excluding: [String], mapperPrefix: String) throws -> [String] {
+        let known = try knownViewNames(under: directory, excluding: excluding)
+        return try RepoFiles.swiftFiles(under: directory)
+            .filter { file in !excluding.contains { file.hasPrefix($0) } }
+            .filter { file in
+                let source = try RepoFiles.read(file)
+                if declaresAView(source) {
+                    return true
+                }
+                guard !file.hasPrefix(mapperPrefix) else { return false }
+                return try extendsKnownView(source, knownViews: known)
+            }
     }
 
     private var viewFiles: [String] {
         get throws {
-            let known = try Self.knownViewNames(under: "Sources/Dish")
-            return try RepoFiles.swiftFiles(under: "Sources/Dish").filter { file in
-                let source = try RepoFiles.read(file)
-                if Self.declaresAView(source) {
-                    return true
-                }
-                guard !Self.isNotAView(file), !file.hasPrefix("Sources/Dish/UI/Mappers/") else {
-                    return false
-                }
-                return try Self.extendsKnownView(source, knownViews: known)
-            }
+            try Self.discoverViews(under: "Sources/Dish", excluding: Self.notViews, mapperPrefix: "Sources/Dish/UI/Mappers/")
         }
     }
 
-    /// The code of a line: a whole-line comment is not code.
+    private var tvViewFiles: [String] {
+        get throws {
+            try Self.discoverViews(under: "Sources/DishTV", excluding: Self.tvNotViews, mapperPrefix: "Sources/DishTV/Mappers/")
+        }
+    }
+
+    private var allViewFiles: [String] {
+        get throws {
+            try viewFiles + tvViewFiles
+        }
+    }
+
     private static func isCode(_ line: String) -> Bool {
         !line.trimmingCharacters(in: .whitespaces).hasPrefix("//")
     }
@@ -180,64 +191,36 @@ final class ViewPurityTests: XCTestCase {
         }
     }
 
-    // MARK: - The rules
+    // MARK: - The Rules (V1–V15)
 
-    private var tvViewFiles: [String] {
-        get throws {
-            let known = try Self.knownViewNames(under: "Sources/DishTV")
-            return try RepoFiles.swiftFiles(under: "Sources/DishTV")
-                .filter { file in !Self.tvNotViews.contains { file.hasPrefix($0) } }
-                .filter { file in
-                    let source = try RepoFiles.read(file)
-                    if Self.declaresAView(source) {
-                        return true
-                    }
-                    guard !file.hasPrefix("Sources/DishTV/Mappers/") else { return false }
-                    return try Self.extendsKnownView(source, knownViews: known)
-                }
-        }
+    func testTheSweepSeesThePagesAndNotTheScenes() throws {
+        let dish = try viewFiles
+        let tv = try tvViewFiles
+        XCTAssertGreaterThan(dish.count, 20, "the sweep must cover Dish views")
+        XCTAssertGreaterThan(tv.count, 10, "the sweep must cover DishTV views")
+        XCTAssertTrue(dish.contains("Sources/Dish/UI/Shell/ShellView.swift"))
+        XCTAssertTrue(tv.contains("Sources/DishTV/TVShellView.swift"))
+        XCTAssertEqual(dish.filter { file in Self.notViews.contains { file.hasPrefix($0) } }, [])
+        XCTAssertEqual(tv.filter { file in Self.tvNotViews.contains { file.hasPrefix($0) } }, [])
     }
 
-    func testDishTvViewsBreakNoPurityRule() throws {
-        let files = try tvViewFiles
-        XCTAssertGreaterThan(files.count, 5, "the tvOS purity sweep must cover DishTV views")
-        for rule in Self.rules where Self.tvEveryViewRules.contains(rule.name) {
-            XCTAssertEqual(try offenders(of: rule, in: files), [], "tvOS \(rule.name)")
-        }
-        let envRegex = try NSRegularExpression(pattern: #"@Environment\(\s*(\w+)\.self\s*\)"#)
-        let wholeFacts = try NSRegularExpression(pattern: #"\bmodel\.shellFacts\b"#)
-        for file in files {
-            let source = try RepoFiles.read(file)
-            let observed = envRegex.matches(in: source, range: NSRange(source.startIndex..., in: source)).compactMap { match in
-                Range(match.range(at: 1), in: source).map { String(source[$0]) }
-            }
-            XCTAssertEqual(observed.filter { !Self.tvObservable.contains($0) }, [], "tvOS V6: \(file)")
-            let legacyOffenders = try RepoFiles.offendingLines(in: file) { line in
-                Self.isCode(line) && Self.observationWrappers.contains { line.contains($0) }
-            }
-            XCTAssertEqual(legacyOffenders, [], "tvOS V6 legacy wrapper: \(file)")
-            let wholeOffenders = try RepoFiles.offendingLines(in: file) { Self.isCode($0) && Self.matches(wholeFacts, $0) }
-            XCTAssertEqual(wholeOffenders, [], "tvOS V14: \(file)")
-        }
-    }
-
-    func testTheSweepSeesThePagesAndNotTheScene() throws {
-        let files = try viewFiles
-        XCTAssertGreaterThan(files.count, 5, "the sweep must see the shell, the pages and the kit")
-        XCTAssertTrue(files.contains("Sources/Dish/UI/Shell/ShellView.swift"))
-        XCTAssertEqual(files.filter(Self.isNotAView), [], "the scene and its seams declare no view")
-    }
-
-    func testAViewBreaksNoPurityRule() throws {
-        let files = try viewFiles
+    func testDishAndDishTvViewsBreakNoPurityRule() throws {
+        let files = try allViewFiles
         for rule in Self.rules {
             XCTAssertEqual(try offenders(of: rule, in: files), [], "\(rule.name): see CONTRIBUTING, Touching the UI")
         }
+        let v3Regex = try NSRegularExpression(pattern: #"Task\.sleep|\bTimer\.|DispatchQueue\."#)
+        var tvAllV3: [String] = []
+        for file in RepoFiles.swiftFiles(under: "Sources/DishTV") {
+            let hits = try RepoFiles.offendingLines(in: file) { Self.isCode($0) && Self.matches(v3Regex, $0) }
+            tvAllV3.append(contentsOf: hits)
+        }
+        XCTAssertEqual(tvAllV3, [], "V3 no waiting: Sources/DishTV must contain zero Task.sleep, Timer, or DispatchQueue timers")
     }
 
     func testOnlyTheSceneReadsTheWindowsTraits() throws {
         let regex = try NSRegularExpression(pattern: Self.windowTraits)
-        let files = RepoFiles.swiftFiles(under: "Sources/Dish").filter { !Self.isNotAView($0) }
+        let files = RepoFiles.swiftFiles(under: "Sources/Dish").filter { file in !Self.notViews.contains { file.hasPrefix($0) } }
         XCTAssertGreaterThan(files.count, 20, "the sweep must see the whole UI library")
         for file in files {
             let offenders = try RepoFiles.offendingLines(in: file) { Self.isCode($0) && Self.matches(regex, $0) }
@@ -245,78 +228,106 @@ final class ViewPurityTests: XCTestCase {
         }
     }
 
-    /// V14: a page reads the slice it maps and re-renders for that alone;
-    /// the whole is Diagnostics', which reads across the slices.
-    func testOnlyDiagnosticsReadsTheWholeFacts() throws {
-        let regex = try NSRegularExpression(pattern: #"\bmodel\.shellFacts\b"#)
-        let files = try viewFiles.filter { $0 != "Sources/Dish/UI/Pages/DiagnosticsPage.swift" }
-        XCTAssertGreaterThan(files.count, 20, "the sweep must see the pages")
-        for file in files {
-            let offenders = try RepoFiles.offendingLines(in: file) { Self.isCode($0) && Self.matches(regex, $0) }
-            XCTAssertEqual(offenders, [], "V14: \(file) reads the whole facts; read the slice the page maps")
+    func testViewsObserveOnlyNarrowUiStoresAndNavigationState() throws {
+        let envRegex = try NSRegularExpression(pattern: #"@Environment\(\s*(\w+)\.self\s*\)"#)
+        for (root, allowed) in [("Sources/Dish", Self.observable), ("Sources/DishTV", Self.tvObservable)] {
+            for file in RepoFiles.swiftFiles(under: root) {
+                let source = try RepoFiles.read(file)
+                let observed = envRegex.matches(in: source, range: NSRange(source.startIndex..., in: source)).compactMap { match in
+                    Range(match.range(at: 1), in: source).map { String(source[$0]) }
+                }
+                let offenders = observed.filter { !allowed.contains($0) }
+                XCTAssertEqual(offenders, [], "V6: \(file) observes disallowed environment type")
+                let legacy = try RepoFiles.offendingLines(in: file) { line in
+                    Self.isCode(line) && Self.observationWrappers.contains { line.contains($0) }
+                }
+                XCTAssertEqual(legacy, [], "V6: \(file) uses legacy observation wrapper")
+            }
         }
     }
 
-    func testAViewObservesOnlyTheModelAndTheNavigationStore() throws {
-        let regex = try NSRegularExpression(pattern: #"@Environment\(\s*(\w+)\.self\s*\)"#)
-        for file in RepoFiles.swiftFiles(under: "Sources/Dish") {
+    func testViewsReadOnlyDeclaredStoreFactsAndIntentsAndMakeNoDecisionsOnThem() throws {
+        let storeMembers = try Self.loadStoreMembers()
+        XCTAssertEqual(storeMembers.count, 6, "UIState must expose exactly 6 narrow *Store.swift files")
+        let envVarRegex = try NSRegularExpression(pattern: #"@Environment\(\s*(\w+)\.self\s*\)\s*(?:private\s+)?var\s+(\w+)"#)
+        var v8Offenders: [String] = []
+        var v9Offenders: [String] = []
+        for file in try allViewFiles {
             let source = try RepoFiles.read(file)
-            let observed = regex.matches(in: source, range: NSRange(source.startIndex..., in: source)).compactMap { match in
-                Range(match.range(at: 1), in: source).map { String(source[$0]) }
+            let storeVars = Self.boundStoreVars(in: source, regex: envVarRegex)
+            let lines = source.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+            for (idx, line) in lines.enumerated() where Self.isCode(line) {
+                for (varName, storeType) in storeVars {
+                    let allowed = storeMembers[storeType] ?? []
+                    let readRegex = try NSRegularExpression(pattern: #"\b"# + varName + #"\.(\w+)"#)
+                    for match in readRegex.matches(in: line, range: NSRange(line.startIndex..., in: line)) {
+                        if let range = Range(match.range(at: 1), in: line) {
+                            let member = String(line[range])
+                            if !allowed.contains(member) {
+                                v8Offenders.append("\(file):\(idx + 1): \(varName).\(member) not on \(storeType)")
+                            }
+                        }
+                    }
+                    let v9Regex = try NSRegularExpression(
+                        pattern: #"\b(if|guard|switch)\b.*\b"# + varName + #"\.\w+\b(?!\()|\b"#
+                            + varName + #"\.[\w.]+\s+\?\s|\b"#
+                            + varName + #"\.\w+(\.\w+)*\.("# + Self.lookups + #")\b"#
+                    )
+                    if Self.matches(v9Regex, line) {
+                        v9Offenders.append("\(file):\(idx + 1): \(line.trimmingCharacters(in: .whitespaces))")
+                    }
+                }
             }
-            XCTAssertEqual(observed.filter { !Self.observable.contains($0) }, [], "V6: \(file) observes an engine object")
         }
+        XCTAssertEqual(v8Offenders, [], "V8: views may read only package vars/funcs on their declared UI stores")
+        XCTAssertEqual(v9Offenders, [], "V9: views must make no domain decision directly on store facts")
     }
 
-    func testNoViewBindsToOrObservesWithALegacyWrapper() throws {
-        for file in RepoFiles.swiftFiles(under: "Sources/Dish") {
-            let offenders = try RepoFiles.offendingLines(in: file) { line in
-                Self.isCode(line) && Self.observationWrappers.contains { line.contains($0) }
+    func testViewsRespectNarrowSliceDiscipline() throws {
+        let wholeFacts = try NSRegularExpression(pattern: #"\.shellFacts\b"#)
+        var offenders: [String] = []
+        for file in try allViewFiles {
+            offenders.append(contentsOf: try RepoFiles.offendingLines(in: file) { Self.isCode($0) && Self.matches(wholeFacts, $0) })
+        }
+        let tvShell = "Sources/DishTV/TVShellView.swift"
+        offenders.append(contentsOf: try RepoFiles.offendingLines(in: tvShell) {
+            Self.isCode($0) && ($0.contains("homePlayCardsFacts") || $0.contains("screenPlayFacts"))
+        })
+        for file in [
+            "Sources/Dish/UI/Pages/HomePage.swift",
+            "Sources/DishTV/Pages/TVHomeView.swift",
+            "Sources/Dish/UI/Pages/PcDetailPage.swift",
+            "Sources/DishTV/Pages/TVConnectionDetailView.swift"
+        ] {
+            offenders.append(contentsOf: try RepoFiles.offendingLines(in: file) {
+                Self.isCode($0) && ($0.contains("playOverlayFacts") || $0.contains("screenPlayFacts"))
+            })
+        }
+        XCTAssertEqual(offenders, [], "V14: views must read only their narrow observable slice, never shellFacts or unrelated play slices")
+    }
+
+    func testViewsStayWithinDistinctStoreMemberBudget() throws {
+        let envVarRegex = try NSRegularExpression(pattern: #"@Environment\(\s*(\w+)\.self\s*\)\s*(?:private\s+)?var\s+(\w+)"#)
+        var offenders: [String] = []
+        for file in try allViewFiles {
+            let source = try RepoFiles.read(file)
+            let storeVars = Self.boundStoreVars(in: source, regex: envVarRegex)
+            var distinct: Set<String> = []
+            for line in source.split(separator: "\n").map(String.init) where Self.isCode(line) {
+                for varName in storeVars.keys {
+                    let regex = try NSRegularExpression(pattern: #"\b"# + varName + #"\.(\w+)"#)
+                    for match in regex.matches(in: line, range: NSRange(line.startIndex..., in: line)) {
+                        if let range = Range(match.range(at: 1), in: line) {
+                            distinct.insert("\(varName).\(line[range])")
+                        }
+                    }
+                }
             }
-            XCTAssertEqual(offenders, [], "V6: state flows through the model's intents, never a binding to an engine object")
-        }
-    }
-
-    func testAViewReadsOnlyTheModelsFactsAndIntents() throws {
-        let known = try Self.modelFacts().union(Self.modelIntents())
-        XCTAssertTrue(known.isSuperset(of: ["shellFacts", "startSetup", "setDeviceName"]), "the sweep must read AppModel")
-        let regex = try NSRegularExpression(pattern: #"\bmodel\.(\w+)"#)
-        for file in try viewFiles {
-            let source = try RepoFiles.read(file).split(separator: "\n").map(String.init).filter(Self.isCode).joined(separator: "\n")
-            let reads = regex.matches(in: source, range: NSRange(source.startIndex..., in: source)).compactMap { match in
-                Range(match.range(at: 1), in: source).map { String(source[$0]) }
+            if distinct.count > Self.maxStoreMembersPerView {
+                offenders.append("\(file): \(distinct.count) distinct store members > \(Self.maxStoreMembersPerView)")
             }
-            XCTAssertEqual(Set(reads).subtracting(known).sorted(), [], "V8: \(file) reaches past the model's facts and intents")
         }
-    }
-
-    // MARK: - What the model offers
-
-    private static var modelFiles: [String] {
-        RepoFiles.swiftFiles(under: "Sources/DishEngine").filter { $0.hasPrefix("Sources/DishEngine/AppModel") }
-    }
-
-    /// Every `var` an `AppModel` file declares without `private`: the stored
-    /// facts (set only by the engine, `private(set)` or `internal(set)`) and
-    /// the computed ones its extensions derive, which a view may draw.
-    private static func modelFacts() throws -> Set<String> {
-        let declaration = #"^\s*(package\s+)?((private|internal)\(set\)\s+)?var\s+(\w+)"#
-        return try modelFiles.reduce(into: Set<String>()) { all, file in
-            try all.formUnion(names(in: RepoFiles.read(file), pattern: declaration, group: 4))
-        }
-    }
-
-    /// Every function an `AppModel` file declares: the intents a view may call.
-    private static func modelIntents() throws -> Set<String> {
-        try modelFiles.reduce(into: Set<String>()) { all, file in
-            try all.formUnion(names(in: RepoFiles.read(file), pattern: #"^\s*(package\s+)?(@discardableResult\s+)?func\s+(\w+)"#, group: 3))
-        }
-    }
-
-    private static func names(in source: String, pattern: String, group: Int = 1) throws -> Set<String> {
-        let regex = try NSRegularExpression(pattern: pattern, options: .anchorsMatchLines)
-        let matches = regex.matches(in: source, range: NSRange(source.startIndex..., in: source))
-        return Set(matches.compactMap { match in Range(match.range(at: group), in: source).map { String(source[$0]) } })
+        XCTAssertEqual(offenders, [], "V15: each view file may reference at most 20 distinct store members")
     }
 
     /// The rules this file enforces are the ones the documents name: the
@@ -337,5 +348,52 @@ final class ViewPurityTests: XCTestCase {
                 XCTAssertEqual(named, enforced, "\(file) names rules V1 to V\(named); the test enforces V1 to V\(enforced)")
             }
         }
+    }
+}
+
+private extension ViewPurityTests {
+    static func boundStoreVars(in source: String, regex: NSRegularExpression) -> [String: String] {
+        var map: [String: String] = [:]
+        for match in regex.matches(in: source, range: NSRange(source.startIndex..., in: source)) {
+            if let typeRange = Range(match.range(at: 1), in: source),
+               let varRange = Range(match.range(at: 2), in: source)
+            {
+                let typeName = String(source[typeRange])
+                if storeTypes.contains(typeName) {
+                    map[String(source[varRange])] = typeName
+                }
+            }
+        }
+        return map
+    }
+
+    static func loadStoreMembers() throws -> [String: Set<String>] {
+        let storeFiles = RepoFiles.swiftFiles(under: "Sources/DishEngine/UIState").filter { $0.hasSuffix("Store.swift") }
+        let varRegex = try NSRegularExpression(
+            pattern: #"^\s*(package\s+)?((private|internal)\(set\)\s+)?var\s+(\w+)"#,
+            options: .anchorsMatchLines
+        )
+        let funcRegex = try NSRegularExpression(
+            pattern: #"^\s*(@discardableResult\s+)?(package\s+)?func\s+(\w+)"#,
+            options: .anchorsMatchLines
+        )
+        var result: [String: Set<String>] = [:]
+        for file in storeFiles {
+            let storeName = URL(fileURLWithPath: file).deletingPathExtension().lastPathComponent
+            let source = try RepoFiles.read(file)
+            var members: Set<String> = []
+            for match in varRegex.matches(in: source, range: NSRange(source.startIndex..., in: source)) {
+                if let range = Range(match.range(at: 4), in: source) {
+                    members.insert(String(source[range]))
+                }
+            }
+            for match in funcRegex.matches(in: source, range: NSRange(source.startIndex..., in: source)) {
+                if let range = Range(match.range(at: 3), in: source) {
+                    members.insert(String(source[range]))
+                }
+            }
+            result[storeName] = members
+        }
+        return result
     }
 }

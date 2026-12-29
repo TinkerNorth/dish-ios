@@ -15,7 +15,7 @@ final class AppModelMoonlightTests: XCTestCase {
     private var edges: FakeMoonlightEdges!
     private var moonlight: MoonlightConnectionManager!
     private var source: FakeControllerSource!
-    private var model: AppModel!
+    private var model: AppContainer!
     private var batteryTicker: ManualTicker!
     private let host = MoonlightHost(name: "PC", address: "10.0.0.5", uniqueId: "abc")
     private let dualSense = ControllerSlot(
@@ -48,7 +48,7 @@ final class AppModelMoonlightTests: XCTestCase {
         moonlight.publishRemembered()
         source = FakeControllerSource(slots: [dualSense])
         batteryTicker = ManualTicker()
-        model = AppModel(
+        model = AppContainer(
             onboarding: OnboardingPreferenceStore(defaults: defaults),
             appearance: AppearancePreferenceStore(defaults: defaults),
             device: DevicePreferenceStore(defaults: defaults),
@@ -60,9 +60,11 @@ final class AppModelMoonlightTests: XCTestCase {
             tips: RecordedTipStore(shelf: .success([])),
             motionSensor: FakeMotionSensor(),
             resendTicker: ManualTicker(),
-            deviceBattery: FakeDeviceBattery(BatteryReading(level: 64, state: .discharging)),
-            batteryTicker: batteryTicker,
-            controllerDb: .offline(defaults: defaults)
+            controllerDb: .offline(defaults: defaults),
+            seams: AppContainerSeams(
+                deviceBattery: FakeDeviceBattery(BatteryReading(level: 64, state: .discharging)),
+                batteryTicker: batteryTicker
+            )
         )
     }
 
@@ -81,7 +83,7 @@ final class AppModelMoonlightTests: XCTestCase {
     }
 
     func testABindingBecomesThePadTheHostIsAskedToCarryAndTheSlotRoutesToItsLink() async throws {
-        model.bind(slotId: "ds", to: host.id)
+        model.controllersStore.bind(slotId: "ds", to: host.id)
         XCTAssertEqual(model.bindingProgress, .done, "a Moonlight binding is durable intent, done at once")
         XCTAssertEqual(moonlight.desired[host.id]?.map(\.slotId), ["ds"])
         XCTAssertEqual(moonlight.desired[host.id]?.first?.announced.type, MoonlightControllerType.playStation, "Auto with motion")
@@ -89,8 +91,8 @@ final class AppModelMoonlightTests: XCTestCase {
         XCTAssertEqual(moonlight.get(host.id)?.pads.map(\.slotId), ["ds"], "the pad is claimed whatever the host answered")
         XCTAssertEqual(moonlight.get(host.id)?.phase, .streaming)
         XCTAssertEqual(model.network.hub.summary(host.id)?.boundSlotIds, ["ds"])
-        XCTAssertEqual(model.moonlightFacts.hosts.map(\.id), [host.id])
-        XCTAssertEqual(model.moonlightFacts.phases[host.id], .streaming)
+        XCTAssertEqual(model.connectionsStore.moonlightFacts.hosts.map(\.id), [host.id])
+        XCTAssertEqual(model.connectionsStore.moonlightFacts.phases[host.id], .streaming)
         XCTAssertNil(model.pads.types.typeFor("ds"), "the family's own pick is no pick")
         let live = try XCTUnwrap(edges.liveSessions.last)
         _ = live.take()
@@ -100,13 +102,13 @@ final class AppModelMoonlightTests: XCTestCase {
             [.state(MoonlightInput.PadFrame(controller: 0, activeMask: 0b0001, buttons: 0x0010))],
             "the pad's feed routes to the host's link"
         )
-        model.setControllerFeature(slotId: "ds", .motion, enabled: false)
+        model.controllersStore.setControllerFeature(slotId: "ds", .motion, enabled: false)
         XCTAssertEqual(moonlight.desired[host.id]?.first?.announced.type, MoonlightControllerType.xbox, "the switch re-resolves the pad")
-        model.setEmulatedType(slotId: "ds", .switchPro)
+        model.controllersStore.setEmulatedType(slotId: "ds", .switchPro)
         XCTAssertEqual(moonlight.desired[host.id]?.first?.announced.type, MoonlightControllerType.nintendo)
         XCTAssertEqual(moonlight.rememberedBindings.first?.controllerType, Int(MoonlightControllerType.nintendo), "kept with the binding")
         XCTAssertEqual(model.pads.types.typeFor("ds"), .switchPro)
-        model.unbind(slotId: "ds")
+        model.controllersStore.unbind(slotId: "ds")
         XCTAssertEqual(moonlight.desired, [:])
         await moonlight.awaitQuiet()
         XCTAssertEqual(moonlight.get(host.id)?.padCount, 0)
@@ -115,24 +117,24 @@ final class AppModelMoonlightTests: XCTestCase {
 
     func testThePickOfAPadOnAHostReachesTheHostsDesireAndTheFactAndLeavesThePadsOwnPickAlone() async {
         XCTAssertNil(model.shellFacts.controllers.first?.hostEmulation, "unbound")
-        model.bind(slotId: "ds", to: host.id)
+        model.controllersStore.bind(slotId: "ds", to: host.id)
         XCTAssertEqual(
             model.shellFacts.controllers.first?.hostEmulation,
             HostEmulationFact(type: Int(MoonlightControllerType.auto), isOverride: false)
         )
-        model.setMoonlightEmulatedType(slotId: "ds", Int(MoonlightControllerType.nintendo))
+        model.connectionsStore.setMoonlightEmulatedType(slotId: "ds", Int(MoonlightControllerType.nintendo))
         XCTAssertEqual(moonlight.desired[host.id]?.first?.announced.type, MoonlightControllerType.nintendo)
         XCTAssertEqual(
             model.shellFacts.controllers.first?.hostEmulation,
             HostEmulationFact(type: Int(MoonlightControllerType.nintendo), isOverride: true)
         )
         XCTAssertNil(model.pads.types.typeFor("ds"), "the pad's own pick is for the satellites")
-        model.setMoonlightEmulatedType(slotId: "ds", Int(MoonlightControllerType.xbox))
+        model.connectionsStore.setMoonlightEmulatedType(slotId: "ds", Int(MoonlightControllerType.xbox))
         XCTAssertEqual(moonlight.desired[host.id]?.first?.announced.type, MoonlightControllerType.xbox)
-        model.setMoonlightEmulatedType(slotId: "ds", nil)
+        model.connectionsStore.setMoonlightEmulatedType(slotId: "ds", nil)
         XCTAssertEqual(moonlight.desired[host.id]?.first?.announced.type, MoonlightControllerType.playStation, "Auto with motion")
         XCTAssertEqual(model.shellFacts.controllers.first?.hostEmulation?.isOverride, false)
-        model.unbind(slotId: "ds")
+        model.controllersStore.unbind(slotId: "ds")
         XCTAssertNil(model.shellFacts.controllers.first?.hostEmulation)
         await moonlight.awaitQuiet()
     }
@@ -142,12 +144,16 @@ final class AppModelMoonlightTests: XCTestCase {
         XCTAssertEqual(model.moonlightPin, MoonlightPinPrompt(host: host, pin: "0451"))
         XCTAssertEqual(model.moonlightPin?.id, host.id)
         XCTAssertEqual(model.lastMoonlightEvent, .pairingPinReady(host: host, pin: "0451"))
-        XCTAssertEqual(model.moonlightFacts.pin, MoonlightPinPrompt(host: host, pin: "0451"), "the page draws the card from its facts")
-        XCTAssertEqual(model.moonlightFacts.lastEvent, .pairingPinReady(host: host, pin: "0451"))
+        XCTAssertEqual(
+            model.connectionsStore.moonlightFacts.pin,
+            MoonlightPinPrompt(host: host, pin: "0451"),
+            "the page draws the card from its facts"
+        )
+        XCTAssertEqual(model.connectionsStore.moonlightFacts.lastEvent, .pairingPinReady(host: host, pin: "0451"))
         moonlight.emit(.paired(host))
         XCTAssertNil(model.moonlightPin)
         moonlight.emit(.pairingPinReady(host: host, pin: "0452"))
-        model.cancelMoonlightPairing(host.id)
+        model.connectionsStore.cancelMoonlightPairing(host.id)
         XCTAssertNil(model.moonlightPin)
         XCTAssertEqual(moonlight.pairingGenerations[host.id], 1)
         moonlight.emit(.pairingPinReady(host: host, pin: "0453"))
@@ -157,13 +163,13 @@ final class AppModelMoonlightTests: XCTestCase {
         ))
         XCTAssertNil(model.moonlightPin)
         moonlight.emit(.pairingPinReady(host: host, pin: "0454"))
-        model.leftMoonlightHosts()
+        model.connectionsStore.leftMoonlightHosts()
         XCTAssertNil(model.moonlightPin, "leaving the page ends the pairing its card waits on")
         XCTAssertNil(model.lastMoonlightEvent)
         XCTAssertEqual(moonlight.pairingGenerations[host.id], 2)
         model.setMoonlightApp(host.id, appId: "7", appName: "Steam")
         XCTAssertEqual(moonlight.rememberedAppId(hostId: host.id), "7")
-        XCTAssertEqual(model.moonlightFacts.pickedApps[host.id], "7")
+        XCTAssertEqual(model.connectionsStore.moonlightFacts.pickedApps[host.id], "7")
         model.forgetMoonlightHost(host.id)
         await moonlight.awaitQuiet()
         XCTAssertNil(moonlight.store.host(id: host.id))
@@ -172,7 +178,7 @@ final class AppModelMoonlightTests: XCTestCase {
 
     func testTheOnScreenGamepadBoundToAHostIsAPadTheHostCarries() async throws {
         model.openGamepad()
-        model.bind(slotId: onScreenSlotId, to: host.id)
+        model.controllersStore.bind(slotId: onScreenSlotId, to: host.id)
         XCTAssertEqual(model.bindingProgress, .done)
         XCTAssertEqual(moonlight.desired[host.id]?.map(\.slotId), [onScreenSlotId], "the host is asked to carry the on-screen gamepad")
         await moonlight.awaitQuiet()
@@ -189,7 +195,7 @@ final class AppModelMoonlightTests: XCTestCase {
 
     func testTheOnScreenGamepadBoundToAHostIsSentTheDevicesBatteryAndAnnouncesOne() async throws {
         model.openGamepad()
-        model.bind(slotId: onScreenSlotId, to: host.id)
+        model.controllersStore.bind(slotId: onScreenSlotId, to: host.id)
         let announced = try XCTUnwrap(moonlight.desired[host.id]?.first?.announced)
         XCTAssertNotEqual(announced.capabilities & MoonlightCapability.battery, 0, "the host is told this pad has a battery")
         await moonlight.awaitQuiet()
@@ -200,7 +206,7 @@ final class AppModelMoonlightTests: XCTestCase {
     }
 
     func testForgettingAHostUnbindsItsSlotsFirst() async {
-        model.bind(slotId: "ds", to: host.id)
+        model.controllersStore.bind(slotId: "ds", to: host.id)
         model.forgetMoonlightHost(host.id)
         XCTAssertEqual(model.network.hub.bindings, [:])
         await moonlight.awaitQuiet()
@@ -209,12 +215,12 @@ final class AppModelMoonlightTests: XCTestCase {
     }
 
     func testAScanAnAddedAddressAndADisconnectReachTheManager() async {
-        model.scanMoonlightHosts()
+        model.connectionsStore.scanMoonlightHosts()
         XCTAssertTrue(moonlight.isScanning)
-        XCTAssertTrue(model.moonlightFacts.scanning)
-        XCTAssertFalse(model.addMoonlightHost("   "), "nothing typed")
+        XCTAssertTrue(model.connectionsStore.moonlightFacts.scanning)
+        XCTAssertFalse(model.connectionsStore.addMoonlightHost("   "), "nothing typed")
         gateway.answerPlain("/serverinfo", .unreachable)
-        XCTAssertTrue(model.addMoonlightHost(" 10.0.0.9 "))
+        XCTAssertTrue(model.connectionsStore.addMoonlightHost(" 10.0.0.9 "))
         let told = await waitUntil { [weak self] in self?.model.lastMoonlightEvent == .noHostAnswered(address: "10.0.0.9") }
         XCTAssertTrue(told, "an address nothing answers is told as an event")
         model.disconnectMoonlightHost(host.id)
@@ -224,20 +230,24 @@ final class AppModelMoonlightTests: XCTestCase {
 
     func testThePagesPickIsRecordedWithTheTitleTheHostListed() async {
         gateway.answerSecure("/applist", .init(status: 200, body: MoonlightManagerTestCase.twoApps))
-        model.bind(slotId: "ds", to: host.id)
+        model.controllersStore.bind(slotId: "ds", to: host.id)
         await moonlight.awaitQuiet()
-        XCTAssertEqual(model.moonlightFacts.apps[host.id]?.map(\.title), ["Desktop", "Steam"], "the session's probe listed the apps")
-        model.pickMoonlightApp(host.id, appId: "2")
+        XCTAssertEqual(
+            model.connectionsStore.moonlightFacts.apps[host.id]?.map(\.title),
+            ["Desktop", "Steam"],
+            "the session's probe listed the apps"
+        )
+        model.connectionsStore.pickMoonlightApp(host.id, appId: "2")
         XCTAssertEqual(moonlight.rememberedAppId(hostId: host.id), "2")
         XCTAssertEqual(moonlight.rememberedAppName(hostId: host.id), "Steam")
-        XCTAssertEqual(model.moonlightFacts.pickedApps[host.id], "2")
-        model.pickMoonlightApp(host.id, appId: "")
+        XCTAssertEqual(model.connectionsStore.moonlightFacts.pickedApps[host.id], "2")
+        model.connectionsStore.pickMoonlightApp(host.id, appId: "")
         XCTAssertEqual(moonlight.rememberedAppId(hostId: host.id), "", "Auto: the first app the host lists")
         XCTAssertEqual(moonlight.rememberedAppName(hostId: host.id), "")
     }
 
     func testTheAccessorysReconnectReopensAHostSessionThatDropped() async {
-        model.bind(slotId: "ds", to: host.id)
+        model.controllersStore.bind(slotId: "ds", to: host.id)
         await moonlight.awaitQuiet()
         XCTAssertEqual(model.shellFacts.session?.pcName, "PC", "a host's live session is the accessory's")
         edges.onClosed?()
@@ -245,14 +255,14 @@ final class AppModelMoonlightTests: XCTestCase {
         let dropped = await waitUntil { [weak self] in self?.moonlight.get(id)?.phase == .failed(.dropped) }
         XCTAssertTrue(dropped)
         XCTAssertEqual(model.shellFacts.session?.phase, .stoppedResponding)
-        model.reconnect()
+        model.connectionsStore.reconnectAllFailed()
         await moonlight.awaitQuiet()
         XCTAssertEqual(moonlight.get(host.id)?.phase, .streaming, "Reconnect reopens the host's session")
         XCTAssertEqual(model.shellFacts.session?.phase, .streaming)
     }
 
     func testBackgroundingStopsAHostSessionAndTheForegroundOpensItAgain() async {
-        model.bind(slotId: "ds", to: host.id)
+        model.controllersStore.bind(slotId: "ds", to: host.id)
         await moonlight.awaitQuiet()
         XCTAssertEqual(moonlight.get(host.id)?.phase, .streaming)
         model.enteredBackground()
@@ -267,36 +277,38 @@ final class AppModelMoonlightTests: XCTestCase {
     }
 
     func testTheRowActionsDispatchToTheirIntents() async {
-        model.bind(slotId: "ds", to: host.id)
+        model.controllersStore.bind(slotId: "ds", to: host.id)
         await moonlight.awaitQuiet()
         XCTAssertEqual(moonlight.get(host.id)?.phase, .streaming)
-        model.performMoonlight(.disconnect, hostId: host.id)
+        model.connectionsStore.performMoonlight(.disconnect, hostId: host.id)
         await moonlight.awaitQuiet()
         XCTAssertEqual(moonlight.get(host.id)?.phase, .idle)
         XCTAssertEqual(moonlight.get(host.id)?.padCount, 1, "the pad stays bound")
         XCTAssertEqual(gateway.count(.secure, "/cancel"), 0, "the app is left running for the next session to resume")
-        model.performMoonlight(.reconnect, hostId: host.id)
+        model.connectionsStore.performMoonlight(.reconnect, hostId: host.id)
         await moonlight.awaitQuiet()
         XCTAssertEqual(moonlight.get(host.id)?.phase, .streaming)
         XCTAssertEqual(gateway.count(.secure, "/launch"), 2)
-        model.performMoonlight(.quitApp, hostId: host.id)
+        model.connectionsStore.performMoonlight(.quitApp, hostId: host.id)
         await moonlight.awaitQuiet()
         XCTAssertEqual(model.lastMoonlightEvent, .appCloseRequested(host))
         XCTAssertEqual(gateway.count(.secure, "/cancel"), 1, "closing the app is the one way to take it down")
     }
+}
 
+extension AppModelMoonlightTests {
     func testCancelOrDismissCustomMoonlightStopsSpinnerAndNeverPopsPairSheetLate() async {
         let hold = gateway.holdPlain("/serverinfo")
-        model.pageAppeared(.addByAddress)
-        XCTAssertTrue(model.connectCustomMoonlight("10.0.0.99"))
+        model.diagnosticsStore.pageAppeared(.addByAddress)
+        XCTAssertTrue(model.connectionsStore.connectCustomMoonlight("10.0.0.99"))
         XCTAssertTrue(model.addingCustomMoonlight)
         let asked = await waitUntil { hold.asked }
         XCTAssertTrue(asked)
 
-        model.cancelCustomConnection()
-        model.pageDisappeared(.addByAddress)
+        model.connectionsStore.cancelCustomConnection()
+        model.diagnosticsStore.pageDisappeared(.addByAddress)
         XCTAssertFalse(model.addingCustomMoonlight)
-        XCTAssertNil(model.customMoonlightTask)
+        XCTAssertFalse(model.hasCustomMoonlightTask)
         XCTAssertNil(model.customMoonlightErrorAddress)
 
         hold.answer(.init(status: 200, body: MoonlightManagerTestCase.unpairedInfo.replacingOccurrences(of: "abc", with: "late-host")))
@@ -304,18 +316,18 @@ final class AppModelMoonlightTests: XCTestCase {
         await Task.yield()
 
         XCTAssertFalse(model.addingCustomMoonlight)
-        XCTAssertNil(model.activePairingSheetId, "cancelled probe must never pop PairSheet late")
+        XCTAssertNil(model.connectionsStore.activePairingSheetId, "cancelled probe must never pop PairSheet late")
         XCTAssertNil(model.moonlightPairingTargetId)
         XCTAssertFalse(model.customMoonlightCompleted)
         XCTAssertNil(model.customMoonlightErrorAddress)
     }
 
     func testUserDisconnectedHostStaysDisconnectedAcrossForegroundUntilAskedAgain() async {
-        model.bind(slotId: "ds", to: host.id)
+        model.controllersStore.bind(slotId: "ds", to: host.id)
         await moonlight.awaitQuiet()
         XCTAssertEqual(moonlight.get(host.id)?.phase, .streaming)
 
-        model.disconnect(host.id)
+        model.connectionsStore.disconnect(host.id)
         await moonlight.awaitQuiet()
         XCTAssertEqual(moonlight.get(host.id)?.phase, .idle)
 
@@ -323,7 +335,7 @@ final class AppModelMoonlightTests: XCTestCase {
         await moonlight.awaitQuiet()
         XCTAssertEqual(moonlight.get(host.id)?.phase, .idle, "user disconnect suppresses foreground auto-reconnect")
 
-        model.reconnect(host.id)
+        model.connectionsStore.reconnect(host.id)
         await moonlight.awaitQuiet()
         XCTAssertEqual(moonlight.get(host.id)?.phase, .streaming, "explicit reconnect lifts suppression")
     }

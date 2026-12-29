@@ -36,7 +36,7 @@ final class AppModelBenchTests: XCTestCase {
 
     @MainActor
     private struct Rig {
-        let model: AppModel
+        let container: AppContainer
         let source: FakeControllerSource
         let ticker: ManualTicker
         let clock: ManualBenchClock
@@ -53,20 +53,22 @@ final class AppModelBenchTests: XCTestCase {
         let source = FakeControllerSource(slots: slots)
         let ticker = ManualTicker()
         let clock = ManualBenchClock()
-        let model = try AppModel(
+        var seams = AppContainerSeams()
+        seams.benchTicker = ticker
+        seams.benchClock = clock
+        seams.phoneHaptics = phoneHaptics
+        let container = try AppContainer(
             defaults: TestDefaults.fresh(self),
             controllerSource: source,
-            benchTicker: ticker,
-            benchClock: clock,
-            phoneHaptics: phoneHaptics
+            seams: seams
         )
-        return Rig(model: model, source: source, ticker: ticker, clock: clock)
+        return Rig(container: container, source: source, ticker: ticker, clock: clock)
     }
 
-    /// The model's own bench ticker, over the bench's manual clocks.
+    /// The container's own bench ticker, over the bench's manual clocks.
     @MainActor
     private struct ScrollingRig {
-        let model: AppModel
+        let container: AppContainer
         let source: FakeControllerSource
         let clock: ManualBenchClock
     }
@@ -74,8 +76,10 @@ final class AppModelBenchTests: XCTestCase {
     private func scrollingRig(_ slots: [ControllerSlot]) throws -> ScrollingRig {
         let source = FakeControllerSource(slots: slots)
         let clock = ManualBenchClock()
-        let model = try AppModel(defaults: TestDefaults.fresh(self), controllerSource: source, benchClock: clock)
-        return ScrollingRig(model: model, source: source, clock: clock)
+        var seams = AppContainerSeams()
+        seams.benchClock = clock
+        let container = try AppContainer(defaults: TestDefaults.fresh(self), controllerSource: source, seams: seams)
+        return ScrollingRig(container: container, source: source, clock: clock)
     }
 
     /// Runs the main run loop as UIKit does while a finger drags a list,
@@ -95,46 +99,46 @@ final class AppModelBenchTests: XCTestCase {
 
     func testEveryListedControllerCarriesWhatItsPathReaches() throws {
         let rig = try rig([dualSense, xbox, remote])
-        XCTAssertEqual(rig.model.benchFacts.reach, [
+        XCTAssertEqual(rig.container.diagnosticsStore.benchFacts.reach, [
             dualSense.id: [.strongMotor, .weakMotor, .lightbar, .playerLeds, .adaptiveTriggers, .sticks],
             xbox.id: [.strongMotor, .weakMotor, .leftTriggerMotor, .rightTriggerMotor, .sticks],
             remote.id: [],
             onScreenSlotId: []
         ])
-        XCTAssertEqual(rig.model.benchFacts.controllers.map(\.id), [dualSense.id, xbox.id, remote.id, onScreenSlotId])
+        XCTAssertEqual(rig.container.diagnosticsStore.benchFacts.controllers.map(\.id), [dualSense.id, xbox.id, remote.id, onScreenSlotId])
     }
 
     func testTheOnScreenControllerReachesThePhonesHapticsWhereThePhoneHasThem() throws {
         let rig = try rig([], phoneHaptics: true)
-        XCTAssertEqual(rig.model.benchFacts.reach[onScreenSlotId], [.oneActuator])
+        XCTAssertEqual(rig.container.diagnosticsStore.benchFacts.reach[onScreenSlotId], [.oneActuator])
     }
 
     // MARK: - Offered only where it can land
 
     func testATestThePathCannotCarryIsNotRun() throws {
         let rig = try rig([xbox, remote])
-        rig.model.runBenchTest(.lightbarCycle, slotId: xbox.id)
-        rig.model.runBenchTest(.rumbleBoth, slotId: remote.id)
-        rig.model.runBenchTest(.rumbleWeak, slotId: "gc:nobody")
+        rig.container.diagnosticsStore.runBenchTest(.lightbarCycle, slotId: xbox.id)
+        rig.container.diagnosticsStore.runBenchTest(.rumbleBoth, slotId: remote.id)
+        rig.container.diagnosticsStore.runBenchTest(.rumbleWeak, slotId: "gc:nobody")
         rig.source.feedback.queue.sync {}
-        XCTAssertEqual(rig.model.benchFacts.bench.running, [:])
+        XCTAssertEqual(rig.container.diagnosticsStore.benchFacts.bench.running, [:])
         XCTAssertEqual(rig.source.actuators.actuations, [])
         XCTAssertFalse(rig.ticker.running)
     }
 
     func testATestRunsWhateverThePadsSwitchesSay() throws {
         let rig = try rig([xbox])
-        rig.model.setControllerFeature(slotId: xbox.id, .rumble, enabled: false)
-        rig.model.setRumbleForwarded(false)
-        rig.model.runBenchTest(.triggerRumbleRight, slotId: xbox.id)
+        rig.container.controllersStore.setControllerFeature(slotId: xbox.id, .rumble, enabled: false)
+        rig.container.controllersStore.setRumbleForwarded(false)
+        rig.container.diagnosticsStore.runBenchTest(.triggerRumbleRight, slotId: xbox.id)
         rig.source.feedback.queue.sync {}
         XCTAssertEqual(rig.source.actuators.actuations, [.triggerRumble(xbox.id, left: 0, right: 48000, durationMs: 400)])
-        XCTAssertEqual(rig.model.benchFacts.bench.running, [xbox.id: .triggerRumbleRight])
+        XCTAssertEqual(rig.container.diagnosticsStore.benchFacts.bench.running, [xbox.id: .triggerRumbleRight])
     }
 
     func testTheOnScreenControllersBuzzRunsOnThePhone() throws {
         let rig = try rig([], phoneHaptics: true)
-        rig.model.runBenchTest(.rumbleBoth, slotId: onScreenSlotId)
+        rig.container.diagnosticsStore.runBenchTest(.rumbleBoth, slotId: onScreenSlotId)
         rig.source.feedback.queue.sync {}
         XCTAssertEqual(rig.source.actuators.actuations, [.rumble(onScreenSlotId, strong: 48000, weak: 48000, durationMs: 400)])
     }
@@ -143,15 +147,19 @@ final class AppModelBenchTests: XCTestCase {
 
     func testATestsStepsAndItsEndKeepTimeWhileThePageScrolls() throws {
         let rig = try scrollingRig([dualSense])
-        rig.model.runBenchTest(.lightbarCycle, slotId: dualSense.id)
+        rig.container.diagnosticsStore.runBenchTest(.lightbarCycle, slotId: dualSense.id)
         rig.clock.uptime = 1400
         let green = RecordingActuators.Actuation.lightbar(dualSense.id, red: 0, green: 0xFF, blue: 0)
         scroll { rig.source.actuators.actuations.contains(green) }
         XCTAssertTrue(rig.source.actuators.actuations.contains(green), "green lands mid-scroll")
         rig.clock.uptime = 2200
-        scroll { rig.model.benchFacts.bench.asking[dualSense.id] != nil }
-        XCTAssertEqual(rig.model.benchFacts.bench.running, [:], "the cycle ends mid-scroll")
-        XCTAssertEqual(rig.model.benchFacts.bench.asking[dualSense.id]?.test, .lightbarCycle, "Did it work? is asked mid-scroll")
+        scroll { rig.container.diagnosticsStore.benchFacts.bench.asking[dualSense.id] != nil }
+        XCTAssertEqual(rig.container.diagnosticsStore.benchFacts.bench.running, [:], "the cycle ends mid-scroll")
+        XCTAssertEqual(
+            rig.container.diagnosticsStore.benchFacts.bench.asking[dualSense.id]?.test,
+            .lightbarCycle,
+            "Did it work? is asked mid-scroll"
+        )
     }
 
     // MARK: - Every way a test ends lets its surface go
@@ -161,10 +169,10 @@ final class AppModelBenchTests: XCTestCase {
     /// colour reaches it.
     func testAPadThatLeavesMidTestIsLetGoAndTheGamesNextWriteReachesItWhenItReturns() throws {
         let rig = try rig([dualSense])
-        rig.model.runBenchTest(.lightbarCycle, slotId: dualSense.id)
+        rig.container.diagnosticsStore.runBenchTest(.lightbarCycle, slotId: dualSense.id)
         rig.source.slots = []
         rig.tick(at: 2200)
-        XCTAssertEqual(rig.model.benchFacts.bench.running, [:])
+        XCTAssertEqual(rig.container.diagnosticsStore.benchFacts.bench.running, [:])
         XCTAssertFalse(rig.ticker.running)
         rig.source.slots = [dualSense]
         rig.source.feedback.pad(for: dualSense.id).post(lightbarRed: 1, green: 2, blue: 3)
@@ -178,10 +186,10 @@ final class AppModelBenchTests: XCTestCase {
     /// one, puts back what a host sent meanwhile and lets go.
     func testATestWhoseTicksStoppedEndsOnTheFirstTickBackPutsBackTheHostsWriteAndLetsGo() throws {
         let rig = try rig([dualSense])
-        rig.model.runBenchTest(.playerLedsCycle, slotId: dualSense.id)
+        rig.container.diagnosticsStore.runBenchTest(.playerLedsCycle, slotId: dualSense.id)
         rig.source.feedback.pad(for: dualSense.id).post(player: 3)
         rig.tick(at: 600_000)
-        XCTAssertEqual(rig.model.benchFacts.bench.asking[dualSense.id]?.test, .playerLedsCycle)
+        XCTAssertEqual(rig.container.diagnosticsStore.benchFacts.bench.asking[dualSense.id]?.test, .playerLedsCycle)
         XCTAssertEqual(rig.source.actuators.actuations.last, .playerLeds(dualSense.id, player: 3), "the host's player goes back")
         rig.source.feedback.pad(for: dualSense.id).post(player: 2)
         rig.source.feedback.queue.sync {}
@@ -192,12 +200,15 @@ final class AppModelBenchTests: XCTestCase {
 
     func testTheAnswerToAFinishedTestIsKeptAsItsOutcome() throws {
         let rig = try rig([dualSense])
-        rig.model.runBenchTest(.triggerPulse, slotId: dualSense.id)
+        rig.container.diagnosticsStore.runBenchTest(.triggerPulse, slotId: dualSense.id)
         rig.clock.wall = 1_763_585_990_000
         rig.tick(at: 3000)
-        XCTAssertEqual(rig.model.benchFacts.bench.asking[dualSense.id], BenchQuestion(test: .triggerPulse, endedAtMs: 1_763_585_990_000))
-        rig.model.answerBenchTest(slotId: dualSense.id, worked: true)
-        XCTAssertEqual(rig.model.benchFacts.bench.answers[dualSense.id], [
+        XCTAssertEqual(
+            rig.container.diagnosticsStore.benchFacts.bench.asking[dualSense.id],
+            BenchQuestion(test: .triggerPulse, endedAtMs: 1_763_585_990_000)
+        )
+        rig.container.diagnosticsStore.answerBenchTest(slotId: dualSense.id, worked: true)
+        XCTAssertEqual(rig.container.diagnosticsStore.benchFacts.bench.answers[dualSense.id], [
             BenchOutcome(test: .triggerPulse, result: .worked, atMs: 1_763_585_990_000)
         ])
     }
