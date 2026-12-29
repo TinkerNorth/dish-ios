@@ -217,8 +217,9 @@ final class Round3ParityMappersTests: XCTestCase {
         // LH-XPLAT-12: landscape phone clamps Setup column & hides tab bar on EditBinding.
         XCTAssertEqual(setupColumn(.medium), DishSize.setupColumn)
         XCTAssertNil(setupColumn(WidthClass.compact))
-        XCTAssertTrue(showsControllerBackGuard(shouldGuardLeave: true, tabLayout: .split, detailPathNotEmpty: true))
-        XCTAssertFalse(showsControllerBackGuard(shouldGuardLeave: true, tabLayout: .split, detailPathNotEmpty: false))
+        XCTAssertTrue(showsControllerBackGuard(true, tab: .controllers, window: WindowFixture.iPadOnItsSide, detailPathNotEmpty: true))
+        XCTAssertFalse(showsControllerBackGuard(true, tab: .controllers, window: WindowFixture.iPadOnItsSide, detailPathNotEmpty: false))
+        XCTAssertTrue(showsControllerBackGuard(true, tab: .controllers, window: WindowFixture.proMaxOnItsSide, detailPathNotEmpty: false))
     }
 
     func testPathB403And429PairingCopyAndDishUrlRouterParity() throws {
