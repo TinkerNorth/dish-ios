@@ -194,7 +194,9 @@ package final class DiagnosticsSource {
         guard !running else { return }
         running = true
         refresh()
-        ticker.start(every: Self.tickSeconds, refresh)
+        ticker.start(every: Self.tickSeconds) { [weak self] in
+            self?.refresh()
+        }
     }
 
     package func stop() {

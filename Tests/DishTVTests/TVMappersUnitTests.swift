@@ -68,7 +68,7 @@ final class TVMappersUnitTests: XCTestCase {
             batteryPercent: 80,
             connected: true,
             destination: DestinationFact(id: pc.id, name: pc.name, health: .online),
-            family: .playStation,
+            family: .dualSense,
             emulateAs: .dualSense
         )
         let home = tvHomePageState(

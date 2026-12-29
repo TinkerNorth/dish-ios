@@ -57,7 +57,9 @@ package final class DimDriftWatch {
         running = true
         step = 0
         source.setState(.initial)
-        ticker.start(every: OledDrift.stepIntervalSeconds, tick)
+        ticker.start(every: OledDrift.stepIntervalSeconds) { [weak self] in
+            self?.tick()
+        }
     }
 
     package func stop() {

@@ -300,6 +300,18 @@ package extension AppContainer {
         coordinators.lifecycle.enteredForeground()
     }
 
+    /// Stops all live timers, continuous LAN discovery, input hooks, and watches
+    /// so `AppContainer` and its coordinators deallocate cleanly with zero leaks.
+    func shutdown() {
+        coordinators.streamSettings.cancelDebouncedQuickSettings()
+        coordinators.binding.cancelApplyWatch()
+        coordinators.custom.cancelCustomConnection()
+        coordinators.surface.closePlay()
+        coordinators.desktopInput.stopHardwareKeyboardMouse()
+        playOverlay.resetForSessionEnd()
+        coordinators.lifecycle.shutdown()
+    }
+
     private static func mintMoonlightIdentity(into network: NetworkStack) {
         guard let gateway = network.moonlightGateway else { return }
         let manager = network.moonlight
