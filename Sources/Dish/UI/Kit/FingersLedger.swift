@@ -71,11 +71,20 @@ struct FingerLift: Equatable {
 }
 
 /// What a touch surface reports on every change: the fingers on it in the
-/// order they landed, the lifts of this change, and the surface's size.
+/// order they landed, the lifts of this change, the surface's size, and the
+/// UIKit touch event timestamp.
 struct FingerChange: Equatable {
     let fingers: [Finger]
     let lifts: [FingerLift]
     let size: CGSize
+    let timestamp: TimeInterval
+
+    init(fingers: [Finger], lifts: [FingerLift], size: CGSize, timestamp: TimeInterval = 0) {
+        self.fingers = fingers
+        self.lifts = lifts
+        self.size = size
+        self.timestamp = timestamp
+    }
 }
 
 /// A ledger after a lift, with the lift when the ledger knew the finger.

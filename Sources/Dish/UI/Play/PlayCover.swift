@@ -20,7 +20,6 @@ struct PlayCover: View {
     @Environment(\.windowFacts) private var window
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
     @State private var playSize = CGSize.zero
-    @State private var controlMode: PlayControlMode?
 
     var body: some View {
         let screenPlay = model.screenPlayFacts
@@ -35,7 +34,7 @@ struct PlayCover: View {
             overlayOpacity: model.playOverlayOpacity,
             stickBehavior: model.padStickBehavior,
             hapticsEnabled: model.padHapticsEnabled,
-            controlMode: controlMode,
+            controlMode: model.activePlayControlMode(for: screenPlay),
             hasPhysicalController: model.hasPhysicalControllerConnected
         )
         PlayCoverBody(
@@ -53,7 +52,7 @@ struct PlayCover: View {
                 .allowsHitTesting(false)
         }
         .dimLayer()
-        .onAppear { handleAppear(screenPlay: screenPlay) }
+        .onAppear(perform: handleAppear)
         .onDisappear(perform: handleDisappear)
         .onChange(of: voiceOverEnabled, initial: true) { _, active in
             model.setPictureVoiceOverActive(active)
@@ -62,7 +61,7 @@ struct PlayCover: View {
             model.setHardwareOverlayVisible(visible)
         }
         .onChange(of: model.hasPhysicalControllerConnected) { _, connected in
-            handlePhysicalControllerChanged(connected: connected)
+            handlePhysicalControllerChanged(connected: connected, screenPlay: screenPlay)
         }
         .statusBarHidden()
         .persistentSystemOverlays(.hidden)
@@ -173,17 +172,10 @@ struct PlayCover: View {
         )
     }
 
-    private func handleAppear(screenPlay: ScreenPlayFacts) {
+    private func handleAppear() {
         model.pageAppeared(.play)
         model.startHardwareKeyboardMouse()
         PadHapticsEngine.shared.prepare()
-        if let pcId = screenPlay.activePicturePcId, controlMode == nil {
-            controlMode = model.resolvedPlayControlMode(
-                for: pcId,
-                appId: screenPlay.pictureAppId,
-                isDesktop: screenPlay.pictureAppIsDesktop
-            )
-        }
     }
 
     private func handleDisappear() {
@@ -191,14 +183,18 @@ struct PlayCover: View {
         model.stopHardwareKeyboardMouse()
     }
 
-    private func handlePhysicalControllerChanged(connected: Bool) {
-        guard connected, controlMode?.showsGamepad == true else { return }
-        controlMode = PlayControlMode.none
+    private func handlePhysicalControllerChanged(connected: Bool, screenPlay: ScreenPlayFacts) {
+        guard connected,
+              let pcId = screenPlay.activePicturePcId,
+              model.hideGamepadOverlayForPhysicalController(
+                  for: pcId,
+                  appId: screenPlay.pictureAppId,
+                  isDesktop: screenPlay.pictureAppIsDesktop
+              ) else { return }
         navigation.showToast(ToastMessage(message: L10n.app.controllerConnectedHiddenToast, tone: .notice))
     }
 
     private func selectControlMode(_ mode: PlayControlMode, screenPlay: ScreenPlayFacts) {
-        controlMode = mode
         if let pcId = screenPlay.activePicturePcId {
             model.rememberPlayControlMode(mode, for: pcId, appId: screenPlay.pictureAppId)
         }
@@ -272,6 +268,7 @@ struct PlayCoverBody<LivePill: View, LiveTelemetryHud: View>: View {
                 standaloneArranging = false
             }
         }
+        .modifier(CloseAppDialog(state: forceCloseConfirmBinding, confirm: actions.forceClosePictureApp))
     }
 
     @ViewBuilder private var groundLayer: some View {
@@ -363,13 +360,8 @@ struct PlayCoverBody<LivePill: View, LiveTelemetryHud: View>: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
             }
             if picture.overlayVisible {
-                PictureCommandOverlay(
-                    state: picture.overlay,
-                    actions: actions,
-                    openArrange: openPictureArrange,
-                    toggleKeyboard: {}
-                )
-                .transition(.opacity)
+                PictureCommandOverlay(state: picture.overlay, actions: actions)
+                    .transition(.opacity)
             }
         }
         .animation(DishMotion.pressOut, value: picture.overlayVisible)
@@ -380,9 +372,8 @@ struct PlayCoverBody<LivePill: View, LiveTelemetryHud: View>: View {
         if let banner = picture.banner {
             PictureBannerView(
                 state: banner,
-                forceClose: actions.forceClosePictureApp,
-                dismiss: actions.dismissStillRunning,
-                setDialogOpen: actions.setOverlayPaused
+                requestForceClose: openForceCloseConfirm,
+                dismiss: actions.dismissStillRunning
             )
             .padding(.top, DishSpace.s4)
             .padding(.horizontal, DishSpace.page)
@@ -393,6 +384,21 @@ struct PlayCoverBody<LivePill: View, LiveTelemetryHud: View>: View {
                 .padding(.horizontal, DishSpace.page)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
+    }
+
+    private var forceCloseConfirmBinding: Binding<CloseAppConfirmState?> {
+        Binding(
+            get: { activeForceCloseConfirm(for: state.picture) },
+            set: { next in
+                if next == nil {
+                    actions.overlaySheets.dismissConfirmation()
+                }
+            }
+        )
+    }
+
+    private func openForceCloseConfirm(_ confirm: CloseAppConfirmState) {
+        actions.overlaySheets.openConfirmation(.forceCloseApp(appId: confirm.id, appName: confirm.title))
     }
 
     private var showingArrange: Bool {
@@ -417,13 +423,13 @@ struct PlayCoverBody<LivePill: View, LiveTelemetryHud: View>: View {
     }
 
     private func setKeyboardPresented(_ shown: Bool) {
-        guard let picture = state.picture else {
+        guard state.picture != nil else {
             standaloneKeyboardVisible = shown
             return
         }
         if shown {
             actions.overlaySheets.openSubmenu(.keyboard, .keyboard)
-        } else if picture.overlay.isKeyboardVisible {
+        } else {
             actions.overlaySheets.closeSubmenu(.keyboard)
         }
     }

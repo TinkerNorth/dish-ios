@@ -120,7 +120,7 @@ package final class PictureMetalUIView: UIView {
 
     @available(*, unavailable)
     required init?(coder: NSCoder) {
-        fatalError("init(coder:) is not supported")
+        return nil
     }
 
     private var isAttachedToWindow: Bool {

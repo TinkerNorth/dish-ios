@@ -73,7 +73,7 @@ package final class TVPlayInputHostController: GCEventViewController {
 
     @available(*, unavailable)
     required init?(coder: NSCoder) {
-        fatalError("init(coder:) is not supported")
+        return nil
     }
 
     override package func viewDidLoad() {

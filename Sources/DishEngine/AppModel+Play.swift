@@ -446,4 +446,29 @@ package extension AppModel {
     func dismissPlayOverlayConfirmation() {
         screen.dismissPlayOverlayConfirmation()
     }
+
+    func activePlayControlMode(for screenPlay: ScreenPlayFacts) -> PlayControlMode? {
+        guard let pcId = screenPlay.activePicturePcId else { return nil }
+        return resolvedPlayControlMode(for: pcId, appId: screenPlay.pictureAppId, isDesktop: screenPlay.pictureAppIsDesktop)
+    }
+
+    @discardableResult
+    func hideGamepadOverlayForPhysicalController(for pcId: String, appId: String?, isDesktop: Bool) -> Bool {
+        guard resolvedPlayControlMode(for: pcId, appId: appId, isDesktop: isDesktop).showsGamepad else {
+            return false
+        }
+        let appKey = "\(pcId)::\(appId ?? "default")"
+        var next = sessionControlModes.state
+        next[appKey] = PlayControlMode.none
+        sessionControlModes.set(next)
+        return true
+    }
+
+    func clearSessionControlModes(for pcId: String) {
+        let prefix = "\(pcId)::"
+        let filtered = sessionControlModes.state.filter { !$0.key.hasPrefix(prefix) }
+        if filtered.count != sessionControlModes.state.count {
+            sessionControlModes.set(filtered)
+        }
+    }
 }

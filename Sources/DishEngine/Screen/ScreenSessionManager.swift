@@ -163,7 +163,6 @@ package final class ScreenSessionManager {
     @ObservationIgnored var quickSettingsForPc: @MainActor (String) -> StreamQuickSettings = { _ in .defaults }
     @ObservationIgnored var resolvedSettingsForStream: (@MainActor (_ pcId: String, _ appId: String?) -> StreamQuickSettings)?
     @ObservationIgnored var autoBindUnboundControllers: @MainActor (String) -> [String] = { _ in [] }
-    @ObservationIgnored var undoAutoBoundControllers: @MainActor ([String]) -> Void = { _ in }
     @ObservationIgnored var onPictureSessionEnded: (@MainActor (_ pcId: String) -> Void)?
     @ObservationIgnored var hasExternalActivePicture: @MainActor () -> Bool = { false }
 
@@ -186,7 +185,6 @@ package final class ScreenSessionManager {
     @ObservationIgnored var lastPictureFrameCount: Int64 = 0
     @ObservationIgnored var lastPictureFrameTime = Date()
     @ObservationIgnored var checkedStaleViewer: Set<String> = []
-    @ObservationIgnored var lastSoundOnlyViewerPcId: String?
     @ObservationIgnored var closingPicturePcIds: Set<String> = []
     @ObservationIgnored var pendingSoundResumePcId: String?
     @ObservationIgnored var lastPausedSoundPcId: String?

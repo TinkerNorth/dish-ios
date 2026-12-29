@@ -412,6 +412,9 @@ package extension AppModel {
 
     func resolvedPlayControlMode(for pcId: String, appId: String?, isDesktop: Bool) -> PlayControlMode {
         let appKey = "\(pcId)::\(appId ?? "default")"
+        if let override = sessionControlModes.state[appKey] {
+            return override
+        }
         let plan = resolveInputOwnership(InputOwnershipFacts(
             platform: platformFamily,
             isPlaySurfaceActive: true,
@@ -426,6 +429,9 @@ package extension AppModel {
 
     func rememberPlayControlMode(_ mode: PlayControlMode, for pcId: String, appId: String?) {
         let appKey = "\(pcId)::\(appId ?? "default")"
+        var next = sessionControlModes.state
+        next[appKey] = mode
+        sessionControlModes.set(next)
         padArrange.setRememberedControlMode(mode, forAppKey: appKey)
         if mode.showsGamepad, network.hub.bindings[onScreenSlotId] == nil {
             bind(slotId: onScreenSlotId, to: pcId)

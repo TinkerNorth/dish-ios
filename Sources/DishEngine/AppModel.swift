@@ -103,6 +103,8 @@ package final class AppModel {
     @ObservationIgnored var desktopTargetsByPc: [String: DesktopInputTarget] = [:]
     /// Per-PC Game Mode vs Desktop Mode state (D-99).
     let sessionInputModes = StateSource<[String: SessionInputMode]>(initial: [:])
+    /// Per-session `(pcId, appId)` touch control-mode overrides cleared when the picture ends.
+    let sessionControlModes = StateSource<[String: PlayControlMode]>(initial: [:])
     /// Active touch pointer style in Desktop Mode (Trackpad vs Direct touch, D-99).
     let desktopTouchStyleSource = StateSource<DesktopTouchStyle>(initial: .trackpad)
     /// PCs currently in the 35 s Wake-on-LAN / Wake-and-Play window (D-101).

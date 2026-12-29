@@ -36,17 +36,13 @@ package extension AppModel {
         }
         screen.onPictureSessionEnded = { [weak self] pcId in
             self?.clearLiveSessionOverrides(for: pcId)
+            self?.clearSessionControlModes(for: pcId)
         }
         screen.hasExternalActivePicture = { [weak self] in
             self?.network.moonlight.activeVideoHostId != nil
         }
         screen.autoBindUnboundControllers = { [weak self] pcId in
             self?.autoBindPhysicalControllersIfUnbound(to: pcId) ?? []
-        }
-        screen.undoAutoBoundControllers = { [weak self] slotIds in
-            for slotId in slotIds {
-                self?.unbind(slotId: slotId)
-            }
         }
     }
 
@@ -392,6 +388,7 @@ package extension AppModel {
         desktopTargetsByPc.removeAll()
         if let mlHostId = network.moonlight.activeVideoHostId {
             clearLiveSessionOverrides(for: mlHostId)
+            clearSessionControlModes(for: mlHostId)
             network.moonlight.stopVideoStream(hostId: mlHostId)
             return
         }
@@ -461,7 +458,9 @@ package extension AppModel {
     }
 
     func undoAutoBoundControllers(_ slotIds: [String]) {
-        screen.undoAutoBoundControllers(slotIds)
+        for slotId in slotIds {
+            unbind(slotId: slotId)
+        }
     }
 
     /// Preferred default PlayScreen when opening a live picture: Gamepad if

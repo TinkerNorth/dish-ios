@@ -39,6 +39,14 @@ func pictureOverlayModalOpen(closingDialog: Bool, controlsOpen: Bool) -> Bool {
     closingDialog || controlsOpen
 }
 
+/// Active `.forceCloseApp` confirmation derived from the canonical `PlayOverlayStack`
+/// so `PictureBannerView` never owns a local `@State` dialog invisible to `Escape`.
+func activeForceCloseConfirm(for picture: PictureCoverState?) -> CloseAppConfirmState? {
+    guard let picture,
+          case .forceCloseApp = picture.overlay.playOverlayStack.activeConfirmation else { return nil }
+    return picture.banner?.forceCloseConfirm
+}
+
 /// One selectable app item in the Command Overlay's `Switch app` strip (`D-99`).
 struct PictureSwitchAppItem: Equatable, Identifiable {
     let id: String

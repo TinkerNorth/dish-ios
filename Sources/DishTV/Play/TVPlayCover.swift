@@ -12,6 +12,11 @@ private enum TVPlayFocusTarget: Hashable {
     case banner
 }
 
+private struct TVPendingDiscardActions {
+    let apply: @MainActor () -> Void
+    let discard: @MainActor () -> Void
+}
+
 /// Full-bleed zero-chrome-at-rest Apple TV Play Surface (`D-96..D-113`, `NAV-TVOS-1..12`):
 /// - Single Menu owner in `TVPlayInputHost` (zero `.onExitCommand` double-fires)
 /// - Canonical `PlayOverlayStack` for command bar, drawers, Switch App strip, keyboard, and confirmations
@@ -23,6 +28,7 @@ package struct TVPlayCover: View {
     @FocusState private var focusTarget: TVPlayFocusTarget?
     @State private var modeSwitchActive = false
     @State private var keyboardDraft = ""
+    @State private var pendingQuickSettingsDiscard: TVPendingDiscardActions?
 
     private let words = L10n.app
 
@@ -37,6 +43,11 @@ package struct TVPlayCover: View {
         let activeConfirm = stack.activeConfirmation
         let drawerOrDialogOpen = activeSubmenu != nil || activeConfirm != nil
         let interactiveChrome = drawerOrDialogOpen || bannerActionable
+        let chromeKey = TVChromeOwnershipKey(
+            overlayVisible: screenPlay.pictureOverlayVisible,
+            interactiveChrome: interactiveChrome,
+            bannerActionable: bannerActionable
+        )
         ZStack {
             DishTheme.pictureGround.ignoresSafeArea()
             videoHost(screenPlay: screenPlay, drawerOrDialogOpen: interactiveChrome)
@@ -75,22 +86,22 @@ package struct TVPlayCover: View {
             }
         }
         .preferredColorScheme(.dark)
-        .onAppear { handleAppear(chromeOpen: screenPlay.pictureOverlayVisible || interactiveChrome) }
+        .onAppear { handleAppear(chromeOpen: chromeKey.chromeOpen) }
         .onDisappear(perform: handleDisappear)
-        .onChange(of: screenPlay.pictureOverlayVisible || interactiveChrome, initial: true) { _, chromeOpen in
-            syncChromeOwnership(chromeOpen: chromeOpen, bannerActionable: bannerActionable)
+        .onChange(of: chromeKey, initial: true) { _, key in
+            syncChromeOwnership(key)
         }
         .onChange(of: modeSwitchActive) { _, switching in
             model.setPlayOverlayHold(.modeSwitch, active: switching)
         }
         .confirmationDialog(
-            confirmDialogTitle(activeConfirm, screenPlay: screenPlay),
+            tvConfirmDialogTitle(activeConfirm, screenPlay: screenPlay, words: words),
             isPresented: confirmPresentedBinding(activeConfirm),
             titleVisibility: .visible
         ) {
             confirmDialogButtons(activeConfirm)
         } message: {
-            Text(confirmDialogMessage(activeConfirm, screenPlay: screenPlay))
+            Text(tvConfirmDialogMessage(activeConfirm, screenPlay: screenPlay, words: words))
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("play.pictureSurface")
@@ -249,7 +260,8 @@ package struct TVPlayCover: View {
             onReset: model.resetActiveVideoQuickSettings,
             onSaveForGame: model.saveActiveVideoSettingsForCurrentGame,
             onSaveForPc: model.saveActiveVideoSettingsForCurrentPc,
-            onDismiss: popTopOverlayLayer
+            onRequestDiscardConfirm: requestQuickSettingsDiscardConfirm,
+            onDismiss: { model.closePlayOverlaySubmenu(.quickSettings) }
         )
     }
 
@@ -350,12 +362,12 @@ private extension TVPlayCover {
         model.stopHardwareKeyboardMouse()
     }
 
-    func syncChromeOwnership(chromeOpen: Bool, bannerActionable: Bool) {
-        model.setHardwareOverlayVisible(chromeOpen)
-        model.setTvOverlayOrShellFocused(chromeOpen)
-        if !chromeOpen {
+    func syncChromeOwnership(_ key: TVChromeOwnershipKey) {
+        model.setHardwareOverlayVisible(key.chromeOpen)
+        model.setTvOverlayOrShellFocused(key.chromeOpen)
+        if !key.chromeOpen {
             focusTarget = .sentinel
-        } else if bannerActionable, !model.screenPlayFacts.pictureOverlayVisible {
+        } else if key.shouldFocusBanner {
             focusTarget = .banner
         }
     }
@@ -395,41 +407,41 @@ private extension TVPlayCover {
         model.openPlayOverlayConfirmation(.forceCloseApp(appId: appId, appName: name))
     }
 
+    func requestQuickSettingsDiscardConfirm(
+        apply: @escaping @MainActor () -> Void,
+        discard: @escaping @MainActor () -> Void
+    ) {
+        pendingQuickSettingsDiscard = TVPendingDiscardActions(apply: apply, discard: discard)
+        model.openPlayOverlayConfirmation(.discardPendingChanges)
+    }
+
+    func applyPendingQuickSettingsAndDismiss() {
+        let pending = pendingQuickSettingsDiscard
+        pendingQuickSettingsDiscard = nil
+        model.dismissPlayOverlayConfirmation()
+        pending?.apply()
+    }
+
+    func discardPendingQuickSettingsAndDismiss() {
+        let pending = pendingQuickSettingsDiscard
+        pendingQuickSettingsDiscard = nil
+        model.dismissPlayOverlayConfirmation()
+        pending?.discard()
+    }
+
+    func clearPendingQuickSettingsDiscard() {
+        pendingQuickSettingsDiscard = nil
+    }
+
     func confirmPresentedBinding(_ confirm: PlayOverlayConfirmation?) -> Binding<Bool> {
         Binding(
             get: { confirm != nil },
             set: { presented in
-                if !presented, confirm != nil {
-                    popTopOverlayLayer()
+                if !presented {
+                    model.dismissPlayOverlayConfirmation()
                 }
             }
         )
-    }
-
-    func confirmDialogTitle(_ confirm: PlayOverlayConfirmation?, screenPlay: ScreenPlayFacts) -> String {
-        switch confirm {
-        case let .closeApp(_, name): words.closeAppConfirmTitle(name)
-        case let .forceCloseApp(_, name): words.forceCloseConfirmTitle(name)
-        case .discardPendingChanges: words.discardPendingChangesTitle
-        case nil: words.forceCloseConfirmTitle(tvForceCloseAppName(screenPlay, words: words))
-        }
-    }
-
-    func confirmDialogMessage(_ confirm: PlayOverlayConfirmation?, screenPlay: ScreenPlayFacts) -> String {
-        switch confirm {
-        case let .closeApp(_, name):
-            let viewers = screenPlay.pictureMultiStreamFacts.activeViewerCount
-            if viewers > 1 {
-                return words.closesAppForAllViewers(name, viewers)
-            }
-            return paragraph(words.closeAppConfirmBody, words.closeAppStopsEverywhereNote)
-        case let .forceCloseApp(_, name):
-            return words.unsavedProgressWillBeLost(name)
-        case .discardPendingChanges:
-            return words.discardPendingChangesMessage
-        case nil:
-            return ""
-        }
     }
 
     @ViewBuilder
@@ -445,7 +457,11 @@ private extension TVPlayCover {
                 model.forceCloseActivePictureApp(appId)
             }
             Button(words.cancel, role: .cancel) {}
-        case .discardPendingChanges, nil:
+        case .discardPendingChanges:
+            Button(words.applyChangesAction, action: applyPendingQuickSettingsAndDismiss)
+            Button(words.discardChangesAction, role: .destructive, action: discardPendingQuickSettingsAndDismiss)
+            Button(words.cancel, role: .cancel, action: clearPendingQuickSettingsDiscard)
+        case nil:
             Button(words.cancel, role: .cancel) {}
         }
     }

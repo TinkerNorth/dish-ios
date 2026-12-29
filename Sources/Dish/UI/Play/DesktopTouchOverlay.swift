@@ -2,7 +2,6 @@
 // Copyright (C) 2026 Dish contributors.
 
 import DishCore
-import DishKernel
 import DishSharedUI
 import SwiftUI
 
@@ -146,7 +145,7 @@ struct DesktopTouchOverlay: View {
         let output = holder.engine.step(
             fingers: makeTouchPoints(from: change.fingers),
             lifts: makeTouchLifts(from: change.lifts),
-            timestamp: ProcessInfo.processInfo.systemUptime,
+            timestamp: change.timestamp,
             viewWidth: viewW,
             viewHeight: viewH,
             videoWidth: video.width,
