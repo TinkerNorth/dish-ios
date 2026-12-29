@@ -47,7 +47,9 @@ package func tvTileCanClose(_ tile: TVPlayTileItem) -> Bool {
 }
 
 package func tvTileTitleColor(_ tile: TVPlayTileItem, hasArt: Bool) -> Color {
-    if !tile.isEnabled { return DishTheme.disabled }
+    if !tile.isEnabled {
+        return DishTheme.disabled
+    }
     return hasArt ? DishTheme.artOnScrim : DishTheme.onSurface
 }
 
@@ -65,7 +67,9 @@ package struct TVAllAppsPageState {
         package let kind: LibraryFilterKind
         package let title: String
         package let selected: Bool
-        package var id: LibraryFilterKind { kind }
+        package var id: LibraryFilterKind {
+            kind
+        }
     }
 
     package let pcName: String
@@ -122,7 +126,9 @@ package func tvAllAppsPageState(
     )
     let pcName = tvResolvedPcName(pc: pc, screen: screen, fallback: words.libraryTitle)
     let online = pc.map {
-        if case .offline = $0.state { return false }
+        if case .offline = $0.state {
+            return false
+        }
         return $0.state != .needsPairing
     } ?? (screen?.linkState == .connected)
     let currentAppId = (screen?.state?.video.placement ?? .none) != .none ? screen?.state?.app?.id : nil
@@ -171,7 +177,9 @@ package struct TVGameDetailPageState {
     package struct MetadataItem: Identifiable {
         package let label: String
         package let value: String
-        package var id: String { label }
+        package var id: String {
+            label
+        }
     }
 
     package let title: String
@@ -249,7 +257,8 @@ package func tvConnectionDetailPageState(
     let pc = paired.first { $0.id == pcId } ?? found.first { $0.id == pcId }
     let screen = homeCards.pcs.first { $0.id == pcId }
     let title = pc.map { $0.name.isEmpty ? $0.address : $0.name } ?? words.pc
-    let status = pc.map { tvConnectionStatus($0, words: words) } ?? (words.offline, DishTheme.muted, false)
+    let status: (text: String, color: Color, online: Bool) =
+        pc.map { tvConnectionStatus($0, words: words) } ?? (words.offline, DishTheme.muted, false)
     let primaryLabel = tvResolvePlayCta(screen: screen, appId: nil, words: words)
     let mlApps = homeCards.moonlightAppsByPc[pcId] ?? []
     let apps = pc.map { Array(tvAllApps(pc: $0, screen: screen, moonlightApps: mlApps, words: words).prefix(4)) } ?? []
@@ -257,7 +266,7 @@ package func tvConnectionDetailPageState(
     let stopTitle: String? = switch placement {
     case .selfDevice: tvIsMultiStreamPc(screen) ? words.leaveStreamAction : words.stopAction
     case .cast: tvIsMultiStreamPc(screen) ? words.stopCastingAction : words.stopAction
-    case .none: nil
+    case .otherDevice, .none: nil
     }
     return TVConnectionDetailPageState(
         pc: pc,
@@ -305,7 +314,9 @@ package func tvCanSubmitAddPc(probing: Bool, address: String) -> Bool {
 }
 
 private func tvResolvedPcName(pc: ConnectionFact?, screen: PcScreenFact?, fallback: String) -> String {
-    if let name = pc?.name, !name.isEmpty { return name }
+    if let name = pc?.name, !name.isEmpty {
+        return name
+    }
     return screen?.pcName ?? fallback
 }
 
@@ -346,7 +357,9 @@ private func tvResolvedAppTitle(app: ScreenAppDto?, appId: String, words: L10n) 
     case "steamBigPicture": return "Steam Big Picture"
     case "playnite": return "Playnite"
     default:
-        if let name = app?.name, !name.isEmpty { return name }
+        if let name = app?.name, !name.isEmpty {
+            return name
+        }
         return appId == ScreenDecisions.desktopAppId ? words.desktopApp : appId
     }
 }
@@ -371,8 +384,12 @@ private func tvGameMetadataItems(app: ScreenAppDto?, now: Date, words: L10n) -> 
     if let time = GameLibraryFormatting.formattedPlaytime(minutes: app.playtimeMinutes, words: words) {
         out.append(.init(label: words.playtimeLabel, value: time))
     }
-    if let year = app.releaseYear, year > 0 { out.append(.init(label: words.releaseYearLabel, value: String(year))) }
-    if !app.genres.isEmpty { out.append(.init(label: words.genresLabel, value: app.genres.joined(separator: ", "))) }
+    if let year = app.releaseYear, year > 0 {
+        out.append(.init(label: words.releaseYearLabel, value: String(year)))
+    }
+    if !app.genres.isEmpty {
+        out.append(.init(label: words.genresLabel, value: app.genres.joined(separator: ", ")))
+    }
     if let size = GameLibraryFormatting.formattedDiskSize(bytes: app.sizeOnDiskBytes) {
         out.append(.init(label: words.installSizeLabel, value: size))
     }

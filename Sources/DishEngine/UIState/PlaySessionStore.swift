@@ -169,6 +169,7 @@ package final class PlaySessionStore {
 }
 
 package extension PlaySessionStore {
+
     // MARK: - Grouped Intents
 
     func performOverlay(_ intent: PlayOverlayIntent) {

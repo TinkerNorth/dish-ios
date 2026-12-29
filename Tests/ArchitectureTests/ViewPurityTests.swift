@@ -287,10 +287,10 @@ final class ViewPurityTests: XCTestCase {
         let wholeFacts = try NSRegularExpression(pattern: #"\.shellFacts\b"#)
         var offenders: [String] = []
         for file in try allViewFiles {
-            offenders.append(contentsOf: try RepoFiles.offendingLines(in: file) { Self.isCode($0) && Self.matches(wholeFacts, $0) })
+            try offenders.append(contentsOf: RepoFiles.offendingLines(in: file) { Self.isCode($0) && Self.matches(wholeFacts, $0) })
         }
         let tvShell = "Sources/DishTV/TVShellView.swift"
-        offenders.append(contentsOf: try RepoFiles.offendingLines(in: tvShell) {
+        try offenders.append(contentsOf: RepoFiles.offendingLines(in: tvShell) {
             Self.isCode($0) && ($0.contains("homePlayCardsFacts") || $0.contains("screenPlayFacts"))
         })
         for file in [
@@ -299,7 +299,7 @@ final class ViewPurityTests: XCTestCase {
             "Sources/Dish/UI/Pages/PcDetailPage.swift",
             "Sources/DishTV/Pages/TVConnectionDetailView.swift"
         ] {
-            offenders.append(contentsOf: try RepoFiles.offendingLines(in: file) {
+            try offenders.append(contentsOf: RepoFiles.offendingLines(in: file) {
                 Self.isCode($0) && ($0.contains("playOverlayFacts") || $0.contains("screenPlayFacts"))
             })
         }

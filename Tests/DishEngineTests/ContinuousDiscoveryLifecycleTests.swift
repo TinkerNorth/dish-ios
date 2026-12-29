@@ -321,14 +321,14 @@ final class ContinuousDiscoveryLifecycleTests: XCTestCase {
         defer { fixture.tearDown() }
         fixture.prePair()
 
-        fixture.model.diagnosticsStore.pageAppeared(.addByAddress)
-        XCTAssertTrue(fixture.model.connectionsStore.addByAddress("127.0.0.1:\(fixture.ports.rest)", udpPort: "\(fixture.ports.udp)"))
-        let live = await fixture.waitUntil { fixture.model.connectionsStore.connectionsFacts.addedByAddress?.completed == true }
+        fixture.container.diagnosticsStore.pageAppeared(.addByAddress)
+        XCTAssertTrue(fixture.container.connectionsStore.addByAddress("127.0.0.1:\(fixture.ports.rest)", udpPort: "\(fixture.ports.udp)"))
+        let live = await fixture.waitUntil { fixture.container.connectionsStore.connectionsFacts.addedByAddress?.completed == true }
         XCTAssertTrue(live, "already-paired Satellite sets completed = true for AddByAddressSheet dismissal")
-        XCTAssertNil(fixture.model.connectionsStore.activePairingSheetId)
+        XCTAssertNil(fixture.container.connectionsStore.activePairingSheetId)
 
-        fixture.model.diagnosticsStore.pageAppeared(.addByAddress)
-        XCTAssertTrue(fixture.model.connectionsStore.addByAddress("127.0.0.1:\(fixture.ports.rest)", udpPort: "\(fixture.ports.udp)"))
-        XCTAssertEqual(fixture.model.connectionsStore.connectionsFacts.addedByAddress?.completed, true)
+        fixture.container.diagnosticsStore.pageAppeared(.addByAddress)
+        XCTAssertTrue(fixture.container.connectionsStore.addByAddress("127.0.0.1:\(fixture.ports.rest)", udpPort: "\(fixture.ports.udp)"))
+        XCTAssertEqual(fixture.container.connectionsStore.connectionsFacts.addedByAddress?.completed, true)
     }
 }

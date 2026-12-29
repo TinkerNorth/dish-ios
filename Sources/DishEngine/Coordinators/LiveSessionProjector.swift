@@ -201,6 +201,25 @@ func isSessionTroubled(_ phase: SessionPhase) -> Bool {
     }
 }
 
+func applyEndedFailed(_ progress: ApplyProgress) -> Bool {
+    if case .failed = progress {
+        return true
+    }
+    return false
+}
+
+func sessionIsUp(_ live: LinkState?) -> Bool {
+    live == .connected || live == .unstable
+}
+
+func linkHealth(_ live: LinkState) -> LinkHealth {
+    switch live {
+    case .connected: .online
+    case .connecting: .connecting
+    case .unstable, .stale, .saved, .ready: .lost
+    }
+}
+
 private func sessionSortRank(_ phase: SessionPhase) -> Int {
     switch phase {
     case .failed: 0

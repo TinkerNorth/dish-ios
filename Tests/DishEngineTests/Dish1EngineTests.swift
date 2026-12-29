@@ -192,12 +192,12 @@ final class Dish1EngineTests: XCTestCase {
         fixture.satellite.protocolRange = 1 ... 4
         let scanned = await fixture.scan()
         XCTAssertTrue(scanned)
-        fixture.model.beginPairing(serverId: fixture.serverId)
-        fixture.model.submitPin(fixture.serverId, pin: fixture.satellite.operatorPin)
+        fixture.container.connectionsStore.beginPairing(serverId: fixture.serverId)
+        fixture.container.connectionsStore.submitPin(fixture.serverId, pin: fixture.satellite.operatorPin)
         let live = await fixture.waitUntil { fixture.network.wifi.get(fixture.serverId)?.state == .live }
         XCTAssertTrue(live, "v5 Path A + Path B against v4 Satellite must settle on v4 cleanly")
         XCTAssertEqual(fixture.network.wifi.get(fixture.serverId)?.settledProtocolVersion, 4)
-        XCTAssertNil(fixture.model.openPairing)
+        XCTAssertNil(fixture.container.connectionsStore.openPairing)
     }
 
     @MainActor
@@ -208,12 +208,12 @@ final class Dish1EngineTests: XCTestCase {
         let scanned = await fixture.scan()
         XCTAssertTrue(scanned)
 
-        fixture.model.beginPairing(serverId: fixture.serverId)
+        fixture.container.connectionsStore.beginPairing(serverId: fixture.serverId)
         let filed = await fixture.waitUntil { fixture.satellite.lastClientPin != nil }
         XCTAssertTrue(filed, "Path B approval request filed before Path A wrong PIN")
 
-        fixture.model.submitPin(fixture.serverId, pin: "0000")
-        let rejected = await fixture.waitUntil { fixture.model.openPairing?.attempt.rejection == .wrongPin }
+        fixture.container.connectionsStore.submitPin(fixture.serverId, pin: "0000")
+        let rejected = await fixture.waitUntil { fixture.container.connectionsStore.openPairing?.attempt.rejection == .wrongPin }
         XCTAssertTrue(rejected, "wrong PIN surfaced on pairing card")
         XCTAssertEqual(
             fixture.network.wifi.get(fixture.serverId)?.state,
@@ -224,7 +224,7 @@ final class Dish1EngineTests: XCTestCase {
         fixture.satellite.approveClientPin()
         let live = await fixture.waitUntil { fixture.network.wifi.get(fixture.serverId)?.state == .live }
         XCTAssertTrue(live, "operator Path B approval after Path A wrong PIN must open a live session")
-        let closed = await fixture.waitUntil { fixture.model.openPairing == nil }
+        let closed = await fixture.waitUntil { fixture.container.connectionsStore.openPairing == nil }
         XCTAssertTrue(closed, "pairing sheet closes once session goes live")
         XCTAssertNotNil(fixture.keyStore.pairingKeyHex(for: fixture.serverId))
     }

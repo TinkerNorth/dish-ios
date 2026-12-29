@@ -157,6 +157,7 @@ package final class ConnectionsStore {
 }
 
 package extension ConnectionsStore {
+
     // MARK: - Connection & Discovery Intents
 
     func connect(_ id: String) {

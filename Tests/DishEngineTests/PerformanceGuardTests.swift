@@ -19,25 +19,25 @@ final class PerformanceGuardTests: XCTestCase {
         let connected = await fixture.connectPaired()
         XCTAssertTrue(connected)
         let conn = try XCTUnwrap(fixture.network.wifi.get(fixture.serverId))
-        fixture.model.openGamepad()
+        fixture.container.openGamepad()
 
         let structuralInvalidated = AtomicBool(false)
         let leafInvalidated = AtomicBool(false)
 
         withObservationTracking {
-            _ = fixture.model.liveSessionsWithoutLatency
-            _ = fixture.model.connectionsFacts
-            _ = fixture.model.controllersFacts
-            _ = fixture.model.playFacts
-            _ = fixture.model.hasLiveSession
-            _ = fixture.model.connectionsBadgeCount
-            _ = fixture.model.hasTroubledSession
+            _ = fixture.container.connectionsStore.liveSessionsWithoutLatency
+            _ = fixture.container.connectionsStore.connectionsFacts
+            _ = fixture.container.controllersStore.controllersFacts
+            _ = fixture.container.playStore.playFacts
+            _ = fixture.container.connectionsStore.hasLiveSession
+            _ = fixture.container.connectionsStore.connectionsBadgeCount
+            _ = fixture.container.connectionsStore.hasTroubledSession
         } onChange: {
             structuralInvalidated.set(true)
         }
 
         withObservationTracking {
-            _ = fixture.model.liveLatencyMs(for: fixture.serverId)
+            _ = fixture.container.connectionsStore.liveLatencyMs(for: fixture.serverId)
         } onChange: {
             leafInvalidated.set(true)
         }
@@ -47,7 +47,7 @@ final class PerformanceGuardTests: XCTestCase {
 
         XCTAssertFalse(structuralInvalidated.get(), "1 Hz RTT ticks must never invalidate structural facts or scene/play observers")
         XCTAssertTrue(leafInvalidated.get(), "leaf telemetry observer must still receive RTT updates")
-        XCTAssertEqual(fixture.model.liveLatencyMs(for: fixture.serverId), 5)
+        XCTAssertEqual(fixture.container.connectionsStore.liveLatencyMs(for: fixture.serverId), 5)
     }
 
     func testUnchangedBatteryPollDoesNotInvalidateSlotsOrRouting() throws {
@@ -175,12 +175,12 @@ final class PerformanceGuardTests: XCTestCase {
         fixture.satellite.screenSupported = true
         fixture.satellite.soundSupported = true
         fixture.satellite.allowScreen = true
-        fixture.model.screen.enableAudioHardware = false
+        fixture.container.screen.enableAudioHardware = false
         let connected = await fixture.connectPaired()
         XCTAssertTrue(connected)
 
         // Establish initial picture-present coarse state first.
-        fixture.model.screen.applyIncomingStats(
+        fixture.container.screen.applyIncomingStats(
             ScreenStreamStats(width: 1920, height: 1080, fps: 60, latencyMs: 12, hasPicture: true),
             for: fixture.serverId
         )
@@ -188,19 +188,19 @@ final class PerformanceGuardTests: XCTestCase {
         let playFactsInvalidated = AtomicBool(false)
         let leafInvalidated = AtomicBool(false)
         withObservationTracking {
-            _ = fixture.model.screenPlayFacts
+            _ = fixture.container.playStore.screenPlayFacts
         } onChange: {
             playFactsInvalidated.set(true)
         }
         withObservationTracking {
-            _ = fixture.model.livePictureTelemetry(for: fixture.serverId)
+            _ = fixture.container.playStore.livePictureTelemetry(for: fixture.serverId)
         } onChange: {
             leafInvalidated.set(true)
         }
 
         // Steady-state 2 Hz numeric telemetry tick (same coarse hasPicture/stalled/videoBlocked).
-        fixture.model.screen.lastTelemetryPublishAt[fixture.serverId] = Date.distantPast
-        fixture.model.screen.applyIncomingStats(
+        fixture.container.screen.lastTelemetryPublishAt[fixture.serverId] = Date.distantPast
+        fixture.container.screen.applyIncomingStats(
             ScreenStreamStats(
                 width: 1920,
                 height: 1080,
@@ -219,6 +219,6 @@ final class PerformanceGuardTests: XCTestCase {
 
         XCTAssertFalse(playFactsInvalidated.get(), "2 Hz numeric telemetry ticks must never invalidate screenPlayFacts or PlayCover")
         XCTAssertTrue(leafInvalidated.get(), "leaf Telemetry HUD observer must receive 2 Hz updates")
-        XCTAssertEqual(fixture.model.livePictureTelemetry(for: fixture.serverId).fps, 59)
+        XCTAssertEqual(fixture.container.playStore.livePictureTelemetry(for: fixture.serverId).fps, 59)
     }
 }

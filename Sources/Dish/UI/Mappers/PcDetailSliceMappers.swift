@@ -3,6 +3,7 @@
 
 import DishCore
 import DishEngine
+import DishSharedUI
 import Foundation
 
 /// Narrow slice overload for `PcDetailPage` consuming `HomePlayCardsFacts`,

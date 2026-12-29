@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Dish contributors.
 
 import DishCore
+import DishKernel
 import Foundation
 @testable import DishEngine
 
@@ -28,6 +29,18 @@ extension AppContainer {
 
     var attemptNotices: StateSource<[String: ConnectionFailure]> {
         coordinators.connections.attemptNotices
+    }
+
+    var reaching: StateSource<Set<String>> {
+        coordinators.connections.reaching
+    }
+
+    var addedByAddress: DiscoveredServer? {
+        coordinators.custom.stateSource.state.addedByAddress
+    }
+
+    var customSatelliteCompleted: Bool {
+        coordinators.custom.stateSource.state.customSatelliteCompleted
     }
 
     var pairingTarget: DiscoveredServer? {

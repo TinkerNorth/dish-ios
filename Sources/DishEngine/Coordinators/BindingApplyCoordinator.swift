@@ -83,9 +83,17 @@ package final class BindingApplyCoordinator {
         configure(&hooks)
     }
 
-    var bindingProgress: ApplyProgress { bindingProgressSource.state }
-    var isWatchingApply: Bool { state.watchSlotId != nil }
-    var hasApplyRollback: Bool { state.rollback != nil }
+    var bindingProgress: ApplyProgress {
+        bindingProgressSource.state
+    }
+
+    var isWatchingApply: Bool {
+        state.watchSlotId != nil
+    }
+
+    var hasApplyRollback: Bool {
+        state.rollback != nil
+    }
 
     func setTestApplyState(target: ApplyTarget?, progress: ApplyProgress) {
         state.applyTarget = target
@@ -101,8 +109,13 @@ package final class BindingApplyCoordinator {
         Set(pads.slots.filter(\.readable).map(\.id)).union([onScreenSlotId])
     }
 
-    func clearLastDesired() { state.lastDesired = [:] }
-    func wireMoonlightFeedback() { moonlightFeedback.wire(network.moonlight.connections) }
+    func clearLastDesired() {
+        state.lastDesired = [:]
+    }
+
+    func wireMoonlightFeedback() {
+        moonlightFeedback.wire(network.moonlight.connections)
+    }
 
     func bind(slotId: String, to connectionId: String) {
         let rollback = state.pendingRollback ?? captureApplyRollback(slotId: slotId, targetConnectionId: connectionId)
@@ -470,22 +483,5 @@ private extension BindingApplyCoordinator {
         guard desired != state.lastDesired else { return }
         state.lastDesired = desired
         moonlight.applyDesired(desired)
-    }
-}
-
-func applyEndedFailed(_ progress: ApplyProgress) -> Bool {
-    if case .failed = progress { return true }
-    return false
-}
-
-func sessionIsUp(_ live: LinkState?) -> Bool {
-    live == .connected || live == .unstable
-}
-
-func linkHealth(_ live: LinkState) -> LinkHealth {
-    switch live {
-    case .connected: .online
-    case .connecting: .connecting
-    case .unstable, .stale, .saved, .ready: .lost
     }
 }

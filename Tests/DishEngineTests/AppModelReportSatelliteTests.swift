@@ -34,8 +34,8 @@ final class AppModelReportSatelliteTests: XCTestCase {
 
     /// The first host of the file the model prepared.
     private func preparedHost() async throws -> [String: Any] {
-        await fixture.model.previewReport(Self.draft).value
-        let text = try XCTUnwrap(preparedText(fixture.model.reportFacts.preparation), "no file was prepared")
+        await fixture.container.diagnosticsStore.previewReport(Self.draft).value
+        let text = try XCTUnwrap(preparedText(fixture.container.diagnosticsStore.reportFacts.preparation), "no file was prepared")
         let object = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any])
         return try XCTUnwrap((object["hosts"] as? [[String: Any]])?.first)
     }
@@ -43,8 +43,8 @@ final class AppModelReportSatelliteTests: XCTestCase {
     private func connectAndBind() async throws {
         let live = await fixture.connectPaired()
         XCTAssertTrue(live)
-        fixture.model.bind(slotId: "pad", to: fixture.serverId)
-        let applied = await fixture.waitUntil { self.fixture.model.bindingProgress == .done }
+        fixture.container.controllersStore.bind(slotId: "pad", to: fixture.serverId)
+        let applied = await fixture.waitUntil { self.fixture.container.bindingProgress == .done }
         XCTAssertTrue(applied)
     }
 
@@ -103,7 +103,7 @@ final class AppModelReportSatelliteTests: XCTestCase {
     func testASatelliteWithNoSessionIsNotAskedAndReadsOffline() async throws {
         fixture.satellite.diagnosticsRoute = .answer(Self.document)
         fixture.prePair()
-        fixture.model.pageAppeared(.diagnostics)
+        fixture.container.diagnosticsStore.pageAppeared(.diagnostics)
         let host = try await preparedHost()
         XCTAssertEqual(host["snapshotError"] as? String, "offline")
         XCTAssertTrue(host["session"] is NSNull, "no session, no view of one")
@@ -140,8 +140,8 @@ final class AppModelReportSatelliteTests: XCTestCase {
     func testTheFileHoldsNoHostsNameAndNoAddress() async throws {
         fixture.satellite.diagnosticsRoute = .answer(Self.document)
         try await connectAndBind()
-        await fixture.model.previewReport(Self.draft).value
-        let text = try XCTUnwrap(preparedText(fixture.model.reportFacts.preparation), "no file was prepared")
+        await fixture.container.diagnosticsStore.previewReport(Self.draft).value
+        let text = try XCTUnwrap(preparedText(fixture.container.diagnosticsStore.reportFacts.preparation), "no file was prepared")
         for secret in ["Den PC", "127.0.0.1", fixture.satellite.machineId] {
             XCTAssertFalse(text.contains(secret), "the file holds \(secret)")
         }

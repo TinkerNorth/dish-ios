@@ -15,7 +15,7 @@ final class D103D104AuditRegressionTests: XCTestCase {
 
     func testSparseTierPromotionReDiffsAgainstParentAndClearsConflictingPerGameOverrides() throws {
         let fixture = try SatelliteModelFixture(self)
-        let model = fixture.model
+        let model = fixture.container
         let pcId = "pc-promo"
         let appId = "hades2"
 
