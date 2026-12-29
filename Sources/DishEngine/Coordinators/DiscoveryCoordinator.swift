@@ -2,14 +2,62 @@
 // Copyright (C) 2026 Dish contributors.
 
 import DishCore
+import DishKernel
 import Foundation
 import Observation
 
-/// Continuous foreground discovery lifecycle and manual scans (D-83):
-/// pauses automatically during active streaming sessions outside Connections/Setup,
-/// whenever OLED DimCover or PlayCover is presented, on background/inactive, or when
-/// Local Network permission is denied or not yet primed.
-package extension AppModel {
+/// Layer-3 non-`@Observable` coordinator owning D-83 continuous foreground
+/// discovery gating, manual LAN scans, pull-to-refresh waiting, and visible
+/// page / cover tracking.
+@MainActor
+package final class DiscoveryCoordinator {
+    let isSceneActiveSource = StateSource<Bool>(initial: false)
+    let isPlayCoverActiveSource = StateSource<Bool>(initial: false)
+    let isDimCoverActiveSource = StateSource<Bool>(initial: false)
+    let visiblePagesSource = StateSource<Set<ShownPage>>(initial: [])
+
+    private let onboarding: OnboardingPreferenceStore
+    private let localNetwork: any LocalNetworkAccess
+    private let network: NetworkStack
+
+    var readPlayScreenActive: (@MainActor () -> Bool)?
+    var readSetupState: (@MainActor () -> SetupState?)?
+    var onSyncDiagnostics: (@MainActor () -> Void)?
+
+    package init(
+        onboarding: OnboardingPreferenceStore,
+        localNetwork: any LocalNetworkAccess,
+        network: NetworkStack
+    ) {
+        self.onboarding = onboarding
+        self.localNetwork = localNetwork
+        self.network = network
+    }
+
+    var isSceneActive: Bool {
+        get { isSceneActiveSource.state }
+        set { isSceneActiveSource.setState(newValue) }
+    }
+
+    var isPlayCoverActive: Bool {
+        isPlayCoverActiveSource.state
+    }
+
+    var isDimCoverActive: Bool {
+        isDimCoverActiveSource.state
+    }
+
+    var visiblePages: Set<ShownPage> {
+        visiblePagesSource.state
+    }
+
+    func markPageAppeared(_ page: ShownPage) {
+        visiblePagesSource.updateState { $0.union([page]) }
+    }
+
+    func markPageDisappeared(_ page: ShownPage) {
+        visiblePagesSource.updateState { $0.subtracting([page]) }
+    }
 
     var hasActiveStreamingSession: Bool {
         network.hub.connectionsWithoutLatency.contains { row in
@@ -23,19 +71,19 @@ package extension AppModel {
     }
 
     private var isOnDiscoverySurface: Bool {
-        !visiblePages.isDisjoint(with: [.connections, .setupPickPC, .editBinding]) || setup?.step == .pickPC
+        !visiblePages.isDisjoint(with: [.connections, .setupPickPC, .editBinding]) || readSetupState?()?.step == .pickPC
     }
 
     private var isDimOrPlayPresented: Bool {
         visiblePages.contains(.dim)
             || isDimCoverActive
-            || playSource.state != nil
+            || (readPlayScreenActive?() ?? false)
             || isPlayCoverActive
             || visiblePages.contains(.play)
     }
 
     private var isSetupCoveringDiscovery: Bool {
-        guard let setup else { return false }
+        guard let setup = readSetupState?() else { return false }
         return setup.step != .pickPC && !visiblePages.contains(.setupPickPC)
     }
 
@@ -47,19 +95,17 @@ package extension AppModel {
 
     func setDimCoverActive(_ active: Bool) {
         guard isDimCoverActive != active else { return }
-        isDimCoverActive = active
+        isDimCoverActiveSource.setState(active)
         syncContinuousDiscovery()
     }
 
     func setPlayCoverActive(_ active: Bool) {
         guard isPlayCoverActive != active else { return }
-        isPlayCoverActive = active
+        isPlayCoverActiveSource.setState(active)
         syncContinuousDiscovery()
     }
 
-    /// Watches Local Network gate, onboarding primer, covers, and streaming status so continuous
-    /// foreground discovery pauses/resumes cleanly on every transition.
-    internal func observeDiscoveryGate() {
+    func observeDiscoveryGate() {
         withObservationTracking {
             _ = onboarding.state.localNetworkPrimed
             _ = localNetwork.status
@@ -77,8 +123,8 @@ package extension AppModel {
         }
     }
 
-    internal func syncContinuousDiscovery() {
-        syncDiagnosticsRunning()
+    func syncContinuousDiscovery() {
+        onSyncDiagnostics?()
         if shouldRunContinuousDiscovery {
             network.wifi.startContinuousDiscovery()
             network.moonlight.startContinuousDiscovery()
@@ -91,23 +137,17 @@ package extension AppModel {
         }
     }
 
-    internal var isScanningOrDiscovering: Bool {
+    var isScanningOrDiscovering: Bool {
         network.wifi.isScanning
             || network.wifi.isContinuousDiscoveryActive
             || network.moonlight.isScanning
             || network.moonlight.isContinuousDiscoveryActive
     }
 
-    /// Calm gate for user-initiated Local Network scans (`D-67`, `D-83.1`) that
-    /// avoids subscribing scene commands to 1 Hz `connectionsFacts` ticks (`D-82`).
     var canScanLocalNetwork: Bool {
         onboarding.state.localNetworkPrimed && localNetwork.status != .denied
     }
 
-    // MARK: - Discovery Intents
-
-    /// Inline primer Continue on Home/Connections/Setup: marks Local Network primed, asks OS once,
-    /// reconnects remembered satellites, and starts continuous discovery when allowed.
     func primeLocalNetwork() {
         onboarding.markLocalNetworkPrimed()
         localNetwork.ask()
@@ -116,8 +156,6 @@ package extension AppModel {
         syncContinuousDiscovery()
     }
 
-    /// The person's own scan: it may raise iOS's Local Network question,
-    /// which they asked for, so it needs no more explaining.
     func startScan() {
         let wasPrimed = onboarding.state.localNetworkPrimed
         onboarding.markLocalNetworkPrimed()
@@ -130,9 +168,7 @@ package extension AppModel {
         syncContinuousDiscovery()
     }
 
-    /// The tab's opening scan, held back until the primer has explained the
-    /// question it makes iOS ask.
-    internal func scanIfPrimed() {
+    func scanIfPrimed() {
         guard onboarding.state.localNetworkPrimed, !isDimOrPlayPresented, localNetwork.status != .denied else { return }
         syncContinuousDiscovery()
         if !network.wifi.isContinuousDiscoveryActive {
@@ -143,8 +179,6 @@ package extension AppModel {
         }
     }
 
-    /// Pull to refresh on Connections: the person's own scan, and the wait
-    /// until discovery has adopted it, so the spinner stays while it looks.
     func refreshConnections() async {
         startScan()
         while network.wifi.isScanning || network.moonlight.isScanning {
@@ -152,8 +186,6 @@ package extension AppModel {
         }
     }
 
-    /// Returns once either manager's scanning flag next changes. Observation
-    /// calls before the change lands; the caller reads the flags again.
     private func nextScanningChange() async {
         let wifi = network.wifi
         let moonlight = network.moonlight

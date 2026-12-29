@@ -4,51 +4,78 @@
 import DishCore
 import Foundation
 
-/// The controllers' facts and intents: the pads' slots become the
-/// Controllers tab's rows and setup's attached pads; the controller page
-/// flips a pad's switches, picks what it is emulated as and what a Steam
-/// Controller's trackpads are; the dead zones reach each pad's feed as they
-/// change; Settings flips the global switches and the Steam Controllers.
-package extension AppModel {
+/// Layer-3 non-`@Observable` coordinator owning physical/offline controller
+/// facts, forwarding flags, dead zones, trackpad picks, Steam BLE toggles,
+/// and controller database record lookup.
+@MainActor
+package final class ControllerInventoryCoordinator {
+    private let pads: ControllerStack
+    private let network: NetworkStack
+    private let controllerDb: ControllerDbStore
+    private let identity: DeviceIdentity
+    private let devicePort: DevicePort
+    private var hooks = Hooks()
 
-    /// Every pad iOS lists, readable or not, with its switches, its pick and
-    /// the PC it is bound to, then the on-screen controller once it is listed,
-    /// followed by any remembered offline physical controllers.
-    internal var controllerFacts: [ControllerFact] {
+    struct Hooks {
+        var readOnScreenFact: (@MainActor () -> [ControllerFact])?
+        var readPhoneSurfaces: (@MainActor (String, ControllerCapabilities) -> [PlayScreen])?
+        var readPhoneSurface: (@MainActor (String) -> PhoneSurface?)?
+        var readDestination: (@MainActor (String) -> DestinationFact?)?
+        var readStandingDestination: (@MainActor (String) -> DestinationFact?)?
+        var readApplyFact: (@MainActor () -> ApplyFact?)?
+        var onUnbind: (@MainActor (String) -> Void)?
+        var onRefreshRouting: (@MainActor () -> Void)?
+    }
+
+    package init(
+        pads: ControllerStack,
+        network: NetworkStack,
+        controllerDb: ControllerDbStore,
+        identity: DeviceIdentity,
+        devicePort: DevicePort
+    ) {
+        self.pads = pads
+        self.network = network
+        self.controllerDb = controllerDb
+        self.identity = identity
+        self.devicePort = devicePort
+    }
+
+    func wire(_ configure: (inout Hooks) -> Void) {
+        configure(&hooks)
+    }
+
+    var controllersFacts: ControllersFacts {
+        ControllersFacts(
+            controllers: controllerFacts,
+            attachedPads: attachedPadFacts,
+            apply: hooks.readApplyFact?(),
+            deadzones: pads.deadzones.state,
+            port: devicePort
+        )
+    }
+
+    var forwardingFacts: ForwardingFlags {
+        pads.features.flags
+    }
+
+    var steamBluetoothFacts: SteamBluetoothStatus {
+        steamBluetoothStatus(enabled: pads.steamSetting.enabled, radio: pads.steam.radio)
+    }
+
+    var hasPhysicalControllerConnected: Bool {
+        pads.slots.contains(where: \.readable)
+    }
+
+    var controllerFacts: [ControllerFact] {
         let liveIds = Set(pads.slots.map(\.id))
         let offline = pads.remembered.controllers
             .filter { !liveIds.contains($0.id) }
             .map(offlineControllerFact)
-        return pads.slots.map(controllerFact) + onScreenFact + offline
+        return pads.slots.map(controllerFact) + (hooks.readOnScreenFact?() ?? []) + offline
     }
 
-    /// Remembers an attached physical controller's metadata once the user binds
-    /// or configures it so it remains inspectable and forgettable when offline.
-    internal func rememberPhysicalControllerIfPresent(_ slotId: String) {
-        guard slotId != onScreenSlotId,
-              let slot = pads.slots.first(where: { $0.id == slotId }),
-              slot.readable else { return }
-        pads.remembered.remember(slot)
-    }
-
-    /// Forgets a remembered physical controller, clearing its standing binding,
-    /// custom name, switches, dead zones, trackpad pick, and emulation memory.
-    func forgetController(slotId: String) {
-        guard slotId != onScreenSlotId else { return }
-        unbind(slotId: slotId)
-        pads.remembered.forget(slotId: slotId)
-        pads.names.setName("", for: slotId)
-        pads.switches.forget(slotId: slotId)
-        pads.types.clear(slotId)
-        pads.trackpads.forget(slotId: slotId)
-        pads.deadzones.reset(slotId)
-        pads.perPcEmulation.forgetAll(slotId: slotId)
-        applyDeadzones(slotId: slotId)
-        refreshRouting()
-    }
-
-    /// The pads setup can offer: the ones Dish can read.
-    internal var attachedPadFacts: [AttachedPadFact] {
+    var attachedPadFacts: [AttachedPadFact] {
         pads.slots.filter(\.readable).map { slot in
             AttachedPadFact(
                 id: slot.id,
@@ -60,24 +87,41 @@ package extension AppModel {
         }
     }
 
-    /// The switches in force for a pad: the global ones, its own, and the
-    /// screen the phone lends it.
+    func controllerNames(for slotIds: [String]) -> [String] {
+        let byId = Dictionary(uniqueKeysWithValues: controllerFacts.map { ($0.id, $0.name) })
+        return slotIds.map { byId[$0] ?? $0 }
+    }
+
+    func rememberPhysicalControllerIfPresent(_ slotId: String) {
+        guard slotId != onScreenSlotId,
+              let slot = pads.slots.first(where: { $0.id == slotId }),
+              slot.readable else { return }
+        pads.remembered.remember(slot)
+    }
+
+    func forgetController(slotId: String) {
+        guard slotId != onScreenSlotId else { return }
+        hooks.onUnbind?(slotId)
+        pads.remembered.forget(slotId: slotId)
+        pads.names.setName("", for: slotId)
+        pads.switches.forget(slotId: slotId)
+        pads.types.clear(slotId)
+        pads.trackpads.forget(slotId: slotId)
+        pads.deadzones.reset(slotId)
+        pads.perPcEmulation.forgetAll(slotId: slotId)
+        applyDeadzones(slotId: slotId)
+        hooks.onRefreshRouting?()
+    }
+
     func forwardingFlags(slotId: String) -> ForwardingFlags {
-        effectiveFlags(global: pads.features.flags, slot: slotPreferencesInForce(slotId), phoneSurface: phoneSurface(on: slotId))
+        effectiveFlags(
+            global: pads.features.flags,
+            slot: slotPreferencesInForce(slotId),
+            phoneSurface: hooks.readPhoneSurface?(slotId)
+        )
     }
 
-    /// A pad's own switches; a Steam Controller's touchpad is on while its
-    /// trackpad pick puts anything on the surface.
-    private func slotPreferencesInForce(_ slotId: String) -> SlotPreferences {
-        let stored = pads.switches.preferences(for: slotId)
-        guard let pick = trackpadPick(slotId: slotId) else { return stored }
-        return stored.with(.touchpad, pick.carriesSurface)
-    }
-
-    /// A Steam Controller's pick in force: the one chosen where its model
-    /// offers it, else its model's default, held to the touchpad of the pad
-    /// it is emulated as. Nil for every other pad.
-    internal func trackpadPick(slotId: String) -> TouchpadPick? {
+    func trackpadPick(slotId: String) -> TouchpadPick? {
         guard let slot = pads.slots.first(where: { $0.id == slotId }), slot.trackpads != .none else { return nil }
         let emulated = pads.types.typeFor(slotId) ?? slot.family.emulatedPad
         return effectiveTrackpadPick(
@@ -87,16 +131,12 @@ package extension AppModel {
         )
     }
 
-    /// A Steam Controller's trackpads from now on: its route, its
-    /// descriptor and its link's router follow.
     func setTrackpadPick(slotId: String, _ pick: TouchpadPick) {
         rememberPhysicalControllerIfPresent(slotId)
         pads.trackpads.setPick(pick, for: slotId)
-        refreshRouting()
+        hooks.onRefreshRouting?()
     }
 
-    /// On makes the radio, which asks iOS for Bluetooth the first time; off
-    /// gives every Steam Controller back.
     func setSteamControllersOverBluetooth(_ on: Bool) {
         pads.steamSetting.setEnabled(on)
         switch on {
@@ -105,41 +145,33 @@ package extension AppModel {
         }
     }
 
-    /// The person opted in before this launch.
-    internal func resumeSteamControllers() {
+    func resumeSteamControllers() {
         guard pads.steamSetting.enabled else { return }
         pads.steam.start()
     }
 
-    /// Each Steam Controller's link routes its trackpads by the pick in force.
-    internal func pushTrackpadPicks() {
+    func pushTrackpadPicks() {
         for slot in pads.steam.slots {
             guard let pick = trackpadPick(slotId: slot.id) else { continue }
             pads.steam.useTrackpadPick(pick, slotId: slot.id)
         }
     }
 
-    /// A switch moves the pad's route and, while bound, its descriptor.
     func setControllerFeature(slotId: String, _ feature: SlotSwitch, enabled: Bool) {
         rememberPhysicalControllerIfPresent(slotId)
         pads.switches.set(feature, enabled, for: slotId)
-        refreshRouting()
+        hooks.onRefreshRouting?()
     }
 
-    /// Custom user-assigned name for a controller; empty restores hardware name.
     func setControllerName(_ name: String, for slotId: String) {
         rememberPhysicalControllerIfPresent(slotId)
         pads.names.setName(name, for: slotId)
     }
 
-    /// Last `EmulatedPad` remembered for `(slotId, connectionId)` (D-5).
     func rememberedEmulation(slotId: String, connectionId: String) -> EmulatedPad? {
         pads.perPcEmulation.remembered(slotId: slotId, connectionId: connectionId)
     }
 
-    /// The family's own pick is no pick: the stored entry goes, so a pad
-    /// follows its family again. A pad on a Moonlight host is re-announced
-    /// by the converge the routing refresh asks for.
     func setEmulatedType(slotId: String, _ pad: EmulatedPad) {
         rememberPhysicalControllerIfPresent(slotId)
         network.hub.setEmulatedType(slotId: slotId, pad)
@@ -152,28 +184,27 @@ package extension AppModel {
         } else {
             pads.types.setType(pad, for: slotId)
         }
-        refreshRouting()
+        hooks.onRefreshRouting?()
     }
 
-    /// A global switch moves every pad's route and, while bound, its descriptor.
     func setRumbleForwarded(_ on: Bool) {
         pads.features.setRumble(on)
-        refreshRouting()
+        hooks.onRefreshRouting?()
     }
 
     func setTouchpadForwarded(_ on: Bool) {
         pads.features.setTouchpad(on)
-        refreshRouting()
+        hooks.onRefreshRouting?()
     }
 
     func setMotionForwarded(_ on: Bool) {
         pads.features.setMotion(on)
-        refreshRouting()
+        hooks.onRefreshRouting?()
     }
 
     func setLightbarMode(_ mode: LightbarMode) {
         pads.features.setLightbarMode(mode)
-        refreshRouting()
+        hooks.onRefreshRouting?()
     }
 
     func setStickDeadzone(percent: Int, slotId: String) {
@@ -190,25 +221,51 @@ package extension AppModel {
         applyDeadzones(slotId: slotId)
     }
 
-    /// The pad's tuning is forgotten; the defaults apply again.
     func resetDeadzones(slotId: String) {
         pads.deadzones.reset(slotId)
         applyDeadzones(slotId: slotId)
     }
 
-    /// Every stored tuning reaches the processor before any pad's first
-    /// report; a pad never tuned reads the defaults from its feed's start.
-    internal func applyStoredDeadzones() {
+    func applyStoredDeadzones() {
         for slotId in pads.deadzones.state.keys {
             applyDeadzones(slotId: slotId)
         }
+    }
+
+    func motionFact(slotId: String) -> MotionFact {
+        guard let connectionId = network.hub.bindings[slotId] else { return MotionFact(carries: false, status: nil) }
+        let status = network.wifi.motionStatus.statusFor(SlotKey(connectionId: connectionId, slotId: slotId))
+        return MotionFact(carries: sessionIsUp(network.hub.summary(connectionId)?.live), status: status)
+    }
+
+    func controllerRecordFact(_ source: PadSource?) -> ControllerRecordFact? {
+        switch source {
+        case let .bluetooth(vendorId, productId):
+            bluetoothRecordFact(controllerIdentity(vendorId: vendorId, productId: productId))
+        case .gameController, nil:
+            nil
+        }
+    }
+
+    private func bluetoothRecordFact(_ identityKey: String) -> ControllerRecordFact? {
+        guard let record = controllerDb.index.record(bluetooth: identityKey) else { return nil }
+        let issues = issuesShown(record.issues, transport: .bluetooth, host: identity.controllerHost)
+        return ControllerRecordFact(id: record.id, verification: record.verification, issues: issues)
     }
 
     private func applyDeadzones(slotId: String) {
         pads.source.processor.setDeadzones(deviceId: slotId, processorZones(pads.deadzones.zones(for: slotId)))
     }
 
-    private func controllerFact(_ slot: ControllerSlot) -> ControllerFact {
+    private func slotPreferencesInForce(_ slotId: String) -> SlotPreferences {
+        let stored = pads.switches.preferences(for: slotId)
+        guard let pick = trackpadPick(slotId: slotId) else { return stored }
+        return stored.with(.touchpad, pick.carriesSurface)
+    }
+}
+
+private extension ControllerInventoryCoordinator {
+    func controllerFact(_ slot: ControllerSlot) -> ControllerFact {
         let switches = slotPreferencesInForce(slot.id)
         let carried = offeredSwitches(capabilities: slot.capabilities, trackpads: slot.trackpads)
         return ControllerFact(
@@ -218,21 +275,21 @@ package extension AppModel {
             batteryPercent: slot.battery?.level,
             batteryCharging: slot.battery?.state == .charging,
             connected: true,
-            destination: destination(slotId: slot.id),
+            destination: hooks.readDestination?(slot.id),
             family: slot.family,
             emulateAs: pads.types.typeFor(slot.id) ?? slot.family.emulatedPad,
             features: carried.map { ControllerFeatureFact(feature: $0, enabled: switches.isOn($0)) },
             supported: slot.readable,
             motion: motionFact(slotId: slot.id),
             hostEmulation: network.hub.hostEmulation(slotId: slot.id),
-            surfaces: phoneSurfaces(slotId: slot.id, capabilities: slot.capabilities),
+            surfaces: hooks.readPhoneSurfaces?(slot.id, slot.capabilities) ?? [],
             trackpads: trackpadsFact(slot),
             source: slot.source,
             record: controllerRecordFact(slot.source)
         )
     }
 
-    private func offlineControllerFact(_ saved: RememberedController) -> ControllerFact {
+    func offlineControllerFact(_ saved: RememberedController) -> ControllerFact {
         let switches = pads.switches.preferences(for: saved.id)
         let carried = offeredSwitches(capabilities: saved.capabilities, trackpads: saved.steamTrackpads)
         let emulated = pads.types.typeFor(saved.id) ?? saved.padFamily.emulatedPad
@@ -253,7 +310,7 @@ package extension AppModel {
             batteryPercent: nil,
             batteryCharging: false,
             connected: false,
-            destination: standingDestination(slotId: saved.id),
+            destination: hooks.readStandingDestination?(saved.id),
             family: saved.padFamily,
             emulateAs: emulated,
             features: carried.map { ControllerFeatureFact(feature: $0, enabled: switches.isOn($0)) },
@@ -267,25 +324,15 @@ package extension AppModel {
         )
     }
 
-    /// The switches the pad has the hardware for; a Steam Controller's
-    /// trackpads are its pick instead of the Touchpad switch.
-    private func offeredSwitches(capabilities: ControllerCapabilities, trackpads: SteamTrackpads) -> [SlotSwitch] {
+    func offeredSwitches(capabilities: ControllerCapabilities, trackpads: SteamTrackpads) -> [SlotSwitch] {
         let carried = SlotSwitch.allCases.filter { $0.isCarried(by: capabilities) }
         guard trackpads != .none else { return carried }
         return carried.filter { $0 != .touchpad }
     }
 
-    private func trackpadsFact(_ slot: ControllerSlot) -> TrackpadsFact? {
+    func trackpadsFact(_ slot: ControllerSlot) -> TrackpadsFact? {
         guard let pick = trackpadPick(slotId: slot.id) else { return nil }
         return TrackpadsFact(choices: trackpadPickChoices(slot.trackpads), pick: pick)
-    }
-
-    /// Whether the pad's PC carries motion now, and what its satellite said
-    /// of it the last time it applied the pad.
-    internal func motionFact(slotId: String) -> MotionFact {
-        guard let connectionId = network.hub.bindings[slotId] else { return MotionFact(carries: false, status: nil) }
-        let status = network.wifi.motionStatus.statusFor(SlotKey(connectionId: connectionId, slotId: slotId))
-        return MotionFact(carries: sessionIsUp(network.hub.summary(connectionId)?.live), status: status)
     }
 }
 
