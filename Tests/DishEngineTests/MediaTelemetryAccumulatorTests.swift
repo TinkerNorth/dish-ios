@@ -57,22 +57,22 @@ final class MediaTelemetryAccumulatorTests: XCTestCase {
         XCTAssertTrue(hot.hdr10Active)
     }
 
-    func testDecodedFrameStatsAndWireStateFrameInterval() {
+    func testDecodedFrameStatsUpdateAndReset() {
         var acc = MediaTelemetryAccumulator(streamHdr10: false)
         acc.seedWindows(nowUs: 0)
-        let changed = acc.noteDecodedFrame(
-            decodeUs: 2200,
+        let event = DecodedVideoEvent(
+            frame: 1,
+            isKeyframe: true,
             captureUs: 1000,
             encodeUs: 2000,
             captureAgeUs: 3500,
-            isHdr10: false,
-            streamHdr10: false,
             arrivalUs: 100_000,
-            captureToDisplayUs: 12000,
+            decodeUs: 2200,
             width: 2560,
             height: 1440,
-            nowUs: 104_000
+            failed: false
         )
+        let changed = acc.noteDecodedFrame(event, streamHdr10: false, captureToDisplayUs: 12000, nowUs: 104_000)
         XCTAssertTrue(changed)
         XCTAssertTrue(acc.hasPicture)
         XCTAssertEqual(acc.currentWidth, 2560)
@@ -83,7 +83,9 @@ final class MediaTelemetryAccumulatorTests: XCTestCase {
         acc.resetVideo()
         XCTAssertFalse(acc.hasPicture)
         XCTAssertEqual(acc.currentWidth, 0)
+    }
 
+    func testWireStateFrameIntervalAndReportingReset() {
         var wire = MediaWireState(
             videoEnabled: true,
             audioEnabled: true,

@@ -94,16 +94,7 @@ final class Round3HotPathAllocationTests: XCTestCase {
 
     func testMediaTelemetryAccumulatorAndWireStatePerformZeroHeapAllocations() throws {
         var acc = MediaTelemetryAccumulator(streamHdr10: false)
-        var wire = MediaWireState(
-            videoEnabled: true,
-            audioEnabled: true,
-            audioChannels: 6,
-            codec: .hevc,
-            videoFps: 120,
-            streamHdr10: false,
-            streamChroma444: false,
-            maxFrameBytes: 512_000
-        )
+        var wire = makeTestWireState()
         acc.seedWindows(nowUs: 1_000_000)
         wire.seedTimers(nowUs: 1_000_000)
         _ = acc.noteReceivedDatagram(bytes: 1200, packetNumber: 1, receivedPackets: 1, nowUs: 1_000_000)
@@ -116,25 +107,42 @@ final class Round3HotPathAllocationTests: XCTestCase {
                 let nowUs = 1_000_000 &+ idx &* 4000
                 _ = acc.noteReceivedDatagram(bytes: 1200, packetNumber: idx, receivedPackets: idx, nowUs: nowUs)
                 acc.notePongRtt(4000 &+ (idx & 0xFF))
-                _ = acc.noteDecodedFrame(
-                    decodeUs: 2100,
-                    captureUs: 1000,
-                    encodeUs: 1800,
-                    captureAgeUs: 3200,
-                    isHdr10: false,
-                    streamHdr10: wire.streamHdr10,
-                    arrivalUs: nowUs &- 2500,
-                    captureToDisplayUs: 9000,
-                    width: 1920,
-                    height: 1080,
-                    nowUs: nowUs
-                )
+                let event = makeTestDecodedEvent(frame: UInt32(idx), arrivalUs: nowUs &- 2500)
+                _ = acc.noteDecodedFrame(event, streamHdr10: wire.streamHdr10, captureToDisplayUs: 9000, nowUs: nowUs)
                 _ = acc.hotValues(bestRttUs: 4000)
                 _ = wire.frameIntervalUs
                 idx &+= 1
             }
         }
         XCTAssertEqual(allocs, 0, "MediaTelemetryAccumulator + MediaWireState steady-state updates must perform 0 heap allocations")
+    }
+
+    private func makeTestWireState() -> MediaWireState {
+        MediaWireState(
+            videoEnabled: true,
+            audioEnabled: true,
+            audioChannels: 6,
+            codec: .hevc,
+            videoFps: 120,
+            streamHdr10: false,
+            streamChroma444: false,
+            maxFrameBytes: 512_000
+        )
+    }
+
+    private func makeTestDecodedEvent(frame: UInt32, arrivalUs: UInt64) -> DecodedVideoEvent {
+        DecodedVideoEvent(
+            frame: frame,
+            isKeyframe: false,
+            captureUs: 1000,
+            encodeUs: 1800,
+            captureAgeUs: 3200,
+            arrivalUs: arrivalUs,
+            decodeUs: 2100,
+            width: 1920,
+            height: 1080,
+            failed: false
+        )
     }
 }
 

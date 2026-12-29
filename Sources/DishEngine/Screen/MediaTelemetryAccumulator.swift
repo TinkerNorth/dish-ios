@@ -137,44 +137,37 @@ package struct MediaTelemetryAccumulator {
     }
 
     package mutating func noteDecodedFrame(
-        decodeUs: UInt64,
-        captureUs: UInt32,
-        encodeUs: UInt32,
-        captureAgeUs: UInt32,
-        isHdr10: Bool,
+        _ event: DecodedVideoEvent,
         streamHdr10: Bool,
-        arrivalUs: UInt64,
         captureToDisplayUs: UInt64?,
-        width: Int,
-        height: Int,
         nowUs: UInt64
     ) -> Bool {
-        if decodeUs > 0 {
-            lastClientDecodeUs = Int(min(decodeUs, UInt64(Int.max)))
+        if event.decodeUs > 0 {
+            lastClientDecodeUs = Int(min(event.decodeUs, UInt64(Int.max)))
         }
-        let hdrChanged = isHdr10 != lastFrameHdr10
-        if captureUs > 0 || encodeUs > 0 || hdrChanged {
+        let hdrChanged = event.isHdr10 != lastFrameHdr10
+        if event.captureUs > 0 || event.encodeUs > 0 || hdrChanged {
             noteHostFrameTimings(
-                captureUs: captureUs,
-                encodeUs: encodeUs,
-                captureAgeUs: captureAgeUs,
-                isHdr10: isHdr10,
+                captureUs: event.captureUs,
+                encodeUs: event.encodeUs,
+                captureAgeUs: event.captureAgeUs,
+                isHdr10: event.isHdr10,
                 streamHdr10: streamHdr10
             )
         }
-        if nowUs >= arrivalUs {
-            lastPipelineUs = saturateU16(nowUs &- arrivalUs)
+        if nowUs >= event.arrivalUs {
+            lastPipelineUs = saturateU16(nowUs &- event.arrivalUs)
         }
         if let e2e = captureToDisplayUs {
             hasCaptureToDisplayUs = true
             lastCaptureToDisplayUs = e2e
         }
         var statsChanged = false
-        if width > 0, height > 0,
-           width != currentWidth || height != currentHeight || !hasPicture || hdrChanged
+        if event.width > 0, event.height > 0,
+           event.width != currentWidth || event.height != currentHeight || !hasPicture || hdrChanged
         {
-            currentWidth = width
-            currentHeight = height
+            currentWidth = event.width
+            currentHeight = event.height
             hasPicture = true
             statsChanged = true
         }

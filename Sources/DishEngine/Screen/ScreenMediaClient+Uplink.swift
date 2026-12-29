@@ -44,16 +44,9 @@ extension MediaReceiveRunner {
             displayClientUs: nowUs
         )
         if telemetry.noteDecodedFrame(
-            decodeUs: event.decodeUs,
-            captureUs: event.captureUs,
-            encodeUs: event.encodeUs,
-            captureAgeUs: event.captureAgeUs,
-            isHdr10: event.isHdr10,
+            event,
             streamHdr10: wire.streamHdr10,
-            arrivalUs: event.arrivalUs,
             captureToDisplayUs: e2e,
-            width: event.width,
-            height: event.height,
             nowUs: nowUs
         ) {
             statsChanged = true

@@ -198,6 +198,11 @@ package final class SatelliteHTTPTransport: Sendable {
         return try? JSONDecoder().decode(type, from: raw.body)
     }
 
+    private struct ErrorBody: Decodable {
+        let error: String?
+        let code: String?
+    }
+
     package func ack(_ raw: HTTPRawReply) -> RestReply {
         let body = decode(ErrorBody.self, from: raw)
         return RestReply(
