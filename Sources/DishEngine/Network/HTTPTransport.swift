@@ -12,7 +12,7 @@ package protocol HTTPTransport: Sendable {
 }
 
 /// Production `URLSession`-backed HTTPS transport enforcing TOFU certificate pinning.
-/// Strictly `Sendable` without `@unchecked Sendable` (`URLSession` is `Sendable` in Swift 6).
+/// Compiler-verified `Sendable` (`URLSession` is `Sendable` in Swift 6).
 package final class URLSessionHTTPTransport: HTTPTransport, Sendable {
     private let session: URLSession
 

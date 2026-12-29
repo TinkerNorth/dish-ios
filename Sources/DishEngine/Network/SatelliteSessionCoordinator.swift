@@ -33,6 +33,8 @@ final class SatelliteSessionCoordinator {
     private let screenGrants: ScreenGrantStore
     private let slotSync: SatelliteSlotSyncCoordinator
     private let now: @MainActor () -> Date
+    private var rekeyInFlightClient: [String: ObjectIdentifier] = [:]
+    private var rekeyPending: Set<String> = []
     weak var host: (any SatelliteSessionHost)?
 
     init(
@@ -207,6 +209,8 @@ final class SatelliteSessionCoordinator {
     func forgetMetadata(for id: String) {
         catalogs.removeValue(forKey: id)
         capabilities.removeValue(forKey: id)
+        rekeyInFlightClient.removeValue(forKey: id)
+        rekeyPending.remove(id)
     }
 
     func capabilitiesFacts(_ id: String) -> SatelliteCapabilitiesFacts? {
@@ -228,20 +232,41 @@ final class SatelliteSessionCoordinator {
 
 extension SatelliteSessionCoordinator {
 
+    /// Serializes concurrent re-key requests for one live client so overlapping
+    /// `PUT /api/connections` calls never rotate the token ahead of a dropped reply.
     func rekeySession(_ conn: WifiConnection) async {
         guard conn.hasLiveSession, let client = conn.client else { return }
+        let id = conn.id
+        let clientId = ObjectIdentifier(client)
+        guard rekeyInFlightClient[id] != clientId else {
+            rekeyPending.insert(id)
+            return
+        }
+        rekeyInFlightClient[id] = clientId
+        let sent = conn.slotTable
+        let sentMouse = conn.wantsMouseControl
+        await performRekey(conn, client: client, sent: sent, mouseControl: sentMouse)
+        if rekeyInFlightClient[id] == clientId {
+            rekeyInFlightClient.removeValue(forKey: id)
+        }
+        let followUp = rekeyPending.remove(id) != nil
+        if followUp, conn.hasLiveSession, conn.client === client, conn.slotTable != sent || conn.wantsMouseControl != sentMouse {
+            await rekeySession(conn)
+        }
+    }
+
+    private func performRekey(_ conn: WifiConnection, client: SatelliteClient, sent: SatelliteSlotTable, mouseControl: Bool) async {
         let id = conn.id
         let server = conn.server
         guard let pairingKey = auth.pairingKeyData(for: id) else { return }
         let revision = conn.sessionRevision
-        let sent = conn.slotTable
         let wantsScreen = capabilities[id]?.host.screen.supported == true
         let resp = await putSession(
             server: server,
             pairingKey: pairingKey,
             controllers: sent.descriptors,
             protocolVersion: conn.offeredProtocolVersion,
-            mouseControl: conn.wantsMouseControl,
+            mouseControl: mouseControl,
             requestScreen: wantsScreen
         )
         guard conn.sessionRevision == revision, conn.client === client else { return }

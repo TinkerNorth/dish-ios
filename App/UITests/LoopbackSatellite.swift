@@ -26,6 +26,7 @@ final class LoopbackSatellite: @unchecked Sendable {
         var sessionKey: SymmetricKey?
         var controlEpoch: UInt16 = 1
         var slotTypes: [Int: Int] = [:]
+        var mouseControlGranted = false
         var screenEpoch: UInt32 = 1
         var appRunning = false
         var appClosing = false

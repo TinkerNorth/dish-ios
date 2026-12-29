@@ -379,4 +379,27 @@ extension WifiConnectionManagerDataPlaneTests {
         XCTAssertEqual(changed, [denied.ctrlIdx])
         XCTAssertFalse(conn.backendApplyUnavailable)
     }
+
+    func testConcurrentRekeysSerializeWithoutTokenDesync() async throws {
+        let conn = try await connectAndAwaitLive()
+        XCTAssertEqual(satellite.sessionPuts.count, 1)
+
+        satellite.holdNextResponse = .session
+        let first = Task { await self.manager.rekeySession(conn) }
+        let parked = await waitUntil { self.satellite.isResponseHeld }
+        XCTAssertTrue(parked, "first re-key PUT must park in flight")
+
+        // A second concurrent re-key for the same unchanged session must NOT
+        // fire a racing PUT /api/connections that rotates the server token ahead
+        // of the dropped second response.
+        await manager.rekeySession(conn)
+        XCTAssertEqual(satellite.sessionPuts.count, 2, "concurrent re-key must coalesce instead of sending a racing PUT")
+
+        XCTAssertTrue(satellite.releaseHeldResponse())
+        await first.value
+
+        XCTAssertEqual(satellite.sessionPuts.count, 2)
+        XCTAssertEqual(satellite.unknownTokenDrops, 0)
+        XCTAssertEqual(conn.state, .live)
+    }
 }
