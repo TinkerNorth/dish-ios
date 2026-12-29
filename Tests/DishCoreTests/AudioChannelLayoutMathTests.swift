@@ -52,9 +52,11 @@ final class AudioChannelLayoutMathTests: XCTestCase {
         var dst51 = [Float](repeating: 0, count: 6)
         let ok86 = try src71.withUnsafeBufferPointer { s in
             try dst51.withUnsafeMutableBufferPointer { d in
-                AudioChannelLayoutMath.foldDownBS775(
-                    src: try XCTUnwrap(s.baseAddress),
-                    dst: try XCTUnwrap(d.baseAddress),
+                let srcBase = try XCTUnwrap(s.baseAddress)
+                let dstBase = try XCTUnwrap(d.baseAddress)
+                return AudioChannelLayoutMath.foldDownBS775(
+                    src: srcBase,
+                    dst: dstBase,
                     frameCount: 1,
                     inputChannels: 8,
                     outputChannels: 6
@@ -73,9 +75,11 @@ final class AudioChannelLayoutMathTests: XCTestCase {
         let src51: [Float] = [0.2, 0.1, 0.4, 0.5, 0.2, 0.3]
         let ok62 = try src51.withUnsafeBufferPointer { s in
             try dstStereo.withUnsafeMutableBufferPointer { d in
-                AudioChannelLayoutMath.foldDownBS775(
-                    src: try XCTUnwrap(s.baseAddress),
-                    dst: try XCTUnwrap(d.baseAddress),
+                let srcBase = try XCTUnwrap(s.baseAddress)
+                let dstBase = try XCTUnwrap(d.baseAddress)
+                return AudioChannelLayoutMath.foldDownBS775(
+                    src: srcBase,
+                    dst: dstBase,
                     frameCount: 1,
                     inputChannels: 6,
                     outputChannels: 2

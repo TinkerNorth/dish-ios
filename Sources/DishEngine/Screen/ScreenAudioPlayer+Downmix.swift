@@ -8,11 +8,11 @@ import Foundation
 /// Zero-allocation ITU-R BS.775 surround fold-down helpers (`8 -> 6`, `8 -> 2`,
 /// `6 -> 2`), non-blocking producer pause, lock-free health snapshot, and test
 /// harnesses for `ScreenAudioPlayer` (`APP-EDGE-08`, `ERR-WIRE-03`, `ERR-WIRE-15`).
-extension ScreenAudioPlayer {
+package extension ScreenAudioPlayer {
     /// Non-blocking lock-free producer gate close for `@MainActor` and
     /// `ThreadRole.mediaReceive` ahead of a live channel swap (`ERR-WIRE-15`):
     /// never calls `poll()` or `ring.reset()` on the caller thread.
-    package func pauseProducerNonBlocking() {
+    func pauseProducerNonBlocking() {
         while true {
             let current = producerState.load(ordering: .acquiring)
             switch current {
@@ -41,7 +41,7 @@ extension ScreenAudioPlayer {
     }
 
     /// Lock-free health snapshot for 2 Hz UI / diagnostics (zero locks, zero XPC).
-    package func healthSnapshot() -> AudioHealthMetrics {
+    func healthSnapshot() -> AudioHealthMetrics {
         let outCh = hardwareOutputChannels
         let deviceInfo = outputDeviceBox.withValue { box in
             (box?.portName ?? "", box?.maxChannels ?? outCh)
@@ -64,7 +64,7 @@ extension ScreenAudioPlayer {
     }
 
     /// Test helper configuring independent input/output channel counts without hardware audio.
-    package func configureChannelsForTesting(inputChannels: Int, outputChannels: Int) {
+    func configureChannelsForTesting(inputChannels: Int, outputChannels: Int) {
         let safeIn = Self.sanitizedChannels(inputChannels)
         let safeOut = Self.sanitizedChannels(outputChannels)
         closeProducer()
@@ -75,7 +75,7 @@ extension ScreenAudioPlayer {
         producerState.store(ProducerState.open, ordering: .releasing)
     }
 
-    package static func invokeRenderCallbackForTesting(
+    static func invokeRenderCallbackForTesting(
         ring: AudioRingBuffer,
         frameCount: UInt32,
         bufferList: UnsafeMutablePointer<AudioBufferList>?
@@ -93,7 +93,7 @@ extension ScreenAudioPlayer {
         )
     }
 
-    func writeDownmixed(
+    internal func writeDownmixed(
         _ source: UnsafePointer<Float>,
         frameCount: Int,
         inputChannels: Int,

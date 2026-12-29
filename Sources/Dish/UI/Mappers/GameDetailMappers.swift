@@ -64,8 +64,8 @@ func gameDetailSheetState(
         capabilities: capabilities,
         sparseOverrides: sparseOverrides,
         inherited: inheritedSettings,
-        titleOverride: words.gameSettingsTitle,
         isSatellite: pc?.kind != .moonlight,
+        titleOverride: words.gameSettingsTitle,
         words: words
     )
     let running = app?.running == true && !isDesktop

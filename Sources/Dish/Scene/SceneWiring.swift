@@ -3,6 +3,7 @@
 
 import DishCore
 import DishEngine
+import Foundation
 
 /// Calm structural key for paired PC exports (CoreSpotlight, Quick Actions, App Shortcuts).
 /// Tracks coarse `stateRank` so online/offline transitions refresh Quick Actions

@@ -436,15 +436,16 @@ package final class ScreenSessionManager {
     }
 }
 
-extension ScreenSessionManager {
-    package func handleEpochNoticed(pcId: String, epoch: UInt32) {
+package extension ScreenSessionManager {
+    func handleEpochNoticed(pcId: String, epoch: UInt32) {
         let current = snapshots[pcId]?.state?.epoch ?? 0
         guard epoch == 0 || epoch != current else { return }
         scheduleRefresh(for: pcId)
     }
 
-    package func handleConnectionDropped(pcId: String, explicit: Bool = false) {
+    func handleConnectionDropped(pcId: String, explicit: Bool = false) {
         _ = applySessionEvent(.connectionDropped, for: pcId)
+        refreshTasks.removeValue(forKey: pcId)?.cancel()
         activeAudioRouteByPc.removeValue(forKey: pcId)
         activeAudioSourceByPc.removeValue(forKey: pcId)
         bumpStateGeneration(for: pcId)
@@ -474,7 +475,7 @@ extension ScreenSessionManager {
         syncNowPlaying()
     }
 
-    func scheduleRefresh(for pcId: String) {
+    internal func scheduleRefresh(for pcId: String) {
         refreshTasks[pcId]?.cancel()
         refreshTasks[pcId] = Task { [weak self] in
             await self?.refreshScreenState(for: pcId)

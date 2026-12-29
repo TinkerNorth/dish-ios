@@ -109,7 +109,7 @@ func pairSheetFeedback(
     switch state {
     case let .card(card):
         let phase = pairing?.attempt.phase
-        let requestFailed: Bool = switch phase {
+        let requestFailed = switch phase {
         case .declined, .pairingWindowClosed, .rateLimited, .identityChanged, .versionMismatch: true
         case .idle, .awaiting, .approved, .timedOut, nil: false
         }

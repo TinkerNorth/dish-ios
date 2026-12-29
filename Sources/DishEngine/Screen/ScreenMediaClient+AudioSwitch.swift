@@ -4,11 +4,11 @@
 import DishCore
 import Foundation
 
-extension ScreenMediaClient {
+package extension ScreenMediaClient {
     /// Routes live audio channel / enable updates strictly through `mediaUpdateMailbox`
     /// so `MediaReceiveRunner` remains the single owner of Opus bank switching and
     /// `ScreenAudioPlayer` restarts (zero `@MainActor` restart races, `B3`).
-    package func updateAudioChannelsAsync(_ channels: Int, audioEnabled: Bool) {
+    func updateAudioChannelsAsync(_ channels: Int, audioEnabled: Bool) {
         let sanitized = ScreenAudioPlayer.sanitizedChannels(channels)
         lifecycle.withLock { state in
             guard !state.closed, state.activeStreamId != nil else { return }

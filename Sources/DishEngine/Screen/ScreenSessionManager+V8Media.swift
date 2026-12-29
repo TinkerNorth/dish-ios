@@ -265,7 +265,10 @@ package extension ScreenSessionManager {
         if let active = activeV8StreamIds[pcId], !active.isEmpty {
             return active
         }
-        if let myId = snapshots[pcId]?.state?.myStreamId, !myId.isEmpty {
+        if let state = snapshots[pcId]?.state,
+           state.multiStream != nil || !state.roster.isEmpty,
+           let myId = state.myStreamId,
+           !myId.isEmpty {
             return myId
         }
         return nil

@@ -3,6 +3,31 @@
 
 import DishCore
 import Foundation
+import Synchronization
+
+/// Hosts whose presented TLS certificate mismatched the stored TOFU pin, or
+/// hosts recently forgotten whose stale in-flight requests must never re-pin.
+final class PinMismatchLog: Sendable {
+    private let hosts = Mutex<Set<String>>([])
+
+    func record(_ host: String) {
+        hosts.withLock { hosts in hosts.formUnion([host]) }
+    }
+
+    /// True, and the breadcrumb cleared, when `host` mismatched since the
+    /// last consume.
+    func consume(_ host: String) -> Bool {
+        hosts.withLock { $0.remove(host) != nil }
+    }
+
+    func contains(_ host: String) -> Bool {
+        hosts.withLock { $0.contains(host) }
+    }
+
+    func clear(_ host: String) {
+        hosts.withLock { _ = $0.remove(host) }
+    }
+}
 
 extension WifiConnectionManager {
 
@@ -343,13 +368,88 @@ extension WifiConnectionManager {
         }
     }
 
-    func selfUnpair(_ id: String) {
-        let proof = proofFor(id)
-        guard let endpoint = rememberedEndpoint(id), !proof.isEmpty else { return }
-        let did = deviceId
-        let http = http
+    /// Forget self-unpairs on the satellite (`DELETE /api/pair`) before the
+    /// key is dropped, using a read-only pin check so teardown never re-pins
+    /// a forgotten host; then the row, key, pin, catalog and retry markers go.
+    func forget(id: String) {
+        let cached = knownServer(id)
+        let teardown = captureForgetTeardown(id)
+        cancelConnectTask(id)
+        dropPairing(id)
+        if let conn = connections[id] {
+            if conn.hasLiveSession {
+                store.markSeen(id, at: now())
+            }
+            conn.markDisconnected()
+        }
+        store.forget(id)
+        screenGrants.forget(id)
+        refreshRemembered()
+        connections.removeValue(forKey: id)
+        removeCachedServer(id: id, server: cached)
+        motionStatus.clearConnection(id)
+        catalogs.removeValue(forKey: id)
+        capabilities.removeValue(forKey: id)
+        clearStale(id)
+        clearRetry(id)
+        onPoolChanged?()
+        sendForgetTeardown(teardown)
+    }
+
+    struct ForgetTeardown {
+        let endpoint: (ip: String, httpPort: Int)?
+        let expectedPin: String?
+        let proof: String
+        let deviceId: String
+        let connectionId: String?
+        let pendingScreenStop: Task<Void, Never>?
+    }
+
+    func captureForgetTeardown(_ id: String) -> ForgetTeardown {
+        let endpoint = rememberedEndpoint(id)
+        let otherUsesIp = endpoint.map { ep in
+            store.remembered().contains { $0.id != id && $0.ip == ep.ip }
+                || connections.values.contains { $0.id != id && $0.server.ip == ep.ip }
+        } ?? false
+        if let ip = endpoint?.ip, !otherUsesIp {
+            forgottenHosts.record(ip)
+        }
+        return ForgetTeardown(
+            endpoint: endpoint,
+            expectedPin: endpoint.flatMap { store.certPin(host: $0.ip) },
+            proof: proofFor(id),
+            deviceId: deviceId,
+            connectionId: connections[id]?.connectionId,
+            pendingScreenStop: pendingBackgroundStops.removeValue(forKey: id)
+        )
+    }
+
+    func sendForgetTeardown(_ teardown: ForgetTeardown) {
+        guard let endpoint = teardown.endpoint, !teardown.proof.isEmpty || teardown.connectionId != nil else { return }
+        let expectedPin = teardown.expectedPin
+        let verifier: PinVerifier = { _, der in
+            guard let expectedPin else { return true }
+            return sha256FingerprintHex(der) == expectedPin
+        }
+        let proof = teardown.proof
+        let did = teardown.deviceId
+        let connectionId = teardown.connectionId
+        let pendingScreenStop = teardown.pendingScreenStop
         Task.detached(priority: .userInitiated) {
-            await http.unpair(ip: endpoint.ip, port: endpoint.httpPort, deviceId: did, hmacProof: proof)
+            await pendingScreenStop?.value
+            let client = HTTPClient(pinVerifier: verifier)
+            if !proof.isEmpty {
+                await client.unpair(ip: endpoint.ip, port: endpoint.httpPort, deviceId: did, hmacProof: proof)
+            }
+            if let connectionId {
+                await client.deleteSession(
+                    ip: endpoint.ip,
+                    port: endpoint.httpPort,
+                    connectionId: connectionId,
+                    deviceId: did,
+                    hmacProof: proof
+                )
+            }
         }
     }
 

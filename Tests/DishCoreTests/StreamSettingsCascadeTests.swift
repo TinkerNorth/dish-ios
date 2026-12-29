@@ -243,6 +243,10 @@ final class StreamSettingsCascadeTests: XCTestCase {
         )
         XCTAssertEqual(
             StreamReconfigureFastPath.classify(from: base, to: StreamQuickSettings(soundStrategy: .virtualSink), isSatellite: false),
+            .none
+        )
+        XCTAssertEqual(
+            StreamReconfigureFastPath.classify(from: base, to: withSoundStrategy, isSatellite: false),
             .fastPath3
         )
         let wire = ScreenQuickSettingsWireDto(

@@ -73,7 +73,8 @@ package enum AudioChannelLayoutMath {
         guard frameCount > 0 else { return }
         switch channels {
         case 6:
-            for frame in 0 ..< frameCount {
+            var frame = 0
+            while frame < frameCount {
                 let base = frame * 6
                 let fc = buffer[base + 1]
                 let fr = buffer[base + 2]
@@ -85,9 +86,11 @@ package enum AudioChannelLayoutMath {
                 buffer[base + 3] = lfe
                 buffer[base + 4] = rl
                 buffer[base + 5] = rr
+                frame += 1
             }
         case 8:
-            for frame in 0 ..< frameCount {
+            var frame = 0
+            while frame < frameCount {
                 let base = frame * 8
                 let fc = buffer[base + 1]
                 let fr = buffer[base + 2]
@@ -103,16 +106,19 @@ package enum AudioChannelLayoutMath {
                 buffer[base + 5] = sr
                 buffer[base + 6] = rl
                 buffer[base + 7] = rr
+                frame += 1
             }
         default:
             break
         }
     }
 
-    /// Clamps `value` to `[-1.0, 1.0]` without branching allocations.
+    /// Clamps `value` to `[-1.0, 1.0]` without generic witness or branching allocations.
     @inline(__always)
     package static func clampUnit(_ value: Float) -> Float {
-        min(1.0, max(-1.0, value))
+        if value > 1.0 { return 1.0 }
+        if value < -1.0 { return -1.0 }
+        return value
     }
 
     /// Exact ITU-R BS.775 fold-down (`ERR-WIRE-03`):
@@ -146,7 +152,8 @@ package enum AudioChannelLayoutMath {
     /// `MPEG_7_1_C` (`[FL, FR, FC, LFE, SL, SR, RL, RR]`) -> `MPEG_5_1_A` (`[FL, FR, FC, LFE, RL', RR']`).
     package static func fold8To6(src: UnsafePointer<Float>, dst: UnsafeMutablePointer<Float>, frameCount: Int) {
         let coeff = bs775Coefficient
-        for frame in 0 ..< frameCount {
+        var frame = 0
+        while frame < frameCount {
             let sBase = frame * 8
             let dBase = frame * 6
             dst[dBase] = src[sBase]
@@ -155,30 +162,35 @@ package enum AudioChannelLayoutMath {
             dst[dBase + 3] = src[sBase + 3]
             dst[dBase + 4] = clampUnit(src[sBase + 6] + coeff * src[sBase + 4])
             dst[dBase + 5] = clampUnit(src[sBase + 7] + coeff * src[sBase + 5])
+            frame += 1
         }
     }
 
     /// `MPEG_7_1_C` (`[FL, FR, FC, LFE, SL, SR, RL, RR]`) -> Stereo (`[L, R]`).
     package static func fold8To2(src: UnsafePointer<Float>, dst: UnsafeMutablePointer<Float>, frameCount: Int) {
         let coeff = bs775Coefficient
-        for frame in 0 ..< frameCount {
+        var frame = 0
+        while frame < frameCount {
             let sBase = frame * 8
             let dBase = frame * 2
             let center = coeff * src[sBase + 2]
             dst[dBase] = clampUnit(src[sBase] + center + coeff * (src[sBase + 4] + src[sBase + 6]))
             dst[dBase + 1] = clampUnit(src[sBase + 1] + center + coeff * (src[sBase + 5] + src[sBase + 7]))
+            frame += 1
         }
     }
 
     /// `MPEG_5_1_A` (`[FL, FR, FC, LFE, RL, RR]`) -> Stereo (`[L, R]`).
     package static func fold6To2(src: UnsafePointer<Float>, dst: UnsafeMutablePointer<Float>, frameCount: Int) {
         let coeff = bs775Coefficient
-        for frame in 0 ..< frameCount {
+        var frame = 0
+        while frame < frameCount {
             let sBase = frame * 6
             let dBase = frame * 2
             let center = coeff * src[sBase + 2]
             dst[dBase] = clampUnit(src[sBase] + center + coeff * src[sBase + 4])
             dst[dBase + 1] = clampUnit(src[sBase + 1] + center + coeff * src[sBase + 5])
+            frame += 1
         }
     }
 }

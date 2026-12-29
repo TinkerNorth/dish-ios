@@ -6,7 +6,6 @@ import DishCore
 import Foundation
 import Observation
 import os
-import Synchronization
 
 /// What the manager tells the app: a satellite that wants a PIN, or a failure
 /// the user may need to hear about.
@@ -27,24 +26,6 @@ package enum ConnectionEvent: Equatable {
     /// A pairing attempt's failure, which the pairing card for that satellite
     /// shows itself.
     case pairingFailed(serverId: String, failure: ConnectionFailure)
-}
-
-/// Hosts whose presented TLS certificate mismatched the stored TOFU pin. The
-/// pin verifier records on URLSession's delegate queue; the manager consumes
-/// on the main actor, so a mismatch surfaces as an identity problem rather
-/// than as "unreachable".
-final class PinMismatchLog: Sendable {
-    private let hosts = Mutex<Set<String>>([])
-
-    func record(_ host: String) {
-        hosts.withLock { hosts in hosts.formUnion([host]) }
-    }
-
-    /// True, and the breadcrumb cleared, when `host` mismatched since the
-    /// last consume.
-    func consume(_ host: String) -> Bool {
-        hosts.withLock { $0.remove(host) != nil }
-    }
 }
 
 /// Whose attempt an intent is: the person's own, or the pool's.
@@ -146,6 +127,7 @@ package final class WifiConnectionManager {
     @ObservationIgnored let tickIntervalNs: UInt64
     @ObservationIgnored lazy var deviceId = store.getOrCreateDeviceId()
     @ObservationIgnored let pinMismatches = PinMismatchLog()
+    @ObservationIgnored let forgottenHosts = PinMismatchLog()
     @ObservationIgnored lazy var pairing = PairingClient(pinVerifier: makePinVerifier())
     @ObservationIgnored lazy var http = HTTPClient(pinVerifier: makePinVerifier())
     /// In-flight connection setup tasks keyed by connection id so disconnect or
@@ -227,10 +209,14 @@ package final class WifiConnectionManager {
     func makePinVerifier() -> PinVerifier {
         let pins = store.pins
         let mismatches = pinMismatches
+        let forgotten = forgottenHosts
         return { host, der in
             let presented = sha256FingerprintHex(der)
             switch tofuVerdict(pinned: pins.pin(host: host), presented: presented) {
             case .trustFirstUse:
+                if forgotten.contains(host) {
+                    return false
+                }
                 pins.setPin(host: host, fingerprintHex: presented)
                 return true
             case .match:
@@ -287,6 +273,7 @@ package final class WifiConnectionManager {
 
     /// The pool entry for `server`, created and registered on first use.
     func pooledConnection(for server: DiscoveredServer) -> WifiConnection {
+        forgottenHosts.clear(server.ip)
         cacheServer(server)
         let id = WifiConnection.idFor(server)
         if let existing = connections[id] {
@@ -374,6 +361,7 @@ package final class WifiConnectionManager {
     /// server record. A user action resets the backoff curve and lifts the
     /// replaced-session suppression.
     func connect(to server: DiscoveredServer, intent: ConnectIntent = .userInitiated) {
+        forgottenHosts.clear(server.ip)
         let id = WifiConnection.idFor(server)
         if intent == .userInitiated {
             clearRetry(id)
@@ -423,27 +411,6 @@ package final class WifiConnectionManager {
             await pendingScreenStop?.value
             await http.deleteSession(ip: server.ip, port: server.httpPort, connectionId: connectionId, deviceId: did, hmacProof: proof)
         }
-    }
-
-    /// Forget self-unpairs on the satellite (`DELETE /api/pair`) before the
-    /// key is dropped, because the proof needs the key; then the row, the
-    /// key, the pin, the catalog and every retry marker go.
-    func forget(id: String) {
-        let cached = knownServer(id)
-        dropPairing(id)
-        selfUnpair(id)
-        disconnect(id: id)
-        store.forget(id)
-        screenGrants.forget(id)
-        refreshRemembered()
-        connections.removeValue(forKey: id)
-        removeCachedServer(id: id, server: cached)
-        motionStatus.clearConnection(id)
-        catalogs.removeValue(forKey: id)
-        capabilities.removeValue(forKey: id)
-        clearStale(id)
-        clearRetry(id)
-        onPoolChanged?()
     }
 
     // MARK: - Auth material

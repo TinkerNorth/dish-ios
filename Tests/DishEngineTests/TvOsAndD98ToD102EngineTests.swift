@@ -139,14 +139,14 @@ final class TvOsAndD98ToD102EngineTests: XCTestCase {
         }
         XCTAssertEqual(pcm51, [1, 3, 2, 6, 4, 5])
 
-        // 7.1 Vorbis [FL, FC, FR, SL, SR, RL, RR, LFE] -> CoreAudio [FL, FR, FC, LFE, RL, RR, SL, SR]
+        // 7.1 Vorbis [FL, FC, FR, SL, SR, RL, RR, LFE] -> CoreAudio MPEG_7_1_C [FL, FR, FC, LFE, SL, SR, RL, RR]
         var pcm71: [Float] = [1, 2, 3, 4, 5, 6, 7, 8]
         pcm71.withUnsafeMutableBufferPointer { ptr in
             if let base = ptr.baseAddress {
                 AudioChannelRemap.remapVorbisToCoreAudioInPlace(base, frameCount: 1, channels: 8)
             }
         }
-        XCTAssertEqual(pcm71, [1, 3, 2, 8, 6, 7, 4, 5])
+        XCTAssertEqual(pcm71, [1, 3, 2, 8, 4, 5, 6, 7])
     }
 
     // MARK: - Lock-Free Cursor Mailbox & Shape Reassembly

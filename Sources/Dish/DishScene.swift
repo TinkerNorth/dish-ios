@@ -95,8 +95,6 @@ public struct DishScene: Scene {
                 .onReceive(NotificationCenter.default.publisher(for: UIScene.willConnectNotification)) { _ in syncDisplayMetrics() }
                 .onReceive(NotificationCenter.default.publisher(for: UIScene.didDisconnectNotification)) { _ in syncDisplayMetrics() }
                 .onReceive(NotificationCenter.default.publisher(for: UIScene.didActivateNotification)) { _ in syncDisplayMetrics() }
-                .onReceive(NotificationCenter.default.publisher(for: UIScreen.didConnectNotification)) { _ in syncDisplayMetrics() }
-                .onReceive(NotificationCenter.default.publisher(for: UIScreen.didDisconnectNotification)) { _ in syncDisplayMetrics() }
                 .onReceive(NotificationCenter.default.publisher(for: UIScreen.modeDidChangeNotification)) { _ in syncDisplayMetrics() }
                 .onReceive(NotificationCenter.default.publisher(for: UIWindow.didBecomeKeyNotification)) { _ in syncDisplayMetrics() }
         }

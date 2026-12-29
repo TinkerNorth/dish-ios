@@ -92,9 +92,19 @@ final class GamepadInputProcessorTests: XCTestCase {
         gone.publish(GamepadReport(buttons: 1))
         processor.remove(deviceId: "pad")
         gone.publish(GamepadReport(buttons: 2))
-        XCTAssertEqual(recorder.reports.map(\.report.buttons), [1], "the old feed's route is gone")
+        XCTAssertEqual(
+            recorder.reports.map(\.report.buttons),
+            [1, 0],
+            "disconnect flushes neutral once for a held pad, and the old feed's route is gone"
+        )
         XCTAssertFalse(processor.feed(for: "pad") === gone, "a returning pad gets a fresh feed")
         XCTAssertEqual(processor.latestInput("pad")?.reports, 0)
+
+        let neutral = processor.feed(for: "neutral-pad")
+        neutral.publish(.released)
+        let countBeforeNeutralRemove = recorder.reports.count
+        processor.remove(deviceId: "neutral-pad")
+        XCTAssertEqual(recorder.reports.count, countBeforeNeutralRemove, "already-neutral disconnect sends no extra flush")
     }
 
     // MARK: - Dead zones

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // Copyright (C) 2026 Dish contributors.
 
-import AVFoundation
 import AudioToolbox
+import AVFoundation
 import Foundation
 
 /// Pure route-change outcome distinguishing D-91 personal headphone unplug privacy

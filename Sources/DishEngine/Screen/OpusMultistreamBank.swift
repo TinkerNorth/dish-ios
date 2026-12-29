@@ -68,7 +68,8 @@ final class OpusMultistreamBank {
     func decode(_ rawIn: UnsafeRawBufferPointer, into outputPcm: inout [Float]) -> Int? {
         var offset = 0
         var decodedFrames = 0
-        for idx in streams.indices {
+        var idx = 0
+        while idx < streams.count {
             let isLast = (idx == streams.count - 1)
             let stream = streams[idx]
             let packetLen: Int?
@@ -85,13 +86,16 @@ final class OpusMultistreamBank {
                 decodedFrames = frames
                 let totalSamples = decodedFrames * outputChannels
                 if totalSamples <= outputPcm.count {
-                    for sIdx in 0 ..< totalSamples {
+                    var sIdx = 0
+                    while sIdx < totalSamples {
                         outputPcm[sIdx] = 0
+                        sIdx += 1
                     }
                 }
             }
             let copyFrames = min(frames, decodedFrames)
             scatter(stream: stream, frames: copyFrames, into: &outputPcm)
+            idx += 1
         }
         return decodedFrames
     }
@@ -137,14 +141,18 @@ final class OpusMultistreamBank {
         if stream.streamChannels == 2 {
             let dst0 = stream.coreAudioDest0
             let dst1 = stream.coreAudioDest1
-            for frame in 0 ..< frames {
+            var frame = 0
+            while frame < frames {
                 outputPcm[frame * outputChannels + dst0] = streamPcmScratch[frame * 2]
                 outputPcm[frame * outputChannels + dst1] = streamPcmScratch[frame * 2 + 1]
+                frame += 1
             }
         } else {
             let dst0 = stream.coreAudioDest0
-            for frame in 0 ..< frames {
+            var frame = 0
+            while frame < frames {
                 outputPcm[frame * outputChannels + dst0] = streamPcmScratch[frame]
+                frame += 1
             }
         }
     }

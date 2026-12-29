@@ -100,8 +100,6 @@ struct ShellSheet: View {
                 }
             )
             .presentationDetents([.medium])
-        } else {
-            EmptyView()
         }
     }
 

@@ -142,7 +142,7 @@ final class ScreenSessionAndDomainSplitTests: XCTestCase {
             }
         }
         XCTAssertEqual(completedBig, 600_000)
-        store.resetVideoState(maxFrameBytes: 65_536)
+        store.resetVideoState(maxFrameBytes: 65536)
         var completed = 0
         let small = [UInt8](repeating: 0x55, count: 1024)
         small.withUnsafeBytes { raw in

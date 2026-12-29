@@ -214,9 +214,9 @@ package final class ScreenAudioPlayer: Sendable {
     }
 }
 
-extension ScreenAudioPlayer {
+package extension ScreenAudioPlayer {
     @discardableResult
-    package func start(channels: Int? = nil, enableHardwareOutput: Bool = true) -> Bool {
+    func start(channels: Int? = nil, enableHardwareOutput: Bool = true) -> Bool {
         everStarted.set(true)
         let desired = Self.sanitizedChannels(channels ?? activeChannels)
         let epoch = controlEpoch.wrappingAdd(1, ordering: .acquiringAndReleasing).newValue
@@ -232,7 +232,7 @@ extension ScreenAudioPlayer {
         return outcome.get()
     }
 
-    package func startAsync(channels: Int? = nil, enableHardwareOutput: Bool = true) {
+    func startAsync(channels: Int? = nil, enableHardwareOutput: Bool = true) {
         everStarted.set(true)
         let desired = Self.sanitizedChannels(channels ?? activeChannels)
         let epoch = controlEpoch.wrappingAdd(1, ordering: .acquiringAndReleasing).newValue
@@ -275,7 +275,7 @@ extension ScreenAudioPlayer {
         onSystemAudioStop()
     }
 
-    package func stop() {
+    func stop() {
         running.set(false)
         controlEpoch.wrappingAdd(1, ordering: .acquiringAndReleasing)
         guard everStarted.get() else {
@@ -287,7 +287,7 @@ extension ScreenAudioPlayer {
         }
     }
 
-    package func stopAsync() {
+    func stopAsync() {
         running.set(false)
         controlEpoch.wrappingAdd(1, ordering: .acquiringAndReleasing)
         screenAudioControlQueue.async {
@@ -295,7 +295,7 @@ extension ScreenAudioPlayer {
         }
     }
 
-    func performStopOnControlThread() {
+    internal func performStopOnControlThread() {
         closeProducer()
         teardownOutputUnlocked()
         ring.reset()

@@ -401,8 +401,8 @@ private func buildActionBar(_ pc: PcScreenFact, pcName: String, resolved: Resolv
     let audioHere = pc.state?.audio.location == .selfDevice
     let pictureElsewhere = multiStreamHasOtherViewers(pc) || {
         switch placement {
-        case .otherDevice, .cast: return true
-        case .none, .selfDevice: return false
+        case .otherDevice, .cast: true
+        case .none, .selfDevice: false
         }
     }()
     let sound = (pictureElsewhere || audioHere)

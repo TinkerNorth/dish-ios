@@ -96,6 +96,7 @@ package final class AppModel {
         .iPhone
         #endif
     }()
+
     /// True while tvOS shell/overlay/modal owns Focus Engine (`LH-XPLAT-10`).
     @ObservationIgnored var tvOverlayOrShellFocused = true
     /// Per-PC cached `DesktopInputTarget` preserving Moonlight multi-button state.
