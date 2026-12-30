@@ -46,12 +46,7 @@ package final class AppContainer {
         self.pads = pads
         self.network = network
         let hostBridge = ContainerScreenHostBridge()
-        let screenMgr = ScreenSessionManager(
-            wifi: network.wifi,
-            hostBridge: hostBridge,
-            nowPlaying: seams.nowPlaying,
-            makeTicker: seams.makeTicker
-        )
+        let screenMgr = Self.makeScreen(wifi: network.wifi, hostBridge: hostBridge, seams: seams)
         let overlay = PlayOverlayController(ticker: seams.overlayTicker)
         screen = screenMgr
         playOverlay = overlay
@@ -88,6 +83,21 @@ package final class AppContainer {
         hostBridge.owner = self
         wireDomainCoordinators(coords, network: network, screen: screenMgr, playOverlay: overlay)
         startCoordinators(controllerDb: controllerDb)
+    }
+
+    private static func makeScreen(
+        wifi: WifiConnectionManager,
+        hostBridge: ContainerScreenHostBridge,
+        seams: AppContainerSeams
+    ) -> ScreenSessionManager {
+        ScreenSessionManager(
+            wifi: wifi,
+            hostBridge: hostBridge,
+            nowPlaying: seams.nowPlaying,
+            audioOutput: seams.audioOutput,
+            hardwareCaps: seams.hardwareCaps,
+            makeTicker: seams.makeTicker
+        )
     }
 
     private struct UIStores {

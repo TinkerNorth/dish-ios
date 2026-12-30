@@ -186,6 +186,8 @@ private func makeStreamSettingsCoordinator(_ inputs: CoreContainerInputs) -> Str
         perGameStreamSettings: inputs.streamSettings.perGame,
         screen: inputs.screen,
         network: inputs.network,
+        hardwareCaps: inputs.seams.hardwareCaps,
+        audioOutput: inputs.seams.audioOutput,
         debounceTicker: inputs.seams.streamDebounceTicker
     )
 }

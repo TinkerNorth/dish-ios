@@ -32,37 +32,6 @@ private final class SpyNowPlaying: NowPlayingControlling {
 @MainActor
 final class ScreenCoordinatorsUnitTests: XCTestCase {
 
-    private struct FakeAudioOutput: AudioOutputInfoProviding {
-        var channels: Int
-        var deviceName: String
-
-        func maxOutputChannels() -> Int {
-            channels
-        }
-
-        func outputDeviceName() -> String {
-            deviceName
-        }
-    }
-
-    private struct FakeHardwareCaps: HardwareCapabilitiesProviding {
-        var codecs: [String]
-        var av1 = false
-        var chroma444: Bool
-
-        func supportsHardwareAv1() -> Bool {
-            av1
-        }
-
-        func supportsHardwareChroma444() -> Bool {
-            chroma444
-        }
-
-        func supportedVideoCodecs() -> [String] {
-            codecs
-        }
-    }
-
     func testMultiStreamCoordinatorExecutesAllCreateLeaveAndErrorEffects() async {
         let gw = FakeScreenRestGateway()
         gw.v8ByPc["pc-1"] = true

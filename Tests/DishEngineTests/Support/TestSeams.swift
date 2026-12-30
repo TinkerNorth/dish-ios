@@ -52,18 +52,27 @@ extension WifiConnectionManager {
 }
 
 extension ScreenSessionManager {
-    /// The session manager over real timers.
+    /// The session manager over real timers and the hardware of the machine
+    /// the tests run on.
     convenience init(
         restGateway: any ScreenRestGateway,
         hostBridge: any ScreenHostBridge = InertScreenHostBridge(),
         nowPlaying: any NowPlayingControlling = defaultNowPlayingController(),
         now: @escaping @MainActor () -> Date = Date.init
     ) {
-        self.init(restGateway: restGateway, hostBridge: hostBridge, nowPlaying: nowPlaying, now: now, makeTicker: liveTicker)
+        self.init(
+            restGateway: restGateway,
+            hostBridge: hostBridge,
+            nowPlaying: nowPlaying,
+            audioOutput: SystemAudioOutputInfoProvider(),
+            hardwareCaps: SystemHardwareCapabilitiesProvider(),
+            now: now,
+            makeTicker: liveTicker
+        )
     }
 
     convenience init(wifi: WifiConnectionManager, nowPlaying: any NowPlayingControlling) {
-        self.init(wifi: wifi, nowPlaying: nowPlaying, makeTicker: liveTicker)
+        self.init(restGateway: wifi.screenRestGateway, nowPlaying: nowPlaying)
     }
 }
 

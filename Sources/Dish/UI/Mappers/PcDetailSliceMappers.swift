@@ -17,7 +17,7 @@ func pcDetailPageState(
     activePairing: OpenPairing? = nil,
     deviceName: String = "",
     power: PcPowerFacts = PcPowerFacts(),
-    streamSettings: PcStreamSettingsFacts = PcStreamSettingsFacts(),
+    streamSettings: PcStreamSettingsFacts,
     id: String,
     words: L10n = .app
 ) -> PcDetailPageState {

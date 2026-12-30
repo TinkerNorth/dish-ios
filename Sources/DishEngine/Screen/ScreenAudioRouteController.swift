@@ -24,7 +24,7 @@ package final class ScreenAudioRouteController {
     package init(
         restGateway: any ScreenRestGateway,
         nowPlaying: any NowPlayingControlling,
-        audioOutput: any AudioOutputInfoProviding = SystemAudioOutputInfoProvider()
+        audioOutput: any AudioOutputInfoProviding
     ) {
         self.restGateway = restGateway
         self.nowPlaying = nowPlaying

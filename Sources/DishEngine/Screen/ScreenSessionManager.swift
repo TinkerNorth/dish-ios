@@ -43,8 +43,8 @@ package final class ScreenSessionManager: ScreenSessionStateOwner {
         restGateway: any ScreenRestGateway,
         hostBridge: any ScreenHostBridge = InertScreenHostBridge(),
         nowPlaying: any NowPlayingControlling = defaultNowPlayingController(),
-        audioOutput: any AudioOutputInfoProviding = SystemAudioOutputInfoProvider(),
-        hardwareCaps: any HardwareCapabilitiesProviding = SystemHardwareCapabilitiesProvider(),
+        audioOutput: any AudioOutputInfoProviding,
+        hardwareCaps: any HardwareCapabilitiesProviding,
         now: @escaping @MainActor () -> Date = Date.init,
         makeTicker: @escaping TickerFactory
     ) {
@@ -93,10 +93,20 @@ package final class ScreenSessionManager: ScreenSessionStateOwner {
         wifi: WifiConnectionManager,
         hostBridge: any ScreenHostBridge = InertScreenHostBridge(),
         nowPlaying: any NowPlayingControlling = defaultNowPlayingController(),
+        audioOutput: any AudioOutputInfoProviding,
+        hardwareCaps: any HardwareCapabilitiesProviding,
         now: @escaping @MainActor () -> Date = Date.init,
         makeTicker: @escaping TickerFactory
     ) {
-        self.init(restGateway: wifi.screenRestGateway, hostBridge: hostBridge, nowPlaying: nowPlaying, now: now, makeTicker: makeTicker)
+        self.init(
+            restGateway: wifi.screenRestGateway,
+            hostBridge: hostBridge,
+            nowPlaying: nowPlaying,
+            audioOutput: audioOutput,
+            hardwareCaps: hardwareCaps,
+            now: now,
+            makeTicker: makeTicker
+        )
     }
 
     // MARK: - Encapsulated Mutators for Same-Type Operations

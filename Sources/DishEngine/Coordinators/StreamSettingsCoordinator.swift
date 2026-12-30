@@ -41,8 +41,8 @@ package final class StreamSettingsCoordinator {
         perGameStreamSettings: PerGameStreamSettingsStore,
         screen: ScreenSessionManager,
         network: NetworkStack,
-        hardwareCaps: any HardwareCapabilitiesProviding = SystemHardwareCapabilitiesProvider(),
-        audioOutput: any AudioOutputInfoProviding = SystemAudioOutputInfoProvider(),
+        hardwareCaps: any HardwareCapabilitiesProviding,
+        audioOutput: any AudioOutputInfoProviding,
         debounceTicker: any Ticker
     ) {
         self.globalStreamSettings = globalStreamSettings
@@ -77,17 +77,19 @@ package final class StreamSettingsCoordinator {
 
     func streamCapabilityGate(for pcId: String? = nil) -> StreamCapabilityGate {
         guard let pcId else {
-            return StreamCapabilityGate.resolve(display: screen.displayMetrics)
+            return StreamCapabilityGate.resolve(display: screen.displayMetrics, device: hardwareCaps)
         }
         if ConnectionHub.isMoonlight(pcId) {
             return StreamCapabilityGate.resolve(
                 display: screen.displayMetrics,
-                moonlightCodecSupport: network.moonlight.hostFacts[pcId]?.codecSupport
+                moonlightCodecSupport: network.moonlight.hostFacts[pcId]?.codecSupport,
+                device: hardwareCaps
             )
         }
         return StreamCapabilityGate.resolve(
             display: screen.displayMetrics,
-            hostScreen: network.wifi.get(pcId)?.hostScreenCapabilities
+            hostScreen: network.wifi.get(pcId)?.hostScreenCapabilities,
+            device: hardwareCaps
         )
     }
 
