@@ -66,6 +66,10 @@ package final class PlayOverlayController {
         apply(.closeSubmenu(submenu))
     }
 
+    package func toggleSubmenu(_ submenu: PlayOverlaySubmenu, from opener: PlayOverlayControlID?) {
+        apply(.toggleSubmenu(submenu, from: opener))
+    }
+
     package func openConfirmation(_ confirmation: PlayOverlayConfirmation) {
         apply(.openConfirmation(confirmation))
     }

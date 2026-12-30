@@ -71,6 +71,35 @@ final class PlayOverlayStackTests: XCTestCase {
         XCTAssertEqual(stack.holds, [.voiceOver])
     }
 
+    func testToggleSubmenuOpensItAndTheSameControlTakesTheTopLayerOffAgain() {
+        var stack = PlayOverlayStack()
+        _ = reducePlayOverlay(&stack, .summonCommandBar(initialFocus: .leaveStream))
+
+        XCTAssertEqual(reducePlayOverlay(&stack, .toggleSubmenu(.switchApp, from: .switchApp)), .cancelAutoHide)
+        XCTAssertEqual(stack.activeSubmenu, .switchApp)
+        XCTAssertEqual(stack.returnFocus, .switchApp)
+
+        XCTAssertEqual(reducePlayOverlay(&stack, .toggleSubmenu(.switchApp, from: .switchApp)), .armAutoHide)
+        XCTAssertNil(stack.activeSubmenu, "the control that opened the strip closes it")
+        XCTAssertTrue(stack.isCommandBarVisible, "the command bar stays, as after Back")
+        XCTAssertEqual(stack.returnFocus, .switchApp)
+    }
+
+    func testToggleSubmenuReplacesAnotherSubmenuAndPopsOnlyAConfirmationAboveItsOwn() {
+        var stack = PlayOverlayStack()
+        _ = reducePlayOverlay(&stack, .summonCommandBar())
+        _ = reducePlayOverlay(&stack, .openSubmenu(.audioStream, from: .sound))
+
+        XCTAssertEqual(reducePlayOverlay(&stack, .toggleSubmenu(.switchApp, from: .switchApp)), .cancelAutoHide)
+        XCTAssertEqual(stack.activeSubmenu, .switchApp, "another submenu is replaced, not closed")
+        XCTAssertEqual(stack.layers.count, 1)
+
+        _ = reducePlayOverlay(&stack, .openConfirmation(.closeApp(appId: "g1", appName: "Hades")))
+        XCTAssertEqual(reducePlayOverlay(&stack, .toggleSubmenu(.switchApp, from: .switchApp)), .cancelAutoHide)
+        XCTAssertNil(stack.activeConfirmation, "the top layer goes first, as Back takes it")
+        XCTAssertEqual(stack.activeSubmenu, .switchApp)
+    }
+
     func testCloseSubmenuIsIdempotentAndPreservesVisibleCommandBar() {
         var stack = PlayOverlayStack()
         _ = reducePlayOverlay(&stack, .summonCommandBar(initialFocus: .leaveStream))

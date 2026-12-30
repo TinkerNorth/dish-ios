@@ -4,9 +4,10 @@
 import DishCore
 import DishEngine
 
-/// Builds `PlayActions` and `PlayOverlaySheetActions` from the narrow
-/// `PlaySessionStore`, `ControllersStore`, and `NavigationStore` so `PlayCover`
-/// stays thin and well below V15's per-view member ceiling.
+/// The Play surface's actions on iPhone and iPad, each an intent on
+/// `PlaySessionStore` or `ControllersStore` or an event to navigation. It
+/// holds stores, so the store rules read it as they read a view
+/// (`StoreUsePurityTests`).
 @MainActor
 struct PlayActionRouter {
     let playStore: PlaySessionStore

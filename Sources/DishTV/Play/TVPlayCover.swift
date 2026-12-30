@@ -66,7 +66,7 @@ package struct TVPlayCover: View {
                     returnFocus: overlay.stack.returnFocus,
                     showSwitchAppStrip: chrome.showSwitchAppStrip,
                     isSubmenuOpen: chrome.isBlockingSubmenuOpen,
-                    actions: router.makeOverlayActions(popTopLayer: popTopOverlayLayer)
+                    actions: router.makeOverlayActions()
                 )
                 #if os(tvOS)
                 .onExitCommand(perform: popTopOverlayLayer)

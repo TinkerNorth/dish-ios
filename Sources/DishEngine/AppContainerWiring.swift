@@ -179,7 +179,7 @@ private func makeSetupCoordinator(_ inputs: CoreContainerInputs) -> SetupWizardC
 @MainActor
 private func makeStreamSettingsCoordinator(_ inputs: CoreContainerInputs) -> StreamSettingsCoordinator {
     let seams = inputs.seams
-    let ephemeral = UserDefaults(suiteName: "dish.streamsettings.ephemeral") ?? UserDefaults()
+    let ephemeral = UserDefaults.isolated(suite: "dish.streamsettings.ephemeral")
     return StreamSettingsCoordinator(
         globalStreamSettings: seams.globalStreamSettings ?? GlobalStreamSettingsStore(defaults: ephemeral),
         quickSettings: seams.quickSettings ?? StreamQuickSettingsStore(defaults: ephemeral),

@@ -143,6 +143,7 @@ package extension PlaySessionStore {
         case .dismiss: playOverlay.dismiss()
         case let .openSubmenu(submenu, opener): playOverlay.openSubmenu(submenu, from: opener)
         case let .closeSubmenu(submenu): playOverlay.closeSubmenu(submenu)
+        case let .toggleSubmenu(submenu, opener): playOverlay.toggleSubmenu(submenu, from: opener)
         case let .openConfirmation(confirm): playOverlay.openConfirmation(confirm)
         case .dismissConfirmation: playOverlay.dismissConfirmation()
         case let .popBack(summon): playOverlay.popBack(summonWhenEmpty: summon)

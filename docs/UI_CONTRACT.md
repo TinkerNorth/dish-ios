@@ -602,15 +602,15 @@ them; V13 holds every file under `Sources/Dish` but the scene's own:
 | V4 | No subscriptions | `.sink(`, `withObservationTracking` | every view |
 | V5 | No formatting | `String(format:`, `.formatted(`, any `...Formatter` | every view |
 | V6 | Two objects observed | an `@Environment(Type.self)` of any type but `AppModel` and `NavigationStore`; `@Bindable`, `@ObservedObject`, `@StateObject` and `@EnvironmentObject` nowhere under `Sources/Dish` | every file under `Sources/Dish` |
-| V7 | No engine objects | `localNetwork.`, `preferences.`, `onboarding.`, `appearance.`, `device.`, `streaming.`, `setupSource.`, `stores.` | every view |
-| V8 | The model is facts and intents | `model.<name>` where `<name>` is neither a fact (a non-private `var` of an `AppModel` file) nor an intent (a `func` of one) | every view |
-| V9 | No decision on the model | `if` / `guard` / `switch` over a `model.` fact, a ternary on `model....`, a lookup (`.first`, `.filter`, `.contains`, `.isEmpty`, `.count`, `.map`) on a fact; an intent's answer is the model's decision and passes | every view |
+| V7 | No engine objects | `localNetwork.`, `preferences.`, `onboarding.`, `appearance.`, `device.`, `streaming.`, `setupSource.`, `stores.`, `screen.`, `wifi.`, `moonlight.`, `hub.`, `container.`, `coordinators.`, `network.`, `diagnostics.`, `diagnosticsLog.`, `mediaHost.`, `multiStream.`, `restGateway.`, `closeWatch.`, `castController.`, `reconfigurator.`, `settings.`, `pads.`, `input.`, `store.` | every view |
+| V8 | A store is facts and intents | `<store>.<name>` where `<name>` is neither a fact (a `var` its `Sources/DishEngine/UIState/<Store>.swift` declares) nor an intent (a `func` of it); a store under a second name (`let store = libraryStore`, a capture list that renames it) | every file that holds a store |
+| V9 | No decision on a store | `if` / `guard` / `switch` over a store fact, a ternary on one, a lookup (`.first`, `.filter`, `.contains`, `.isEmpty`, `.count`, `.map`) on one; an intent's answer is the engine's decision and passes | every file that holds a store |
 | V10 | No token picked | a ternary between `DishTheme` / `DishFont` tokens or `Color.clear` | pages |
-| V11 | No boolean rules | `&&`, `\|\|` | pages |
-| V12 | No fallback words | `??`, `.isEmpty ?` | pages |
+| V11 | No boolean rules | `&&`, `\|\|` | pages, and every other file that holds a store |
+| V12 | No fallback words | `??`, `.isEmpty ?` | pages, and every other file that holds a store |
 | V13 | No window traits | `@Environment(\.horizontalSizeClass)`, `@Environment(\.verticalSizeClass)`, `userInterfaceIdiom` | every file under `Sources/Dish` but the scene and its seams (`DishScene.swift`, `Scene/`, `ShellEnvironment.swift`); a page takes `windowFacts` from the environment and hands it to its mapper |
 | V14 | A page reads its narrow slice | `shellFacts` or `screenPlayFacts` named by a view or declared by a store; `homePlayCardsFacts` in `TVShellView`; `playOverlayFacts` in Home / PC Detail pages | every view, and the six stores under `Sources/DishEngine/UIState` |
-| V15 | View store-member budget | more than 20 distinct `<storeVar>.<member>` accesses per view file across `Sources/Dish` and `Sources/DishTV` | every view |
+| V15 | Store-member budget | more than 20 distinct `<store>.<member>` accesses in one file; a file above the budget is recorded at its count in `StoreUsePurityTests` and may only shrink (`PlayActionRouter.swift`, 26) | every file that holds a store |
 
 "Pages" are every view but the components, which own their states (K2): the
 kit and `Theme.swift`. A choice a page would have made is a mapper's: a colour
@@ -621,6 +621,20 @@ the stored name is empty). `DishScene.swift` is the scene, not a view, and the s
 declares none; its seams under `Scene/` (the orientation lock, the window's
 reader, a modifier) declare none either, and the environment keys it fills
 are in `UI/Shell/ShellEnvironment.swift`, which declares no view.
+
+A file holds a store when it injects one (`@Environment(PlaySessionStore.self)`)
+or is handed one (a stored property or a parameter typed as one of the six
+stores): the views, and the action routers the pages build
+(`ConnectionActionRouter`, `ControllerActionRouter`, `PlayActionRouter`,
+`TVPlayActionRouter`).
+[`StoreUsePurityTests`](../Tests/ArchitectureTests/StoreUsePurityTests.swift)
+finds a store by its type in every file of `Sources/Dish` and
+`Sources/DishTV` outside the scene seams and the mappers, so a call moved from
+a view into a router is still read by V8, V9, V11, V12 and V15. Under V15 a
+router is counted on its own, like a view, with the same budget of 20;
+`PlayActionRouter` stands recorded at 26 and may only shrink. A page reports
+its appearance (`pageAppeared`, `pageDisappeared`) through a store it reads
+for its own facts, and no file holds a store for that report alone.
 
 [`NavigationCoverageTests`](../Tests/ArchitectureTests/NavigationCoverageTests.swift)
 keeps the map whole: every `Tab` and `Page` case has its title worded in

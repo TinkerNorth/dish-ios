@@ -118,6 +118,22 @@ package func tvPlayStatusBanner(
     return nil
 }
 
+/// What "Close app" asks to confirm: the app by the name the picture has
+/// for it, and by its id when it has none.
+package func tvCloseAppConfirmation(appId: String, picture: ActivePictureFacts) -> PlayOverlayConfirmation {
+    .closeApp(appId: appId, appName: picture.appName ?? appId)
+}
+
+/// What "Force close" asks to confirm: the app that is still running by its
+/// own name first, then as the picture names it, then by its id.
+package func tvForceCloseAppConfirmation(
+    appId: String,
+    picture: ActivePictureFacts,
+    overlay: PlayOverlayFacts
+) -> PlayOverlayConfirmation {
+    .forceCloseApp(appId: appId, appName: overlay.stillRunningAppName ?? picture.appName ?? appId)
+}
+
 package func tvForceCloseAppId(picture: ActivePictureFacts, overlay: PlayOverlayFacts) -> String? {
     guard !picture.appIsDesktop,
           let appId = overlay.stillRunningAppId ?? picture.appId,

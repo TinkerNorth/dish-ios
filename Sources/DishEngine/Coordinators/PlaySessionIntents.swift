@@ -4,13 +4,14 @@
 import DishCore
 import Foundation
 
-/// Grouped Play command overlay intents keeping PlayCover / TVPlayCover fan-in narrow (`V15`).
+/// The Play command overlay's intents, one case per event of `PlayOverlayController`.
 package enum PlayOverlayIntent {
     case toggle
     case summon(initialFocus: PlayOverlayControlID?)
     case dismiss
     case openSubmenu(PlayOverlaySubmenu, from: PlayOverlayControlID?)
     case closeSubmenu(PlayOverlaySubmenu)
+    case toggleSubmenu(PlayOverlaySubmenu, from: PlayOverlayControlID?)
     case openConfirmation(PlayOverlayConfirmation)
     case dismissConfirmation
     case popBack(summonWhenEmpty: Bool)

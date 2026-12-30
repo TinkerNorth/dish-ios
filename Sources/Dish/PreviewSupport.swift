@@ -20,7 +20,7 @@ enum PreviewSetup {
     static let nothingSeen = SetupInputs(detectedPads: [], found: [], scanning: false, localNetwork: .unknown)
 
     /// The previews' own defaults, so a preview never writes the app's.
-    private static let defaults = UserDefaults(suiteName: "com.tinkernorth.dish.ios.previews") ?? UserDefaults()
+    private static let defaults = UserDefaults.isolated(suite: "com.tinkernorth.dish.ios.previews")
 
     /// A container with no walk and the stores' defaults.
     static func emptyContainer() -> AppContainer {

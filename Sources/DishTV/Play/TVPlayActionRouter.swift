@@ -5,37 +5,32 @@ import DishCore
 import DishEngine
 import DishSharedUI
 
-/// Non-View action builder for `TVPlayCover` keeping the Play Surface view thin
-/// and well below V15's per-view store member ceiling.
+/// The Play surface's command actions on Apple TV, each an intent on
+/// `PlaySessionStore`. It holds a store, so the store rules read it as they
+/// read a view (`StoreUsePurityTests`).
 @MainActor
 struct TVPlayActionRouter {
     let playStore: PlaySessionStore
 
-    func makeOverlayActions(
-        popTopLayer: @escaping @MainActor () -> Void
-    ) -> TVOverlayActions {
+    func makeOverlayActions() -> TVOverlayActions {
         TVOverlayActions(
             resume: { playStore.performOverlay(.dismiss) },
             leaveStream: playStore.leavePlayCover,
             requestCloseApp: { appId in
-                let name = playStore.activePictureFacts.appName ?? appId
-                playStore.performOverlay(.openConfirmation(.closeApp(appId: appId, appName: name)))
+                let confirmation = tvCloseAppConfirmation(appId: appId, picture: playStore.activePictureFacts)
+                playStore.performOverlay(.openConfirmation(confirmation))
             },
             requestForceCloseApp: { appId in
-                let overlay = playStore.playOverlayFacts
-                let picture = playStore.activePictureFacts
-                let name = overlay.stillRunningAppName ?? picture.appName ?? appId
-                playStore.performOverlay(.openConfirmation(.forceCloseApp(appId: appId, appName: name)))
+                let confirmation = tvForceCloseAppConfirmation(
+                    appId: appId,
+                    picture: playStore.activePictureFacts,
+                    overlay: playStore.playOverlayFacts
+                )
+                playStore.performOverlay(.openConfirmation(confirmation))
             },
             toggleInputMode: { playStore.performDesktopInput(.toggleSessionInputMode) },
             openKeyboard: { playStore.performOverlay(.openSubmenu(.keyboard, from: .keyboard)) },
-            toggleSwitchApp: {
-                if playStore.playOverlayFacts.stack.activeSubmenu == .switchApp {
-                    popTopLayer()
-                } else {
-                    playStore.performOverlay(.openSubmenu(.switchApp, from: .switchApp))
-                }
-            },
+            toggleSwitchApp: { playStore.performOverlay(.toggleSubmenu(.switchApp, from: .switchApp)) },
             switchApp: { appId in
                 playStore.performOverlay(.dismiss)
                 playStore.switchActivePictureApp(appId)

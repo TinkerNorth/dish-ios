@@ -159,9 +159,8 @@ package struct TVGameDetailView: View {
     }
 
     private func makeArtworkFetcher() -> DishArtworkFetcher {
-        let store = libraryStore
-        return { request, etag in
-            await store.fetchAppArtworkBytes(
+        { [libraryStore] request, etag in
+            await libraryStore.fetchAppArtworkBytes(
                 pcId: request.pcId,
                 appId: request.appId,
                 kind: request.kind,

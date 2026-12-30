@@ -74,4 +74,30 @@ final class PlayOverlayControllerTests: XCTestCase {
         controller.dismissConfirmation()
         XCTAssertTrue(controller.isOverlayVisible)
     }
+
+    func testToggleSubmenuHoldsTheOverlayOpenAndLetsItHideAgainOnceClosed() {
+        let ticker = ManualTicker()
+        let controller = PlayOverlayController(ticker: ticker, autoHideDuration: 4, isActivePicture: { true })
+
+        controller.summon(initialFocus: .leaveStream)
+        controller.toggleSubmenu(.switchApp, from: .switchApp)
+        XCTAssertEqual(controller.stack.activeSubmenu, .switchApp)
+        XCTAssertFalse(ticker.running, "an open strip holds the overlay")
+
+        controller.toggleSubmenu(.switchApp, from: .switchApp)
+        XCTAssertNil(controller.stack.activeSubmenu)
+        XCTAssertTrue(controller.isOverlayVisible)
+        XCTAssertTrue(ticker.running, "the overlay may hide again once the strip is closed")
+    }
+
+    func testTheStoresToggleIntentReachesTheOverlayTheFactsShow() throws {
+        let container = try makeCoordinatorTestContainer(defaults: TestDefaults.fresh(self))
+
+        container.playStore.performOverlay(.toggleSubmenu(.switchApp, from: .switchApp))
+        XCTAssertEqual(container.playStore.playOverlayFacts.stack.activeSubmenu, .switchApp)
+        XCTAssertEqual(container.playStore.playOverlayFacts.stack.returnFocus, .switchApp)
+
+        container.playStore.performOverlay(.toggleSubmenu(.switchApp, from: .switchApp))
+        XCTAssertNil(container.playStore.playOverlayFacts.stack.activeSubmenu)
+    }
 }
