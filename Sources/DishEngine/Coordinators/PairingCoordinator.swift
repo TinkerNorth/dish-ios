@@ -387,10 +387,6 @@ extension PairingCoordinator {
         network.moonlight.quitHostApp(host)
     }
 
-    func retryMoonlightSessions() {
-        network.moonlight.retrySessions()
-    }
-
     func disconnectMoonlightHost(_ hostId: String) {
         network.moonlight.disconnect(hostId: hostId, suppressAutoReconnect: true)
     }

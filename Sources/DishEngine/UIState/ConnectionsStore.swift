@@ -97,10 +97,6 @@ package final class ConnectionsStore {
         lifecycle.lowPowerDue
     }
 
-    package var pairingAttempts: [String: PairingAttempt] {
-        pairing.pairingAttempts
-    }
-
     package var openPairing: OpenPairing? {
         pairing.openPairing
     }
@@ -141,14 +137,6 @@ package final class ConnectionsStore {
 
     package func pcHasLearnedMac(for pcId: String) -> Bool {
         wol.pcHasLearnedMac(for: pcId)
-    }
-
-    package func isWakingPc(_ pcId: String) -> Bool {
-        wol.isWakingPc(pcId)
-    }
-
-    package func hasDualProtocolPeer(for pcId: String) -> Bool {
-        wol.hasDualProtocolPeer(for: pcId)
     }
 
     package func deduplicatedDiscoveredHosts() -> [DeduplicatedHost] {
@@ -255,10 +243,6 @@ package extension ConnectionsStore {
         custom.updateConnectionAddress(id: id, address: address, udpPort: udpPort)
     }
 
-    func setPendingRelayPin(_ pin: String) {
-        pairing.setPendingRelayPin(pin)
-    }
-
     // MARK: - Wake-on-LAN & Moonlight Intents
 
     func wakePc(_ pcId: String) {
@@ -287,27 +271,6 @@ package extension ConnectionsStore {
 
     func newMoonlightCode(_ hostId: String) {
         pairing.newMoonlightCode(hostId)
-    }
-
-    func scanMoonlightHosts() {
-        pairing.scanMoonlightHosts()
-    }
-
-    func leftMoonlightHosts() {
-        pairing.leftMoonlightHosts()
-    }
-
-    @discardableResult
-    func addMoonlightHost(_ text: String) -> Bool {
-        pairing.addMoonlightHost(text)
-    }
-
-    func retryMoonlightSessions() {
-        pairing.retryMoonlightSessions()
-    }
-
-    func setMoonlightEmulatedType(slotId: String, _ type: Int?) {
-        pairing.setMoonlightEmulatedType(slotId: slotId, type)
     }
 
     // MARK: - Shell Lifecycle & Low-Power Intents

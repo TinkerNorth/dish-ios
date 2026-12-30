@@ -76,7 +76,7 @@ final class AppModelPairingTests: XCTestCase {
         container.connectionsStore.beginPairing(serverId: fixture.serverId)
         container.connectionsStore.cancelPairing(fixture.serverId)
         XCTAssertNil(container.connectionsStore.openPairing)
-        XCTAssertNil(container.connectionsStore.pairingAttempts[fixture.serverId])
+        XCTAssertNil(container.pairingAttempts[fixture.serverId])
         XCTAssertNil(container.pairingTarget)
     }
 

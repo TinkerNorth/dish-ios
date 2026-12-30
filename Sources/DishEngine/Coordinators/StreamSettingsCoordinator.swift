@@ -129,16 +129,8 @@ package final class StreamSettingsCoordinator {
         quickSettings.updateSparse(for: pcId, mutate)
     }
 
-    func resetPerPcKnob(_ knob: StreamSettingKnob, for pcId: String) {
-        quickSettings.resetKnob(knob, for: pcId)
-    }
-
     func perGameSparseSettings(for pcId: String, appId: String) -> SparseStreamSettings {
         perGameStreamSettings.sparseSettings(for: pcId, appId: appId)
-    }
-
-    func hasPerGameOverrides(for pcId: String, appId: String) -> Bool {
-        perGameStreamSettings.hasCustomOverrides(for: pcId, appId: appId)
     }
 
     func customSettingsAppIds(for pcId: String) -> Set<String> {
@@ -147,10 +139,6 @@ package final class StreamSettingsCoordinator {
 
     func updatePerGameSparseSettings(for pcId: String, appId: String, _ mutate: (inout SparseStreamSettings) -> Void) {
         perGameStreamSettings.updateSparse(for: pcId, appId: appId, mutate)
-    }
-
-    func resetPerGameKnob(_ knob: StreamSettingKnob, for pcId: String, appId: String) {
-        perGameStreamSettings.resetKnob(knob, for: pcId, appId: appId)
     }
 
     func resetPerGameSettings(for pcId: String, appId: String) {

@@ -87,17 +87,12 @@ package final class BindingApplyCoordinator {
         bindingProgressSource.state
     }
 
-    var isWatchingApply: Bool {
+    var isWatchingApplyForTesting: Bool {
         state.watchSlotId != nil
     }
 
-    var hasApplyRollback: Bool {
+    var hasApplyRollbackForTesting: Bool {
         state.rollback != nil
-    }
-
-    func setTestApplyState(target: ApplyTarget?, progress: ApplyProgress) {
-        state.applyTarget = target
-        bindingProgressSource.setState(progress)
     }
 
     var applyFact: ApplyFact? {

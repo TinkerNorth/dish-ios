@@ -72,7 +72,7 @@ package final class CustomConnectionCoordinator {
         stateSource.state.addedByAddress?.id ?? stateSource.state.customMoonlightHostId
     }
 
-    var hasCustomMoonlightTask: Bool {
+    var hasCustomMoonlightTaskForTesting: Bool {
         customMoonlightTask != nil
     }
 

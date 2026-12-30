@@ -272,22 +272,6 @@ package extension AppContainer {
         coordinators.dimDrift
     }
 
-    var shellFacts: ShellFacts {
-        ShellFacts(
-            controllers: controllersStore.controllersFacts,
-            connections: connectionsStore.connectionsFacts,
-            session: connectionsStore.sessionFacts,
-            preferences: settingsStore.preferencesFacts,
-            setup: controllersStore.setup,
-            support: settingsStore.supportFacts,
-            play: playStore.playFacts,
-            diagnostics: diagnosticsStore.diagnosticsFacts,
-            forwarding: controllersStore.forwardingFacts,
-            steamBluetooth: controllersStore.steamBluetoothFacts,
-            controllerDb: diagnosticsStore.controllerDbFacts
-        )
-    }
-
     func enteredInactive() {
         coordinators.lifecycle.enteredInactive()
     }

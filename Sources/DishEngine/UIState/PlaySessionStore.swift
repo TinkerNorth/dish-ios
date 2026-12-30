@@ -81,30 +81,6 @@ package final class PlaySessionStore {
         surface.padArrange.hapticsEnabled
     }
 
-    package var padHybridPreset: HybridPreset {
-        surface.padArrange.hybridPreset
-    }
-
-    package var playQuickPillVisibility: QuickPillVisibility {
-        surface.padArrange.quickPillVisibility
-    }
-
-    package var desktopTouchStyle: DesktopTouchStyle {
-        desktopInput.desktopTouchStyle
-    }
-
-    package var telemetryHudMode: TelemetryHudMode {
-        lifecycle.telemetryHudMode
-    }
-
-    package var activePictureStreamPcId: String? {
-        streamSettings.activePictureStreamPcId
-    }
-
-    package var activePictureStreamAppId: String? {
-        streamSettings.activePictureStreamAppId
-    }
-
     package var quickSettingsDebouncePending: Bool {
         streamSettings.quickSettingsDebouncePending.state
     }
@@ -153,18 +129,6 @@ package final class PlaySessionStore {
 
     package func activePlayControlMode(for picture: ActivePictureFacts) -> PlayControlMode? {
         orchestrator.activePlayControlMode(for: picture)
-    }
-
-    package func resolvedPlayControlMode(for pcId: String, appId: String?, isDesktop: Bool) -> PlayControlMode {
-        orchestrator.resolvedPlayControlMode(for: pcId, appId: appId, isDesktop: isDesktop)
-    }
-
-    package func isLocalAudioMuted(for pcId: String) -> Bool {
-        orchestrator.isLocalAudioMuted(for: pcId)
-    }
-
-    package func sessionInputMode(for pcId: String) -> SessionInputMode {
-        desktopInput.sessionInputMode(for: pcId)
     }
 }
 
@@ -242,8 +206,6 @@ package extension PlaySessionStore {
         switch intent {
         case let .setVideoTarget(target):
             Task { [weak screen] in await screen?.setVideoTarget(target, on: pcId) }
-        case let .setPreferredDestination(target):
-            screen.setPreferredDestination(target, on: pcId)
         case let .setSoundHere(enabled):
             Task { [weak screen] in await screen?.setSoundHere(enabled, on: pcId) }
         case .setSoundOff:
@@ -396,18 +358,6 @@ package extension PlaySessionStore {
         surface.onScreen.touch(event)
     }
 
-    func setPlayRumble(_ on: Bool) {
-        surface.setPlayRumble(on)
-    }
-
-    func setPlayMotion(_ on: Bool) {
-        surface.setPlayMotion(on)
-    }
-
-    func setPlayEmulateAs(_ pad: EmulatedPad) {
-        surface.setPlayEmulateAs(pad)
-    }
-
     func setPlayOverlayOpacity(_ value: Double) {
         surface.padArrange.setOverlayOpacity(value)
     }
@@ -424,10 +374,6 @@ package extension PlaySessionStore {
         surface.padArrange.setHybridPreset(preset)
     }
 
-    func setPlayQuickPillVisibility(_ visibility: QuickPillVisibility) {
-        surface.padArrange.setQuickPillVisibility(visibility)
-    }
-
     func rememberPlayControlMode(_ mode: PlayControlMode, for pcId: String, appId: String?) {
         orchestrator.rememberPlayControlMode(mode, for: pcId, appId: appId)
     }
@@ -439,14 +385,5 @@ package extension PlaySessionStore {
 
     func updatePictureViewportTransform(zoom: Float, panX: Float, panY: Float) {
         orchestrator.updatePictureViewportTransform(zoom: zoom, panX: panX, panY: panY)
-    }
-
-    func setSessionInputMode(_ mode: SessionInputMode, for pcId: String) {
-        desktopInput.setSessionInputMode(mode, for: pcId)
-    }
-
-    @discardableResult
-    func reconcileInputOwnership(tvOverlayOrShellFocused focusedOverride: Bool? = nil) -> InputOwnershipPlan {
-        desktopInput.reconcileInputOwnership(tvOverlayOrShellFocused: focusedOverride)
     }
 }

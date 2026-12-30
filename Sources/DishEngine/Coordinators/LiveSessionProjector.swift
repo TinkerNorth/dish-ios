@@ -74,10 +74,6 @@ struct LiveSessionProjector {
         buildLiveSessions(from: network.hub.connectionsWithoutLatency)
     }
 
-    var primaryReconnectTargetId: String? {
-        (sessionConnection ?? failedLink?.row)?.id
-    }
-
     private func buildLiveSessions(from rows: [ConnectionSummary]) -> [SessionFact] {
         let reachedFor = connections.reaching.state
         var items: [SessionFact] = []

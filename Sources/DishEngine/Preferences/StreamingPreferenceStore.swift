@@ -145,8 +145,4 @@ package final class StreamingPreferenceStore {
             )
         }
     }
-
-    package func setPlayTelemetryHudEnabled(_ enabled: Bool) {
-        setTelemetryHudMode(enabled ? .full : .off)
-    }
 }

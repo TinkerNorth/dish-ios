@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // Copyright (C) 2026 Dish contributors.
 
-import CoreMedia
 import CoreVideo
 import DishCore
 import Foundation
@@ -62,10 +61,6 @@ package final class ScreenMediaLifecycleHost {
             cachedFormatDescriptions[pcId] = fresh
         }
         return cachedFormatDescriptions[pcId]
-    }
-
-    package func activeVideoFormatDescription(for pcId: String?) -> CMVideoFormatDescription? {
-        activeVideoFormatBox(for: pcId)?.formatDescription
     }
 
     package func takeLatestFrameWithHdr(

@@ -19,10 +19,6 @@ package final class LibraryStore {
         self.streamSettings = streamSettings
     }
 
-    package var moonlightAppsByPc: [String: [ScreenAppDto]] {
-        library.buildMoonlightAppsByPc()
-    }
-
     package func libraryApps(for pcId: String) -> [ScreenAppDto] {
         library.libraryApps(for: pcId)
     }

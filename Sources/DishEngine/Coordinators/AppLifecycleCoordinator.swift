@@ -145,10 +145,6 @@ package final class AppLifecycleCoordinator {
         deps.streaming.setCrashReportingEnabled(enabled)
     }
 
-    func setPlayTelemetryHudEnabled(_ enabled: Bool) {
-        deps.streaming.setPlayTelemetryHudEnabled(enabled)
-    }
-
     func setTelemetryHudMode(_ mode: TelemetryHudMode) {
         deps.streaming.setTelemetryHudMode(mode)
         hooks.onNoteOverlayInteraction?()
@@ -156,11 +152,6 @@ package final class AppLifecycleCoordinator {
 
     func cyclePictureTelemetryHudMode() {
         setTelemetryHudMode(deps.streaming.state.telemetryHudMode.next)
-    }
-
-    func reconnectPrimary() {
-        guard let targetId = sessionProjector.primaryReconnectTargetId else { return }
-        reconnectSession(targetId)
     }
 
     func reconnectSession(_ id: String) {

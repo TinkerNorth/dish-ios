@@ -122,16 +122,16 @@ final class AppModelMoonlightTests: XCTestCase {
             model.shellFacts.controllers.first?.hostEmulation,
             HostEmulationFact(type: Int(MoonlightControllerType.auto), isOverride: false)
         )
-        model.connectionsStore.setMoonlightEmulatedType(slotId: "ds", Int(MoonlightControllerType.nintendo))
+        model.setMoonlightEmulatedType(slotId: "ds", Int(MoonlightControllerType.nintendo))
         XCTAssertEqual(moonlight.desired[host.id]?.first?.announced.type, MoonlightControllerType.nintendo)
         XCTAssertEqual(
             model.shellFacts.controllers.first?.hostEmulation,
             HostEmulationFact(type: Int(MoonlightControllerType.nintendo), isOverride: true)
         )
         XCTAssertNil(model.pads.types.typeFor("ds"), "the pad's own pick is for the satellites")
-        model.connectionsStore.setMoonlightEmulatedType(slotId: "ds", Int(MoonlightControllerType.xbox))
+        model.setMoonlightEmulatedType(slotId: "ds", Int(MoonlightControllerType.xbox))
         XCTAssertEqual(moonlight.desired[host.id]?.first?.announced.type, MoonlightControllerType.xbox)
-        model.connectionsStore.setMoonlightEmulatedType(slotId: "ds", nil)
+        model.setMoonlightEmulatedType(slotId: "ds", nil)
         XCTAssertEqual(moonlight.desired[host.id]?.first?.announced.type, MoonlightControllerType.playStation, "Auto with motion")
         XCTAssertEqual(model.shellFacts.controllers.first?.hostEmulation?.isOverride, false)
         model.controllersStore.unbind(slotId: "ds")
@@ -163,7 +163,7 @@ final class AppModelMoonlightTests: XCTestCase {
         ))
         XCTAssertNil(model.moonlightPin)
         moonlight.emit(.pairingPinReady(host: host, pin: "0454"))
-        model.connectionsStore.leftMoonlightHosts()
+        model.leftMoonlightHosts()
         XCTAssertNil(model.moonlightPin, "leaving the page ends the pairing its card waits on")
         XCTAssertNil(model.lastMoonlightEvent)
         XCTAssertEqual(moonlight.pairingGenerations[host.id], 2)
@@ -215,12 +215,12 @@ final class AppModelMoonlightTests: XCTestCase {
     }
 
     func testAScanAnAddedAddressAndADisconnectReachTheManager() async {
-        model.connectionsStore.scanMoonlightHosts()
+        model.scanMoonlightHosts()
         XCTAssertTrue(moonlight.isScanning)
         XCTAssertTrue(model.connectionsStore.moonlightFacts.scanning)
-        XCTAssertFalse(model.connectionsStore.addMoonlightHost("   "), "nothing typed")
+        XCTAssertFalse(model.addMoonlightHost("   "), "nothing typed")
         gateway.answerPlain("/serverinfo", .unreachable)
-        XCTAssertTrue(model.connectionsStore.addMoonlightHost(" 10.0.0.9 "))
+        XCTAssertTrue(model.addMoonlightHost(" 10.0.0.9 "))
         let told = await waitUntil { [weak self] in self?.model.lastMoonlightEvent == .noHostAnswered(address: "10.0.0.9") }
         XCTAssertTrue(told, "an address nothing answers is told as an event")
         model.disconnectMoonlightHost(host.id)

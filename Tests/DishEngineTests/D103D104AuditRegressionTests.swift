@@ -23,7 +23,7 @@ final class D103D104AuditRegressionTests: XCTestCase {
             $0.frameRate = .fps60
             $0.hdr = .auto
         }
-        model.settingsStore.updatePerPcSparseSettings(for: pcId) {
+        model.updatePerPcSparseSettings(for: pcId) {
             $0.frameRate = .fps120
         }
         model.settingsStore.updatePerGameSparseSettings(for: pcId, appId: appId) {
@@ -49,8 +49,8 @@ final class D103D104AuditRegressionTests: XCTestCase {
         // 3) Tier 3 Per-Game MUST clear conflicting `hdr` override while keeping untouched `codec == .hevc`.
         model.playStore.performQuickSettings(.saveForCurrentPc)
         XCTAssertFalse(model.hasActiveLiveSessionOverrides(for: pcId))
-        XCTAssertNil(model.settingsStore.perPcSparseSettings(for: pcId).frameRate, "Matching Global value must not pollute Tier 2 Per-PC")
-        XCTAssertEqual(model.settingsStore.perPcSparseSettings(for: pcId).hdr, .off)
+        XCTAssertNil(model.perPcSparseSettings(for: pcId).frameRate, "Matching Global value must not pollute Tier 2 Per-PC")
+        XCTAssertEqual(model.perPcSparseSettings(for: pcId).hdr, .off)
         XCTAssertNil(model.settingsStore.perGameSparseSettings(for: pcId, appId: appId).hdr, "Conflicting Per-Game hdr must be cleared")
         XCTAssertEqual(model.settingsStore.perGameSparseSettings(for: pcId, appId: appId).codec, .hevc)
         XCTAssertEqual(
@@ -72,15 +72,15 @@ final class D103D104AuditRegressionTests: XCTestCase {
 
         moonlight.startVideoStream(hostId: hostId, appId: "42")
         await moonlight.awaitQuiet()
-        XCTAssertEqual(model.playStore.activePictureStreamPcId, hostId)
+        XCTAssertEqual(model.activePictureStreamPcId, hostId)
         XCTAssertNil(model.screen.activePicturePcId)
         XCTAssertTrue(model.playStore.pictureHoldingScreenAwake)
 
-        XCTAssertEqual(model.playStore.sessionInputMode(for: hostId), .game)
+        XCTAssertEqual(model.sessionInputMode(for: hostId), .game)
         model.playStore.performDesktopInput(.toggleSessionInputMode)
-        XCTAssertEqual(model.playStore.sessionInputMode(for: hostId), .desktop)
+        XCTAssertEqual(model.sessionInputMode(for: hostId), .desktop)
         model.playStore.performDesktopInput(.toggleSessionInputMode)
-        XCTAssertEqual(model.playStore.sessionInputMode(for: hostId), .game)
+        XCTAssertEqual(model.sessionInputMode(for: hostId), .game)
 
         model.playStore.closeActivePictureApp("42")
         await moonlight.awaitQuiet()

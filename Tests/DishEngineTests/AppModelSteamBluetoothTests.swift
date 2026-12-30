@@ -108,7 +108,7 @@ final class AppModelSteamBluetoothTests: XCTestCase {
         XCTAssertEqual(fact.trackpads, TrackpadsFact(choices: [.stick, .pad, .off], pick: .stick))
         XCTAssertEqual(container.shellFacts.attachedPads.map(\.id), [steamSlotId(pad)], "setup offers it")
         XCTAssertFalse(
-            container.controllersStore.forwardingFlags(slotId: steamSlotId(pad)).touchpad,
+            container.forwardingFlags(slotId: steamSlotId(pad)).touchpad,
             "the right stick puts nothing on the surface"
         )
     }
@@ -120,7 +120,7 @@ final class AppModelSteamBluetoothTests: XCTestCase {
         XCTAssertEqual(container.shellFacts.controllers.first { $0.id == id }?.trackpads?.pick, .off, "an Xbox pad has no touchpad")
         container.controllersStore.setEmulatedType(slotId: id, .dualSense)
         XCTAssertEqual(container.shellFacts.controllers.first { $0.id == id }?.trackpads?.pick, .pad)
-        XCTAssertTrue(container.controllersStore.forwardingFlags(slotId: id).touchpad)
+        XCTAssertTrue(container.forwardingFlags(slotId: id).touchpad)
         XCTAssertEqual(container.shellFacts.controllers.first { $0.id == id }?.features.map(\.feature), [.motion, .rumble])
     }
 

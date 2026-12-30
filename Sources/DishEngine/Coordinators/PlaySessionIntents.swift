@@ -57,7 +57,6 @@ package enum DesktopInputIntent {
 /// Grouped per-PC screen, audio, and multi-stream intents.
 package enum PlayScreenIntent {
     case setVideoTarget(String)
-    case setPreferredDestination(String)
     case setSoundHere(Bool)
     case setSoundOff
     case setSoundWithPicture

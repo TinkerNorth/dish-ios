@@ -96,27 +96,6 @@ final class AppModelBindingTests: XCTestCase {
         )
     }
 
-    /// A run that failed is moot once the person reaches for the PC again,
-    /// or once the host carries the pad after all: its word goes and the
-    /// rows read the link.
-    func testAFailedRunsWordGoesWhenThePCIsReachedForOrCarriesThePad() {
-        container.setTestApplyState(target: ApplyTarget(slotId: "pad", connectionId: fixture.serverId), progress: .failed(.hostUnreachable))
-        container.slotConfirmed(connectionId: "other", slotId: "pad")
-        XCTAssertEqual(container.bindingProgress, .failed(.hostUnreachable), "another PC's word is not this run's")
-        container.slotConfirmed(connectionId: fixture.serverId, slotId: "pad")
-        XCTAssertEqual(container.bindingProgress, .idle)
-        container.setTestApplyState(target: ApplyTarget(slotId: "pad", connectionId: fixture.serverId), progress: .failed(.rejected))
-        container.dismissFailedApply(on: "other")
-        XCTAssertEqual(container.bindingProgress, .failed(.rejected))
-        container.dismissFailedApply(on: fixture.serverId)
-        XCTAssertEqual(container.bindingProgress, .idle)
-        container.setTestApplyState(target: ApplyTarget(slotId: "pad", connectionId: fixture.serverId), progress: .running(.binding))
-        container.dismissFailedApply(on: fixture.serverId)
-        XCTAssertEqual(container.bindingProgress, .running(.binding), "a run under way keeps its word")
-        XCTAssertTrue(applyEndedFailed(.failed(.padGone)))
-        XCTAssertFalse(applyEndedFailed(.done))
-    }
-
     func testAPadThatLeavesLetsItsBindingGo() async {
         let live = await fixture.connectPaired()
         XCTAssertTrue(live)
@@ -252,14 +231,14 @@ final class AppModelBindingTests: XCTestCase {
         XCTAssertEqual(conn?.mouseControlGranted, false)
 
         container.openMouse()
-        XCTAssertEqual(container.controllersStore.forwardingFlags(slotId: onScreenSlotId).phoneSurface, .mouse)
+        XCTAssertEqual(container.forwardingFlags(slotId: onScreenSlotId).phoneSurface, .mouse)
         XCTAssertEqual(conn?.descriptor(for: onScreenSlotId)?.touchpadMode, .mouse)
         XCTAssertEqual(conn?.wantsMouseControl, true)
         let granted = await fixture.waitUntil { conn?.mouseControlGranted == true }
         XCTAssertTrue(granted, "the re-PUT asks for the mouse and the satellite grants it")
 
         container.playStore.closePlay()
-        XCTAssertNil(container.controllersStore.forwardingFlags(slotId: onScreenSlotId).phoneSurface)
+        XCTAssertNil(container.forwardingFlags(slotId: onScreenSlotId).phoneSurface)
         XCTAssertEqual(conn?.descriptor(for: onScreenSlotId)?.touchpadMode, .off)
         let released = await fixture.waitUntil { conn?.mouseControlGranted == false }
         XCTAssertTrue(released, "the grant goes with the screen")

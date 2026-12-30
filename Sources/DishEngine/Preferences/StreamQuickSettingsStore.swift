@@ -77,10 +77,6 @@ package final class StreamQuickSettingsStore {
         updateSparse(for: pcId) { $0 = delta }
     }
 
-    package func resetKnob(_ knob: StreamSettingKnob, for pcId: String) {
-        updateSparse(for: pcId) { $0.resetKnob(knob) }
-    }
-
     package func reset(for pcId: String) {
         guard source.state[pcId] != nil else { return }
         source.updateState { existing in

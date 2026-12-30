@@ -15,12 +15,29 @@ extension AppContainer {
         coordinators.binding.bindingProgress
     }
 
+    /// The whole, for a test that reads several slices at once.
+    var shellFacts: ShellFacts {
+        ShellFacts(
+            controllers: controllersStore.controllersFacts,
+            connections: connectionsStore.connectionsFacts,
+            session: connectionsStore.sessionFacts,
+            preferences: settingsStore.preferencesFacts,
+            setup: controllersStore.setup,
+            support: settingsStore.supportFacts,
+            play: playStore.playFacts,
+            diagnostics: diagnosticsStore.diagnosticsFacts,
+            forwarding: controllersStore.forwardingFacts,
+            steamBluetooth: controllersStore.steamBluetoothFacts,
+            controllerDb: diagnosticsStore.controllerDbFacts
+        )
+    }
+
     var isWatchingApply: Bool {
-        coordinators.binding.isWatchingApply
+        coordinators.binding.isWatchingApplyForTesting
     }
 
     var hasApplyRollback: Bool {
-        coordinators.binding.hasApplyRollback
+        coordinators.binding.hasApplyRollbackForTesting
     }
 
     var routing: InputRouting {
@@ -64,7 +81,7 @@ extension AppContainer {
     }
 
     var hasCustomMoonlightTask: Bool {
-        coordinators.custom.hasCustomMoonlightTask
+        coordinators.custom.hasCustomMoonlightTaskForTesting
     }
 
     var customMoonlightErrorAddress: String? {
@@ -85,10 +102,6 @@ extension AppContainer {
 
     var onScreenCapabilities: ControllerCapabilities {
         coordinators.surface.onScreenCapabilities
-    }
-
-    func setTestApplyState(target: ApplyTarget?, progress: ApplyProgress) {
-        coordinators.binding.setTestApplyState(target: target, progress: progress)
     }
 
     func slotConfirmed(connectionId: String, slotId: String) {
@@ -125,6 +138,67 @@ extension AppContainer {
 
     func hasActiveLiveSessionOverrides(for pcId: String) -> Bool {
         coordinators.streamSettings.hasActiveLiveSessionOverrides(for: pcId)
+    }
+
+    var activePictureStreamPcId: String? {
+        coordinators.streamSettings.activePictureStreamPcId
+    }
+
+    func perPcSparseSettings(for pcId: String) -> SparseStreamSettings {
+        coordinators.streamSettings.perPcSparseSettings(for: pcId)
+    }
+
+    func updatePerPcSparseSettings(for pcId: String, _ mutate: (inout SparseStreamSettings) -> Void) {
+        coordinators.streamSettings.updatePerPcSparseSettings(for: pcId, mutate)
+    }
+
+    func sessionInputMode(for pcId: String) -> SessionInputMode {
+        coordinators.desktopInput.sessionInputMode(for: pcId)
+    }
+
+    func forwardingFlags(slotId: String) -> ForwardingFlags {
+        coordinators.inventory.forwardingFlags(slotId: slotId)
+    }
+
+    var pairingAttempts: [String: PairingAttempt] {
+        coordinators.pairing.pairingAttempts
+    }
+
+    func isWakingPc(_ pcId: String) -> Bool {
+        coordinators.wol.isWakingPc(pcId)
+    }
+
+    func hasDualProtocolPeer(for pcId: String) -> Bool {
+        coordinators.wol.hasDualProtocolPeer(for: pcId)
+    }
+
+    func scanMoonlightHosts() {
+        coordinators.pairing.scanMoonlightHosts()
+    }
+
+    func leftMoonlightHosts() {
+        coordinators.pairing.leftMoonlightHosts()
+    }
+
+    @discardableResult
+    func addMoonlightHost(_ text: String) -> Bool {
+        coordinators.pairing.addMoonlightHost(text)
+    }
+
+    func setMoonlightEmulatedType(slotId: String, _ type: Int?) {
+        coordinators.pairing.setMoonlightEmulatedType(slotId: slotId, type)
+    }
+
+    func setPlayRumble(_ on: Bool) {
+        coordinators.surface.setPlayRumble(on)
+    }
+
+    func setPlayMotion(_ on: Bool) {
+        coordinators.surface.setPlayMotion(on)
+    }
+
+    func setPlayEmulateAs(_ pad: EmulatedPad) {
+        coordinators.surface.setPlayEmulateAs(pad)
     }
 
     func openGamepad() {

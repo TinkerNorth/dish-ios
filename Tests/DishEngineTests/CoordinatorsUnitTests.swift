@@ -64,8 +64,8 @@ final class CoordinatorsUnitTests: XCTestCase {
 
         // Saving video for PC promotes only video, leaving live audio override intact.
         container.playStore.performQuickSettings(.saveVideoForCurrentPc)
-        XCTAssertEqual(container.settingsStore.perPcSparseSettings(for: pcId).frameRate, .fps120)
-        XCTAssertNil(container.settingsStore.perPcSparseSettings(for: pcId).audio)
+        XCTAssertEqual(container.perPcSparseSettings(for: pcId).frameRate, .fps120)
+        XCTAssertNil(container.perPcSparseSettings(for: pcId).audio)
         XCTAssertFalse(container.coordinators.streamSettings.hasActiveLiveVideoOverrides(for: pcId))
         XCTAssertTrue(container.coordinators.streamSettings.hasActiveLiveAudioOverrides(for: pcId))
 
@@ -97,15 +97,15 @@ final class CoordinatorsUnitTests: XCTestCase {
         container.network.moonlight.rememberPaired(mlHost, paired: true, answeredUniqueId: "ml-desk-1")
 
         XCTAssertTrue(container.connectionsStore.pcHasLearnedMac(for: sat.id))
-        XCTAssertTrue(container.connectionsStore.hasDualProtocolPeer(for: sat.id))
-        XCTAssertTrue(container.connectionsStore.hasDualProtocolPeer(for: mlHost.id))
+        XCTAssertTrue(container.hasDualProtocolPeer(for: sat.id))
+        XCTAssertTrue(container.hasDualProtocolPeer(for: mlHost.id))
 
         container.connectionsStore.wakePc(sat.id)
-        for _ in 0 ..< 40 where fakeWake.requests.isEmpty || container.connectionsStore.isWakingPc(sat.id) {
+        for _ in 0 ..< 40 where fakeWake.requests.isEmpty || container.isWakingPc(sat.id) {
             await Task.yield()
         }
         XCTAssertEqual(fakeWake.requests, [.init(mac: "AA:BB:CC:DD:EE:FF", ip: "192.168.1.50")])
-        XCTAssertFalse(container.connectionsStore.isWakingPc(sat.id))
+        XCTAssertFalse(container.isWakingPc(sat.id))
     }
 
     func testBindingApplyCoordinatorUsesInjected15SecondBudgetTicker() throws {
@@ -125,6 +125,41 @@ final class CoordinatorsUnitTests: XCTestCase {
         budgetTicker.fire()
         XCTAssertFalse(budgetTicker.running)
         XCTAssertEqual(container.bindingProgress, .failed(.hostUnreachable))
+    }
+
+    /// A run that failed is moot once the person reaches for the PC again,
+    /// or once the host carries the pad after all: its word goes and the
+    /// rows read the link. Each state is reached through the run's own
+    /// events: the budget spent, the host's refusal, a new run.
+    func testAFailedRunsWordGoesWhenThePCIsReachedForOrCarriesThePad() throws {
+        let budgetTicker = ManualTicker()
+        let container = try makeCoordinatorTestContainer(defaults: TestDefaults.fresh(self), applyBudgetTicker: budgetTicker)
+        defer { container.shutdown() }
+        let pcId = container.poolSatellite("apply-word").id
+        let pad = SatelliteModelFixture.pad.id
+
+        container.controllersStore.bind(slotId: pad, to: pcId)
+        budgetTicker.fire()
+        XCTAssertEqual(container.bindingProgress, .failed(.hostUnreachable))
+        container.slotConfirmed(connectionId: "other", slotId: pad)
+        XCTAssertEqual(container.bindingProgress, .failed(.hostUnreachable), "another PC's word is not this run's")
+        container.slotConfirmed(connectionId: pcId, slotId: pad)
+        XCTAssertEqual(container.bindingProgress, .idle)
+
+        container.controllersStore.bind(slotId: pad, to: pcId)
+        container.slotRefused(pad)
+        XCTAssertEqual(container.bindingProgress, .failed(.rejected))
+        container.dismissFailedApply(on: "other")
+        XCTAssertEqual(container.bindingProgress, .failed(.rejected))
+        container.dismissFailedApply(on: pcId)
+        XCTAssertEqual(container.bindingProgress, .idle)
+
+        container.controllersStore.bind(slotId: pad, to: pcId)
+        XCTAssertEqual(container.bindingProgress, .running(.binding))
+        container.dismissFailedApply(on: pcId)
+        XCTAssertEqual(container.bindingProgress, .running(.binding), "a run under way keeps its word")
+        XCTAssertTrue(applyEndedFailed(.failed(.padGone)))
+        XCTAssertFalse(applyEndedFailed(.done))
     }
 
     func testPlaySurfaceCoordinatorUsesInjected5SecondGraceTicker() throws {

@@ -135,11 +135,11 @@ final class AppModelPlayTests: XCTestCase {
     func testRumbleAndMotionAreTheOnScreenSlotsOwnSwitches() throws {
         let played = try PlayModel(self)
         played.container.openGamepad()
-        played.container.playStore.setPlayRumble(false)
-        played.container.playStore.setPlayMotion(false)
+        played.container.setPlayRumble(false)
+        played.container.setPlayMotion(false)
         XCTAssertEqual(played.play?.rumble, false)
         XCTAssertEqual(played.play?.motion, false)
-        XCTAssertFalse(played.container.controllersStore.forwardingFlags(slotId: onScreenSlotId).rumble, "the return path gates on it")
+        XCTAssertFalse(played.container.forwardingFlags(slotId: onScreenSlotId).rumble, "the return path gates on it")
         let features = try XCTUnwrap(played.onScreenController?.features)
         XCTAssertEqual(features.map(\.enabled), [false, false])
     }
@@ -149,7 +149,7 @@ final class AppModelPlayTests: XCTestCase {
         played.container.openGamepad()
         XCTAssertEqual(played.play?.emulateAs, .xboxWireless)
         XCTAssertEqual(played.play?.motionAvailability, .padHasNone)
-        played.container.playStore.setPlayEmulateAs(.dualSense)
+        played.container.setPlayEmulateAs(.dualSense)
         XCTAssertEqual(played.play?.emulateAs, .dualSense)
         XCTAssertEqual(played.onScreenController?.emulateAs, .dualSense)
         XCTAssertEqual(played.play?.motionAvailability, .available)
@@ -157,7 +157,7 @@ final class AppModelPlayTests: XCTestCase {
 
     func testAPhoneWithoutMotionSensorsSaysSoAndOffersNoMotionSwitch() throws {
         let played = try PlayModel(self, sensor: FakeMotionSensor(available: false))
-        played.container.playStore.setPlayEmulateAs(.dualSense)
+        played.container.setPlayEmulateAs(.dualSense)
         played.container.openGamepad()
         XCTAssertEqual(played.play?.motionAvailability, .phoneHasNone)
         XCTAssertEqual(played.onScreenController?.features.map(\.feature), [.rumble])
@@ -167,13 +167,13 @@ final class AppModelPlayTests: XCTestCase {
         let played = try PlayModel(self)
         played.container.openGamepad()
         XCTAssertFalse(played.sensor.running, "an Xbox pad has no motion")
-        played.container.playStore.setPlayEmulateAs(.dualSense)
+        played.container.setPlayEmulateAs(.dualSense)
         XCTAssertTrue(played.sensor.running)
         played.sensor.feed(phoneAtRestTopLeft)
         XCTAssertEqual(played.recorder.motion.map(\.id), [onScreenSlotId])
-        played.container.playStore.setPlayMotion(false)
+        played.container.setPlayMotion(false)
         XCTAssertFalse(played.sensor.running)
-        played.container.playStore.setPlayMotion(true)
+        played.container.setPlayMotion(true)
         played.container.openMouse()
         XCTAssertFalse(played.sensor.running, "the mouse carries no motion")
         played.container.openGamepad()
@@ -184,7 +184,7 @@ final class AppModelPlayTests: XCTestCase {
     func testASwitchProMakesTheRailsDigital() throws {
         let played = try PlayModel(self)
         played.container.openGamepad()
-        played.container.playStore.setPlayEmulateAs(.switchPro)
+        played.container.setPlayEmulateAs(.switchPro)
         played.container.playStore.onScreenPad(.trigger(.right, railY: 0.9))
         XCTAssertEqual(played.recorder.reports.last?.report.rt, 255)
     }
@@ -192,7 +192,7 @@ final class AppModelPlayTests: XCTestCase {
     func testADualSenseEdgeKeepsTheRailsAnalog() throws {
         let played = try PlayModel(self)
         played.container.openGamepad()
-        played.container.playStore.setPlayEmulateAs(.dualSenseEdge)
+        played.container.setPlayEmulateAs(.dualSenseEdge)
         played.container.playStore.onScreenPad(.trigger(.right, railY: 0.625))
         XCTAssertEqual(played.recorder.reports.last?.report.rt, 128)
     }
@@ -221,18 +221,18 @@ final class AppModelPlayTests: XCTestCase {
         played.container.playStore.aimPlay(at: "xbox")
         played.container.openMouse()
         XCTAssertEqual(played.play?.target, .pad(id: "xbox", name: "Xbox Wireless Controller"))
-        XCTAssertEqual(played.container.controllersStore.forwardingFlags(slotId: "xbox").phoneSurface, .mouse)
-        XCTAssertNil(played.container.controllersStore.forwardingFlags(slotId: onScreenSlotId).phoneSurface)
+        XCTAssertEqual(played.container.forwardingFlags(slotId: "xbox").phoneSurface, .mouse)
+        XCTAssertNil(played.container.forwardingFlags(slotId: onScreenSlotId).phoneSurface)
         played.container.playStore.onScreenTouch(.finger(.first, x: 0.5, y: 0.5))
         XCTAssertEqual(played.recorder.touches.last?.id, "xbox")
         played.container.openTouchpad()
         XCTAssertEqual(
-            played.container.controllersStore.forwardingFlags(slotId: "xbox").phoneSurface,
+            played.container.forwardingFlags(slotId: "xbox").phoneSurface,
             .touchpad,
             "the pause menu moves within the pad's screens"
         )
         played.container.playStore.closePlay()
-        XCTAssertNil(played.container.controllersStore.forwardingFlags(slotId: "xbox").phoneSurface)
+        XCTAssertNil(played.container.forwardingFlags(slotId: "xbox").phoneSurface)
         XCTAssertEqual(played.recorder.touches.last?.id, "xbox", "the release heals where the touches went")
         played.container.openGamepad()
         XCTAssertEqual(played.play?.target, .onScreen, "the gamepad is the on-screen controller's own")
@@ -275,11 +275,11 @@ final class AppModelPlayTests: XCTestCase {
         let played = try PlayModel(self)
         let actuators = RecordingActuators()
         let feedback = PadFeedback(actuators: actuators, queue: DispatchSerialQueue(label: "test.feedback"))
-        played.container.playStore.setPlayRumble(false)
+        played.container.setPlayRumble(false)
         let bound = SatellitePadKey(connectionId: "sat", controllerIndex: 0)
         let off = BoundSlotRoute(
             slotId: onScreenSlotId,
-            flags: played.container.controllersStore.forwardingFlags(slotId: onScreenSlotId)
+            flags: played.container.forwardingFlags(slotId: onScreenSlotId)
         )
         let routes = FeedbackRoutes(
             connectionId: "sat",
@@ -288,10 +288,10 @@ final class AppModelPlayTests: XCTestCase {
             feedback: feedback
         )
         routes.rumble(controllerIndex: 0, strong: 40000, weak: 0, durationMs: 100)
-        played.container.playStore.setPlayRumble(true)
+        played.container.setPlayRumble(true)
         let on = BoundSlotRoute(
             slotId: onScreenSlotId,
-            flags: played.container.controllersStore.forwardingFlags(slotId: onScreenSlotId)
+            flags: played.container.forwardingFlags(slotId: onScreenSlotId)
         )
         let live = FeedbackRoutes(
             connectionId: "sat",

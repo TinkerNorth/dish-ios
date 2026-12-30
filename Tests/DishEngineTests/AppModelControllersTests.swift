@@ -96,8 +96,8 @@ final class AppModelControllersTests: XCTestCase {
         container.controllersStore.setControllerFeature(slotId: dualSense.id, .rumble, enabled: false)
         let rumble = container.shellFacts.controllers.first?.features.first { $0.feature == .rumble }
         XCTAssertEqual(rumble?.enabled, false)
-        XCTAssertFalse(container.controllersStore.forwardingFlags(slotId: dualSense.id).rumble)
-        XCTAssertTrue(container.controllersStore.forwardingFlags(slotId: dualSense.id).motion)
+        XCTAssertFalse(container.forwardingFlags(slotId: dualSense.id).rumble)
+        XCTAssertTrue(container.forwardingFlags(slotId: dualSense.id).motion)
     }
 
     func testAnEmulatedTypeIsPickedAndTheFamilysOwnClearsThePick() throws {
@@ -158,14 +158,14 @@ final class AppModelControllersTests: XCTestCase {
             container.shellFacts.forwarding,
             ForwardingFlags(motion: false, touchpad: false, rumble: false, lightbar: false, triggerEffects: true, playerLeds: true)
         )
-        let flags = container.controllersStore.forwardingFlags(slotId: dualSense.id)
+        let flags = container.forwardingFlags(slotId: dualSense.id)
         XCTAssertFalse(flags.rumble)
         XCTAssertFalse(flags.touchpad)
         XCTAssertFalse(flags.motion)
         XCTAssertFalse(flags.lightbar)
         XCTAssertTrue(flags.triggerEffects, "the pad's own switch still decides what has no global one")
         container.controllersStore.setRumbleForwarded(true)
-        XCTAssertTrue(container.controllersStore.forwardingFlags(slotId: dualSense.id).rumble)
+        XCTAssertTrue(container.forwardingFlags(slotId: dualSense.id).rumble)
     }
 
     func testTheGlobalSwitchesAreKeptUnderTheDesktopsKeys() throws {

@@ -68,20 +68,8 @@ package final class SettingsStore {
         streamSettings.pcStreamSettingsFacts(for: pcId)
     }
 
-    package func quickSettings(for pcId: String) -> StreamQuickSettings {
-        streamSettings.quickSettings(for: pcId)
-    }
-
-    package func perPcSparseSettings(for pcId: String) -> SparseStreamSettings {
-        streamSettings.perPcSparseSettings(for: pcId)
-    }
-
     package func perGameSparseSettings(for pcId: String, appId: String) -> SparseStreamSettings {
         streamSettings.perGameSparseSettings(for: pcId, appId: appId)
-    }
-
-    package func hasPerGameOverrides(for pcId: String, appId: String) -> Bool {
-        streamSettings.hasPerGameOverrides(for: pcId, appId: appId)
     }
 
     package func inheritedStreamSettings(for pcId: String, appId: String?) -> StreamQuickSettings {
@@ -118,10 +106,6 @@ package final class SettingsStore {
         lifecycle.setCrashReportingEnabled(enabled)
     }
 
-    package func setPlayTelemetryHudEnabled(_ enabled: Bool) {
-        lifecycle.setPlayTelemetryHudEnabled(enabled)
-    }
-
     package func setTelemetryHudMode(_ mode: TelemetryHudMode) {
         lifecycle.setTelemetryHudMode(mode)
     }
@@ -142,20 +126,8 @@ package final class SettingsStore {
         streamSettings.resetQuickSettings(for: pcId)
     }
 
-    package func updatePerPcSparseSettings(for pcId: String, _ mutate: (inout SparseStreamSettings) -> Void) {
-        streamSettings.updatePerPcSparseSettings(for: pcId, mutate)
-    }
-
-    package func resetPerPcKnob(_ knob: StreamSettingKnob, for pcId: String) {
-        streamSettings.resetPerPcKnob(knob, for: pcId)
-    }
-
     package func updatePerGameSparseSettings(for pcId: String, appId: String, _ mutate: (inout SparseStreamSettings) -> Void) {
         streamSettings.updatePerGameSparseSettings(for: pcId, appId: appId, mutate)
-    }
-
-    package func resetPerGameKnob(_ knob: StreamSettingKnob, for pcId: String, appId: String) {
-        streamSettings.resetPerGameKnob(knob, for: pcId, appId: appId)
     }
 
     package func resetPerGameSettings(for pcId: String, appId: String) {

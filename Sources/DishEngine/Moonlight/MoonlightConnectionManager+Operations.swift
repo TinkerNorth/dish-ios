@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // Copyright (C) 2026 Dish contributors.
 
-import CoreMedia
 import DishCore
 import Foundation
 
@@ -236,10 +235,6 @@ extension MoonlightConnectionManager {
 
     package func activeVideoFormatBox() -> VideoFormatDescriptionBox? {
         videoHost.activeVideoFormatBox()
-    }
-
-    package func activeVideoFormatDescription() -> CMVideoFormatDescription? {
-        videoHost.activeVideoFormatDescription()
     }
 
     package func takeLatestDecodedVideoFrame() -> DecodedPictureFrame? {

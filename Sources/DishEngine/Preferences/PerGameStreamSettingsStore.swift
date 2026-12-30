@@ -42,10 +42,6 @@ package final class PerGameStreamSettingsStore {
         source.state[Self.storageKey(pcId: pcId, appId: appId)] ?? .empty
     }
 
-    package func hasCustomOverrides(for pcId: String, appId: String) -> Bool {
-        !(source.state[Self.storageKey(pcId: pcId, appId: appId)]?.isEmpty ?? true)
-    }
-
     package func customAppIds(for pcId: String) -> Set<String> {
         let prefix = "\(pcId)::"
         var out: Set<String> = []
@@ -70,10 +66,6 @@ package final class PerGameStreamSettingsStore {
             return copy
         }
         persist()
-    }
-
-    package func resetKnob(_ knob: StreamSettingKnob, for pcId: String, appId: String) {
-        updateSparse(for: pcId, appId: appId) { $0.resetKnob(knob) }
     }
 
     package func reset(for pcId: String, appId: String) {

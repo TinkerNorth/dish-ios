@@ -80,11 +80,6 @@ package final class BindingMemoryCoordinator {
         )
     }
 
-    func bindingDraftSeed(slotId: String) -> (destinationId: String?, emulateAs: EmulatedPad) {
-        let controller = (readControllerFacts?() ?? []).first { $0.id == slotId }
-        return (controller?.destination?.id, controller?.emulateAs ?? InputKind.onScreen.defaultEmulation)
-    }
-
     func observeBindingMemory() {
         withObservationTracking {
             _ = pads.slots

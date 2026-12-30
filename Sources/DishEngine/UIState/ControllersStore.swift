@@ -74,10 +74,6 @@ package final class ControllersStore {
         bindingMemory.unifiedBindingDraftSeed(slotId: slotId, preselectedPcId: preselectedPcId)
     }
 
-    package func forwardingFlags(slotId: String) -> ForwardingFlags {
-        inventory.forwardingFlags(slotId: slotId)
-    }
-
     // MARK: - Binding & Controller Intents
 
     package func bind(slotId: String, to connectionId: String) {
