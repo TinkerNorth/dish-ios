@@ -188,7 +188,10 @@ package final class StreamSettingsCoordinator {
     }
 
     func clearLiveSessionOverrides(for pcId: String) {
-        cancelDebouncedQuickSettings()
+        let active = activePictureStreamPcId
+        if active == nil || active == pcId {
+            cancelDebouncedQuickSettings()
+        }
         guard liveSessionStreamOverrides.state[pcId] != nil else { return }
         liveSessionStreamOverrides.updateState { current in
             var copy = current

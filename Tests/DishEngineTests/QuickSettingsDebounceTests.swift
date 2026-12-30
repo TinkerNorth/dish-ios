@@ -98,6 +98,38 @@ final class QuickSettingsDebounceTests: XCTestCase {
         XCTAssertEqual(stage.bitrate, .auto)
     }
 
+    /// A pending step is the active stream's: clearing what another PC's
+    /// session left behind does not drop it.
+    func testClearingAnotherPCsLiveOverridesLeavesTheActiveStreamsPendingStep() throws {
+        let stage = try makeStage()
+        defer { stage.container.shutdown() }
+        let settings = stage.container.coordinators.streamSettings
+
+        stage.store.performQuickSettings(.updateDebounced { $0.bitrate = .mbps50 })
+        settings.clearLiveSessionOverrides(for: "another-pc")
+        XCTAssertTrue(stage.store.quickSettingsDebouncePending, "another PC's session ending is not this stream's")
+        XCTAssertTrue(stage.ticker.running)
+        stage.ticker.fire()
+        XCTAssertEqual(stage.bitrate, .mbps50)
+
+        stage.store.performQuickSettings(.updateDebounced { $0.bitrate = .mbps35 })
+        settings.clearLiveSessionOverrides(for: "pc-debounce")
+        XCTAssertFalse(stage.store.quickSettingsDebouncePending, "the active stream's own session ending drops its step")
+        XCTAssertFalse(stage.ticker.running)
+        XCTAssertEqual(stage.bitrate, .auto, "and its live overrides with it")
+    }
+
+    func testAStepWithNoStreamLeftToApplyToIsDroppedWithTheOverrides() throws {
+        let stage = try makeStage()
+        defer { stage.container.shutdown() }
+
+        stage.store.performQuickSettings(.updateDebounced { $0.bitrate = .mbps50 })
+        stage.container.network.moonlight.activeVideoHostId = nil
+        stage.container.coordinators.streamSettings.clearLiveSessionOverrides(for: "pc-debounce")
+        XCTAssertFalse(stage.store.quickSettingsDebouncePending)
+        XCTAssertFalse(stage.ticker.running)
+    }
+
     func testThePendingFactIsObserved() throws {
         let stage = try makeStage()
         defer { stage.container.shutdown() }
