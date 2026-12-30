@@ -45,6 +45,8 @@ func makeCoordinatorTestContainer(
     applyBudgetTicker: ManualTicker = ManualTicker(),
     playGraceTicker: ManualTicker = ManualTicker(),
     streamDebounceTicker: ManualTicker = ManualTicker(),
+    diagnosticsTicker: ManualTicker = ManualTicker(),
+    source: FakeControllerSource = FakeControllerSource(slots: [SatelliteModelFixture.pad]),
     wakeSender: any WakePacketSending = FakeWakePacketSender(),
     pasteboard: any Pasteboard = InertPasteboard()
 ) -> AppContainer {
@@ -57,13 +59,14 @@ func makeCoordinatorTestContainer(
         padArrange: PadArrangeStore(defaults: defaults),
         clock: ClockSource(ticker: ManualTicker(), now: Date.init),
         localNetwork: RecordedLocalNetworkAccess(),
-        pads: ControllerStack(source: FakeControllerSource(slots: [SatelliteModelFixture.pad]), defaults: defaults),
+        pads: ControllerStack(source: source, defaults: defaults),
         network: TestNetwork.stack(defaults: defaults),
         tips: RecordedTipStore(shelf: .success([])),
         motionSensor: FakeMotionSensor(),
         resendTicker: ManualTicker(),
         controllerDb: .offline(defaults: defaults),
         seams: AppContainerSeams(
+            diagnostics: DiagnosticsSource(ticker: diagnosticsTicker),
             pasteboard: pasteboard,
             lowPowerTicker: ManualTicker(),
             dimDriftTicker: ManualTicker(),

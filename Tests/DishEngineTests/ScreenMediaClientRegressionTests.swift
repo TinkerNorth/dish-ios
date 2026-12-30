@@ -60,6 +60,47 @@ final class ScreenMediaClientRegressionTests: XCTestCase {
         XCTAssertFalse(client.audioPlayer.isRunning)
     }
 
+    func testScreenStreamVideoDtoDecodesChromaAndMediaClientDetectsChromaChange() throws {
+        let json = """
+        {"codec":"hevc","width":1920,"height":1080,"fps":60,"hdr":"sdr","chroma":"444"}
+        """
+        let dto = try JSONDecoder().decode(ScreenStreamVideoDto.self, from: Data(json.utf8))
+        XCTAssertEqual(dto.chroma, "444")
+        XCTAssertTrue(dto.isChroma444)
+
+        let key = Data(repeating: 0x33, count: 32)
+        let client = try XCTUnwrap(ScreenMediaClient(pairingKey: key))
+        defer { client.stop() }
+        let saltHex = String(repeating: "11", count: 16)
+        let stream420 = ScreenStreamDto(
+            id: 7,
+            port: 9880,
+            salt: saltHex,
+            viewerTag: client.expectedViewerTag,
+            aead: MediaAead.chacha20Poly1305.rawValue,
+            video: ScreenStreamVideoDto(codec: "hevc", width: 1920, height: 1080, fps: 60, chroma: "420")
+        )
+        XCTAssertTrue(client.openStream(
+            hostIP: "127.0.0.1",
+            stream: stream420,
+            videoEnabled: true,
+            audioEnabled: false,
+            enableAudioHardware: false,
+            customVideoSink: { _ in nil }
+        ))
+        let stream444 = ScreenStreamDto(
+            id: 7,
+            port: 9880,
+            salt: saltHex,
+            viewerTag: client.expectedViewerTag,
+            aead: MediaAead.chacha20Poly1305.rawValue,
+            video: ScreenStreamVideoDto(codec: "hevc", width: 1920, height: 1080, fps: 60, chroma: "444")
+        )
+        XCTAssertTrue(client.updateMedia(stream: stream444, videoEnabled: true, audioEnabled: false, enableAudioHardware: false))
+        let postedChroma = client.lifecycle.withLock(\.activeChroma)
+        XCTAssertEqual(postedChroma, "444")
+    }
+
     func testRapidDeinitAndConcurrentStopNeverDeadlock() throws {
         let key = Data(repeating: 0x44, count: 32)
         for index in UInt32(1) ... UInt32(20) {

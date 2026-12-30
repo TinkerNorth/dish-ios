@@ -5,11 +5,10 @@ import DishCore
 import XCTest
 @testable import DishEngine
 
-/// Engine tests for D-88 additions: remembered offline controllers + Forget controller,
-/// explicit `preselectedPcId` binding draft seeding, Edit address preserving TLS pins,
-/// and `PcDetailPage` live telemetry ticking.
+/// Editing a saved PC's address through the store, with what moves along:
+/// its id, its key and TLS pin, its bindings and the pool's state.
 @MainActor
-final class AppModelD88Tests: XCTestCase {
+final class ConnectionAddressEditorMigrationTests: XCTestCase {
 
     private let dualSense = ControllerSlot(
         id: "pad-ds",
@@ -24,63 +23,8 @@ final class AppModelD88Tests: XCTestCase {
         let defaults = try TestDefaults.fresh(self)
         let source = FakeControllerSource(slots: pads)
         let diagTicker = ManualTicker()
-        var seams = AppContainerSeams()
-        seams.diagnostics = DiagnosticsSource(ticker: diagTicker)
-        let container = AppContainer(
-            onboarding: OnboardingPreferenceStore(defaults: defaults),
-            appearance: AppearancePreferenceStore(defaults: defaults),
-            device: DevicePreferenceStore(defaults: defaults),
-            streaming: StreamingPreferenceStore(defaults: defaults),
-            streamSettings: StreamSettingsStores(defaults: defaults),
-            padArrange: PadArrangeStore(defaults: defaults),
-            clock: ClockSource(ticker: ManualTicker(), now: Date.init),
-            localNetwork: RecordedLocalNetworkAccess(),
-            pads: ControllerStack(source: source, defaults: defaults),
-            network: TestNetwork.stack(defaults: defaults),
-            tips: RecordedTipStore(shelf: .success([])),
-            motionSensor: FakeMotionSensor(),
-            resendTicker: ManualTicker(),
-            controllerDb: .offline(defaults: defaults),
-            seams: seams
-        )
+        let container = makeCoordinatorTestContainer(defaults: defaults, diagnosticsTicker: diagTicker, source: source)
         return (container, source, defaults, diagTicker)
-    }
-
-    func testRememberedControllerPersistsOfflineWithStandingBindingAndForgetsCleanly() throws {
-        let (container, source, _, _) = try makeContainer(pads: [dualSense])
-        let den = DiscoveredServer(name: "Den PC", ip: "192.168.1.24", machineId: "den-1")
-        container.network.wifi.store.remember(den)
-        container.network.wifi.refreshRemembered()
-
-        container.controllersStore.setControllerName("My Pad", for: "pad-ds")
-        container.controllersStore.bind(slotId: "pad-ds", to: den.id)
-
-        source.slots = []
-        let offline = try XCTUnwrap(container.controllersStore.controllersFacts.controllers.first { $0.id == "pad-ds" })
-        XCTAssertFalse(offline.connected)
-        XCTAssertEqual(offline.name, "My Pad")
-        XCTAssertNil(offline.batteryPercent)
-        XCTAssertEqual(offline.destination?.id, den.id)
-
-        container.controllersStore.forgetController(slotId: "pad-ds")
-        XCTAssertNil(container.controllersStore.controllersFacts.controllers.first { $0.id == "pad-ds" })
-        XCTAssertNil(container.network.hub.standingConnectionId(slotId: "pad-ds"))
-        XCTAssertNil(container.pads.names.name(for: "pad-ds"))
-    }
-
-    func testPreselectedPcIdOverridesDefaultSeedAndRestoresD5Emulation() throws {
-        let (container, _, _, _) = try makeContainer(pads: [dualSense])
-        let den = DiscoveredServer(name: "Den PC", ip: "192.168.1.24", machineId: "den-1")
-        let office = DiscoveredServer(name: "Office PC", ip: "192.168.1.30", machineId: "office-1")
-        container.network.wifi.store.remember(den)
-        container.network.wifi.store.remember(office)
-        container.network.wifi.refreshRemembered()
-        container.pads.perPcEmulation.remember(.switchPro, slotId: "pad-ds", connectionId: office.id)
-
-        let seed = container.controllersStore.unifiedBindingDraftSeed(slotId: "pad-ds", preselectedPcId: office.id)
-        XCTAssertEqual(seed.destinationId, office.id)
-        XCTAssertEqual(seed.emulateAs, .switchPro)
-        XCTAssertTrue(seed.autoPreselected)
     }
 
     func testUpdateConnectionAddressMigratesSatelliteTLSPinAndPreservesKey() throws {
@@ -104,15 +48,6 @@ final class AppModelD88Tests: XCTestCase {
         XCTAssertNil(store.certPin(host: "192.168.1.24"))
         XCTAssertEqual(store.sharedKey(for: den.id), String(repeating: "ab", count: 32))
         XCTAssertEqual(container.connectionsStore.connectionAddressInfo(id: den.id)?.address, "192.168.1.99")
-    }
-
-    func testPcDetailPageTicksDiagnosticsWhileVisible() throws {
-        let (container, _, _, diagTicker) = try makeContainer(pads: [dualSense])
-        XCTAssertFalse(diagTicker.running)
-        container.connectionsStore.pageAppeared(.pcDetail)
-        XCTAssertTrue(diagTicker.running)
-        container.connectionsStore.pageDisappeared(.pcDetail)
-        XCTAssertFalse(diagTicker.running)
     }
 
     func testLegacySatelliteEditAddressMigratesIdKeyBindingsEmulationNoticesAndPoolState() throws {
@@ -252,28 +187,6 @@ final class AppModelD88Tests: XCTestCase {
         XCTAssertEqual(gateway.pinnedFingerprint(hostId: "ml:conflict"), sha256FingerprintHex(Data([0xAA])))
     }
 
-    func testOfflineApplyBindingDraftDoesNotMutatePreferencesAndIdleSatelliteLeavesStreamingFalse() throws {
-        let (container, source, _, _) = try makeContainer(pads: [dualSense])
-        let den = DiscoveredServer(name: "Den PC", ip: "192.168.1.24", machineId: "den-1")
-        container.network.wifi.store.remember(den)
-        container.network.wifi.refreshRemembered()
-        container.controllersStore.setControllerName("My Pad", for: "pad-ds")
-        container.pads.types.setType(.dualSense, for: "pad-ds")
-        container.pads.perPcEmulation.remember(.dualSense, slotId: "pad-ds", connectionId: den.id)
-
-        source.slots = []
-        container.controllersStore.applyBindingDraft(slotId: "pad-ds", connectionId: den.id, emulateAs: .xboxWireless)
-        XCTAssertEqual(container.controllersStore.controllersFacts.apply?.progress, .failed(.padGone))
-        XCTAssertEqual(container.pads.types.typeFor("pad-ds"), .dualSense, "offline apply must not mutate picked type")
-        XCTAssertEqual(
-            container.pads.perPcEmulation.remembered(slotId: "pad-ds", connectionId: den.id),
-            .dualSense,
-            "offline apply must not mutate per-PC emulation memory"
-        )
-
-        XCTAssertFalse(container.hasActiveStreamingSession, "idle remembered PC has no active streaming session")
-    }
-
     func testActiveSatelliteCollisionDoesNotTearDownAndIpMoveReconnectsCleanly() throws {
         let (container, _, _, _) = try makeContainer(pads: [dualSense])
         let store = container.network.wifi.store
@@ -301,59 +214,5 @@ final class AppModelD88Tests: XCTestCase {
         XCTAssertEqual(store.certPin(host: "192.0.2.30"), "pin-box1")
         XCTAssertEqual(container.network.wifi.connections[nextId]?.state, .linking, "migrated connection reconnects")
         container.network.wifi.disconnect(id: nextId)
-    }
-}
-
-extension AppModelD88Tests {
-    func testUnbindingAfterSetupClearsItsCompletedApply() throws {
-        let (container, _, _, _) = try makeContainer(pads: [dualSense])
-        let host = MoonlightHost(name: "Den", address: "192.0.2.1")
-        container.network.moonlight.rememberPaired(host, paired: true)
-        container.controllersStore.bind(slotId: dualSense.id, to: host.id)
-        XCTAssertEqual(container.controllersStore.controllersFacts.apply?.progress, .done)
-        container.controllersStore.unbind(slotId: onScreenSlotId)
-        XCTAssertEqual(container.controllersStore.controllersFacts.apply?.progress, .done)
-
-        container.controllersStore.unbind(slotId: dualSense.id)
-        XCTAssertNil(container.controllersStore.controllersFacts.apply)
-        XCTAssertNil(container.network.hub.standingConnectionId(slotId: dualSense.id))
-    }
-
-    func testUnbindingDuringAnApplyEndsItsWatch() throws {
-        let (container, _, _, _) = try makeContainer(pads: [dualSense])
-        let pc = DiscoveredServer(name: "Den", ip: "192.0.2.1", machineId: "den")
-        container.network.wifi.pooledConnection(for: pc).markConnecting()
-        container.controllersStore.bind(slotId: dualSense.id, to: pc.id)
-        XCTAssertTrue(container.isWatchingApply)
-
-        container.controllersStore.unbind(slotId: dualSense.id)
-        container.slotConfirmed(connectionId: pc.id, slotId: dualSense.id)
-        XCTAssertFalse(container.isWatchingApply)
-        XCTAssertFalse(container.hasApplyRollback)
-        XCTAssertNil(container.controllersStore.controllersFacts.apply)
-    }
-
-    func testForgettingASatelliteClearsItsFailedApply() throws {
-        let (container, _, _, _) = try makeContainer(pads: [dualSense])
-        let pc = DiscoveredServer(name: "Den", ip: "192.0.2.1", machineId: "den")
-        container.network.wifi.pooledConnection(for: pc).markConnecting()
-        container.controllersStore.bind(slotId: dualSense.id, to: pc.id)
-        container.slotRefused(dualSense.id)
-        XCTAssertEqual(container.controllersStore.controllersFacts.apply?.progress, .failed(.rejected))
-
-        container.connectionsStore.forget(pc.id)
-        XCTAssertNil(container.controllersStore.controllersFacts.apply)
-    }
-
-    func testForgettingAMoonlightHostClearsOnlyItsApply() throws {
-        let (container, _, _, _) = try makeContainer(pads: [dualSense])
-        let host = MoonlightHost(name: "Den", address: "192.0.2.1")
-        container.network.moonlight.rememberPaired(host, paired: true)
-        container.controllersStore.bind(slotId: dualSense.id, to: host.id)
-        container.connectionsStore.forget("other")
-        XCTAssertEqual(container.controllersStore.controllersFacts.apply?.progress, .done)
-
-        container.forgetMoonlightHost(host.id)
-        XCTAssertNil(container.controllersStore.controllersFacts.apply)
     }
 }

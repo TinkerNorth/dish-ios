@@ -100,4 +100,13 @@ final class PlayOverlayControllerTests: XCTestCase {
         container.playStore.performOverlay(.toggleSubmenu(.switchApp, from: .switchApp))
         XCTAssertNil(container.playStore.playOverlayFacts.stack.activeSubmenu)
     }
+
+    func testAHoldNeverFabricatesVisibilityWhenTheOverlayIsHidden() {
+        let controller = PlayOverlayController(ticker: ManualTicker(), isActivePicture: { true })
+        XCTAssertFalse(controller.isOverlayVisible)
+        controller.setHold(.modeSwitch, active: true)
+        XCTAssertFalse(controller.isOverlayVisible, "NAV-IOS-5 / NAV-TVOS-4: holding auto-hide must not summon overlay")
+        controller.setHold(.modeSwitch, active: false)
+        XCTAssertFalse(controller.isOverlayVisible)
+    }
 }

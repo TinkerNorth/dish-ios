@@ -3,177 +3,21 @@
 
 import DishCore
 import Foundation
-import Observation
 import XCTest
 @testable import DishEngine
 
-/// The live stream's settings by the coordinator alone: the layers over the
-/// test's own defaults, a screen no PC answers, a scripted Moonlight manager
-/// that says which stream is up, hardware the test names and a debounce
-/// fired by hand.
+/// The live stream's settings: its layer, what a change sets in motion, the
+/// facts a page reads and the one-tap fixes.
 @MainActor
 final class StreamSettingsCoordinatorTests: XCTestCase {
 
-    private static let pc = "pc-debounce"
-    private static let game = "game-1"
-
-    @MainActor
-    private struct Stage {
-        let settings: StreamSettingsCoordinator
-        let network: NetworkStack
-        let ticker: ManualTicker
-
-        var pending: Bool {
-            settings.quickSettingsDebouncePending.state
-        }
-
-        var resolved: StreamQuickSettings {
-            settings.layers.resolved(for: StreamSettingsCoordinatorTests.pc, appId: StreamSettingsCoordinatorTests.game)
-        }
-    }
-
-    private func makeStage(
-        hardware: FakeHardwareCaps = FakeHardwareCaps(codecs: ["hevc", "h264"], chroma444: false),
-        audio: FakeAudioOutput = FakeAudioOutput(channels: 2, deviceName: "")
-    ) throws -> Stage {
-        let defaults = try TestDefaults.fresh(self)
-        let network = TestNetwork.stack(defaults: defaults)
-        let ticker = ManualTicker()
-        let settings = StreamSettingsCoordinator(
-            layers: StreamSettingsLayers(stores: StreamSettingsStores(defaults: defaults)),
-            screen: .quiet(),
-            network: network,
-            hardwareCaps: hardware,
-            audioOutput: audio,
-            debounceTicker: ticker
-        )
-        network.moonlight.activeVideoHostId = Self.pc
-        network.moonlight.activeVideoAppId = Self.game
-        return Stage(settings: settings, network: network, ticker: ticker)
-    }
-
-    // MARK: - The debounce
-
-    func testASteppedSettingIsPendingUntilTheTickerFires() throws {
-        let stage = try makeStage()
-        XCTAssertFalse(stage.pending)
-
-        stage.settings.perform(.updateDebounced { $0.bitrate = .mbps50 })
-        XCTAssertTrue(stage.pending)
-        XCTAssertEqual(stage.ticker.starts, [StreamSettingsCoordinator.liveDebounceSeconds])
-        XCTAssertEqual(stage.resolved.bitrate, .auto, "a stepped setting is not applied before the ticker fires")
-
-        stage.ticker.fire()
-        XCTAssertFalse(stage.pending, "nothing is pending once the ticker has fired")
-        XCTAssertFalse(stage.ticker.running)
-        XCTAssertEqual(stage.resolved.bitrate, .mbps50)
-    }
-
-    func testRapidStepsAreOneWaitAndTheLastOneIsApplied() throws {
-        let stage = try makeStage()
-
-        stage.settings.perform(.updateDebounced { $0.bitrate = .mbps50 })
-        stage.settings.perform(.updateDebounced { $0.bitrate = .mbps35 })
-        XCTAssertFalse(stage.settings.layers.hasLive(for: Self.pc))
-        stage.ticker.fire()
-
-        XCTAssertEqual(stage.resolved.bitrate, .mbps35)
-    }
-
-    func testACancelDropsThePendingStepAndAFlushAppliesIt() throws {
-        let stage = try makeStage()
-
-        stage.settings.perform(.updateDebounced { $0.bitrate = .mbps35 })
-        stage.settings.perform(.cancelDebounced)
-        XCTAssertFalse(stage.pending)
-        XCTAssertFalse(stage.ticker.running)
-        XCTAssertEqual(stage.resolved.bitrate, .auto)
-
-        stage.settings.perform(.updateDebounced { $0.bitrate = .mbps20 })
-        stage.settings.perform(.flushDebounced)
-        XCTAssertFalse(stage.pending)
-        XCTAssertFalse(stage.ticker.running)
-        XCTAssertEqual(stage.resolved.bitrate, .mbps20)
-
-        stage.settings.scheduleDebouncedQuickSettings { $0.bitrate = .mbps10 }
-        stage.settings.cancelDebouncedQuickSettings()
-        stage.settings.flushDebouncedQuickSettings()
-        XCTAssertEqual(stage.resolved.bitrate, .mbps20, "a flush with nothing pending applies nothing")
-    }
-
-    /// The sequence that left the Apple TV drawer stale: a step the ticker
-    /// applied, then "Reset video to default". Nothing may be pending after
-    /// either, or the drawer keeps the value that was reset.
-    func testResetVideoAfterAnAppliedStepClearsTheOverrideAndLeavesNothingPending() throws {
-        let stage = try makeStage()
-
-        stage.settings.perform(.updateDebounced { $0.bitrate = .mbps50 })
-        stage.ticker.fire()
-        XCTAssertTrue(stage.settings.layers.hasLive(.video, for: Self.pc))
-        XCTAssertFalse(stage.pending)
-
-        stage.settings.perform(.resetVideo)
-        XCTAssertEqual(stage.resolved.bitrate, .auto)
-        XCTAssertFalse(stage.settings.layers.hasLive(.video, for: Self.pc))
-        XCTAssertFalse(stage.pending)
-    }
-
-    func testResetVideoDropsAStepThatIsStillPending() throws {
-        let stage = try makeStage()
-
-        stage.settings.perform(.updateDebounced { $0.bitrate = .mbps50 })
-        stage.settings.resetActiveVideoQuickSettings()
-        XCTAssertFalse(stage.pending)
-        XCTAssertFalse(stage.ticker.running)
-        XCTAssertEqual(stage.resolved.bitrate, .auto)
-    }
-
-    /// A pending step is the active stream's: clearing what another PC's
-    /// session left behind does not drop it.
-    func testClearingAnotherPCsLiveOverridesLeavesTheActiveStreamsPendingStep() throws {
-        let stage = try makeStage()
-
-        stage.settings.perform(.updateDebounced { $0.bitrate = .mbps50 })
-        stage.settings.clearLiveSessionOverrides(for: "another-pc")
-        XCTAssertTrue(stage.pending, "another PC's session ending is not this stream's")
-        XCTAssertTrue(stage.ticker.running)
-        stage.ticker.fire()
-        XCTAssertEqual(stage.resolved.bitrate, .mbps50)
-
-        stage.settings.perform(.updateDebounced { $0.bitrate = .mbps35 })
-        stage.settings.clearLiveSessionOverrides(for: Self.pc)
-        XCTAssertFalse(stage.pending, "the active stream's own session ending drops its step")
-        XCTAssertFalse(stage.ticker.running)
-        XCTAssertEqual(stage.resolved.bitrate, .auto, "and its live overrides with it")
-    }
-
-    func testAStepWithNoStreamLeftToApplyToIsDroppedWithTheOverrides() throws {
-        let stage = try makeStage()
-
-        stage.settings.perform(.updateDebounced { $0.bitrate = .mbps50 })
-        stage.network.moonlight.activeVideoHostId = nil
-        stage.settings.clearLiveSessionOverrides(for: Self.pc)
-        XCTAssertFalse(stage.pending)
-        XCTAssertFalse(stage.ticker.running)
-    }
-
-    func testThePendingFactIsObserved() throws {
-        let stage = try makeStage()
-
-        let invalidated = AtomicBool(false)
-        withObservationTracking {
-            _ = stage.settings.quickSettingsDebouncePending.state
-        } onChange: {
-            invalidated.set(true)
-        }
-        stage.settings.perform(.updateDebounced { $0.bitrate = .mbps50 })
-        XCTAssertTrue(invalidated.get(), "a view that reads the pending fact must be told when a step is scheduled")
-    }
+    private static let pc = StreamSettingsStage.pc
+    private static let game = StreamSettingsStage.game
 
     // MARK: - The live session's layer
 
     func testAChangeGoesToTheLiveLayerOfTheStreamThatIsUpAndToNoneWithoutOne() throws {
-        let stage = try makeStage()
+        let stage = try StreamSettingsStage.make(self)
         XCTAssertEqual(stage.settings.activePictureStreamPcId, Self.pc)
         XCTAssertEqual(stage.settings.activePictureStreamAppId, Self.game)
 
@@ -191,7 +35,7 @@ final class StreamSettingsCoordinatorTests: XCTestCase {
     }
 
     func testThePictureAndTheSoundAreSavedAndResetApart() throws {
-        let stage = try makeStage()
+        let stage = try StreamSettingsStage.make(self)
         stage.settings.perform(.update {
             $0.frameRate = .fps120
             $0.audio = .surround51
@@ -224,8 +68,44 @@ final class StreamSettingsCoordinatorTests: XCTestCase {
         XCTAssertFalse(stage.settings.layers.hasLive(for: Self.pc))
     }
 
+    /// A save is re-diffed against the layer below: a value the defaults
+    /// already give is not stored for the PC, and the game's knob that would
+    /// hide what was just saved is cleared.
+    func testSavingStoresOnlyWhatDiffersFromTheLayerBelowAndClearsTheGamesConflictingKnob() throws {
+        let stage = try StreamSettingsStage.make(self)
+        let layers = stage.settings.layers
+        layers.updateGlobal {
+            $0.frameRate = .fps60
+            $0.hdr = .auto
+        }
+        layers.update(for: Self.pc) { $0.frameRate = .fps120 }
+        layers.updateGame(for: Self.pc, appId: Self.game) {
+            $0.hdr = .on
+            $0.codec = .hevc
+        }
+
+        stage.settings.perform(.update {
+            $0.frameRate = .fps60
+            $0.hdr = .off
+        })
+        XCTAssertTrue(layers.hasLive(for: Self.pc))
+        stage.settings.perform(.saveVideoForCurrentPc)
+
+        XCTAssertFalse(layers.hasLive(for: Self.pc))
+        XCTAssertNil(layers.sparse(for: Self.pc).frameRate, "a value the defaults already give is not stored for the PC")
+        XCTAssertEqual(layers.sparse(for: Self.pc).hdr, .off)
+        XCTAssertNil(layers.gameSparse(for: Self.pc, appId: Self.game).hdr, "the game's conflicting HDR is cleared")
+        XCTAssertEqual(layers.gameSparse(for: Self.pc, appId: Self.game).codec, .hevc)
+        XCTAssertEqual(stage.resolved.hdr, .off, "the stream does not snap back to the game's stale HDR")
+
+        stage.settings.perform(.update { $0.codec = .auto })
+        stage.settings.perform(.saveVideoForCurrentGame)
+
+        XCTAssertTrue(layers.gameSparse(for: Self.pc, appId: Self.game).isEmpty, "back to what the game inherits is no override")
+    }
+
     func testNothingIsSavedWithoutAStream() throws {
-        let stage = try makeStage()
+        let stage = try StreamSettingsStage.make(self)
         stage.settings.perform(.update { $0.frameRate = .fps120 })
         stage.network.moonlight.activeVideoHostId = nil
 
@@ -237,7 +117,7 @@ final class StreamSettingsCoordinatorTests: XCTestCase {
     }
 
     func testForgettingAPCTakesItsStoredSettingsItsLiveLayerAndItsPendingStep() throws {
-        let stage = try makeStage()
+        let stage = try StreamSettingsStage.make(self)
         stage.settings.layers.update(for: Self.pc) { $0.frameRate = .fps90 }
         stage.settings.layers.updateGame(for: Self.pc, appId: Self.game) { $0.codec = .h264 }
         stage.settings.perform(.update { $0.bitrate = .mbps50 })
@@ -254,7 +134,7 @@ final class StreamSettingsCoordinatorTests: XCTestCase {
     // MARK: - What a change sets in motion
 
     func testAChangeOfTheSessionsModeIsToldAndAnotherChangeIsNot() throws {
-        let stage = try makeStage()
+        let stage = try StreamSettingsStage.make(self)
         var pcs: [String] = []
         var modes: [SessionInputMode?] = []
         stage.settings.onSessionModeChanged = { pcId, mode in
@@ -276,7 +156,7 @@ final class StreamSettingsCoordinatorTests: XCTestCase {
     }
 
     func testPickingASoundSourceCountsAsUsingTheBarEvenWhereThePCCannotSwitchIt() throws {
-        let stage = try makeStage()
+        let stage = try StreamSettingsStage.make(self)
         var interactions = 0
         stage.settings.onOverlayInteraction = { interactions += 1 }
 
@@ -288,19 +168,20 @@ final class StreamSettingsCoordinatorTests: XCTestCase {
     // MARK: - Facts
 
     func testTheCapabilityGateIsTheDevicesAsItsPortDescribesIt() throws {
-        let every = try makeStage(hardware: FakeHardwareCaps(codecs: ["av1", "hevc", "h264"], av1: true, chroma444: true))
+        let everything = FakeHardwareCaps(codecs: ["av1", "hevc", "h264"], av1: true, chroma444: true)
+        let every = try StreamSettingsStage.make(self, hardware: everything)
         let all = every.settings.streamCapabilityGate(for: nil)
         XCTAssertEqual([all.supportsAv1, all.supportsHevc, all.supportsChroma444], [true, true, true])
         XCTAssertEqual(every.settings.streamCapabilityGate(for: Self.pc), all, "a PC that told nothing about itself narrows nothing")
         XCTAssertEqual(every.settings.streamCapabilityGate(for: MoonlightHostStore.hostId(address: "10.0.0.9")), all)
 
-        let plain = try makeStage(hardware: FakeHardwareCaps(codecs: ["h264"], chroma444: true))
+        let plain = try StreamSettingsStage.make(self, hardware: FakeHardwareCaps(codecs: ["h264"], chroma444: true))
         let none = plain.settings.streamCapabilityGate()
         XCTAssertEqual([none.supportsAv1, none.supportsHevc, none.supportsChroma444], [false, false, false])
     }
 
     func testAPCsSettingsFactsCarryItsLayersTheDisplayAndTheGate() throws {
-        let stage = try makeStage()
+        let stage = try StreamSettingsStage.make(self)
         stage.settings.layers.updateGlobal { $0.frameRate = .fps60 }
         stage.settings.layers.update(for: Self.pc) { $0.codec = .h264 }
 
@@ -316,7 +197,8 @@ final class StreamSettingsCoordinatorTests: XCTestCase {
     }
 
     func testAMoonlightLaunchIsConfiguredFromTheResolvedSettingsAndTheDevice() throws {
-        let stage = try makeStage(
+        let stage = try StreamSettingsStage.make(
+            self,
             hardware: FakeHardwareCaps(codecs: ["av1", "hevc", "h264"], av1: true, chroma444: false),
             audio: FakeAudioOutput(channels: 6, deviceName: "AVR")
         )
@@ -337,7 +219,7 @@ final class StreamSettingsCoordinatorTests: XCTestCase {
     // MARK: - One-tap fixes
 
     func testEachFixChangesTheOneSettingItNamesOrAsksForAReconnect() throws {
-        let stage = try makeStage()
+        let stage = try StreamSettingsStage.make(self)
         var reconnects: [String] = []
         stage.settings.onReconnectRequested = { reconnects.append($0) }
         stage.settings.perform(.update { $0.bitrate = .mbps50 })
@@ -361,8 +243,50 @@ final class StreamSettingsCoordinatorTests: XCTestCase {
     }
 
     func testAStreamThatHasNothingWrongOffersNoFix() throws {
-        let stage = try makeStage()
+        let stage = try StreamSettingsStage.make(self)
 
         XCTAssertNil(stage.settings.activeStreamDiagnosticFix(for: PcScreenFact(id: Self.pc, pcName: "Den PC")))
+    }
+}
+
+/// The coordinator alone: the layers over the test's own defaults, a screen
+/// no PC answers, a scripted Moonlight manager that says which stream is up,
+/// hardware the test names and a debounce fired by hand.
+@MainActor
+struct StreamSettingsStage {
+    static let pc = "pc-debounce"
+    static let game = "game-1"
+
+    let settings: StreamSettingsCoordinator
+    let network: NetworkStack
+    let ticker: ManualTicker
+
+    var pending: Bool {
+        settings.quickSettingsDebouncePending.state
+    }
+
+    var resolved: StreamQuickSettings {
+        settings.layers.resolved(for: Self.pc, appId: Self.game)
+    }
+
+    static func make(
+        _ test: XCTestCase,
+        hardware: FakeHardwareCaps = FakeHardwareCaps(codecs: ["hevc", "h264"], chroma444: false),
+        audio: FakeAudioOutput = FakeAudioOutput(channels: 2, deviceName: "")
+    ) throws -> StreamSettingsStage {
+        let defaults = try TestDefaults.fresh(test)
+        let network = TestNetwork.stack(defaults: defaults)
+        let ticker = ManualTicker()
+        let settings = StreamSettingsCoordinator(
+            layers: StreamSettingsLayers(stores: StreamSettingsStores(defaults: defaults)),
+            screen: .quiet(),
+            network: network,
+            hardwareCaps: hardware,
+            audioOutput: audio,
+            debounceTicker: ticker
+        )
+        network.moonlight.activeVideoHostId = pc
+        network.moonlight.activeVideoAppId = game
+        return StreamSettingsStage(settings: settings, network: network, ticker: ticker)
     }
 }

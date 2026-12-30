@@ -240,16 +240,6 @@ final class Round3EngineParityTests: XCTestCase {
     }
 
     @MainActor
-    func testAHoldNeverFabricatesVisibilityWhenTheOverlayIsHidden() {
-        let controller = PlayOverlayController(ticker: ManualTicker(), isActivePicture: { true })
-        XCTAssertFalse(controller.isOverlayVisible)
-        controller.setHold(.modeSwitch, active: true)
-        XCTAssertFalse(controller.isOverlayVisible, "NAV-IOS-5 / NAV-TVOS-4: holding auto-hide must not summon overlay")
-        controller.setHold(.modeSwitch, active: false)
-        XCTAssertFalse(controller.isOverlayVisible)
-    }
-
-    @MainActor
     func testDesktopVirtualMouseDriverIsZeroHzWhenPadsAreNeutral() {
         let processor = GamepadInputProcessor(untunedZones: GamepadInputProcessor.Deadzones())
         _ = processor.feed(for: "pad-idle")
