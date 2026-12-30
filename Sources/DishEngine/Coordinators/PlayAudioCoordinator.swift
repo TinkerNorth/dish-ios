@@ -45,33 +45,27 @@ final class PlayAudioCoordinator {
 
     func setRoute(_ choice: PlayAudioRouteChoice, for pcId: String) {
         playOverlay.noteInteraction()
-        guard !ConnectionHub.isMoonlight(pcId) else {
-            setMuted(choice == .off, for: pcId)
-            return
+        let plan = planPlayAudioRoute(choice, on: host(of: pcId))
+        if let muted = plan.mutedHere {
+            setMuted(muted, for: pcId)
         }
-        let isV8Active = network.wifi.speaksProtocol8(for: pcId) && screen.activeV8StreamId(for: pcId) != nil
-        switch choice {
-        case .withScreen, .bringHere:
-            setMuted(false, for: pcId)
-            if isV8Active {
-                Task { [weak screen] in _ = await screen?.patchV8AudioRoute(.withStream, on: pcId) }
-            } else {
-                Task { [weak screen] in await screen?.setSoundWithPicture(on: pcId) }
-            }
-        case .both:
-            setMuted(false, for: pcId)
-            if isV8Active {
-                Task { [weak screen] in _ = await screen?.patchV8AudioRoute(.both, on: pcId) }
-            } else {
-                Task { [weak screen] in await screen?.setSoundWithPicture(on: pcId) }
-            }
-        case .pcOnly, .off:
-            let route: StreamAudioRouteV8 = choice == .pcOnly ? .pcOnly : .off
-            if isV8Active {
-                Task { [weak screen] in _ = await screen?.patchV8AudioRoute(route, on: pcId) }
-            } else {
-                Task { [weak screen] in await screen?.setSoundOff(on: pcId) }
-            }
+        switch plan.command {
+        case .none:
+            break
+        case let .patchStreamRoute(route):
+            Task { [weak screen] in _ = await screen?.patchV8AudioRoute(route, on: pcId) }
+        case .soundWithPicture:
+            Task { [weak screen] in await screen?.setSoundWithPicture(on: pcId) }
+        case .soundOff:
+            Task { [weak screen] in await screen?.setSoundOff(on: pcId) }
         }
+    }
+
+    private func host(of pcId: String) -> PlayAudioHost {
+        if ConnectionHub.isMoonlight(pcId) {
+            return .moonlight
+        }
+        let ownStream = network.wifi.speaksProtocol8(for: pcId) && screen.activeV8StreamId(for: pcId) != nil
+        return ownStream ? .satelliteStream : .satellite
     }
 }

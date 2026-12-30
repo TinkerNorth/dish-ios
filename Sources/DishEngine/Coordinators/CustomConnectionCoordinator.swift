@@ -241,24 +241,22 @@ extension CustomConnectionCoordinator {
     ) async -> HostProtocolKind? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
-        if forcedProtocol == .satellite {
-            return addByAddress(trimmed, udpPort: udpPort) ? .satellite : nil
-        }
-        if forcedProtocol == .moonlight || forcedProtocol == .punktfunk {
-            return connectCustomMoonlight(trimmed) ? forcedProtocol : nil
+        if let named = customConnectRoute(forced: forcedProtocol) {
+            return connect(trimmed, udpPort: udpPort, by: named)
         }
         guard case let .valid(parsed) = parseHostAddress(trimmed) else { return nil }
-        let host = parsed.host
         let explicitPort = parsed.httpPort.map { UInt16(truncatingIfNeeded: $0) }
-        let result = await probe.probe(host: host, explicitPort: explicitPort)
-        guard let winner = result.preferred else {
-            return addByAddress(trimmed, udpPort: udpPort) ? .satellite : nil
-        }
-        switch winner.protocolKind {
+        let result = await probe.probe(host: parsed.host, explicitPort: explicitPort)
+        return connect(trimmed, udpPort: udpPort, by: customConnectRoute(probed: result.preferred?.protocolKind))
+    }
+
+    /// The protocol the PC was added as; nil when its address could not be taken.
+    private func connect(_ address: String, udpPort: String, by route: CustomConnectRoute) -> HostProtocolKind? {
+        switch route {
         case .satellite:
-            return addByAddress(trimmed, udpPort: udpPort) ? .satellite : nil
-        case .moonlight, .punktfunk:
-            return connectCustomMoonlight(trimmed) ? winner.protocolKind : nil
+            addByAddress(address, udpPort: udpPort) ? .satellite : nil
+        case let .moonlight(kind):
+            connectCustomMoonlight(address) ? kind : nil
         }
     }
 

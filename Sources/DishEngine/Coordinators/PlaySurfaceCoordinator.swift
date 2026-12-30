@@ -191,21 +191,17 @@ package final class PlaySurfaceCoordinator {
 
 private extension PlaySurfaceCoordinator {
     func aimMouseTarget(at connectionId: String) {
-        if let conn = deps.network.wifi.get(connectionId),
-           ProtocolConstants.settledSpeaksV5(conn.settledProtocolVersion)
-        {
-            playPointerConnectionId = connectionId
-            return
+        let settled = deps.network.wifi.get(connectionId)?.settledProtocolVersion
+        let speaksProtocol5 = settled.map(ProtocolConstants.settledSpeaksV5) ?? false
+        let boundPads = (deps.network.hub.summary(connectionId)?.boundSlotIds ?? []).map { slotId in
+            (id: slotId, hasTouchpad: deps.pads.slots.first { $0.id == slotId }?.capabilities.hasTouchpad ?? false)
         }
-        let boundSlots = deps.network.hub.summary(connectionId)?.boundSlotIds ?? []
-        let preferredSlot = boundSlots.first { slotId in
-            !(deps.pads.slots.first { $0.id == slotId }?.capabilities.hasTouchpad ?? false)
-        } ?? boundSlots.first
-        if let boundSlot = preferredSlot {
-            playPointerConnectionId = nil
-            playTarget = boundSlot
-        } else {
+        switch resolveMouseAim(speaksProtocol5: speaksProtocol5, boundPads: boundPads) {
+        case .sessionPointer:
             playPointerConnectionId = connectionId
+        case let .pad(slotId):
+            playPointerConnectionId = nil
+            playTarget = slotId
         }
     }
 
