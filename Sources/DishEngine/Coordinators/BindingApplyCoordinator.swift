@@ -34,7 +34,6 @@ private struct BindablePad {
 @MainActor
 package final class BindingApplyCoordinator {
     struct ApplyWatchState {
-        var applyTarget: ApplyTarget?
         var watchSlotId: String?
         var watchConnectionId: String?
         var rollback: ApplyRollback?
@@ -42,7 +41,12 @@ package final class BindingApplyCoordinator {
         var lastDesired: [String: [MoonlightPadRequest]] = [:]
     }
 
-    let bindingProgressSource = StateSource<ApplyProgress>(initial: .idle)
+    struct ApplyRun: Equatable {
+        var target: ApplyTarget?
+        var progress = ApplyProgress.idle
+    }
+
+    private let applyRun = StateSource<ApplyRun>(initial: ApplyRun())
 
     private let pads: ControllerStack
     private let network: NetworkStack
@@ -84,7 +88,15 @@ package final class BindingApplyCoordinator {
     }
 
     var bindingProgress: ApplyProgress {
-        bindingProgressSource.state
+        applyRun.state.progress
+    }
+
+    private var applyTarget: ApplyTarget? {
+        applyRun.state.target
+    }
+
+    private func setApplyTarget(_ target: ApplyTarget?) {
+        applyRun.updateState { ApplyRun(target: target, progress: $0.progress) }
     }
 
     var isWatchingApplyForTesting: Bool {
@@ -96,8 +108,9 @@ package final class BindingApplyCoordinator {
     }
 
     var applyFact: ApplyFact? {
-        guard let target = state.applyTarget, bindingProgress != .idle else { return nil }
-        return ApplyFact(slotId: target.slotId, connectionId: target.connectionId, progress: bindingProgress)
+        let run = applyRun.state
+        guard let target = run.target, run.progress != .idle else { return nil }
+        return ApplyFact(slotId: target.slotId, connectionId: target.connectionId, progress: run.progress)
     }
 
     var presentSlotIds: Set<String> {
@@ -115,7 +128,7 @@ package final class BindingApplyCoordinator {
     func bind(slotId: String, to connectionId: String) {
         let rollback = state.pendingRollback ?? captureApplyRollback(slotId: slotId, targetConnectionId: connectionId)
         state.pendingRollback = nil
-        state.applyTarget = ApplyTarget(slotId: slotId, connectionId: connectionId)
+        setApplyTarget(ApplyTarget(slotId: slotId, connectionId: connectionId))
         guard let pad = bindablePad(slotId) else {
             state.rollback = nil
             return advanceApply(.padGone)
@@ -153,7 +166,7 @@ package final class BindingApplyCoordinator {
         hostEmulateType: Int? = nil
     ) {
         guard let pad = bindablePad(slotId) else {
-            state.applyTarget = ApplyTarget(slotId: slotId, connectionId: connectionId)
+            setApplyTarget(ApplyTarget(slotId: slotId, connectionId: connectionId))
             state.rollback = nil
             advanceApply(.padGone)
             return
@@ -173,7 +186,7 @@ package final class BindingApplyCoordinator {
     }
 
     func unbind(slotId: String) {
-        if state.applyTarget?.slotId == slotId {
+        if applyTarget?.slotId == slotId {
             clearRemovedBindingApply()
         }
         network.hub.unbind(slotId: slotId)
@@ -206,13 +219,13 @@ package final class BindingApplyCoordinator {
     }
 
     func forgetApply(on connectionId: String) {
-        guard state.applyTarget?.connectionId == connectionId else { return }
+        guard applyTarget?.connectionId == connectionId else { return }
         clearRemovedBindingApply()
     }
 
     func dismissApply() {
         if applyCancellable(bindingProgress) {
-            let connectionId = state.watchConnectionId ?? state.applyTarget?.connectionId
+            let connectionId = state.watchConnectionId ?? applyTarget?.connectionId
             let rollback = state.rollback
             state.rollback = nil
             advanceApply(.cancelled)
@@ -283,7 +296,7 @@ package final class BindingApplyCoordinator {
 
     func slotConfirmed(connectionId: String, slotId: String) {
         let target = ApplyTarget(slotId: slotId, connectionId: connectionId)
-        if state.applyTarget == target, applyEndedFailed(bindingProgress), bindingProgress != .failed(.cancelled) {
+        if applyTarget == target, applyEndedFailed(bindingProgress), bindingProgress != .failed(.cancelled) {
             advanceApply(.dismissed)
         }
         guard state.watchSlotId == slotId, state.watchConnectionId == connectionId else { return }
@@ -291,7 +304,7 @@ package final class BindingApplyCoordinator {
     }
 
     func dismissFailedApply(on connectionId: String) {
-        guard state.applyTarget?.connectionId == connectionId, applyEndedFailed(bindingProgress) else { return }
+        guard applyTarget?.connectionId == connectionId, applyEndedFailed(bindingProgress) else { return }
         advanceApply(.dismissed)
     }
 
@@ -420,14 +433,14 @@ private extension BindingApplyCoordinator {
         }
         advanceApply(.dismissed)
         state.rollback = nil
-        state.applyTarget = nil
+        setApplyTarget(nil)
     }
 
     func advanceApply(_ event: ApplyEvent) {
         let before = bindingProgress
         let next = reduceApply(before, event)
         if next != before {
-            bindingProgressSource.setState(next)
+            applyRun.updateState { ApplyRun(target: $0.target, progress: next) }
         }
         if applyInFlight(before), !applyInFlight(next) {
             endApplyWatch()

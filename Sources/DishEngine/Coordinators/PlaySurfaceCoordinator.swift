@@ -54,8 +54,6 @@ struct PlaySurfaceDependencies {
 @MainActor
 package final class PlaySurfaceCoordinator {
     struct SurfaceRuntime {
-        var playTarget = onScreenSlotId
-        var playPointerConnectionId: String?
         var platformFamily: DishPlatformFamily = {
             #if os(tvOS)
             .tvOS
@@ -78,6 +76,8 @@ package final class PlaySurfaceCoordinator {
 
     let playSource = StateSource<PlayScreen?>(initial: nil)
     let playLinkLost = StateSource<Bool>(initial: false)
+    private let playTargetSource = StateSource<String>(initial: onScreenSlotId)
+    private let playPointerSource = StateSource<String?>(initial: nil)
 
     private let deps: PlaySurfaceDependencies
     private let playGraceTicker: any Ticker
@@ -92,6 +92,16 @@ package final class PlaySurfaceCoordinator {
 
     func wire(_ configure: (inout Hooks) -> Void) {
         configure(&hooks)
+    }
+
+    private var playTarget: String {
+        get { playTargetSource.state }
+        set { playTargetSource.setState(newValue) }
+    }
+
+    private var playPointerConnectionId: String? {
+        get { playPointerSource.state }
+        set { playPointerSource.setState(newValue) }
     }
 
     var onScreen: OnScreenPad {
@@ -181,7 +191,7 @@ package final class PlaySurfaceCoordinator {
     }
 
     func phoneSurface(on slotId: String) -> PhoneSurface? {
-        guard runtime.playPointerConnectionId == nil, slotId == runtime.playTarget else { return nil }
+        guard playPointerConnectionId == nil, slotId == playTarget else { return nil }
         switch playSource.state {
         case .touchpad: return .touchpad
         case .mouse: return .mouse
@@ -191,8 +201,8 @@ package final class PlaySurfaceCoordinator {
 
     func aimPlay(at slotId: String) {
         guard playSource.state == nil else { return }
-        runtime.playPointerConnectionId = nil
-        runtime.playTarget = slotId
+        playPointerConnectionId = nil
+        playTarget = slotId
     }
 
     func aimMouse(at connectionId: String) {
@@ -210,7 +220,7 @@ package final class PlaySurfaceCoordinator {
     }
 
     func openMouse() {
-        if runtime.playPointerConnectionId == nil, let picturePcId = deps.screen.activePicturePcId {
+        if playPointerConnectionId == nil, let picturePcId = deps.screen.activePicturePcId {
             aimMouseTarget(at: picturePcId)
         }
         show(.mouse)
@@ -225,12 +235,12 @@ package final class PlaySurfaceCoordinator {
         if playSource.state != nil {
             deps.onScreen.stop()
             deps.onScreen.aimSessionPointer(at: nil)
-            if let pointerConnId = runtime.playPointerConnectionId {
+            if let pointerConnId = playPointerConnectionId {
                 deps.network.wifi.get(pointerConnId)?.setSessionPointerActive(false)
             }
-            runtime.playPointerConnectionId = nil
+            playPointerConnectionId = nil
             playSource.setState(nil)
-            runtime.playTarget = onScreenSlotId
+            playTarget = onScreenSlotId
             cancelPlayGrace()
             hooks.onPushSlotFlags?()
             syncOnScreenBattery()
@@ -263,7 +273,7 @@ package final class PlaySurfaceCoordinator {
     }
 
     func syncPlaySessionPointer() {
-        guard playSource.state == .mouse, let connId = runtime.playPointerConnectionId else { return }
+        guard playSource.state == .mouse, let connId = playPointerConnectionId else { return }
         let conn = deps.network.wifi.get(connId)
         let speaksV5 = conn.map { ProtocolConstants.settledSpeaksV5($0.settledProtocolVersion) } ?? false
         deps.onScreen.aimSessionPointer(at: speaksV5 ? conn?.client : nil)
@@ -323,22 +333,22 @@ private extension PlaySurfaceCoordinator {
     }
 
     var activePlayConnectionId: String? {
-        runtime.playPointerConnectionId ?? deps.network.hub.bindings[runtime.playTarget]
+        playPointerConnectionId ?? deps.network.hub.bindings[playTarget]
     }
 
     var activePlayDestination: DestinationFact? {
-        if let connId = runtime.playPointerConnectionId, let row = deps.network.hub.summary(connId) {
+        if let connId = playPointerConnectionId, let row = deps.network.hub.summary(connId) {
             return DestinationFact(id: row.id, name: row.recordName, health: linkHealth(row.live))
         }
-        return hooks.readDestination?(runtime.playTarget)
+        return hooks.readDestination?(playTarget)
     }
 
     var playTargetFact: PlayTarget {
-        guard runtime.playTarget != onScreenSlotId else { return .onScreen }
-        let name = deps.pads.names.name(for: runtime.playTarget)
-            ?? deps.pads.slots.first { $0.id == runtime.playTarget }?.name
-            ?? runtime.playTarget
-        return .pad(id: runtime.playTarget, name: name)
+        guard playTarget != onScreenSlotId else { return .onScreen }
+        let name = deps.pads.names.name(for: playTarget)
+            ?? deps.pads.slots.first { $0.id == playTarget }?.name
+            ?? playTarget
+        return .pad(id: playTarget, name: name)
     }
 
     var onScreenEmulateAs: EmulatedPad {
@@ -363,7 +373,7 @@ private extension PlaySurfaceCoordinator {
         if let conn = deps.network.wifi.get(connectionId),
            ProtocolConstants.settledSpeaksV5(conn.settledProtocolVersion)
         {
-            runtime.playPointerConnectionId = connectionId
+            playPointerConnectionId = connectionId
             return
         }
         let boundSlots = deps.network.hub.summary(connectionId)?.boundSlotIds ?? []
@@ -371,10 +381,10 @@ private extension PlaySurfaceCoordinator {
             !(deps.pads.slots.first { $0.id == slotId }?.capabilities.hasTouchpad ?? false)
         } ?? boundSlots.first
         if let boundSlot = preferredSlot {
-            runtime.playPointerConnectionId = nil
-            runtime.playTarget = boundSlot
+            playPointerConnectionId = nil
+            playTarget = boundSlot
         } else {
-            runtime.playPointerConnectionId = connectionId
+            playPointerConnectionId = connectionId
         }
     }
 
@@ -383,21 +393,21 @@ private extension PlaySurfaceCoordinator {
         guard previous != target else { return }
         if previous != nil {
             deps.onScreen.stop()
-            if let oldPointerConnId = runtime.playPointerConnectionId, target != .mouse {
+            if let oldPointerConnId = playPointerConnectionId, target != .mouse {
                 deps.network.wifi.get(oldPointerConnId)?.setSessionPointerActive(false)
                 deps.onScreen.aimSessionPointer(at: nil)
-                runtime.playPointerConnectionId = nil
+                playPointerConnectionId = nil
             }
         }
         if target == .gamepad || target == .picture || target == .touchpad,
-           let oldPointerConnId = runtime.playPointerConnectionId
+           let oldPointerConnId = playPointerConnectionId
         {
             deps.network.wifi.get(oldPointerConnId)?.setSessionPointerActive(false)
             deps.onScreen.aimSessionPointer(at: nil)
-            runtime.playPointerConnectionId = nil
+            playPointerConnectionId = nil
         }
         if target == .gamepad {
-            runtime.playTarget = onScreenSlotId
+            playTarget = onScreenSlotId
         }
         if target == .picture {
             playSource.setState(.picture)
@@ -407,13 +417,13 @@ private extension PlaySurfaceCoordinator {
             hooks.onSyncDiscovery?()
             return
         }
-        if target == .mouse, let connId = runtime.playPointerConnectionId, let conn = deps.network.wifi.get(connId),
+        if target == .mouse, let connId = playPointerConnectionId, let conn = deps.network.wifi.get(connId),
            ProtocolConstants.settledSpeaksV5(conn.settledProtocolVersion)
         {
             conn.setSessionPointerActive(true)
             deps.onScreen.aimSessionPointer(at: conn.client)
         } else {
-            deps.onScreen.aimTouch(at: deps.pads.source.processor.feed(for: runtime.playTarget))
+            deps.onScreen.aimTouch(at: deps.pads.source.processor.feed(for: playTarget))
         }
         deps.onScreen.useAnalogTriggers(hasAnalogTriggers(onScreenEmulateAs))
         playSource.setState(target)

@@ -75,6 +75,55 @@ final class PerformanceGuardTests: XCTestCase {
         XCTAssertFalse(sheetInvalidated.get(), "a Moonlight event that opens no pairing must never invalidate the pairing sheet's readers")
     }
 
+    /// A second pad that is gone while the first failure still stands
+    /// changes whose run the card shows and nothing else.
+    func testASecondFailedApplyForAnotherPadIsPublishedThoughItsProgressIsTheSame() throws {
+        let container = try makeCoordinatorTestContainer(defaults: TestDefaults.fresh(self))
+        defer { container.shutdown() }
+        let first = container.poolSatellite("apply-first").id
+        let second = container.poolSatellite("apply-second").id
+
+        container.controllersStore.bind(slotId: "ghost-1", to: first)
+        XCTAssertEqual(
+            container.controllersStore.controllersFacts.apply,
+            ApplyFact(slotId: "ghost-1", connectionId: first, progress: .failed(.padGone))
+        )
+        let applyInvalidated = AtomicBool(false)
+        withObservationTracking {
+            _ = container.controllersStore.controllersFacts.apply
+        } onChange: {
+            applyInvalidated.set(true)
+        }
+
+        container.controllersStore.bind(slotId: "ghost-2", to: second)
+
+        XCTAssertEqual(
+            container.controllersStore.controllersFacts.apply,
+            ApplyFact(slotId: "ghost-2", connectionId: second, progress: .failed(.padGone))
+        )
+        XCTAssertTrue(applyInvalidated.get(), "the card must learn that the failure it shows is another pad's")
+    }
+
+    func testAimingThePhoneAtAPadIsPublishedToWhatReadsTheAim() throws {
+        let container = try makeCoordinatorTestContainer(defaults: TestDefaults.fresh(self))
+        defer { container.shutdown() }
+        let surface = container.coordinators.surface
+        let pad = SatelliteModelFixture.pad.id
+        let aimInvalidated = AtomicBool(false)
+        withObservationTracking {
+            _ = surface.phoneSurface(on: pad)
+        } onChange: {
+            aimInvalidated.set(true)
+        }
+
+        container.playStore.aimPlay(at: pad)
+
+        XCTAssertTrue(aimInvalidated.get(), "where the phone is aimed is a fact the controller rows read")
+        container.playStore.openPlay(.touchpad)
+        XCTAssertEqual(surface.phoneSurface(on: pad), .touchpad)
+        XCTAssertNil(surface.phoneSurface(on: onScreenSlotId))
+    }
+
     func testOpeningSwitchingAndClosingPlayDoNotInvalidateTheTabRootsSessionFacts() throws {
         let container = try makeCoordinatorTestContainer(defaults: TestDefaults.fresh(self))
         defer { container.shutdown() }
