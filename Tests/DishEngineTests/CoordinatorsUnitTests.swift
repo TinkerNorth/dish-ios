@@ -101,11 +101,23 @@ final class CoordinatorsUnitTests: XCTestCase {
         XCTAssertTrue(container.hasDualProtocolPeer(for: mlHost.id))
 
         container.connectionsStore.wakePc(sat.id)
-        for _ in 0 ..< 40 where fakeWake.requests.isEmpty || container.isWakingPc(sat.id) {
-            await Task.yield()
+        XCTAssertTrue(container.isWakingPc(sat.id), "the PC is waking from the press on")
+        while container.isWakingPc(sat.id) {
+            await nextChange(ofWakingPcsIn: container.connectionsStore)
         }
         XCTAssertEqual(fakeWake.requests, [.init(mac: "AA:BB:CC:DD:EE:FF", ip: "192.168.1.50")])
-        XCTAssertFalse(container.isWakingPc(sat.id))
+    }
+
+    /// Suspends until the waking set is about to change: the wake's own end
+    /// is what the test waits for, however many turns the sender takes.
+    private func nextChange(ofWakingPcsIn store: ConnectionsStore) async {
+        await withCheckedContinuation { continuation in
+            withObservationTracking {
+                _ = store.wakingPcIds
+            } onChange: {
+                continuation.resume()
+            }
+        }
     }
 
     func testBindingApplyCoordinatorUsesInjected15SecondBudgetTicker() throws {
