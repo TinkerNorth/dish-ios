@@ -10,6 +10,7 @@ import XCTest
 /// 3. Zero raw `Task.sleep` in `Coordinators/` & `UIState/` (use `Ticker`).
 /// 4. Strict sub-layer import boundaries for `Coordinators/` & `UIState/`.
 /// 5. The `UIState/` stores forward: no `default:` arm and no `Task` of their own.
+/// 6. A coordinator builds its projector once, not on every fact read.
 final class EngineTestabilityGuardTests: XCTestCase {
 
     /// Zero discarded reducer effects (`Wave 2` invariant locked).
@@ -95,6 +96,17 @@ final class EngineTestabilityGuardTests: XCTestCase {
         }
         XCTAssertEqual(defaultArms, [], "a store's intent switch names every case, so a new intent cannot compile and do nothing")
         XCTAssertEqual(tasks, [], "a store forwards; what an intent starts belongs in its coordinator")
+    }
+
+    func testACoordinatorBuildsItsProjectorOnce() throws {
+        let rebuilt = try NSRegularExpression(pattern: #"\bvar\s+\w+\s*:\s*\w+Projector\s*\{"#)
+        var offenders: [String] = []
+        for file in RepoFiles.swiftFiles(under: "Sources/DishEngine/Coordinators") {
+            offenders += try RepoFiles.offendingLines(in: file) { line in
+                Self.isCode(line) && Self.matches(rebuilt, line)
+            }
+        }
+        XCTAssertEqual(offenders, [], "a computed property that makes a projector rebuilds it on every read; hold it lazily")
     }
 
     private static func isCode(_ line: String) -> Bool {

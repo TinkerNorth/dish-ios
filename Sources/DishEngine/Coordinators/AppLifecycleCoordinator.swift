@@ -326,16 +326,14 @@ package final class AppLifecycleCoordinator {
         deps.network.moonlight.cancelScan()
     }
 
-    private var sessionProjector: LiveSessionProjector {
-        LiveSessionProjector(
-            network: deps.network,
-            pads: deps.pads,
-            connections: deps.connections,
-            lowPower: deps.lowPower,
-            dimDrift: deps.dimDrift,
-            isPlayScreenActive: { [weak self] in self?.hooks.readPlayScreenActive?() ?? false }
-        )
-    }
+    private lazy var sessionProjector = LiveSessionProjector(
+        network: deps.network,
+        pads: deps.pads,
+        connections: deps.connections,
+        lowPower: deps.lowPower,
+        dimDrift: deps.dimDrift,
+        isPlayScreenActive: { [weak self] in self?.hooks.readPlayScreenActive?() ?? false }
+    )
 
     private func syncLowPower() {
         let held = screenHeld(sessions: liveSessionsWithoutLatency, keepScreenOn: deps.streaming.state.keepScreenOn)

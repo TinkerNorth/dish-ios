@@ -19,6 +19,17 @@ package final class PlayScreenOrchestrator {
     private var readPlatformFamily: (@MainActor () -> DishPlatformFamily)?
     private var onBind: (@MainActor (String, String) -> Void)?
     private var onClosePlay: (@MainActor () -> Void)?
+    private lazy var projector = ScreenPlayFactsProjector(
+        network: deps.network,
+        screen: deps.screen,
+        playOverlay: deps.playOverlay,
+        streaming: deps.streaming,
+        streamSettings: deps.streamSettings,
+        library: deps.library,
+        desktopInput: deps.desktopInput,
+        isLocalAudioMuted: { [weak self] in self?.isLocalAudioMuted(for: $0) ?? false },
+        readAttemptNotice: { [weak self] in self?.readAttemptNotice?($0) }
+    )
 
     init(dependencies: PlaySurfaceDependencies) {
         deps = dependencies
@@ -454,19 +465,5 @@ extension PlayScreenOrchestrator {
 
     func defaultPlayScreenForPicture(on pcId: String) -> PlayScreen {
         deps.network.hub.bindings[onScreenSlotId] == pcId ? .gamepad : .picture
-    }
-
-    private var projector: ScreenPlayFactsProjector {
-        ScreenPlayFactsProjector(
-            network: deps.network,
-            screen: deps.screen,
-            playOverlay: deps.playOverlay,
-            streaming: deps.streaming,
-            streamSettings: deps.streamSettings,
-            library: deps.library,
-            desktopInput: deps.desktopInput,
-            isLocalAudioMuted: { [weak self] in self?.isLocalAudioMuted(for: $0) ?? false },
-            readAttemptNotice: { [weak self] in self?.readAttemptNotice?($0) }
-        )
     }
 }
