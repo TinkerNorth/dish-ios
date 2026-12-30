@@ -12,6 +12,8 @@ import XCTest
 ///   `ForTesting` in its name.
 /// - Every action a view is handed (a field of a `...Actions` struct under
 ///   `Sources/Dish` or `Sources/DishTV`) is invoked by a view.
+/// - Every type declared under `Sources` is named by the app outside its own
+///   declaration and extensions.
 ///
 /// The name alone is not a use: `hub.rename()` does not call
 /// `PairingCoordinator.rename()`, and filling a field is not invoking it.
@@ -91,6 +93,83 @@ final class ReachabilityTests: XCTestCase {
         }
         """
     ]
+
+    /// Types the app never names, found when the rule was written (2026-12-30).
+    /// Each is kept by its tests alone or by nothing, and each needs a
+    /// decision of its own: use it, or delete it with its tests. The record
+    /// may only shrink.
+    private static let recordedUnnamedTypes: Set = [
+        "AudioChannelRemap",
+        "ControllerVirtualMouse",
+        "EmptyPcCardView",
+        "MicMute",
+        "MoonlightControlSealer",
+        "MoonlightMouseButton",
+        "PunktfunkDiscovery",
+        "PunktfunkTransportAdapter",
+        "ScreenTelemetryMetadataBox",
+        "TVControllerChordMachine",
+        "TVSiriRemoteCursorTracker",
+        "TetheredStickState",
+        "ToolbarLinkState"
+    ]
+
+    private static let generatedSources: Set = ["Sources/DishTokens/DishTokens.swift"]
+
+    /// The types declared in `sources` that nothing in `sources` or `callers`
+    /// names except their own declaration and their extensions.
+    private static func unnamedTypes(in sources: [String: String], callers: [String] = []) throws -> Set<String> {
+        let declaration = try NSRegularExpression(pattern: #"\b(?:class|struct|enum|actor|protocol)\s+([A-Z]\w*)\b"#)
+        let ownMention = try NSRegularExpression(pattern: #"\b(?:class|struct|enum|actor|protocol|extension)\s+([A-Z]\w*)\b"#)
+        let word = try NSRegularExpression(pattern: #"\b[A-Z]\w*\b"#)
+        func names(_ regex: NSRegularExpression, group: Int, in code: String) -> [String] {
+            regex.matches(in: code, range: NSRange(code.startIndex..., in: code)).compactMap { match in
+                Range(match.range(at: group), in: code).map { String(code[$0]) }
+            }
+        }
+        var declared: Set<String> = []
+        var named: [String: Int] = [:]
+        for (path, text) in sources {
+            let code = SwiftLexStripper.strip(text)
+            if !generatedSources.contains(path) {
+                declared.formUnion(names(declaration, group: 1, in: code))
+            }
+            names(word, group: 0, in: code).forEach { named[$0, default: 0] += 1 }
+            names(ownMention, group: 1, in: code).forEach { named[$0, default: 0] -= 1 }
+        }
+        for text in callers {
+            names(word, group: 0, in: SwiftLexStripper.strip(text)).forEach { named[$0, default: 0] += 1 }
+        }
+        return declared.filter { named[$0, default: 0] <= 0 }
+    }
+
+    func testEveryTypeIsNamedByTheAppOutsideItsOwnDeclaration() throws {
+        let callers = try ["App/Sources", "AppTV/Sources", "AppTV/TopShelf"].flatMap(RepoFiles.swiftFiles(under:)).map(RepoFiles.read)
+        XCTAssertFalse(callers.isEmpty, "the scan must read the two apps")
+        let unnamed = try Self.unnamedTypes(in: Self.repoSources(), callers: callers)
+        XCTAssertEqual(
+            unnamed.subtracting(Self.recordedUnnamedTypes).sorted(),
+            [],
+            "a type the app never names is kept by its tests alone, or by nothing: use it or delete it with them"
+        )
+        XCTAssertEqual(Self.recordedUnnamedTypes.subtracting(unnamed).sorted(), [], "take a type that is used or gone out of the record")
+    }
+
+    func testATypeIsNamedByAUseNotByItsOwnExtension() throws {
+        let sample = [
+            "Sources/A.swift": """
+            struct Used {}
+            final class OnlyExtended {}
+            extension OnlyExtended: Sendable {}
+            enum Orphan { case one }
+            protocol NamedInAComment {}
+            // NamedInAComment is only mentioned here
+            let value = Used()
+            """
+        ]
+        XCTAssertEqual(try Self.unnamedTypes(in: sample).sorted(), ["NamedInAComment", "OnlyExtended", "Orphan"])
+        XCTAssertEqual(try Self.unnamedTypes(in: sample, callers: ["let x: Orphan = .one"]).sorted(), ["NamedInAComment", "OnlyExtended"])
+    }
 
     private static func repoSources() throws -> [String: String] {
         try Dictionary(uniqueKeysWithValues: RepoFiles.swiftFiles(under: "Sources").map { try ($0, RepoFiles.read($0)) })
