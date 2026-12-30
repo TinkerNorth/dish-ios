@@ -8,72 +8,16 @@ import Synchronization
 import XCTest
 @testable import DishEngine
 
-private final class FakeWakePacketSender: WakePacketSending {
-    struct Request: Equatable, Sendable {
-        let mac: String
-        let ip: String?
-    }
-
-    private let state = Mutex<(requests: [Request], answer: Bool)>(([], true))
-
-    var requests: [Request] {
-        state.withLock(\.requests)
-    }
-
-    func wakeAndWait(
-        macAddress: String,
-        lastKnownIp: String?,
-        isAwake: @escaping @Sendable () async -> Bool
-    ) async -> Bool {
-        _ = await isAwake()
-        return state.withLock { storage in
-            storage.requests.append(Request(mac: macAddress, ip: lastKnownIp))
-            return storage.answer
-        }
-    }
-}
-
 /// Deterministic sub-millisecond unit tests for Layer-3 domain coordinators
 /// (`StreamSettingsCoordinator`, `WakeOnLanCoordinator`, `BindingApplyCoordinator`,
 /// `PlaySurfaceCoordinator`) exercising injectable `Ticker` and `WakePacketSending` seams.
 @MainActor
 final class CoordinatorsUnitTests: XCTestCase {
 
-    private func makeContainer(
-        defaults: UserDefaults,
-        applyBudgetTicker: ManualTicker = ManualTicker(),
-        playGraceTicker: ManualTicker = ManualTicker(),
-        streamDebounceTicker: ManualTicker = ManualTicker(),
-        wakeSender: any WakePacketSending = FakeWakePacketSender()
-    ) -> AppContainer {
-        AppContainer(
-            onboarding: OnboardingPreferenceStore(defaults: defaults),
-            appearance: AppearancePreferenceStore(defaults: defaults),
-            device: DevicePreferenceStore(defaults: defaults),
-            streaming: StreamingPreferenceStore(defaults: defaults),
-            clock: ClockSource(ticker: ManualTicker(), now: Date.init),
-            localNetwork: RecordedLocalNetworkAccess(),
-            pads: ControllerStack(source: FakeControllerSource(slots: [SatelliteModelFixture.pad]), defaults: defaults),
-            network: TestNetwork.stack(defaults: defaults),
-            tips: RecordedTipStore(shelf: .success([])),
-            motionSensor: FakeMotionSensor(),
-            resendTicker: ManualTicker(),
-            controllerDb: .offline(defaults: defaults),
-            seams: AppContainerSeams(
-                lowPowerTicker: ManualTicker(),
-                dimDriftTicker: ManualTicker(),
-                applyBudgetTicker: applyBudgetTicker,
-                playGraceTicker: playGraceTicker,
-                streamDebounceTicker: streamDebounceTicker,
-                wakeSender: wakeSender
-            )
-        )
-    }
-
     func testStreamSettingsDebounceCoalescesViaManualTickerAndCancelsCleanly() throws {
         let defaults = try TestDefaults.fresh(self)
         let debounceTicker = ManualTicker()
-        let container = makeContainer(defaults: defaults, streamDebounceTicker: debounceTicker)
+        let container = makeCoordinatorTestContainer(defaults: defaults, streamDebounceTicker: debounceTicker)
         let pcId = "pc-debounce"
         container.network.moonlight.activeVideoHostId = pcId
         container.network.moonlight.activeVideoAppId = "game-1"
@@ -105,7 +49,7 @@ final class CoordinatorsUnitTests: XCTestCase {
 
     func testStreamSettingsCoordinatorIsolatesVideoAndAudioLiveDomains() throws {
         let defaults = try TestDefaults.fresh(self)
-        let container = makeContainer(defaults: defaults)
+        let container = makeCoordinatorTestContainer(defaults: defaults)
         let pcId = "pc-d110"
         let appId = "elden"
         container.network.moonlight.activeVideoHostId = pcId
@@ -134,7 +78,7 @@ final class CoordinatorsUnitTests: XCTestCase {
     func testWakeOnLanCoordinatorUsesInjectedSenderAndResolvesDualProtocolPeer() async throws {
         let defaults = try TestDefaults.fresh(self)
         let fakeWake = FakeWakePacketSender()
-        let container = makeContainer(defaults: defaults, wakeSender: fakeWake)
+        let container = makeCoordinatorTestContainer(defaults: defaults, wakeSender: fakeWake)
 
         let sat = DiscoveredServer(
             name: "Desk PC",
@@ -167,7 +111,7 @@ final class CoordinatorsUnitTests: XCTestCase {
     func testBindingApplyCoordinatorUsesInjected15SecondBudgetTicker() throws {
         let defaults = try TestDefaults.fresh(self)
         let budgetTicker = ManualTicker()
-        let container = makeContainer(defaults: defaults, applyBudgetTicker: budgetTicker)
+        let container = makeCoordinatorTestContainer(defaults: defaults, applyBudgetTicker: budgetTicker)
 
         let sat = TestNetwork.satellite("budget-pc")
         container.network.wifi.store.remember(sat)
@@ -186,7 +130,7 @@ final class CoordinatorsUnitTests: XCTestCase {
     func testPlaySurfaceCoordinatorUsesInjected5SecondGraceTicker() throws {
         let defaults = try TestDefaults.fresh(self)
         let graceTicker = ManualTicker()
-        let container = makeContainer(defaults: defaults, playGraceTicker: graceTicker)
+        let container = makeCoordinatorTestContainer(defaults: defaults, playGraceTicker: graceTicker)
 
         let sat = TestNetwork.satellite("grace-pc")
         container.network.wifi.store.remember(sat)
@@ -212,7 +156,7 @@ final class CoordinatorsUnitTests: XCTestCase {
         weak var weakScreen: ScreenSessionManager?
 
         autoreleasepool {
-            let container = makeContainer(defaults: defaults)
+            let container = makeCoordinatorTestContainer(defaults: defaults)
             weakContainer = container
             weakPlayStore = container.playStore
             weakConnectionsStore = container.connectionsStore
@@ -228,7 +172,7 @@ final class CoordinatorsUnitTests: XCTestCase {
 
     func testActivePictureFactsDoesNotObservePlayOverlayMutations() throws {
         let defaults = try TestDefaults.fresh(self)
-        let container = makeContainer(defaults: defaults)
+        let container = makeCoordinatorTestContainer(defaults: defaults)
         defer { container.shutdown() }
 
         let invalidated = Mutex(false)

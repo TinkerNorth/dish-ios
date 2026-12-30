@@ -82,6 +82,7 @@ package final class PlaySurfaceCoordinator {
     private let deps: PlaySurfaceDependencies
     private let playGraceTicker: any Ticker
     private var runtime = SurfaceRuntime()
+    private var graceArmed = false
     private var hooks = Hooks()
 
     init(dependencies: PlaySurfaceDependencies, playGraceTicker: any Ticker = TimerTicker()) {
@@ -277,10 +278,12 @@ package final class PlaySurfaceCoordinator {
             cancelPlayGrace()
             return
         }
-        guard !playLinkLost.state else { return }
+        guard !graceArmed, !playLinkLost.state else { return }
+        graceArmed = true
         playGraceTicker.start(every: playDisconnectGraceSeconds) { [weak self] in
             guard let self else { return }
             playGraceTicker.stop()
+            graceArmed = false
             if playSource.state != nil,
                let currentId = activePlayConnectionId,
                deps.network.hub.summary(currentId)?.live != .connected
@@ -350,6 +353,7 @@ private extension PlaySurfaceCoordinator {
 
     func cancelPlayGrace() {
         playGraceTicker.stop()
+        graceArmed = false
         if playLinkLost.state {
             playLinkLost.setState(false)
         }
