@@ -270,6 +270,6 @@ private func tvSeparateScreenDisabledNote(
 }
 
 /// Locale-aware one-decimal millisecond formatter keeping `String(format:)` out of tvOS views (`V5`).
-func tvFormatTenths(_ value: Double, locale: Locale = .current) -> String {
+package func tvFormatTenths(_ value: Double, locale: Locale = .current) -> String {
     String(format: "%.1f", locale: locale, value)
 }

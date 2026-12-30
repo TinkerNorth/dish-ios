@@ -314,4 +314,10 @@ final class TVMultiStreamMappersTests: XCTestCase {
         XCTAssertEqual(conflict("SOMETHING_NEW").conflictMessage, words.couldntShowTheScreen)
         XCTAssertEqual(conflict("SOMETHING_NEW").conflictFallbackDisplayId, "main")
     }
+
+    func testTenthsAreWrittenWithOneDecimalInTheLocalesOwnMark() {
+        XCTAssertEqual(tvFormatTenths(12.34, locale: Locale(identifier: "en_US")), "12.3")
+        XCTAssertEqual(tvFormatTenths(12.34, locale: Locale(identifier: "de_DE")), "12,3")
+        XCTAssertEqual(tvFormatTenths(5, locale: Locale(identifier: "en_US")), "5.0")
+    }
 }
