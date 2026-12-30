@@ -36,7 +36,6 @@ struct ConnectionsActions {
 struct ConnectionsPage: View {
     @Environment(ConnectionsStore.self) private var connectionsStore
     @Environment(PlaySessionStore.self) private var playStore
-    @Environment(DiagnosticsStore.self) private var diagnosticsStore
     @Environment(NavigationStore.self) private var navigation
     @Environment(\.settingsURL) private var settingsURL
     @Environment(\.openURL) private var openURL
@@ -66,8 +65,8 @@ struct ConnectionsPage: View {
                 openExternal: openExternal
             )
         )
-        .onAppear { diagnosticsStore.pageAppeared(.connections) }
-        .onDisappear { diagnosticsStore.pageDisappeared(.connections) }
+        .onAppear { connectionsStore.pageAppeared(.connections) }
+        .onDisappear { connectionsStore.pageDisappeared(.connections) }
     }
 
     private func open(_ page: Page) {

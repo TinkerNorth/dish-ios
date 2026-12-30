@@ -151,7 +151,7 @@ final class ContinuousDiscoveryTests: XCTestCase {
 
     func testUnprimedForegroundDoesNotStartContinuousDiscoveryUntilPrimed() throws {
         let harness = try Harness(self)
-        harness.model.diagnosticsStore.pageAppeared(.home)
+        harness.model.connectionsStore.pageAppeared(.home)
         harness.model.enteredForeground()
 
         XCTAssertEqual(harness.wifiStarts, 0, "D-67: cold unprimed launch must not start Bonjour browsing")
@@ -170,7 +170,7 @@ final class ContinuousDiscoveryTests: XCTestCase {
     func testForegroundBackgroundInactiveAndDeniedLifecycleTogglesBothBrowsers() throws {
         let harness = try Harness(self, localNetworkStatus: .allowed)
         harness.model.onboarding.markLocalNetworkPrimed()
-        harness.model.diagnosticsStore.pageAppeared(.home)
+        harness.model.connectionsStore.pageAppeared(.home)
         harness.model.enteredForeground()
 
         XCTAssertEqual(harness.wifiStarts, 1)
@@ -208,7 +208,7 @@ final class ContinuousDiscoveryTests: XCTestCase {
     func testContinuousDiscoveryPausesDuringActiveStreamOutsideConnectionsAndSetup() throws {
         let harness = try Harness(self, localNetworkStatus: .allowed)
         harness.model.onboarding.markLocalNetworkPrimed()
-        harness.model.diagnosticsStore.pageAppeared(.home)
+        harness.model.connectionsStore.pageAppeared(.home)
         harness.model.enteredForeground()
         XCTAssertEqual(harness.wifiStarts, 1)
         XCTAssertEqual(harness.moonlightStarts, 1)
@@ -231,20 +231,20 @@ final class ContinuousDiscoveryTests: XCTestCase {
         XCTAssertEqual(harness.moonlightCancel.count, 1)
 
         // Navigating to Connections resumes discovery even while streaming.
-        harness.model.diagnosticsStore.pageAppeared(.connections)
+        harness.model.connectionsStore.pageAppeared(.connections)
         XCTAssertEqual(harness.wifiStarts, 2)
         XCTAssertEqual(harness.moonlightStarts, 2)
 
         // Leaving Connections pauses it again while the stream continues.
-        harness.model.diagnosticsStore.pageDisappeared(.connections)
+        harness.model.connectionsStore.pageDisappeared(.connections)
         XCTAssertEqual(harness.wifiCancel.count, 2)
         XCTAssertEqual(harness.moonlightCancel.count, 2)
 
         // Opening Pick your PC step in Setup resumes discovery even while streaming.
-        harness.model.diagnosticsStore.pageAppeared(.setupPickPC)
+        harness.model.connectionsStore.pageAppeared(.setupPickPC)
         XCTAssertEqual(harness.wifiStarts, 3)
         XCTAssertEqual(harness.moonlightStarts, 3)
-        harness.model.diagnosticsStore.pageDisappeared(.setupPickPC)
+        harness.model.connectionsStore.pageDisappeared(.setupPickPC)
         XCTAssertEqual(harness.wifiCancel.count, 3)
         XCTAssertEqual(harness.moonlightCancel.count, 3)
 
@@ -259,7 +259,7 @@ final class ContinuousDiscoveryTests: XCTestCase {
     func testUnchangedContinuousDiscoverySweepsEmitZeroObservationInvalidations() async throws {
         let harness = try Harness(self, localNetworkStatus: .allowed)
         harness.model.onboarding.markLocalNetworkPrimed()
-        harness.model.diagnosticsStore.pageAppeared(.home)
+        harness.model.connectionsStore.pageAppeared(.home)
         harness.model.enteredForeground()
         await Task.yield()
 
@@ -290,7 +290,7 @@ final class ContinuousDiscoveryTests: XCTestCase {
     func testHomeSurfacesDiscoveredUnpairedSatelliteAndMoonlightHostsWithOneTapPair() async throws {
         let harness = try Harness(self, localNetworkStatus: .allowed)
         harness.model.onboarding.markLocalNetworkPrimed()
-        harness.model.diagnosticsStore.pageAppeared(.home)
+        harness.model.connectionsStore.pageAppeared(.home)
         harness.model.enteredForeground()
         await Task.yield()
 

@@ -88,7 +88,8 @@ private func makeCoreCoordinators(_ inputs: CoreContainerInputs) -> CoreCoordina
         network: inputs.network,
         pads: inputs.pads,
         connections: connections,
-        pairing: pairing
+        pairing: pairing,
+        pasteboard: inputs.seams.pasteboard
     )
     return CoreCoordinatorSet(
         streamSettings: streamSettings,

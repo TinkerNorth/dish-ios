@@ -23,7 +23,6 @@ struct HomePage: View {
     @Environment(ConnectionsStore.self) private var connectionsStore
     @Environment(PlaySessionStore.self) private var playStore
     @Environment(LibraryStore.self) private var libraryStore
-    @Environment(DiagnosticsStore.self) private var diagnosticsStore
     @Environment(NavigationStore.self) private var navigation
     @Environment(\.settingsURL) private var settingsURL
     @Environment(\.openURL) private var openURL
@@ -52,12 +51,12 @@ struct HomePage: View {
                 fetchArt: makeArtworkFetcher()
             )
         )
-        .onAppear { diagnosticsStore.pageAppeared(.home) }
+        .onAppear { connectionsStore.pageAppeared(.home) }
         .onDisappear { leaveHome() }
     }
 
     private func leaveHome() {
-        diagnosticsStore.pageDisappeared(.home)
+        connectionsStore.pageDisappeared(.home)
         playStore.clearPendingPlayTiles()
     }
 

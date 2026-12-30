@@ -61,7 +61,6 @@ struct EditBindingPage: View {
     @Environment(ControllersStore.self) private var controllersStore
     @Environment(ConnectionsStore.self) private var connectionsStore
     @Environment(PlaySessionStore.self) private var playStore
-    @Environment(DiagnosticsStore.self) private var diagnosticsStore
     @Environment(NavigationStore.self) private var navigation
     @Environment(\.windowFacts) private var window
     @State private var activePreselectedPcId: String?
@@ -148,13 +147,13 @@ struct EditBindingPage: View {
     }
 
     private func appeared() {
-        diagnosticsStore.pageAppeared(.editBinding)
+        connectionsStore.pageAppeared(.editBinding)
         seedDraftIfNeeded()
         navigation.setBindingDirty(controllerId, isDirty: currentPageState.shouldGuardLeave)
     }
 
     private func disappeared() {
-        diagnosticsStore.pageDisappeared(.editBinding)
+        connectionsStore.pageDisappeared(.editBinding)
         if !navigation.containsEditBinding(controllerId: controllerId) {
             navigation.setBindingDirty(controllerId, isDirty: false)
         }

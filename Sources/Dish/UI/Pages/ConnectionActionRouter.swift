@@ -10,26 +10,9 @@ import SwiftUI
 struct ConnectionActionRouter {
     let connectionsStore: ConnectionsStore
     let playStore: PlaySessionStore
-    let diagnosticsStore: DiagnosticsStore?
     let navigation: NavigationStore
     let open: (Page) -> Void
     let openURL: OpenURLAction
-
-    init(
-        connectionsStore: ConnectionsStore,
-        playStore: PlaySessionStore,
-        diagnosticsStore: DiagnosticsStore? = nil,
-        navigation: NavigationStore,
-        open: @escaping (Page) -> Void,
-        openURL: OpenURLAction
-    ) {
-        self.connectionsStore = connectionsStore
-        self.playStore = playStore
-        self.diagnosticsStore = diagnosticsStore
-        self.navigation = navigation
-        self.open = open
-        self.openURL = openURL
-    }
 
     func perform(_ action: ConnectionRowAction) {
         switch action {
@@ -53,7 +36,7 @@ struct ConnectionActionRouter {
     func performPc(_ action: PcAction, id: String) {
         switch action {
         case .editAddress: openEditAddress(id: id)
-        case .copyAddress: copyAddress(id: id)
+        case .copyAddress: connectionsStore.copyConnectionAddress(id)
         case .repair: navigation.send(.openSheet(.pair(serverId: id)))
         case .cancelPairing: connectionsStore.cancelPairing(id)
         case .connect: connectionsStore.connect(id)
@@ -72,11 +55,6 @@ struct ConnectionActionRouter {
     func forgetPc(id: String) {
         navigation.send(.removePagesForConnection(id: id))
         connectionsStore.forget(id)
-    }
-
-    private func copyAddress(id: String) {
-        guard let address = connectionsStore.connectionAddressInfo(id: id)?.address else { return }
-        diagnosticsStore?.copyToPasteboard(address)
     }
 
     private func openEditAddress(id: String) {

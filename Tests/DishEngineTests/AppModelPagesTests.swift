@@ -35,7 +35,7 @@ final class AppModelPagesTests: XCTestCase {
 
     func testConnectionsAppearingStartsTheClockAndATickMovesNow() throws {
         let clocked = try ClockedModel(self)
-        clocked.container.diagnosticsStore.pageAppeared(.connections)
+        clocked.container.connectionsStore.pageAppeared(.connections)
         XCTAssertEqual(clocked.container.shellFacts.now, clocked.now.date)
         clocked.now.date = clocked.now.date.addingTimeInterval(60)
         clocked.ticker.fire()
@@ -44,16 +44,16 @@ final class AppModelPagesTests: XCTestCase {
 
     func testConnectionsDisappearingStopsTheClock() throws {
         let clocked = try ClockedModel(self)
-        clocked.container.diagnosticsStore.pageAppeared(.connections)
-        clocked.container.diagnosticsStore.pageDisappeared(.connections)
+        clocked.container.connectionsStore.pageAppeared(.connections)
+        clocked.container.connectionsStore.pageDisappeared(.connections)
         XCTAssertFalse(clocked.ticker.running)
     }
 
     func testTheDimRunsTheClockWhileItIsUp() throws {
         let clocked = try ClockedModel(self)
-        clocked.container.diagnosticsStore.pageAppeared(.dim)
+        clocked.container.connectionsStore.pageAppeared(.dim)
         XCTAssertTrue(clocked.ticker.running)
-        clocked.container.diagnosticsStore.pageDisappeared(.dim)
+        clocked.container.connectionsStore.pageDisappeared(.dim)
         XCTAssertFalse(clocked.ticker.running)
     }
 
@@ -67,9 +67,9 @@ final class AppModelPagesTests: XCTestCase {
     func testConnectionsAppearingLooksForPCsOnceThePrimerWasSeen() throws {
         let clocked = try ClockedModel(self)
         clocked.container.onboarding.markLocalNetworkPrimed()
-        clocked.container.diagnosticsStore.pageAppeared(.connections)
+        clocked.container.connectionsStore.pageAppeared(.connections)
         XCTAssertEqual((clocked.container.localNetwork as? RecordedLocalNetworkAccess)?.scans, 1)
-        clocked.container.diagnosticsStore.pageDisappeared(.connections)
+        clocked.container.connectionsStore.pageDisappeared(.connections)
         XCTAssertEqual((clocked.container.localNetwork as? RecordedLocalNetworkAccess)?.scans, 1, "one scan per appearance")
     }
 
@@ -77,7 +77,7 @@ final class AppModelPagesTests: XCTestCase {
     /// the place to ask it: the tab opens with no scan, and its clock still runs.
     func testConnectionsAppearingBeforeThePrimerRunsNoScan() throws {
         let clocked = try ClockedModel(self)
-        clocked.container.diagnosticsStore.pageAppeared(.connections)
+        clocked.container.connectionsStore.pageAppeared(.connections)
         XCTAssertEqual((clocked.container.localNetwork as? RecordedLocalNetworkAccess)?.scans, 0)
         XCTAssertTrue(clocked.ticker.running, "the page still words its times")
     }
@@ -88,7 +88,7 @@ final class AppModelPagesTests: XCTestCase {
         let clocked = try ClockedModel(self)
         clocked.container.connectionsStore.startScan()
         XCTAssertTrue(clocked.container.onboarding.state.localNetworkPrimed)
-        clocked.container.diagnosticsStore.pageAppeared(.connections)
+        clocked.container.connectionsStore.pageAppeared(.connections)
         XCTAssertEqual((clocked.container.localNetwork as? RecordedLocalNetworkAccess)?.scans, 2)
     }
 
@@ -104,7 +104,7 @@ final class AppModelPagesTests: XCTestCase {
             clocked.container.connectionsStore.connectionsFacts.addedByAddress?.failure,
             "a resting PC carries its last failure"
         )
-        clocked.container.diagnosticsStore.pageAppeared(.addByAddress)
+        clocked.container.connectionsStore.pageAppeared(.addByAddress)
         XCTAssertNil(clocked.container.connectionsStore.connectionsFacts.addedByAddress?.failure)
         XCTAssertEqual((clocked.container.localNetwork as? RecordedLocalNetworkAccess)?.scans, 0, "the sheet runs no scan")
     }

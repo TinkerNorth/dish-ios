@@ -53,7 +53,7 @@ final class AppModelSupportTests: XCTestCase {
     func testTheSupportPageAppearingLoadsTheShelf() async throws {
         let tips = RecordedTipStore(shelf: .success(Self.shelf))
         let container = try makeContainer(tips)
-        await container.diagnosticsStore.pageAppeared(.support)?.value
+        await container.settingsStore.pageAppeared(.support)?.value
         XCTAssertEqual(tips.loads, 1)
         XCTAssertEqual(container.shellFacts.support.shelf, .ready(Self.smallestFirst))
     }

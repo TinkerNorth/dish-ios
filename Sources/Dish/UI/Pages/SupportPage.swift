@@ -16,15 +16,14 @@ struct SupportActions {
 /// tips through the App Store, which unlock nothing.
 struct SupportPage: View {
     @Environment(SettingsStore.self) private var settingsStore
-    @Environment(DiagnosticsStore.self) private var diagnosticsStore
 
     var body: some View {
         SupportPageBody(
             state: supportPageState(support: settingsStore.supportFacts),
             actions: SupportActions(tip: tip, restore: restore, retry: retry)
         )
-        .onAppear { diagnosticsStore.pageAppeared(.support) }
-        .onDisappear { diagnosticsStore.pageDisappeared(.support) }
+        .onAppear { settingsStore.pageAppeared(.support) }
+        .onDisappear { settingsStore.pageDisappeared(.support) }
     }
 
     private func tip(_ tier: TipTier) {

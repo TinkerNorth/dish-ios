@@ -34,7 +34,6 @@ extension View {
 struct DimCover: View {
     @Environment(ConnectionsStore.self) private var connectionsStore
     @Environment(ControllersStore.self) private var controllersStore
-    @Environment(DiagnosticsStore.self) private var diagnosticsStore
     @Environment(NavigationStore.self) private var navigation
     @Environment(\.windowFacts) private var window
 
@@ -49,8 +48,8 @@ struct DimCover: View {
             ),
             wake: wake
         )
-        .onAppear { diagnosticsStore.pageAppeared(.dim) }
-        .onDisappear { diagnosticsStore.pageDisappeared(.dim) }
+        .onAppear { connectionsStore.pageAppeared(.dim) }
+        .onDisappear { connectionsStore.pageDisappeared(.dim) }
     }
 
     private func wake() {

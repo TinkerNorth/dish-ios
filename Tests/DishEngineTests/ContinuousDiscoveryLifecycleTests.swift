@@ -159,7 +159,7 @@ final class ContinuousDiscoveryLifecycleTests: XCTestCase {
         let serverId = seedRememberedSatellite(into: model, satellite: satellite, ports: ports, keyStore: keyStore)
 
         model.onboarding.markLocalNetworkPrimed()
-        model.diagnosticsStore.pageAppeared(.home)
+        model.connectionsStore.pageAppeared(.home)
         model.enteredForeground()
         XCTAssertEqual(starts.count, 1)
 
@@ -195,17 +195,17 @@ final class ContinuousDiscoveryLifecycleTests: XCTestCase {
             moonlightCancels: mlCancels
         )
         model.onboarding.markLocalNetworkPrimed()
-        model.diagnosticsStore.pageAppeared(.connections)
+        model.connectionsStore.pageAppeared(.connections)
         model.enteredForeground()
         XCTAssertEqual(wifiStarts.count, 1)
         XCTAssertEqual(mlStarts.count, 1)
 
-        model.diagnosticsStore.pageAppeared(.dim)
+        model.connectionsStore.pageAppeared(.dim)
         XCTAssertEqual(wifiCancels.count, 1)
         XCTAssertEqual(mlCancels.count, 1)
         XCTAssertFalse(model.connectionsStore.connectionsFacts.scanning)
 
-        model.diagnosticsStore.pageDisappeared(.dim)
+        model.connectionsStore.pageDisappeared(.dim)
         XCTAssertEqual(wifiStarts.count, 2)
         XCTAssertEqual(mlStarts.count, 2)
 
@@ -302,7 +302,7 @@ final class ContinuousDiscoveryLifecycleTests: XCTestCase {
             ScriptedMoonlightGateway.reply("<root status_code=\"200\"><hostname>Workshop</hostname><uniqueid>ws-1</uniqueid></root>")
         )
 
-        model.diagnosticsStore.pageAppeared(.addByAddress)
+        model.connectionsStore.pageAppeared(.addByAddress)
         XCTAssertTrue(model.connectionsStore.connectCustomMoonlight("192.168.1.88:47989"))
         for _ in 0 ..< 40 {
             if !model.addingCustomMoonlight {
@@ -312,7 +312,7 @@ final class ContinuousDiscoveryLifecycleTests: XCTestCase {
         }
         XCTAssertNil(model.connectionsStore.activePairingSheetId, "already-paired Moonlight must not open PairSheet")
         XCTAssertEqual(model.connectionsStore.connectionsFacts.addedMoonlightByAddress?.completed, true)
-        model.diagnosticsStore.pageDisappeared(.addByAddress)
+        model.connectionsStore.pageDisappeared(.addByAddress)
         XCTAssertEqual(model.connectionsStore.connectionsFacts.addedMoonlightByAddress?.completed, false)
     }
 
@@ -321,13 +321,13 @@ final class ContinuousDiscoveryLifecycleTests: XCTestCase {
         defer { fixture.tearDown() }
         fixture.prePair()
 
-        fixture.container.diagnosticsStore.pageAppeared(.addByAddress)
+        fixture.container.connectionsStore.pageAppeared(.addByAddress)
         XCTAssertTrue(fixture.container.connectionsStore.addByAddress("127.0.0.1:\(fixture.ports.rest)", udpPort: "\(fixture.ports.udp)"))
         let live = await fixture.waitUntil { fixture.container.connectionsStore.connectionsFacts.addedByAddress?.completed == true }
         XCTAssertTrue(live, "already-paired Satellite sets completed = true for AddByAddressSheet dismissal")
         XCTAssertNil(fixture.container.connectionsStore.activePairingSheetId)
 
-        fixture.container.diagnosticsStore.pageAppeared(.addByAddress)
+        fixture.container.connectionsStore.pageAppeared(.addByAddress)
         XCTAssertTrue(fixture.container.connectionsStore.addByAddress("127.0.0.1:\(fixture.ports.rest)", udpPort: "\(fixture.ports.udp)"))
         XCTAssertEqual(fixture.container.connectionsStore.connectionsFacts.addedByAddress?.completed, true)
     }

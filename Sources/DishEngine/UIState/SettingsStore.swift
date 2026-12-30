@@ -52,6 +52,10 @@ package final class SettingsStore {
         lifecycle.telemetryHudMode
     }
 
+    package var lowPowerDue: Bool {
+        lifecycle.lowPowerDue
+    }
+
     package var supportFacts: SupportFacts {
         supportTips.supportFacts
     }
@@ -96,6 +100,27 @@ package final class SettingsStore {
 
     package func setDimAfter(_ delay: DimDelay) {
         lifecycle.setDimAfter(delay)
+    }
+
+    package func setDimAllowed(_ allowed: Bool) {
+        lifecycle.setDimAllowed(allowed)
+    }
+
+    package func lowPowerHandled() {
+        lifecycle.lowPowerHandled()
+    }
+
+    package func touched() {
+        lifecycle.touched()
+    }
+
+    @discardableResult
+    package func pageAppeared(_ page: ShownPage) -> Task<Void, Never>? {
+        lifecycle.pageAppeared(page)
+    }
+
+    package func pageDisappeared(_ page: ShownPage) {
+        lifecycle.pageDisappeared(page)
     }
 
     package func setAppearance(_ appearance: Appearance) {

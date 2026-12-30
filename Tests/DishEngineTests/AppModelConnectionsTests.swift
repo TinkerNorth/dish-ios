@@ -331,14 +331,14 @@ final class AppModelConnectionsTests: XCTestCase {
     }
 
     func testCancelOrDismissCustomSatelliteStopsReachingAndCancelsProbeTask() async throws {
-        fixture.container.diagnosticsStore.pageAppeared(.addByAddress)
+        fixture.container.connectionsStore.pageAppeared(.addByAddress)
         XCTAssertTrue(fixture.container.connectionsStore.addByAddress("127.0.0.1:\(fixture.ports.rest)", udpPort: "\(fixture.ports.udp)"))
         let manualId = try XCTUnwrap(fixture.container.addedByAddress?.id)
         XCTAssertEqual(fixture.container.reaching.state, [manualId])
         XCTAssertEqual(fixture.container.connectionsStore.connectionsFacts.addedByAddress?.reaching, true)
 
         fixture.container.connectionsStore.cancelCustomConnection()
-        fixture.container.diagnosticsStore.pageDisappeared(.addByAddress)
+        fixture.container.connectionsStore.pageDisappeared(.addByAddress)
 
         XCTAssertEqual(fixture.container.reaching.state, [])
         XCTAssertEqual(fixture.container.connectionsStore.connectionsFacts.addedByAddress?.reaching, false)

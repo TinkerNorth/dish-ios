@@ -16,7 +16,6 @@ struct PickPCStep: View {
 
     @Environment(ControllersStore.self) private var controllersStore
     @Environment(ConnectionsStore.self) private var connectionsStore
-    @Environment(DiagnosticsStore.self) private var diagnosticsStore
     @Environment(NavigationStore.self) private var navigation
     @Environment(\.openURL) private var openURL
     @Environment(\.settingsURL) private var settingsURL
@@ -53,8 +52,8 @@ struct PickPCStep: View {
         }
         .listStyle(.insetGrouped)
         .discoveryProgress(state.searching)
-        .onAppear { diagnosticsStore.pageAppeared(.setupPickPC) }
-        .onDisappear { diagnosticsStore.pageDisappeared(.setupPickPC) }
+        .onAppear { connectionsStore.pageAppeared(.setupPickPC) }
+        .onDisappear { connectionsStore.pageDisappeared(.setupPickPC) }
     }
 
     @ViewBuilder

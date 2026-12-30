@@ -229,6 +229,15 @@ package extension PlaySessionStore {
         orchestrator.leavePlayCover()
     }
 
+    @discardableResult
+    func pageAppeared(_ page: ShownPage) -> Task<Void, Never>? {
+        lifecycle.pageAppeared(page)
+    }
+
+    func pageDisappeared(_ page: ShownPage) {
+        lifecycle.pageDisappeared(page)
+    }
+
     func closeActivePictureApp(_ appId: String) {
         orchestrator.closeActivePictureApp(appId)
     }

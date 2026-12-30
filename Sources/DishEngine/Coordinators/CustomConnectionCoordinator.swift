@@ -39,6 +39,7 @@ package final class CustomConnectionCoordinator {
     private let pads: ControllerStack
     private let connections: ConnectionsCoordinator
     private let pairing: PairingCoordinator
+    private let pasteboard: any Pasteboard
     private var pendingCustomSatelliteId: String?
     private var customMoonlightTask: Task<Void, Never>?
     private var pendingSetupCustomConnectionId: String?
@@ -56,12 +57,14 @@ package final class CustomConnectionCoordinator {
         network: NetworkStack,
         pads: ControllerStack,
         connections: ConnectionsCoordinator,
-        pairing: PairingCoordinator
+        pairing: PairingCoordinator,
+        pasteboard: any Pasteboard
     ) {
         self.network = network
         self.pads = pads
         self.connections = connections
         self.pairing = pairing
+        self.pasteboard = pasteboard
     }
 
     func wire(_ configure: (inout Hooks) -> Void) {
@@ -74,6 +77,11 @@ package final class CustomConnectionCoordinator {
 
     var hasCustomMoonlightTaskForTesting: Bool {
         customMoonlightTask != nil
+    }
+
+    func copyAddress(of id: String) {
+        guard let info = connectionAddressInfo(id: id) else { return }
+        pasteboard.copy(info.address)
     }
 
     func connectionAddressInfo(id: String) -> ConnectionAddressInfo? {

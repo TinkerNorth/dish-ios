@@ -33,7 +33,7 @@ final class AppModelLowPowerTests: XCTestCase {
     }
 
     func testTheWatchArmsOnceASessionStreamsWithAPadBoundAndTheShellAllowsTheDim() async {
-        container.connectionsStore.setDimAllowed(true)
+        container.settingsStore.setDimAllowed(true)
         XCTAssertFalse(ticker.running, "nothing streams yet")
         let live = await fixture.connectPaired()
         XCTAssertTrue(live)
@@ -45,13 +45,13 @@ final class AppModelLowPowerTests: XCTestCase {
             ticker.fire()
         }
         XCTAssertEqual(container.shellFacts.lowPower, LowPowerFact(countdown: 5, due: false), "Settings' default is twenty seconds")
-        container.connectionsStore.touched()
+        container.settingsStore.touched()
         XCTAssertEqual(container.shellFacts.lowPower, .idle)
         for _ in 0 ..< 20 {
             ticker.fire()
         }
         XCTAssertTrue(container.shellFacts.lowPower.due)
-        container.connectionsStore.lowPowerHandled()
+        container.settingsStore.lowPowerHandled()
         XCTAssertEqual(container.shellFacts.lowPower, .idle)
     }
 
@@ -59,11 +59,11 @@ final class AppModelLowPowerTests: XCTestCase {
         let live = await fixture.connectPaired()
         XCTAssertTrue(live)
         container.controllersStore.bind(slotId: "pad", to: fixture.serverId)
-        container.connectionsStore.setDimAllowed(true)
+        container.settingsStore.setDimAllowed(true)
         XCTAssertTrue(ticker.running)
-        container.connectionsStore.setDimAllowed(false)
+        container.settingsStore.setDimAllowed(false)
         XCTAssertFalse(ticker.running, "while the dim is up there is nothing to count")
-        container.connectionsStore.setDimAllowed(true)
+        container.settingsStore.setDimAllowed(true)
         XCTAssertTrue(ticker.running)
         container.settingsStore.setDimAfter(.never)
         let rested = await fixture.waitUntil { !self.ticker.running }
@@ -82,7 +82,7 @@ final class AppModelLowPowerTests: XCTestCase {
         let live = await fixture.connectPaired()
         XCTAssertTrue(live)
         container.controllersStore.bind(slotId: "pad", to: fixture.serverId)
-        container.connectionsStore.setDimAllowed(true)
+        container.settingsStore.setDimAllowed(true)
         XCTAssertTrue(ticker.running)
         container.controllersStore.unbind(slotId: "pad")
         let unbound = await fixture.waitUntil { !self.ticker.running }
@@ -102,7 +102,7 @@ final class AppModelLowPowerTests: XCTestCase {
         let live = await fixture.connectPaired()
         XCTAssertTrue(live)
         container.controllersStore.bind(slotId: "pad", to: fixture.serverId)
-        container.connectionsStore.setDimAllowed(true)
+        container.settingsStore.setDimAllowed(true)
         XCTAssertTrue(ticker.running)
         fixture.source.slots = []
         let rested = await fixture.waitUntil { !self.ticker.running }
@@ -118,7 +118,7 @@ final class AppModelLowPowerTests: XCTestCase {
         let live = await fixture.connectPaired()
         XCTAssertTrue(live)
         container.controllersStore.bind(slotId: "pad", to: fixture.serverId)
-        container.connectionsStore.setDimAllowed(true)
+        container.settingsStore.setDimAllowed(true)
         XCTAssertTrue(ticker.running)
         container.settingsStore.setKeepScreenOn(false)
         let rested = await fixture.waitUntil { !self.ticker.running }

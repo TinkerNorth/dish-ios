@@ -69,6 +69,7 @@ private struct ShellObserversLayer: View {
     @Environment(ConnectionsStore.self) private var connectionsStore
     @Environment(ControllersStore.self) private var controllersStore
     @Environment(PlaySessionStore.self) private var playStore
+    @Environment(SettingsStore.self) private var settingsStore
     @Environment(NavigationStore.self) private var navigation
 
     var body: some View {
@@ -76,9 +77,9 @@ private struct ShellObserversLayer: View {
             .sheet(item: navigation.tabsSheet) { ShellSheet(sheet: $0) }
             .fullScreenCover(item: navigation.cover) { _ in ShellCover() }
             .onChange(of: connectionsStore.activePairingSheetId, initial: true) { _, serverId in pairingChanged(serverId) }
-            .onChange(of: connectionsStore.lowPowerDue) { _, due in lowPowerMoved(due) }
+            .onChange(of: settingsStore.lowPowerDue) { _, due in lowPowerMoved(due) }
             .onChange(of: playStore.pendingScreenEvent) { _, envelope in handleScreenEvent(envelope) }
-            .onChange(of: dimAllowed(navigation.state), initial: true) { _, allowed in connectionsStore.setDimAllowed(allowed) }
+            .onChange(of: dimAllowed(navigation.state), initial: true) { _, allowed in settingsStore.setDimAllowed(allowed) }
             .onChange(of: navigation.state.dimmed, initial: true) { _, dimmed in connectionsStore.setDimCoverActive(dimmed) }
             .onChange(of: isPlayCover(navigation.state.cover), initial: true) { _, active in connectionsStore.setPlayCoverActive(active) }
             .sensoryFeedback(.impact(flexibility: .soft), trigger: navigation.state.dimmed)
@@ -87,7 +88,7 @@ private struct ShellObserversLayer: View {
     private func lowPowerMoved(_ due: Bool) {
         guard due else { return }
         navigation.send(.dim)
-        connectionsStore.lowPowerHandled()
+        settingsStore.lowPowerHandled()
     }
 
     private func pairingChanged(_ serverId: String?) {

@@ -40,7 +40,8 @@ func makeCoordinatorTestContainer(
     applyBudgetTicker: ManualTicker = ManualTicker(),
     playGraceTicker: ManualTicker = ManualTicker(),
     streamDebounceTicker: ManualTicker = ManualTicker(),
-    wakeSender: any WakePacketSending = FakeWakePacketSender()
+    wakeSender: any WakePacketSending = FakeWakePacketSender(),
+    pasteboard: any Pasteboard = InertPasteboard()
 ) -> AppContainer {
     AppContainer(
         onboarding: OnboardingPreferenceStore(defaults: defaults),
@@ -56,6 +57,7 @@ func makeCoordinatorTestContainer(
         resendTicker: ManualTicker(),
         controllerDb: .offline(defaults: defaults),
         seams: AppContainerSeams(
+            pasteboard: pasteboard,
             lowPowerTicker: ManualTicker(),
             dimDriftTicker: ManualTicker(),
             applyBudgetTicker: applyBudgetTicker,

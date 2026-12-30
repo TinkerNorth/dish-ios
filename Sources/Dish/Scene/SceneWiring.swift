@@ -23,8 +23,8 @@ struct QueuedExternalPlan {
 
 /// A touch anywhere: the count starts over, and a dimmed screen wakes.
 @MainActor
-func touched(_ connections: ConnectionsStore, _ navigation: NavigationStore) {
-    connections.touched()
+func touched(_ settings: SettingsStore, _ navigation: NavigationStore) {
+    settings.touched()
     if navigation.state.dimmed {
         navigation.send(.wake)
     }

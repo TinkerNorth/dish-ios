@@ -107,9 +107,9 @@ final class AppModelD88Tests: XCTestCase {
     func testPcDetailPageTicksDiagnosticsWhileVisible() throws {
         let (container, _, _, diagTicker) = try makeContainer(pads: [dualSense])
         XCTAssertFalse(diagTicker.running)
-        container.diagnosticsStore.pageAppeared(.pcDetail)
+        container.connectionsStore.pageAppeared(.pcDetail)
         XCTAssertTrue(diagTicker.running)
-        container.diagnosticsStore.pageDisappeared(.pcDetail)
+        container.connectionsStore.pageDisappeared(.pcDetail)
         XCTAssertFalse(diagTicker.running)
     }
 

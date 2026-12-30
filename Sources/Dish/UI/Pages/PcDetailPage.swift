@@ -25,7 +25,6 @@ struct PcDetailPage: View {
     @Environment(ControllersStore.self) private var controllersStore
     @Environment(PlaySessionStore.self) private var playStore
     @Environment(SettingsStore.self) private var settingsStore
-    @Environment(DiagnosticsStore.self) private var diagnosticsStore
     @Environment(NavigationStore.self) private var navigation
     @Environment(\.openURL) private var openURL
 
@@ -66,7 +65,6 @@ struct PcDetailPage: View {
         ConnectionActionRouter(
             connectionsStore: connectionsStore,
             playStore: playStore,
-            diagnosticsStore: diagnosticsStore,
             navigation: navigation,
             open: openPage,
             openURL: openURL
@@ -74,12 +72,12 @@ struct PcDetailPage: View {
     }
 
     private func enterDetail() {
-        diagnosticsStore.pageAppeared(.pcDetail)
+        connectionsStore.pageAppeared(.pcDetail)
         playStore.performScreen(.startTargetsPolling, on: id)
     }
 
     private func leaveDetail() {
-        diagnosticsStore.pageDisappeared(.pcDetail)
+        connectionsStore.pageDisappeared(.pcDetail)
         playStore.performScreen(.stopTargetsPolling, on: id)
         playStore.clearPendingPlayTiles()
     }

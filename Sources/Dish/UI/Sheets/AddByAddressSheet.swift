@@ -10,7 +10,6 @@ import SwiftUI
 /// collapsed Advanced UDP port for Satellite, and Connect above the keyboard.
 struct AddByAddressSheet: View {
     @Environment(ConnectionsStore.self) private var connectionsStore
-    @Environment(DiagnosticsStore.self) private var diagnosticsStore
     @Environment(NavigationStore.self) private var navigation
     private let editingConnectionId: String?
     private let prefillPin: String
@@ -45,8 +44,8 @@ struct AddByAddressSheet: View {
             connect: connect,
             cancel: cancel
         )
-        .onAppear { diagnosticsStore.pageAppeared(.addByAddress) }
-        .onDisappear { diagnosticsStore.pageDisappeared(.addByAddress) }
+        .onAppear { connectionsStore.pageAppeared(.addByAddress) }
+        .onDisappear { connectionsStore.pageDisappeared(.addByAddress) }
         .onChange(of: transport) { _, _ in switchTransport() }
         .onChange(of: draft) { _, _ in clearRejection() }
         .onChange(of: udpPortDraft) { _, _ in clearRejection() }

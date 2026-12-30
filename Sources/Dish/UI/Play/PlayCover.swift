@@ -17,7 +17,6 @@ struct PlayCover: View {
 
     @Environment(PlaySessionStore.self) private var playStore
     @Environment(ControllersStore.self) private var controllersStore
-    @Environment(DiagnosticsStore.self) private var diagnosticsStore
     @Environment(NavigationStore.self) private var navigation
     @Environment(\.windowFacts) private var window
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
@@ -76,13 +75,13 @@ struct PlayCover: View {
     }
 
     private func handleAppear() {
-        diagnosticsStore.pageAppeared(.play)
+        playStore.pageAppeared(.play)
         playStore.performDesktopInput(.startHardware)
         PadHapticsEngine.shared.prepare()
     }
 
     private func handleDisappear() {
-        diagnosticsStore.pageDisappeared(.play)
+        playStore.pageDisappeared(.play)
         playStore.performDesktopInput(.stopHardware)
     }
 

@@ -285,12 +285,12 @@ public struct DishScene: Scene {
     /// A watcher on every window, once: a touch restarts the low-power count
     /// and lifts the dim, wherever it lands.
     private func watchTouches() {
-        let connections = container.connectionsStore
+        let settings = container.settingsStore
         let navigation = navigation
         for window in windowScenes.flatMap(\.windows) where !(window.gestureRecognizers ?? []).contains(where: { $0 is TouchWatcher }) {
             let watcher = TouchWatcher(target: nil, action: nil)
             watcher.shouldBypassDebounce = { navigation.state.dimmed }
-            watcher.onTouch = { touched(connections, navigation) }
+            watcher.onTouch = { touched(settings, navigation) }
             window.addGestureRecognizer(watcher)
         }
     }

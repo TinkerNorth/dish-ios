@@ -13,7 +13,6 @@ import SwiftUI
 /// - Inline Local Network primer when not yet primed / denied notice.
 package struct TVConnectionsView: View {
     @Environment(ConnectionsStore.self) private var connectionsStore
-    @Environment(DiagnosticsStore.self) private var diagnosticsStore
     @Environment(TVShellState.self) private var shell
 
     private let words = L10n.app
@@ -176,10 +175,10 @@ package struct TVConnectionsView: View {
     }
 
     private func handleAppear() {
-        _ = diagnosticsStore.pageAppeared(.connections)
+        _ = connectionsStore.pageAppeared(.connections)
     }
 
     private func handleDisappear() {
-        diagnosticsStore.pageDisappeared(.connections)
+        connectionsStore.pageDisappeared(.connections)
     }
 }

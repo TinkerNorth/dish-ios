@@ -299,14 +299,14 @@ final class AppModelMoonlightTests: XCTestCase {
 extension AppModelMoonlightTests {
     func testCancelOrDismissCustomMoonlightStopsSpinnerAndNeverPopsPairSheetLate() async {
         let hold = gateway.holdPlain("/serverinfo")
-        model.diagnosticsStore.pageAppeared(.addByAddress)
+        model.connectionsStore.pageAppeared(.addByAddress)
         XCTAssertTrue(model.connectionsStore.connectCustomMoonlight("10.0.0.99"))
         XCTAssertTrue(model.addingCustomMoonlight)
         let asked = await waitUntil { hold.asked }
         XCTAssertTrue(asked)
 
         model.connectionsStore.cancelCustomConnection()
-        model.diagnosticsStore.pageDisappeared(.addByAddress)
+        model.connectionsStore.pageDisappeared(.addByAddress)
         XCTAssertFalse(model.addingCustomMoonlight)
         XCTAssertFalse(model.hasCustomMoonlightTask)
         XCTAssertNil(model.customMoonlightErrorAddress)

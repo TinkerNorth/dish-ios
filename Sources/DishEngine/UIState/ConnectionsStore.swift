@@ -93,10 +93,6 @@ package final class ConnectionsStore {
         lifecycle.clockNow
     }
 
-    package var lowPowerDue: Bool {
-        lifecycle.lowPowerDue
-    }
-
     package var openPairing: OpenPairing? {
         pairing.openPairing
     }
@@ -238,6 +234,10 @@ package extension ConnectionsStore {
         custom.cancelCustomConnection()
     }
 
+    func copyConnectionAddress(_ id: String) {
+        custom.copyAddress(of: id)
+    }
+
     @discardableResult
     func updateConnectionAddress(id: String, address: String, udpPort: String = "") -> String? {
         custom.updateConnectionAddress(id: id, address: address, udpPort: udpPort)
@@ -273,14 +273,15 @@ package extension ConnectionsStore {
         pairing.newMoonlightCode(hostId)
     }
 
-    // MARK: - Shell Lifecycle & Low-Power Intents
+    // MARK: - Visible Page & Cover Intents (what discovery and the clock follow)
 
-    func setDimAllowed(_ allowed: Bool) {
-        lifecycle.setDimAllowed(allowed)
+    @discardableResult
+    func pageAppeared(_ page: ShownPage) -> Task<Void, Never>? {
+        lifecycle.pageAppeared(page)
     }
 
-    func lowPowerHandled() {
-        lifecycle.lowPowerHandled()
+    func pageDisappeared(_ page: ShownPage) {
+        lifecycle.pageDisappeared(page)
     }
 
     func setDimCoverActive(_ active: Bool) {
@@ -289,9 +290,5 @@ package extension ConnectionsStore {
 
     func setPlayCoverActive(_ active: Bool) {
         discovery.setPlayCoverActive(active)
-    }
-
-    func touched() {
-        lifecycle.touched()
     }
 }

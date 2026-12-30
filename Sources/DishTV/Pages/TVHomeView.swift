@@ -17,7 +17,6 @@ package struct TVHomeView: View {
     @Environment(ControllersStore.self) private var controllersStore
     @Environment(PlaySessionStore.self) private var playStore
     @Environment(LibraryStore.self) private var libraryStore
-    @Environment(DiagnosticsStore.self) private var diagnosticsStore
     @Environment(TVShellState.self) private var shell
 
     private let words = L10n.app
@@ -56,8 +55,8 @@ package struct TVHomeView: View {
             .tvOverscanSafeArea()
         }
         .background(DishTheme.background.ignoresSafeArea())
-        .onAppear { _ = diagnosticsStore.pageAppeared(.home) }
-        .onDisappear { diagnosticsStore.pageDisappeared(.home) }
+        .onAppear { _ = connectionsStore.pageAppeared(.home) }
+        .onDisappear { connectionsStore.pageDisappeared(.home) }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("tv.home")
     }
