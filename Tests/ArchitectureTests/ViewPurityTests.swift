@@ -198,4 +198,22 @@ final class ViewPurityTests: XCTestCase {
             }
         }
     }
+
+    /// The contract's table is where a contributor reads what V6 allows and
+    /// what V7 bans, so its two rows name exactly what the lists above hold.
+    func testTheContractListsWhatV6AllowsAndWhatV7Bans() throws {
+        let contract = try RepoFiles.read("docs/UI_CONTRACT.md")
+        let typeName = try NSRegularExpression(pattern: #"^[A-Z]\w+$"#)
+        let wrapper = try NSRegularExpression(pattern: #"^@\w+$"#)
+        let v6 = try Self.codeSpans(ofRow: "V6", in: contract)
+        XCTAssertEqual(Set(v6.filter { ViewSweep.matches(typeName, $0) }), Self.tvObservable, "V6: the types a view may observe")
+        XCTAssertEqual(Set(v6.filter { ViewSweep.matches(wrapper, $0) }), Set(Self.observationWrappers), "V6: the wrappers no file uses")
+        let v7 = try Self.codeSpans(ofRow: "V7", in: contract).filter { $0.hasSuffix(".") }.map { String($0.dropLast()) }
+        XCTAssertEqual(Set(v7), Set(Self.engineObjects), "V7: the identifiers no view names")
+    }
+
+    private static func codeSpans(ofRow rule: String, in contract: String) throws -> [String] {
+        let row = try XCTUnwrap(contract.split(separator: "\n").first { $0.hasPrefix("| \(rule) |") }, "the contract has no \(rule) row")
+        return try ViewSweep.captures(NSRegularExpression(pattern: "`([^`]+)`"), group: 1, in: String(row))
+    }
 }

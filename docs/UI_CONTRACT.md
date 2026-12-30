@@ -39,13 +39,13 @@ environment value and send it events; a view holds no `NavigationPath` or
 | `pathChanged(Tab, [Page])` | A stack moved on its own (the back button, a swipe, a system pop): the state follows it. |
 | `openSheet(Sheet)` | Raise a sheet over the tabs or the setup cover; refused over play. `pair(serverId:)` also starts the pairing (effect `beginPairing(serverId:)`). |
 | `closeSheet` | Lower the sheet: Cancel, the X, a swipe down. A pair sheet's pairing is cancelled with it (effect `cancelPairing(serverId:)`). |
-| `pairingChanged(serverId:)` | The model's pairing card opened on a satellite (a Pair, or a PC that asked for a PIN as it was connected to): the pair sheet shows it, in place of an address sheet. The card closed, paired or cancelled in the model: the pair sheet lowers with nothing left to cancel. |
+| `pairingChanged(serverId:)` | The engine's pairing card opened on a satellite (a Pair, or a PC that asked for a PIN as it was connected to): the pair sheet shows it, in place of an address sheet. The card closed, paired or cancelled in the engine: the pair sheet lowers with nothing left to cancel. |
 | `openSetup(SetupEntry)` | Raise the setup cover over whatever covered the tabs and start the walk (effect `startSetup(entry)`). |
 | `setupEnded(SetupEnding)` | Lower the setup cover, select Home and complete the welcome (effects `endSetup`, `markWelcomeComplete`). Both endings, `bound` and `skipped`, do the same. Ignored while no setup cover is up. |
-| `dim` | Lay the dim over whatever is on screen (`NavigationState.dimmed`): the tabs, a sheet, the setup walk or a play screen, none of which moves under it. Ignored while dimmed already. The accessory's Dim sends it, and the shell when the low-power countdown ends (`ShellFacts.lowPower.due`); `dimAllowed(_:)` says when the countdown may run: whenever the dim is not up. |
+| `dim` | Lay the dim over whatever is on screen (`NavigationState.dimmed`): the tabs, a sheet, the setup walk or a play screen, none of which moves under it. Ignored while dimmed already. The accessory's Dim sends it, and the shell when the low-power countdown ends (`SettingsStore.lowPowerDue`); `dimAllowed(_:)` says when the countdown may run: whenever the dim is not up. |
 | `wake` | Lift the dim. Ignored unless it is up. The scene's `TouchWatcher` sends it on any touch while dimmed, so a touch anywhere wakes. |
 | `coverDismissed` | The system lowered the cover (a swipe down, a scene change). Setup ends as a skip, play as a close. |
-| `connectTo(id:)` | Siri, Spotlight or Shortcuts' Connect to a PC (an App Intent, below): the model reaches for the PC (effect `connect(id:)`) and, while the tabs are on screen, the PC's page shows alone on Connections, the dim lifting and a sheet going with its pairing. Under play or the setup walk nothing moves but the effect. |
+| `connectTo(id:)` | Siri, Spotlight or Shortcuts' Connect to a PC (an App Intent, below): the engine reaches for the PC (effect `connect(id:)`) and, while the tabs are on screen, the PC's page shows alone on Connections, the dim lifting and a sheet going with its pairing. Under play or the setup walk nothing moves but the effect. |
 
 The store also tells TipKit which hint the person no longer needs after
 each event (`learnedHint(_:from:to:)`, "Hints" below): Support Dish
@@ -206,8 +206,9 @@ retain a list of named actions for each PC and grouped recovery.
   The collapsed accessory has no text, count, dot or microphone.
 
 - A Reconnect whose closure is nil is left out. Dim sends `navigation.send(.dim)`;
-  Reconnect calls `model.reconnect`, which
-  closes the faltering session and opens it again. TipKit's dim hint points
+  Reconnect calls `reconnectSession` on `ConnectionsStore` for one PC, or
+  `reconnectAllFailed` for the grouped recovery, which closes each faltering
+  session and opens it again. TipKit's dim hint points
   at Dim until the person has dimmed once ("Hints (TipKit)").
 
 ### The covers
@@ -264,7 +265,7 @@ the `Cover` case and `NavigationCoverageTests` requires a
   the words "low power" and "tap to wake" in the eyebrow style, and a tap
   anywhere sends `.wake`, as does the scene's `TouchWatcher` on any touch
   while dimmed. It is also an accessibility button with the same action. It
-  draws the clock from `ShellFacts.now` (the dim runs the clock while it is
+  draws the clock from `ConnectionsStore.clockNow` (the dim runs the clock while it is
   up) and, while a session is up, the session card: the accessory's own
   line and each bound pad's level (`dimCoverState`). It is raised by the
   accessory's Dim, and by the shell when the low-power countdown ends:
@@ -273,7 +274,8 @@ the `Cover` case and `NavigationCoverageTests` requires a
   engine's `LowPowerWatch` counts the seconds without a touch on the phone
   up to Settings › Dim screen after (the `TouchWatcher` reports each touch;
   controller input never counts), and the shell sends `dim` when it is due
-  and tells the model so. While the dim is up the scene's `ScreenDimmer`
+  and tells the engine so (`lowPowerHandled`). While the dim is up the scene's
+  `ScreenDimmer`
   holds the screen's brightness at 0.01 and gives back what it found on
   wake and on the way to the background.
 
@@ -286,14 +288,14 @@ up, and the setup cover, through `navigation.setupSheet`, while it is
 (`presentedSheet(_:by:)` says which; neither presents over play).
 A swipe down sets the binding to nil, which is `closeSheet`. The views hold
 only what is theirs: the pair sheet the digits typed so far, the address
-sheet its draft and whether the model refused it.
+sheet its draft and whether the engine refused it.
 
 - **Pair with a PC** (`PairSheet`, B5): from Pair on a found or revoked row,
   Re-pair on a PC's page, a PC that wants a PIN on Pick your PC, and from the
-  model itself when a PC connected to by address asks for one
-  (`ShellView.onChange(of: pairingSheetId(model.openPairing))` sends
+  engine itself when a PC connected to by address asks for one
+  (the shell's `onChange(of: connectionsStore.activePairingSheetId)` sends
   `pairingChanged`). The card is `pairSheetState(pairing:serverId:deviceName:typed:)`
-  over `model.openPairing`: the satellite's PIN typed into as many cells as
+  over `connectionsStore.openPairing`: the satellite's PIN typed into as many cells as
   the engine's PIN has (`pairingPinDigits`, the field over the cells sending
   a whole PIN through `submitPin`), the hint where it is on the PC, "or", the
   request card (this iPhone's code, "Waiting · 1:58", the time left of what
@@ -303,7 +305,7 @@ sheet its draft and whether the model refused it.
   declined or expired with Try again, which is `newCode`), and Rename this
   iPhone, which edits the name through `renameThisIPhone` so the request is
   filed again under it. A refused PIN is worded on the card and clears the
-  cells. The sheet lowers when the model's card closes: paired (on
+  cells. The sheet lowers when the engine's card closes: paired (on
   Connections the row reads paired; in setup the walk is on Review, which
   names the PC), or cancelled.
 - **Add a PC by address** (`AddByAddressSheet`): from the plus on the
@@ -327,7 +329,7 @@ sheet its draft and whether the model refused it.
   cable into the adapter, a charger into the USB 3 adapter's own port),
   "Bluetooth needs no adapter", Apple's page for the adapter through
   `openURL` (`DishLinks.lightningAdapter`), and Done, which is
-  `closeSheet`. The port behind all of it is `ShellFacts.port`, read once
+  `closeSheet`. The port behind all of it is `ControllersFacts.port`, read once
   by the scene from the hardware's model identifier; the same fact words
   an attached pad's link "Lightning" in place of "USB-C", gives Help &
   FAQ its "My wired controller doesn't show up" question, and lets Add a
@@ -336,19 +338,20 @@ sheet its draft and whether the model refused it.
 ### The scene
 
 [`DishScene`](../Sources/Dish/DishScene.swift) is not a view. It builds
-`AppModel` and `NavigationStore` once, injects both, passes down `settingsURL`,
+`AppContainer` and `NavigationStore` once, injects the container's six stores
+(`.dishStores(container)`) and the navigation store, passes down `settingsURL`,
 `appVersion` and `thirdPartyNotice` (the values only UIKit and the bundles can
 give, so no view reads UIKit or a bundle), sets `.preferredColorScheme` from
-`shellFacts.preferences.appearance` through `colorScheme(for:)`, and sets
-`UIApplication.shared.isIdleTimerDisabled` from `idleTimerDisabled(session:preferences:)`, the engine's `screenHeld`: held only while a session streams with an active binding (a pad iOS lists, or the on-screen controller while its screen is up) and Keep screen on is set, so a PC that stopped answering, a bare connection or a binding whose pad is away lets the phone lock like any other app,
+`settingsStore.preferencesFacts.appearance` through `colorScheme(for:)`, and sets
+`UIApplication.shared.isIdleTimerDisabled` from `idleTimerDisabled(sessions:preferences:pictureHoldingAwake:)`: the engine's `screenHeld`, held only while a session streams with an active binding (a pad iOS lists, or the on-screen controller while its screen is up) and Keep screen on is set, or a picture stream that holds the screen awake, so a PC that stopped answering, a bare connection or a binding whose pad is away lets the phone lock like any other app,
 in an `onChange`. It reads the
 device's idiom once, gives the `OrientationLock` its first answer for that
 device before UIKit asks (`follow(_:)`), turns the window as the cover
 changes, and puts `WindowReader` at the window's root, the one reader of the
 window's size classes and shape, which hands them down as `windowFacts`.
-(a session is up and Keep screen on is set) in an `onChange`. It also turns
-TipKit on (`TipKitTips.configure`, unless the defaults say `tips_hidden`),
-hands the navigation store TipKit's `learned` and the model's `connect`,
+It also turns TipKit on (`TipKitTips.configure`, unless the defaults say
+`tips_hidden`),
+hands the navigation store TipKit's `learned` and `ConnectionsStore`'s `connect`,
 and hands App Intents the `IntentRouter` they post through, once, from its
 body (`AppDependencyManager.shared`, a host singleton read only here).
 
@@ -358,10 +361,10 @@ A page is `Sources/Dish/UI/Pages/<Name>Page.swift`, with its sections as
 further `View` types in the same folder (`ControllerSections.swift`,
 `SettingsSections.swift`). Fluid cards (`BindingCardView`, `ControllerCardView`, `PcCardView`,
 `SlotMeterView`) live in `Sources/Dish/UI/Kit/`. A page that is a tab root
-is a thin view that reads the model's fact slices (`controllersFacts`,
+is a thin view that reads its stores' fact slices (`controllersFacts`,
 `connectionsFacts`, `sessionFacts`, ...), builds its state with its mapper
 and hands it to a `<Name>PageBody` that draws the state, so a preview can draw
-any state without a model.
+any state without an engine.
 
 1. **One view state per page**, a struct (or an enum with a case for every
    condition) of rendered values: localized strings, `DishTheme` tokens, flags,
@@ -373,10 +376,11 @@ any state without a model.
    calls. No string formatting, no `Date()`, no `UIPasteboard`, `UIApplication`,
    `UserDefaults`, `URLSession`, `Task.sleep`, and no engine lookups. Links open
    through SwiftUI's `openURL`; the Settings URL comes from the scene.
-3. **Intents only.** A user action is a call on `AppModel` or an event to the
-   `NavigationStore`.
+3. **Intents only.** A user action is a call on one of the six UI stores or an
+   event to the `NavigationStore`.
 4. **Lifecycle hooks forward.** `onAppear` and `onDisappear` call
-   `model.pageAppeared(...)` and `model.pageDisappeared(...)` and nothing else;
+   `pageAppeared(...)` and `pageDisappeared(...)` on a store the page already
+   reads for its facts, and nothing else;
    the Connections page runs the clock this way, and the Diagnostics page
    the source that re-reads the sessions' words, the pads' rates and the
    lock statistics once a second while it shows.
@@ -395,7 +399,7 @@ Today's pages and their mappers:
 | `SettingsPage` | `SettingsPageState` | `settingsPageState(preferences:forwarding:steamBluetooth:controllerDb:appVersion:words:)` | Canonical 9-section Settings tab (D-72) capped at `contentMaxReading` (`680 pt`), Support Dish LAST in Section 9 (About and Support Dish). |
 | `DiagnosticsPage` | `DiagnosticsPageState` | `diagnosticsPageState(facts:appVersion:locale:timeZone:words:)` | DISH, report/question actions, CONNECTIONS (Satellite + Moonlight), CONTROLLERS (with `Test this controller` -> `BenchPage`), optional LOCK STATISTICS, and EVENTS flight recorder, capped at `680 pt`. |
 | `HelpPage` | `HelpPageState` | `helpPageState(port:words:)` | Walk me through setup (`openSetup(.guide)`), then CONCEPTS, BEST PERFORMANCE, TROUBLESHOOTING (one question more on a Lightning iPhone: the wired pad that never shows up) and ABOUT DISH as `DisclosureGroup`s, then LINKS. |
-| `SupportPage` | `SupportPageState` (`SupportShelfState`: `loading`, `tips`, `unavailable`; `SupportNoticeState`: `none`, `thanks`, `note`) | `supportPageState(support:words:)` | The heart, the pitch, the three tips with StoreKit's own prices (`model.tip`), the outcome, and Restore purchases (`model.restoreTips`); `onAppear` sends `pageAppeared(.support)`, which loads the shelf. |
+| `SupportPage` | `SupportPageState` (`SupportShelfState`: `loading`, `tips`, `unavailable`; `SupportNoticeState`: `none`, `thanks`, `note`) | `supportPageState(support:words:)` | The heart, the pitch, the three tips with StoreKit's own prices (`settingsStore.tip`), the outcome, and Restore purchases (`settingsStore.restoreTips`); `onAppear` sends `pageAppeared(.support)`, which loads the shelf. |
 | `LicensesPage` | `LicensesPageState` (`LicensesContent`: `missing` or `notice`) | `licensesPageState(notice:appVersion:words:)` | The bundled `THIRD_PARTY.md`, handed down by the scene as `\.thirdPartyNotice`, then the LGPL notice and "Dish 0.1.0 · TinkerNorth · LGPL-3.0". |
 | `ControllerPage` | `ControllerPageState` | `controllerPageState` | Hardware preferences take effect immediately. The page offers supported features including the light bar, capabilities, tuning and tests. The on-screen controller has its skin and Arrange controls here. A remembered offline controller can be forgotten. |
 | `EditBindingPage` | `EditBindingPageState` | `editBindingPageState` | Destination and Emulate as form one draft. What reaches your game shows the effect of the choices. Bind or Apply sends the draft. Cancel or Discard leaves it unapplied. The N-14 guard protects a changed draft when a navigation event would remove it. Controller settings opens the hardware page above the draft. A live binding can open its gamepad or touchpad. |
@@ -458,7 +462,8 @@ and handles pull to refresh.
 ### The setup cover
 
 `SetupCover` is a `NavigationStack` hosting one step at a time, chosen by
-`setupCoverState(facts:)` from `ShellFacts.setup`, under the system toolbar:
+`setupCoverState(setup:inputs:width:widthClass:)` from `controllersStore.setup`,
+under the system toolbar:
 a Back chevron when the walk can go back, the title "Set up Dish" with the
 subtitle ("Input · 1 of 3", "Destination · 2 of 3", "Binding · 3 of 3"; the
 middle dot is U+00B7), and Skip. The welcome has neither title nor subtitle.
@@ -472,11 +477,11 @@ The machine is `reduceSetup` in `DishCore` ([`ARCHITECTURE.md`](ARCHITECTURE.md)
 | Input · 1 of 3 | `InputStep` | `InputStepState` | Pads iOS already sees ("Found on this iPhone", each with Use; none today), then Wired controller (marked BEST), Bluetooth controller and On-screen gamepad. A pick moves on. |
 | Destination · 2 of 3, the primer | `LocalNetworkStep` | `LocalNetworkStepState` | The phone and the PC over Wi-Fi, why Dish asks, Continue (which asks iOS) and "Add a PC by address", which picks `.byAddress` and opens the address sheet over the cover. Shown while the status is `.unknown`. Its Continue is what marks the primer seen (`local_network_primed`), which lets the Connections tab scan as it opens. |
 | Destination · 2 of 3, Pick your PC | `PickPCStep` | `PickPCStepState` | Satellites (FASTEST), the Moonlight hosts (FAST), Add a PC by address, Get Satellite, and, when Local Network is denied, the refusal with Open Settings. A pick moves on; a satellite that wants a PIN (`SetupPCRow.pairServerId`) also opens the pair sheet over the cover, and Review waits under it. |
-| Binding · 3 of 3 | `ReviewStep` | `ReviewStepState` | The pad and the PC (a PC added by address is named once it is paired, from `ShellFacts.addedByAddress`; until then "A PC by address", still to pair), Emulate as (DualSense, DualShock 4, Xbox Wireless, Switch Pro, DualSense Edge), the Motion switch, the Sends to PC and Gets back columns, and Bind. |
+| Binding · 3 of 3 | `ReviewStep` | `ReviewStepState` | The pad and the PC (a PC added by address is named once it is paired, from `ConnectionsFacts.addedByAddress`; until then "A PC by address", still to pair), Emulate as (DualSense, DualShock 4, Xbox Wireless, Switch Pro, DualSense Edge), the Motion switch, the Sends to PC and Gets back columns, and Bind. |
 
-Skip and Bind both send `setupEnded` and return to Home. Bind sends the
-selected controller and PC to `bindDraft` in `AppModel+Setup.swift`. Home
-shows the resulting binding.
+Skip and Bind both send `setupEnded` and return to Home. Bind calls
+`bindSetup` on `ControllersStore`, and `SetupWizardCoordinator` binds the
+selected controller and PC (`bindDraft`). Home shows the resulting binding.
 
 ## Feedback
 
@@ -516,7 +521,7 @@ mouse, Dim the screen (`PlayIntents.swift`) and Connect to a PC
 paired PCs, each named as its Connections row names it). Each opens the
 app (`supportedModes: .foreground`) and is one navigation event, which it
 posts through `IntentRouter`, the seam the scene builds over its
-`NavigationStore` and its model's paired PCs and hands to App Intents'
+`NavigationStore` and its `ConnectionsStore`'s paired PCs and hands to App Intents'
 dependency manager: `openPlay(.gamepad)`, `.touchpad`, `.mouse`, `dim`
 and `connectTo(id:)`. SwiftUI builds `DishScene` again on its own (a scene
 phase change does) and keeps only the first build's `@State`, so the router
@@ -580,28 +585,37 @@ what they tap.
 
 ## View purity
 
-A view is layout. The scene hands the shell two objects, `AppModel` and
-`NavigationStore`, and no engine object besides; everything else a page draws
-is a published fact of the model, read from the slice the page maps
-(`controllersFacts`, `connectionsFacts`, `sessionFacts`, `preferencesFacts`,
-`forwardingFacts`, `supportFacts`, `playFacts`, `setup`, `diagnosticsFacts`)
-and turned into the page's state by its mapper; `shellFacts`, the whole, is
-Diagnostics' alone (V14). Every setter a page reaches is an intent: Settings' are in
-`AppModel+Preferences.swift`, the setup cover's in `AppModel+Setup.swift`.
+A view is layout. The scene hands the shell the six narrow UI stores of
+`Sources/DishEngine/UIState/` and `NavigationStore`, and no engine object
+besides; the Apple TV's scene hands its shell the same six and `TVShellState`.
+Everything a page draws is a published fact of a store, read from the slice
+the page maps (`controllersFacts`, `connectionsFacts`, `sessionFacts`,
+`preferencesFacts`, `forwardingFacts`, `supportFacts`, `playFacts`, `setup`,
+`diagnosticsFacts`) and turned into the page's state by its mapper; no store
+vends a whole and no view names one (V14). Every setter a page reaches is an
+intent of a store, which forwards to the coordinator that owns the behaviour:
+Settings' are on `SettingsStore` (`AppLifecycleCoordinator` behind it), the
+setup cover's on `ControllersStore` (`SetupWizardCoordinator`).
 
-[`ViewPurityTests`](../Tests/ArchitectureTests/ViewPurityTests.swift) holds
-every file under `Sources/Dish` that declares a `View` to these rules, line
-by line (a whole-line comment is not code), exactly as the test implements
-them; V13 holds every file under `Sources/Dish` but the scene's own:
+[`ViewPurityTests`](../Tests/ArchitectureTests/ViewPurityTests.swift) and
+[`StoreUsePurityTests`](../Tests/ArchitectureTests/StoreUsePurityTests.swift)
+hold every file under `Sources/Dish` and `Sources/DishTV` that declares or
+extends a `View`, and every file there that holds a store, to these rules,
+line by line (a whole-line comment is not code), exactly as the tests
+implement them. The scene seams are left out of the sweep and declare no view:
+`DishScene.swift`, `Scene/` and `UI/Shell/ShellEnvironment.swift` on iOS;
+`DishTVScene.swift`, `Navigation/`, `TopShelf/` and the input and display
+hosts under `Play/` (`TVPlayInputHost.swift`, `TVPlayInputPolicy.swift`,
+`TVDisplayModeController.swift`) on tvOS.
 
 | # | Rule | Caught by | Where |
 |---|---|---|---|
 | V1 | No clock | `Date()`, `TimelineView` | every view |
-| V2 | No IO | `UIPasteboard`, `UIApplication`, `UserDefaults`, `URLSession`, `Bundle.main`, `UIDevice` | every view |
-| V3 | No waiting | `Task.sleep`, `Timer.`, `DispatchQueue.` | every view |
+| V2 | No IO | `UIPasteboard`, `UIApplication`, `UserDefaults`, `URLSession`, `Bundle.main`, `UIDevice`, `ProcessInfo.processInfo`, `UIScreen.main` | every view |
+| V3 | No waiting | `Task.sleep`, `Timer.`, `DispatchQueue.` | every view, and every file under `Sources/DishTV` |
 | V4 | No subscriptions | `.sink(`, `withObservationTracking` | every view |
 | V5 | No formatting | `String(format:`, `.formatted(`, any `...Formatter` | every view |
-| V6 | Two objects observed | an `@Environment(Type.self)` of any type but `AppModel` and `NavigationStore`; `@Bindable`, `@ObservedObject`, `@StateObject` and `@EnvironmentObject` nowhere under `Sources/Dish` | every file under `Sources/Dish` |
+| V6 | Narrow stores observed | an `@Environment(Type.self)` of any type but the six stores (`ConnectionsStore`, `ControllersStore`, `DiagnosticsStore`, `LibraryStore`, `PlaySessionStore`, `SettingsStore`) and `NavigationStore`, with `TVShellState` beside them under `Sources/DishTV`; `@Bindable`, `@ObservedObject`, `@StateObject` and `@EnvironmentObject` anywhere | every file under `Sources/Dish` and `Sources/DishTV` |
 | V7 | No engine objects | `localNetwork.`, `preferences.`, `onboarding.`, `appearance.`, `device.`, `streaming.`, `setupSource.`, `stores.`, `screen.`, `wifi.`, `moonlight.`, `hub.`, `container.`, `coordinators.`, `network.`, `diagnostics.`, `diagnosticsLog.`, `mediaHost.`, `multiStream.`, `restGateway.`, `closeWatch.`, `castController.`, `reconfigurator.`, `settings.`, `pads.`, `input.`, `store.` | every view |
 | V8 | A store is facts and intents | `<store>.<name>` where `<name>` is neither a fact (a `var` its `Sources/DishEngine/UIState/<Store>.swift` declares) nor an intent (a `func` of it); a store under a second name (`let store = libraryStore`, a capture list that renames it) | every file that holds a store |
 | V9 | No decision on a store | `if` / `guard` / `switch` over a store fact, a ternary on one, a lookup (`.first`, `.filter`, `.contains`, `.isEmpty`, `.count`, `.map`) on one; an intent's answer is the engine's decision and passes | every file that holds a store |
@@ -613,14 +627,18 @@ them; V13 holds every file under `Sources/Dish` but the scene's own:
 | V15 | Store-member budget | more than 20 distinct `<store>.<member>` accesses in one file; a file above the budget is recorded at its count in `StoreUsePurityTests` and may only shrink (`PlayActionRouter.swift`, 26) | every file that holds a store |
 
 "Pages" are every view but the components, which own their states (K2): the
-kit and `Theme.swift`. A choice a page would have made is a mapper's: a colour
+kit of each library (`Sources/Dish/UI/Kit/`, `Sources/DishTV/Kit/`) and
+`Theme.swift`. A choice a page would have made is a mapper's: a colour
 is a function returning the token (`destinationMark`, `connectionMark`), an
 enablement rule a flag in the state (`ReviewStepState.motionEnabled`), a
 fallback word the state's string (`deviceNameText`, which words "iPhone" when
-the stored name is empty). `DishScene.swift` is the scene, not a view, and the sweep checks it
-declares none; its seams under `Scene/` (the orientation lock, the window's
-reader, a modifier) declare none either, and the environment keys it fills
-are in `UI/Shell/ShellEnvironment.swift`, which declares no view.
+the stored name is empty). `DishScene.swift` is the scene, not a view; its
+seams under `Scene/` (the orientation lock, the window's reader, a modifier)
+are none either, and the environment keys it fills are in
+`UI/Shell/ShellEnvironment.swift`. The sweep checks that no scene seam of
+either library declares a view, since a view there would be read by no rule.
+The V6 and V7 rows above are compared with the lists the test holds, so the
+table cannot name a type or an identifier the test does not.
 
 A file holds a store when it injects one (`@Environment(PlaySessionStore.self)`)
 or is handed one (a stored property or a parameter typed as one of the six
@@ -652,7 +670,7 @@ state. The desktops' C1 to C8, adapted:
 |---|---|
 | K1 | **Two pages that would draw the same thing use a kit component.** One that has a variant is still a kit component. |
 | K2 | **A kit component owns its own states.** A page never sets an opacity to say disabled or draws a pressed wash around one. |
-| K3 | **A kit component never reads the domain.** It imports SwiftUI and Foundation only (and TipKit, for `HintTip` alone), reads no model from the environment and binds to none (`ImportBoundariesTests.testAKitComponentReadsNoDomain`); it takes values, tokens and closures, and the page hands it its state. |
+| K3 | **A kit component never reads the domain.** It imports SwiftUI and Foundation only (and TipKit, for `HintTip` alone), reads no store from the environment and binds to none (`ImportBoundariesTests.testAKitComponentReadsNoDomain`); it takes values, tokens and closures, and the page hands it its state. |
 | K4 | **One name per colour.** A tinted colour is its own `DishTheme` token, never a token times an alpha (`ThemeTokenTests.testAViewDerivesNoColourFromAToken`). |
 | K5 | **Colours stay tokens.** A component passes `Color` tokens through and never builds one from components or hex (`ThemeTokenTests.testAViewWritesNoRawColour`). |
 | K6 | **Every state a component can be in is reachable from a mapper test.** A state no test builds is not shipped. |
