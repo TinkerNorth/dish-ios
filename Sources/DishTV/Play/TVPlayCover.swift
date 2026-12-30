@@ -35,21 +35,22 @@ package struct TVPlayCover: View {
     package init() {}
 
     package var body: some View {
-        let screenPlay = playStore.screenPlayFacts
-        let chrome = tvPlayCoverChromeState(screenPlay: screenPlay, words: words)
+        let picture = playStore.activePictureFacts
+        let overlay = playStore.playOverlayFacts
+        let chrome = tvPlayCoverChromeState(picture: picture, overlay: overlay, words: words)
         ZStack {
             DishTheme.pictureGround.ignoresSafeArea()
-            videoHost(screenPlay: screenPlay, chrome: chrome)
+            videoHost(picture: picture, chrome: chrome)
             if chrome.showFocusSentinel {
                 focusSentinel
             }
-            if let pcId = screenPlay.activePicturePcId, screenPlay.pictureTelemetryHudEnabled {
-                telemetryOverlay(pcId: pcId, screenPlay: screenPlay)
+            if let pcId = picture.pcId, picture.telemetryHudEnabled {
+                telemetryOverlay(pcId: pcId, picture: picture, overlayVisible: chrome.overlayVisible)
             }
             if let banner = chrome.banner {
                 TVPlayBannerOverlay(
                     banner: banner,
-                    onForceClose: { router.openForceCloseConfirm(screenPlay: screenPlay, words: words) },
+                    onForceClose: { router.openForceCloseConfirm(picture: picture, overlay: overlay, words: words) },
                     onApplyFix: playStore.applyActivePictureDiagnosticFix,
                     onDismiss: playStore.dismissActiveStillRunningNotice
                 )
@@ -60,8 +61,9 @@ package struct TVPlayCover: View {
             }
             if chrome.overlayVisible {
                 TVCommandOverlay(
-                    screenPlay: screenPlay,
-                    returnFocus: screenPlay.picturePlayOverlayStack.returnFocus,
+                    picture: picture,
+                    overlay: overlay,
+                    returnFocus: overlay.stack.returnFocus,
                     showSwitchAppStrip: chrome.showSwitchAppStrip,
                     isSubmenuOpen: chrome.isBlockingSubmenuOpen,
                     actions: router.makeOverlayActions(popTopLayer: popTopOverlayLayer)
@@ -71,7 +73,7 @@ package struct TVPlayCover: View {
                 #endif
             }
             if chrome.showNonSwitchSubmenu, let submenu = chrome.activeSubmenu {
-                submenuOverlay(submenu, chrome: chrome, screenPlay: screenPlay)
+                submenuOverlay(submenu, chrome: chrome, picture: picture, overlay: overlay)
             }
         }
         .preferredColorScheme(.dark)
@@ -100,17 +102,17 @@ package struct TVPlayCover: View {
         TVPlayActionRouter(playStore: playStore)
     }
 
-    private func videoHost(screenPlay: ScreenPlayFacts, chrome: TVPlayCoverChromeState) -> some View {
+    private func videoHost(picture: ActivePictureFacts, chrome: TVPlayCoverChromeState) -> some View {
         #if os(tvOS)
         TVPlayInputHostView(
             frameSource: playStore.activePictureFrameSource(),
             takeLatestFrame: { playStore.takeLatestDecodedPictureFrame()?.asTuple },
-            maxFps: screenPlay.displayMaxFps,
+            maxFps: picture.displayMaxFps,
             streamFps: chrome.streamFps,
-            pacingMode: screenPlay.pictureQuickSettings.pacingMode,
+            pacingMode: picture.quickSettings.pacingMode,
             overlayVisible: chrome.overlayVisible,
             drawerOrDialogOpen: chrome.interactiveChrome,
-            inputMode: screenPlay.pictureSessionInputMode,
+            inputMode: picture.sessionInputMode,
             callbacks: TVPlayHostCallbacks(
                 onMenuPress: handleMenuPress,
                 onSummonOverlay: summonOverlay,
@@ -124,9 +126,9 @@ package struct TVPlayCover: View {
         PictureSurfaceView(
             frameSource: playStore.activePictureFrameSource(),
             takeLatestFrame: { playStore.takeLatestDecodedPictureFrame()?.asTuple },
-            maxFps: screenPlay.displayMaxFps,
+            maxFps: picture.displayMaxFps,
             streamFps: chrome.streamFps,
-            pacingMode: screenPlay.pictureQuickSettings.pacingMode,
+            pacingMode: picture.quickSettings.pacingMode,
             isActive: true
         )
         .ignoresSafeArea()
@@ -146,14 +148,14 @@ package struct TVPlayCover: View {
         .accessibilityIdentifier("play.focusSentinel")
     }
 
-    private func telemetryOverlay(pcId: String, screenPlay: ScreenPlayFacts) -> some View {
+    private func telemetryOverlay(pcId: String, picture: ActivePictureFacts, overlayVisible: Bool) -> some View {
         VStack {
             HStack {
                 TVTelemetryHudView(
                     pcId: pcId,
-                    mode: screenPlay.pictureTelemetryHudMode,
-                    audioState: screenPlay.pictureAudioState,
-                    overlayVisible: screenPlay.pictureOverlayVisible
+                    mode: picture.telemetryHudMode,
+                    audioState: picture.audioState,
+                    overlayVisible: overlayVisible
                 )
                 Spacer(minLength: 0)
             }
@@ -166,14 +168,15 @@ package struct TVPlayCover: View {
     private func submenuOverlay(
         _ submenu: PlayOverlaySubmenu,
         chrome: TVPlayCoverChromeState,
-        screenPlay: ScreenPlayFacts
+        picture: ActivePictureFacts,
+        overlay: PlayOverlayFacts
     ) -> some View {
         if submenu == .keyboard {
             keyboardEntryOverlay
         } else {
             HStack {
                 Spacer(minLength: 0)
-                activeDrawerContent(submenu, chrome: chrome, screenPlay: screenPlay)
+                activeDrawerContent(submenu, chrome: chrome, picture: picture, overlay: overlay)
             }
             .tvOverscanSafeArea()
         }
@@ -183,29 +186,34 @@ package struct TVPlayCover: View {
     private func activeDrawerContent(
         _ submenu: PlayOverlaySubmenu,
         chrome: TVPlayCoverChromeState,
-        screenPlay: ScreenPlayFacts
+        picture: ActivePictureFacts,
+        overlay: PlayOverlayFacts
     ) -> some View {
         switch submenu {
         case .quickSettings:
-            quickSettingsDrawer(chrome: chrome, screenPlay: screenPlay)
+            quickSettingsDrawer(chrome: chrome, picture: picture, overlay: overlay)
         case .audioStream:
-            audioStreamDrawer(chrome: chrome, screenPlay: screenPlay)
+            audioStreamDrawer(chrome: chrome, picture: picture, overlay: overlay)
         case .destination:
-            destinationDrawer(pcId: chrome.pcId, screenPlay: screenPlay)
+            destinationDrawer(pcId: chrome.pcId, destination: overlay.destination)
         case .roster:
-            rosterDrawer(pcId: chrome.pcId, screenPlay: screenPlay)
+            rosterDrawer(pcId: chrome.pcId, facts: overlay.multiStreamFacts)
         case .controls, .switchApp, .keyboard, .arrange:
             EmptyView()
         }
     }
 
-    private func audioStreamDrawer(chrome: TVPlayCoverChromeState, screenPlay: ScreenPlayFacts) -> some View {
+    private func audioStreamDrawer(
+        chrome: TVPlayCoverChromeState,
+        picture: ActivePictureFacts,
+        overlay: PlayOverlayFacts
+    ) -> some View {
         let pcId = chrome.pcId
         return TVAudioStreamDrawer(
             pcId: pcId,
-            facts: screenPlay.pictureAudioStreamFacts,
-            currentSettings: screenPlay.pictureQuickSettings,
-            hasLiveAudioOverrides: screenPlay.pictureHasLiveAudioOverrides,
+            facts: overlay.audioStreamFacts,
+            currentSettings: picture.quickSettings,
+            hasLiveAudioOverrides: overlay.hasLiveAudioOverrides,
             canSaveForGame: chrome.canSaveForGame,
             onSetLocalMuted: { playStore.performScreen(.setLocalAudioMuted($0), on: pcId) },
             onSetRoute: { playStore.performScreen(.setAudioRoute($0), on: pcId) },
@@ -218,10 +226,10 @@ package struct TVPlayCover: View {
         )
     }
 
-    private func destinationDrawer(pcId: String, screenPlay: ScreenPlayFacts) -> some View {
+    private func destinationDrawer(pcId: String, destination: PlayDestinationFacts) -> some View {
         TVPlayDestinationDrawer(
             pcId: pcId,
-            fact: screenPlay.pcs.first { $0.id == pcId },
+            destination: destination,
             onSelectTarget: { playStore.performScreen(.setVideoTarget($0), on: pcId) },
             onClose: popTopOverlayLayer
         )
@@ -232,15 +240,15 @@ package struct TVPlayCover: View {
         .onDisappear { playStore.performScreen(.stopTargetsPolling, on: pcId) }
     }
 
-    private func rosterDrawer(pcId: String, screenPlay: ScreenPlayFacts) -> some View {
+    private func rosterDrawer(pcId: String, facts: MultiStreamFacts) -> some View {
         TVStreamRosterDrawer(
             pcId: pcId,
-            facts: screenPlay.pictureMultiStreamFacts,
+            facts: facts,
             onSwitchDisplay: { playStore.performScreen(.switchMultiStreamDisplay($0), on: pcId) },
             onUpdatePolicy: { playStore.performScreen(.updateStreamInputPolicy($1, streamId: $0), on: pcId) },
             onKickViewer: { playStore.performScreen(.stopPeerStream($0), on: pcId) },
             onTogglePanicMute: {
-                playStore.performScreen(.setRosterPanicMute(!screenPlay.pictureMultiStreamFacts.panicMuted), on: pcId)
+                playStore.performScreen(.setRosterPanicMute(!facts.panicMuted), on: pcId)
             },
             onLeaveSelfStream: playStore.leavePlayCover,
             onRefreshRoster: { playStore.performScreen(.refreshStreamsRoster, on: pcId) },
@@ -251,13 +259,17 @@ package struct TVPlayCover: View {
         #endif
     }
 
-    private func quickSettingsDrawer(chrome: TVPlayCoverChromeState, screenPlay: ScreenPlayFacts) -> some View {
+    private func quickSettingsDrawer(
+        chrome: TVPlayCoverChromeState,
+        picture: ActivePictureFacts,
+        overlay: PlayOverlayFacts
+    ) -> some View {
         TVQuickSettingsDrawer(
-            current: screenPlay.pictureQuickSettings,
-            display: screenPlay.displayMetrics,
-            capabilities: screenPlay.pictureCapabilityGate,
-            isMoonlight: !screenPlay.pictureIsSatellite,
-            hasLiveOverrides: screenPlay.pictureHasLiveVideoOverrides,
+            current: picture.quickSettings,
+            display: picture.displayMetrics,
+            capabilities: picture.capabilityGate,
+            isMoonlight: !picture.isSatellite,
+            hasLiveOverrides: overlay.hasLiveVideoOverrides,
             canSaveForGame: chrome.canSaveForGame,
             isDebouncePending: playStore.quickSettingsDebouncePending,
             onUpdate: { playStore.performQuickSettings(.update($0)) },

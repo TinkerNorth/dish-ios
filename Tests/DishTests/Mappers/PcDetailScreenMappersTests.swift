@@ -40,7 +40,7 @@ final class PcDetailScreenMappersTests: XCTestCase {
         let pc = PcFixture.pc()
         let page = pcDetailPageState(
             facts: FactsFixture.shell(paired: [pc]),
-            screen: ScreenPlayFacts(pcs: [makeCastScreenFact(for: pc)]),
+            screen: HomePlayCardsFacts(pcs: [makeCastScreenFact(for: pc)]),
             id: pc.id
         )
         guard case let .pc(detail) = page.content else {

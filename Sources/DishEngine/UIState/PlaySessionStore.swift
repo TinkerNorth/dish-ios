@@ -57,10 +57,6 @@ package final class PlaySessionStore {
         orchestrator.playOverlayFacts
     }
 
-    package var screenPlayFacts: ScreenPlayFacts {
-        orchestrator.screenPlayFacts
-    }
-
     package var playFacts: PlayFacts? {
         surface.playFacts
     }
@@ -155,8 +151,8 @@ package final class PlaySessionStore {
         orchestrator.defaultPlayScreenForPicture(on: pcId)
     }
 
-    package func activePlayControlMode(for screenPlay: ScreenPlayFacts) -> PlayControlMode? {
-        orchestrator.activePlayControlMode(for: screenPlay)
+    package func activePlayControlMode(for picture: ActivePictureFacts) -> PlayControlMode? {
+        orchestrator.activePlayControlMode(for: picture)
     }
 
     package func resolvedPlayControlMode(for pcId: String, appId: String?, isDesktop: Bool) -> PlayControlMode {

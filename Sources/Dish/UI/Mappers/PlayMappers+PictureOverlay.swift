@@ -186,18 +186,19 @@ struct PictureOverlayState: Equatable {
 }
 
 func pictureOverlayState(
-    screenPlay: ScreenPlayFacts,
+    picture: ActivePictureFacts,
+    overlay: PlayOverlayFacts,
     pcId: String,
     pcName: String,
     activeScreen: PlayScreen,
     controlMode: PlayControlMode,
     words: L10n
 ) -> PictureOverlayState {
-    let title = pictureOverlayTitle(appName: screenPlay.pictureAppName, pcName: pcName)
-    let closeConfirm = pictureCloseConfirm(screenPlay, words: words)
-    let closeHint = closeConfirm.flatMap { _ in screenPlay.pictureAppName.map(words.closesAppOnPcHint) } ?? ""
-    let telemetryOn = screenPlay.pictureTelemetryHudEnabled
-    let multi = pictureMultiStreamOverlayBadges(screenPlay.pictureMultiStreamFacts, words: words)
+    let title = pictureOverlayTitle(appName: picture.appName, pcName: pcName)
+    let closeConfirm = pictureCloseConfirm(picture: picture, overlay: overlay, words: words)
+    let closeHint = closeConfirm.flatMap { _ in picture.appName.map(words.closesAppOnPcHint) } ?? ""
+    let telemetryOn = picture.telemetryHudEnabled
+    let multi = pictureMultiStreamOverlayBadges(overlay.multiStreamFacts, words: words)
     return PictureOverlayState(
         pcId: pcId,
         title: title,
@@ -214,26 +215,28 @@ func pictureOverlayState(
         telemetryOn: telemetryOn,
         telemetryFill: telemetryOn ? DishTheme.primaryFill : DishTheme.surfaceDim,
         telemetryInk: telemetryOn ? DishTheme.onPrimaryFill : DishTheme.onSurface,
-        moveScreenTitle: screenPlay.pictureIsSatellite ? words.moveScreenAction : nil,
-        playOverlayStack: screenPlay.picturePlayOverlayStack,
-        sound: pictureOverlaySound(screenPlay, words: words),
+        moveScreenTitle: picture.isSatellite ? words.moveScreenAction : nil,
+        playOverlayStack: overlay.stack,
+        sound: pictureOverlaySound(picture: picture, overlay: overlay, words: words),
         controlsGroup: pictureOverlayControlsGroup(
-            screenPlay: screenPlay,
+            picture: picture,
+            overlay: overlay,
             activeScreen: activeScreen,
             controlMode: controlMode,
             words: words
         ),
-        sheets: pictureOverlaySheets(screenPlay: screenPlay, pcId: pcId, words: words)
+        sheets: pictureOverlaySheets(picture: picture, overlay: overlay, pcId: pcId, words: words)
     )
 }
 
 private func pictureOverlayControlsGroup(
-    screenPlay: ScreenPlayFacts,
+    picture: ActivePictureFacts,
+    overlay: PlayOverlayFacts,
     activeScreen: PlayScreen,
     controlMode: PlayControlMode,
     words: L10n
 ) -> PictureOverlayControlsState {
-    let isDesktop = screenPlay.pictureSessionInputMode == .desktop
+    let isDesktop = picture.sessionInputMode == .desktop
     return PictureOverlayControlsState(
         inputModeTitle: isDesktop ? words.desktopMode : words.gameMode,
         inputModeSymbol: DishSymbol.desktopMode,
@@ -244,7 +247,7 @@ private func pictureOverlayControlsGroup(
         customizeTitle: words.customizeControlsAction,
         qualityTitle: words.videoStreamTitle,
         switchAppTitle: words.switchAppAction,
-        switchableApps: pictureSwitchableApps(screenPlay),
+        switchableApps: pictureSwitchableApps(overlay.apps, currentAppId: picture.appId),
         controlsTitle: words.controlsLabel,
         controls: pictureOverlayControls(activeScreen: activeScreen, words: words),
         controlModes: pictureControlModeOptions(selected: controlMode, words: words),
@@ -253,23 +256,24 @@ private func pictureOverlayControlsGroup(
 }
 
 private func pictureOverlaySheets(
-    screenPlay: ScreenPlayFacts,
+    picture: ActivePictureFacts,
+    overlay: PlayOverlayFacts,
     pcId: String,
     words: L10n
 ) -> PictureOverlaySheetsState {
     PictureOverlaySheetsState(
-        quickSettings: pictureQuickSettingsState(screenPlay, words: words),
-        audioStreamFacts: screenPlay.pictureAudioStreamFacts,
+        quickSettings: pictureQuickSettingsState(picture: picture, overlay: overlay, words: words),
+        audioStreamFacts: overlay.audioStreamFacts,
         audioStreamSheet: playAudioStreamSheetState(
-            facts: screenPlay.pictureAudioStreamFacts,
-            settings: screenPlay.pictureQuickSettings,
-            hasLiveOverrides: screenPlay.pictureHasLiveAudioOverrides,
-            canSaveForGame: !screenPlay.pictureAppIsDesktop && screenPlay.pictureAppId != nil,
+            facts: overlay.audioStreamFacts,
+            settings: picture.quickSettings,
+            hasLiveOverrides: overlay.hasLiveAudioOverrides,
+            canSaveForGame: !picture.appIsDesktop && picture.appId != nil,
             words: words
         ),
-        destinationSheet: playDestinationSheetState(pcs: screenPlay.pcs, pcId: pcId, words: words),
-        rosterSheet: streamRosterSheetState(facts: screenPlay.pictureMultiStreamFacts, words: words),
-        rosterPanicMuted: screenPlay.pictureMultiStreamFacts.panicMuted
+        destinationSheet: playDestinationSheetState(destination: overlay.destination, pcId: pcId, words: words),
+        rosterSheet: streamRosterSheetState(facts: overlay.multiStreamFacts, words: words),
+        rosterPanicMuted: overlay.multiStreamFacts.panicMuted
     )
 }
 
@@ -326,15 +330,19 @@ private func pictureControlModeOptions(selected: PlayControlMode, words: L10n) -
     }
 }
 
-private func pictureQuickSettingsState(_ screenPlay: ScreenPlayFacts, words: L10n) -> StreamQuickSettingsState {
+private func pictureQuickSettingsState(
+    picture: ActivePictureFacts,
+    overlay: PlayOverlayFacts,
+    words: L10n
+) -> StreamQuickSettingsState {
     streamQuickSettingsState(
-        current: screenPlay.pictureQuickSettings,
-        display: screenPlay.displayMetrics,
-        capabilities: screenPlay.pictureCapabilityGate,
+        current: picture.quickSettings,
+        display: picture.displayMetrics,
+        capabilities: picture.capabilityGate,
         isLiveSession: true,
-        hasLiveOverrides: screenPlay.pictureHasLiveVideoOverrides,
-        canSaveForGame: !screenPlay.pictureAppIsDesktop && screenPlay.pictureAppId != nil,
-        isSatellite: screenPlay.pictureIsSatellite,
+        hasLiveOverrides: overlay.hasLiveVideoOverrides,
+        canSaveForGame: !picture.appIsDesktop && picture.appId != nil,
+        isSatellite: picture.isSatellite,
         words: words
     )
 }
@@ -350,20 +358,24 @@ private func pictureOverlayControls(activeScreen: PlayScreen, words: L10n) -> [P
     }
 }
 
-private func pictureSwitchableApps(_ screenPlay: ScreenPlayFacts) -> [PictureSwitchAppItem] {
-    screenPlay.pictureApps.map { app in
+private func pictureSwitchableApps(_ apps: [ScreenAppDto], currentAppId: String?) -> [PictureSwitchAppItem] {
+    apps.map { app in
         PictureSwitchAppItem(
             id: app.id,
             name: app.name.isEmpty ? app.id : app.name,
-            isCurrent: app.id == screenPlay.pictureAppId,
+            isCurrent: app.id == currentAppId,
             isRunning: app.running
         )
     }
 }
 
-private func pictureOverlaySound(_ screenPlay: ScreenPlayFacts, words: L10n) -> PictureOverlaySoundState {
-    let supported = screenPlay.pictureSoundSupported
-    let here = screenPlay.pictureSoundHere
+private func pictureOverlaySound(
+    picture: ActivePictureFacts,
+    overlay: PlayOverlayFacts,
+    words: L10n
+) -> PictureOverlaySoundState {
+    let supported = overlay.soundSupported
+    let here = overlay.soundHere
     let title = !supported ? words.soundNotSupported : (here ? words.muteAction : words.unmuteAction)
     let symbol = !supported ? DishSymbol.soundOff : (here ? DishSymbol.soundActive : DishSymbol.soundOff)
     return PictureOverlaySoundState(
@@ -373,7 +385,7 @@ private func pictureOverlaySound(_ screenPlay: ScreenPlayFacts, words: L10n) -> 
         fill: supported && here ? DishTheme.primaryFill : DishTheme.surfaceDim,
         ink: !supported ? DishTheme.disabled : (here ? DishTheme.onPrimaryFill : DishTheme.onSurface),
         audioStreamTitle: words.audioStreamTitle,
-        topBadge: pictureOverlayTopSoundBadge(supported: supported, here: here, audioState: screenPlay.pictureAudioState, words: words)
+        topBadge: pictureOverlayTopSoundBadge(supported: supported, here: here, audioState: picture.audioState, words: words)
     )
 }
 
@@ -388,16 +400,20 @@ private func pictureOverlayTopSoundBadge(
     return PictureTopSoundBadge(title: title, symbol: DishSymbol.soundOff)
 }
 
-private func pictureCloseConfirm(_ screenPlay: ScreenPlayFacts, words: L10n) -> CloseAppConfirmState? {
-    guard !screenPlay.pictureAppIsDesktop,
-          let appId = screenPlay.pictureAppId,
+private func pictureCloseConfirm(
+    picture: ActivePictureFacts,
+    overlay: PlayOverlayFacts,
+    words: L10n
+) -> CloseAppConfirmState? {
+    guard !picture.appIsDesktop,
+          let appId = picture.appId,
           appId != ScreenDecisions.desktopAppId,
-          let appName = screenPlay.pictureAppName else { return nil }
+          let appName = picture.appName else { return nil }
     return closeAppConfirmState(
         appId: appId,
         appName: appName,
         pictureFollowsApp: true,
-        activeViewerCount: screenPlay.pictureMultiStreamFacts.activeViewerCount,
+        activeViewerCount: overlay.multiStreamFacts.activeViewerCount,
         words: words
     )
 }

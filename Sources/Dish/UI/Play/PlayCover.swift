@@ -24,30 +24,32 @@ struct PlayCover: View {
     @State private var playSize = CGSize.zero
 
     var body: some View {
-        let screenPlay = playStore.screenPlayFacts
+        let picture = playStore.activePictureFacts
+        let overlay = playStore.playOverlayFacts
         let state = playCoverState(
             play: playStore.playFacts,
             sessions: [],
             lowPower: .idle,
-            screenPlay: screenPlay,
+            picture: picture,
+            overlay: overlay,
             screen: screen,
             window: window,
             playSize: playSize,
             overlayOpacity: playStore.playOverlayOpacity,
             stickBehavior: playStore.padStickBehavior,
             hapticsEnabled: playStore.padHapticsEnabled,
-            controlMode: playStore.activePlayControlMode(for: screenPlay),
+            controlMode: playStore.activePlayControlMode(for: picture),
             hasPhysicalController: controllersStore.hasPhysicalControllerConnected
         )
         let router = PlayActionRouter(playStore: playStore, controllersStore: controllersStore, navigation: navigation)
         PlayCoverBody(
             state: state,
-            actions: router.makeActions(skin: state.arrange.skin, orientation: state.arrange.orientation, screenPlay: screenPlay),
+            actions: router.makeActions(skin: state.arrange.skin, orientation: state.arrange.orientation, picture: picture),
             frameSource: playStore.activePictureFrameSource(),
             takePictureFrame: { playStore.takeLatestDecodedPictureFrame()?.asTuple },
             onMeasure: { playSize = $0 },
             livePill: { PlayLivePillObserver(buttonSize: $0) },
-            liveTelemetryHud: { picture in PlayTelemetryHudObserver(picture: picture) }
+            liveTelemetryHud: { PlayTelemetryHudObserver(picture: $0) }
         )
         .background {
             PlayEdgeDeferralHost()
@@ -60,11 +62,11 @@ struct PlayCover: View {
         .onChange(of: voiceOverEnabled, initial: true) { _, active in
             playStore.performOverlay(.setVoiceOverActive(active))
         }
-        .onChange(of: screenPlay.picturePlayOverlayStack.isBlockingRemoteInput, initial: true) { _, visible in
+        .onChange(of: overlay.stack.isBlockingRemoteInput, initial: true) { _, visible in
             playStore.performDesktopInput(.setHardwareOverlayVisible(visible))
         }
         .onChange(of: controllersStore.hasPhysicalControllerConnected) { _, connected in
-            handlePhysicalControllerChanged(connected: connected, screenPlay: screenPlay)
+            handlePhysicalControllerChanged(connected: connected, picture: picture)
         }
         .statusBarHidden()
         .persistentSystemOverlays(.hidden)
@@ -84,13 +86,13 @@ struct PlayCover: View {
         playStore.performDesktopInput(.stopHardware)
     }
 
-    private func handlePhysicalControllerChanged(connected: Bool, screenPlay: ScreenPlayFacts) {
+    private func handlePhysicalControllerChanged(connected: Bool, picture: ActivePictureFacts) {
         guard connected,
-              let pcId = screenPlay.activePicturePcId,
+              let pcId = picture.pcId,
               playStore.hideGamepadOverlayForPhysicalController(
                   for: pcId,
-                  appId: screenPlay.pictureAppId,
-                  isDesktop: screenPlay.pictureAppIsDesktop
+                  appId: picture.appId,
+                  isDesktop: picture.appIsDesktop
               ) else { return }
         navigation.showToast(ToastMessage(message: L10n.app.controllerConnectedHiddenToast, tone: .notice))
     }

@@ -10,14 +10,14 @@ import SwiftUI
 /// between Apple TV and discovered Chromecast targets (`D-107`).
 struct TVPlayDestinationDrawer: View {
     let pcId: String
-    let fact: PcScreenFact?
+    let destination: PlayDestinationFacts
     let onSelectTarget: @MainActor (String) -> Void
     let onClose: @MainActor () -> Void
 
     private let words = L10n.app
 
     var body: some View {
-        let state = tvDestinationDrawerState(fact: fact, words: words)
+        let state = tvDestinationDrawerState(destination: destination, words: words)
         VStack(alignment: .leading, spacing: DishSpace.s5) {
             Text(words.moveScreenAction)
                 .font(DishFont.headline)

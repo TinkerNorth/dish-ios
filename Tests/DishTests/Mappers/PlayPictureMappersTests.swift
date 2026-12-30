@@ -14,22 +14,27 @@ import XCTest
 final class PlayPictureMappersTests: XCTestCase {
 
     func testPictureGroundOverlayAndNoLinkLostGuardOverLivePicture() {
-        let screenPlay = ScreenPlayFacts(
-            activePicturePcId: "den",
-            activePicturePcName: "Den PC",
-            pictureStats: ScreenStreamStats(width: 1920, height: 1080, fps: 60, latencyMs: 14, hasPicture: true),
-            pictureOverlayVisible: true,
-            pictureTelemetryHudEnabled: true,
-            pictureAppId: "steam",
-            pictureAppName: "Steam Big Picture",
-            pictureAppIsDesktop: false,
-            pictureSoundHere: true,
-            pictureSoundSupported: true,
-            pictureAudioState: .soundOn,
-            pictureStatus: .closing,
-            displayMaxFps: 120
+        let picture = ActivePictureFacts(
+            pcId: "den",
+            pcName: "Den PC",
+            appId: "steam",
+            appName: "Steam Big Picture",
+            appIsDesktop: false,
+            stats: ScreenStreamStats(width: 1920, height: 1080, fps: 60, latencyMs: 14, hasPicture: true),
+            displayMaxFps: 120,
+            telemetryHudEnabled: true,
+            telemetryHudMode: .full,
+            audioState: .soundOn
         )
-        let state = playCoverState(play: nil, session: nil, screenPlay: screenPlay, screen: .picture, window: WindowFixture.phoneOnItsSide)
+        let overlay = PlayOverlayFacts(isOverlayVisible: true, status: .closing, soundHere: true, soundSupported: true)
+        let state = playCoverState(
+            play: nil,
+            session: nil,
+            picture: picture,
+            overlay: overlay,
+            screen: .picture,
+            window: WindowFixture.phoneOnItsSide
+        )
         XCTAssertEqual(state.ground, DishTheme.pictureGround)
         XCTAssertEqual(state.backHint, "The picture stops here. The app keeps running.")
         XCTAssertEqual(state.pill?.pcName, "Den PC")
@@ -61,20 +66,18 @@ final class PlayPictureMappersTests: XCTestCase {
     }
 
     func testZeroChromeAtRestDesktopHidesCloseAndStillRunningOffersForceClose() {
-        let desktopAtRest = ScreenPlayFacts(
-            activePicturePcId: "den",
-            activePicturePcName: "Den PC",
-            pictureOverlayVisible: false,
-            pictureAppId: "desktop",
-            pictureAppName: "Desktop",
-            pictureAppIsDesktop: true,
-            pictureSoundHere: false,
-            pictureSoundSupported: true
+        let desktopAtRest = ActivePictureFacts(
+            pcId: "den",
+            pcName: "Den PC",
+            appId: "desktop",
+            appName: "Desktop",
+            appIsDesktop: true
         )
         let desktopState = playCoverState(
             play: nil,
             session: nil,
-            screenPlay: desktopAtRest,
+            picture: desktopAtRest,
+            overlay: PlayOverlayFacts(isOverlayVisible: false, soundHere: false, soundSupported: true),
             screen: .gamepad,
             window: WindowFacts.phone
         )
@@ -86,17 +89,17 @@ final class PlayPictureMappersTests: XCTestCase {
         XCTAssertEqual(desktopState.picture?.overlay.soundTitle, "Unmute")
         XCTAssertEqual(desktopState.picture?.overlay.arrangeTitle, "Arrange")
 
-        let stillRunning = ScreenPlayFacts(
-            activePicturePcId: "den",
-            activePicturePcName: "Den PC",
-            pictureAppId: "steam",
-            pictureAppName: "Steam Big Picture",
-            pictureAppIsDesktop: false,
-            pictureStillRunningAppId: "steam",
-            pictureStillRunningAppName: "Steam Big Picture",
-            pictureStatus: .stillRunning
+        let stillRunning = ActivePictureFacts(
+            pcId: "den",
+            pcName: "Den PC",
+            appId: "steam",
+            appName: "Steam Big Picture",
+            appIsDesktop: false
         )
-        let stillBanner = pictureBannerState(screenPlay: stillRunning)
+        let stillBanner = pictureBannerState(
+            picture: stillRunning,
+            overlay: PlayOverlayFacts(status: .stillRunning, stillRunningAppId: "steam", stillRunningAppName: "Steam Big Picture")
+        )
         XCTAssertEqual(stillBanner?.text, "Steam Big Picture is still running.")
         XCTAssertEqual(stillBanner?.forceCloseConfirm?.title, "Force close Steam Big Picture?")
         XCTAssertEqual(stillBanner?.forceCloseConfirm?.message, "Unsaved progress in Steam Big Picture will be lost.")

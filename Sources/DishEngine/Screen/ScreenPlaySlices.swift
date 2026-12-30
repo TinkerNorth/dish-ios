@@ -29,6 +29,7 @@ package struct ActivePictureFacts: Equatable {
     package var appIsDesktop: Bool
     package var isSatellite: Bool
     package var stats: ScreenStreamStats
+    package var streamVideo: ScreenStreamVideoDto?
     package var displayMaxFps: Int
     package var displayMetrics: ScreenDisplayMetrics
     package var sessionInputMode: SessionInputMode
@@ -47,6 +48,7 @@ package struct ActivePictureFacts: Equatable {
         appIsDesktop: Bool = false,
         isSatellite: Bool = true,
         stats: ScreenStreamStats = ScreenStreamStats(),
+        streamVideo: ScreenStreamVideoDto? = nil,
         displayMaxFps: Int = 60,
         displayMetrics: ScreenDisplayMetrics = ScreenDisplayMetrics(),
         sessionInputMode: SessionInputMode = .game,
@@ -64,6 +66,7 @@ package struct ActivePictureFacts: Equatable {
         self.appIsDesktop = appIsDesktop
         self.isSatellite = isSatellite
         self.stats = stats
+        self.streamVideo = streamVideo
         self.displayMaxFps = displayMaxFps
         self.displayMetrics = displayMetrics
         self.sessionInputMode = sessionInputMode
@@ -74,25 +77,30 @@ package struct ActivePictureFacts: Equatable {
         self.telemetryHudMode = telemetryHudMode
         self.audioState = audioState
     }
+}
 
-    package init(from facts: ScreenPlayFacts) {
+/// Where one PC's screen is shown and the TVs it could move to: what the
+/// destination sheet and drawer draw, for the active picture's PC or a card's.
+package struct PlayDestinationFacts: Equatable {
+    package var placement: ScreenVideoPlacement
+    package var targets: ScreenTargetsResponse
+    package var preferredTarget: String?
+
+    package init(
+        placement: ScreenVideoPlacement = .none,
+        targets: ScreenTargetsResponse = ScreenTargetsResponse(),
+        preferredTarget: String? = nil
+    ) {
+        self.placement = placement
+        self.targets = targets
+        self.preferredTarget = preferredTarget
+    }
+
+    package init(_ fact: PcScreenFact?) {
         self.init(
-            pcId: facts.activePicturePcId,
-            pcName: facts.activePicturePcName,
-            appId: facts.pictureAppId,
-            appName: facts.pictureAppName,
-            appIsDesktop: facts.pictureAppIsDesktop,
-            isSatellite: facts.pictureIsSatellite,
-            stats: facts.pictureStats,
-            displayMaxFps: facts.displayMaxFps,
-            displayMetrics: facts.displayMetrics,
-            sessionInputMode: facts.pictureSessionInputMode,
-            desktopTouchStyle: facts.pictureDesktopTouchStyle,
-            quickSettings: facts.pictureQuickSettings,
-            capabilityGate: facts.pictureCapabilityGate,
-            telemetryHudEnabled: facts.pictureTelemetryHudEnabled,
-            telemetryHudMode: facts.pictureTelemetryHudMode,
-            audioState: facts.pictureAudioState
+            placement: fact?.state?.video.placement ?? .none,
+            targets: fact?.targets ?? ScreenTargetsResponse(),
+            preferredTarget: fact?.preferredDestinationTarget
         )
     }
 }
@@ -114,6 +122,7 @@ package struct PlayOverlayFacts: Equatable {
     package var diagnosticFix: StreamDiagnosticFix?
     package var audioStreamFacts: AudioStreamFacts
     package var multiStreamFacts: MultiStreamFacts
+    package var destination: PlayDestinationFacts
 
     package init(
         isOverlayVisible: Bool = false,
@@ -129,7 +138,8 @@ package struct PlayOverlayFacts: Equatable {
         hasLiveAudioOverrides: Bool = false,
         diagnosticFix: StreamDiagnosticFix? = nil,
         audioStreamFacts: AudioStreamFacts = AudioStreamFacts(),
-        multiStreamFacts: MultiStreamFacts = MultiStreamFacts()
+        multiStreamFacts: MultiStreamFacts = MultiStreamFacts(),
+        destination: PlayDestinationFacts = PlayDestinationFacts()
     ) {
         self.isOverlayVisible = isOverlayVisible
         self.stack = stack
@@ -145,24 +155,6 @@ package struct PlayOverlayFacts: Equatable {
         self.diagnosticFix = diagnosticFix
         self.audioStreamFacts = audioStreamFacts
         self.multiStreamFacts = multiStreamFacts
-    }
-
-    package init(from facts: ScreenPlayFacts) {
-        self.init(
-            isOverlayVisible: facts.pictureOverlayVisible,
-            stack: facts.picturePlayOverlayStack,
-            status: facts.pictureStatus,
-            stillRunningAppId: facts.pictureStillRunningAppId,
-            stillRunningAppName: facts.pictureStillRunningAppName,
-            soundHere: facts.pictureSoundHere,
-            soundSupported: facts.pictureSoundSupported,
-            apps: facts.pictureApps,
-            hasLiveSessionOverrides: facts.pictureHasLiveSessionOverrides,
-            hasLiveVideoOverrides: facts.pictureHasLiveVideoOverrides,
-            hasLiveAudioOverrides: facts.pictureHasLiveAudioOverrides,
-            diagnosticFix: facts.pictureDiagnosticFix,
-            audioStreamFacts: facts.pictureAudioStreamFacts,
-            multiStreamFacts: facts.pictureMultiStreamFacts
-        )
+        self.destination = destination
     }
 }

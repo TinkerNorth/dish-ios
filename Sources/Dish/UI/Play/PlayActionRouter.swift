@@ -16,11 +16,11 @@ struct PlayActionRouter {
     func makeActions(
         skin: PadSkin,
         orientation: PadArrangeOrientation,
-        screenPlay: ScreenPlayFacts
+        picture: ActivePictureFacts
     ) -> PlayActions {
-        var result = makeCorePlayActions(skin: skin, orientation: orientation, screenPlay: screenPlay)
+        var result = makeCorePlayActions(skin: skin, orientation: orientation, picture: picture)
         wireDesktopAndQuickSettings(&result)
-        result.overlaySheets = makeOverlaySheetActions(pcId: screenPlay.activePicturePcId)
+        result.overlaySheets = makeOverlaySheetActions(pcId: picture.pcId)
         return result
     }
 
@@ -48,7 +48,7 @@ struct PlayActionRouter {
     private func makeCorePlayActions(
         skin: PadSkin,
         orientation: PadArrangeOrientation,
-        screenPlay: ScreenPlayFacts
+        picture: ActivePictureFacts
     ) -> PlayActions {
         PlayActions(
             pad: { playStore.onScreenPad($0) },
@@ -72,7 +72,7 @@ struct PlayActionRouter {
             setStickBehavior: playStore.setPadStickBehavior,
             setPadHaptics: playStore.setPadHapticsEnabled,
             setHybridPreset: playStore.setPadHybridPreset,
-            selectControlMode: { selectControlMode($0, screenPlay: screenPlay) },
+            selectControlMode: { selectControlMode($0, picture: picture) },
             reconnect: playStore.reconnectPlayTarget,
             selectScreen: { navigation.send(.openPlay($0)) },
             togglePictureSound: playStore.togglePicturePlaySound,
@@ -117,9 +117,9 @@ struct PlayActionRouter {
         )
     }
 
-    private func selectControlMode(_ mode: PlayControlMode, screenPlay: ScreenPlayFacts) {
-        if let pcId = screenPlay.activePicturePcId {
-            playStore.rememberPlayControlMode(mode, for: pcId, appId: screenPlay.pictureAppId)
+    private func selectControlMode(_ mode: PlayControlMode, picture: ActivePictureFacts) {
+        if let pcId = picture.pcId {
+            playStore.rememberPlayControlMode(mode, for: pcId, appId: picture.appId)
         }
         navigation.send(.openPlay(mode.showsGamepad ? .gamepad : .picture))
     }

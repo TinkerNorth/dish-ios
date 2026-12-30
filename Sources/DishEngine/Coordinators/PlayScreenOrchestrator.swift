@@ -56,10 +56,6 @@ package final class PlayScreenOrchestrator {
         projector.playOverlayFacts
     }
 
-    var screenPlayFacts: ScreenPlayFacts {
-        projector.screenPlayFacts
-    }
-
     func multiStreamFacts(for pcId: String) -> MultiStreamFacts {
         projector.multiStreamFacts(for: pcId)
     }
@@ -369,9 +365,9 @@ extension PlayScreenOrchestrator {
         }
     }
 
-    func activePlayControlMode(for screenPlay: ScreenPlayFacts) -> PlayControlMode? {
-        guard let pcId = screenPlay.activePicturePcId else { return nil }
-        return resolvedPlayControlMode(for: pcId, appId: screenPlay.pictureAppId, isDesktop: screenPlay.pictureAppIsDesktop)
+    func activePlayControlMode(for picture: ActivePictureFacts) -> PlayControlMode? {
+        guard let pcId = picture.pcId else { return nil }
+        return resolvedPlayControlMode(for: pcId, appId: picture.appId, isDesktop: picture.appIsDesktop)
     }
 
     @discardableResult

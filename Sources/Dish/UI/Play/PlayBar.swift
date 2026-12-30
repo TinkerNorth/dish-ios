@@ -47,7 +47,8 @@ struct PlayLivePillObserver: View {
         let play = playStore.playFacts
         let session = playTargetSession(play: play, sessions: connectionsStore.sessionFacts.sessions)
         let pill = effectivePlayPill(
-            screenPlay: playStore.screenPlayFacts,
+            picture: playStore.activePictureFacts,
+            overlay: playStore.playOverlayFacts,
             session: session,
             destination: play?.destination,
             lowPower: connectionsStore.sessionFacts.lowPower

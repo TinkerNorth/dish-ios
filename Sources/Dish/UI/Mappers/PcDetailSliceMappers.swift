@@ -25,7 +25,7 @@ func pcDetailPageState(
         paired: paired,
         now: now,
         controllers: controllers,
-        screen: ScreenPlayFacts(pcs: homeCards.pcs, moonlightAppsByPc: homeCards.moonlightAppsByPc),
+        screen: homeCards,
         activePairing: activePairing,
         deviceName: deviceName,
         hasLearnedMac: power.hasLearnedMac,

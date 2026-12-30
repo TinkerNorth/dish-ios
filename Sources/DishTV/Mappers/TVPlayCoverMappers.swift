@@ -50,36 +50,37 @@ package struct TVPlayCoverChromeState {
 }
 
 package func tvPlayCoverChromeState(
-    screenPlay: ScreenPlayFacts,
+    picture: ActivePictureFacts,
+    overlay: PlayOverlayFacts,
     words: L10n = .app
 ) -> TVPlayCoverChromeState {
-    let stack = screenPlay.picturePlayOverlayStack
-    let banner = tvPlayStatusBanner(screenPlay: screenPlay, words: words)
+    let stack = overlay.stack
+    let banner = tvPlayStatusBanner(picture: picture, overlay: overlay, words: words)
     let bannerActionable = banner?.isActionable == true
     let activeSubmenu = stack.activeSubmenu
     let activeConfirm = stack.activeConfirmation
     let drawerOrDialogOpen = activeSubmenu != nil || activeConfirm != nil
     let interactiveChrome = drawerOrDialogOpen || bannerActionable
     return TVPlayCoverChromeState(
-        pcId: screenPlay.activePicturePcId ?? "",
-        overlayVisible: screenPlay.pictureOverlayVisible,
+        pcId: picture.pcId ?? "",
+        overlayVisible: overlay.isOverlayVisible,
         activeSubmenu: activeSubmenu,
         activeConfirm: activeConfirm,
         banner: banner,
         interactiveChrome: interactiveChrome,
-        showFocusSentinel: !screenPlay.pictureOverlayVisible && !interactiveChrome,
+        showFocusSentinel: !overlay.isOverlayVisible && !interactiveChrome,
         showSwitchAppStrip: activeSubmenu == .switchApp,
         isBlockingSubmenuOpen: activeSubmenu != nil && activeSubmenu != .switchApp,
         showNonSwitchSubmenu: activeSubmenu != nil && activeSubmenu != .switchApp,
-        canSaveForGame: !screenPlay.pictureAppIsDesktop && screenPlay.pictureAppId != nil,
-        streamFps: screenPlay.pictureQuickSettings.frameRate.fps ?? screenPlay.displayMaxFps,
+        canSaveForGame: !picture.appIsDesktop && picture.appId != nil,
+        streamFps: picture.quickSettings.frameRate.fps ?? picture.displayMaxFps,
         chromeKey: TVChromeOwnershipKey(
-            overlayVisible: screenPlay.pictureOverlayVisible,
+            overlayVisible: overlay.isOverlayVisible,
             interactiveChrome: interactiveChrome,
             bannerActionable: bannerActionable
         ),
-        confirmTitle: tvConfirmDialogTitle(activeConfirm, screenPlay: screenPlay, words: words),
-        confirmMessage: tvConfirmDialogMessage(activeConfirm, screenPlay: screenPlay, words: words)
+        confirmTitle: tvConfirmDialogTitle(activeConfirm, picture: picture, overlay: overlay, words: words),
+        confirmMessage: tvConfirmDialogMessage(activeConfirm, overlay: overlay, words: words)
     )
 }
 
@@ -96,11 +97,15 @@ package struct TVPlayBannerItem {
     }
 }
 
-package func tvPlayStatusBanner(screenPlay: ScreenPlayFacts, words: L10n = .app) -> TVPlayBannerItem? {
-    if let status = screenPlay.pictureStatus {
-        return bannerForStatus(status, screenPlay: screenPlay, words: words)
+package func tvPlayStatusBanner(
+    picture: ActivePictureFacts,
+    overlay: PlayOverlayFacts,
+    words: L10n = .app
+) -> TVPlayBannerItem? {
+    if let status = overlay.status {
+        return bannerForStatus(status, picture: picture, overlay: overlay, words: words)
     }
-    if let fix = screenPlay.pictureDiagnosticFix {
+    if let fix = overlay.diagnosticFix {
         let copy = tvDiagnosticFixCopy(fix, words: words)
         return TVPlayBannerItem(
             text: copy.message,
@@ -113,18 +118,23 @@ package func tvPlayStatusBanner(screenPlay: ScreenPlayFacts, words: L10n = .app)
     return nil
 }
 
-package func tvForceCloseAppId(_ screenPlay: ScreenPlayFacts) -> String? {
-    guard !screenPlay.pictureAppIsDesktop,
-          let appId = screenPlay.pictureStillRunningAppId ?? screenPlay.pictureAppId,
+package func tvForceCloseAppId(picture: ActivePictureFacts, overlay: PlayOverlayFacts) -> String? {
+    guard !picture.appIsDesktop,
+          let appId = overlay.stillRunningAppId ?? picture.appId,
           appId != ScreenDecisions.desktopAppId else { return nil }
     return appId
 }
 
-package func tvForceCloseAppName(_ screenPlay: ScreenPlayFacts, words: L10n = .app) -> String {
-    screenPlay.pictureStillRunningAppName ?? screenPlay.pictureAppName ?? words.appStillRunning
+package func tvForceCloseAppName(picture: ActivePictureFacts, overlay: PlayOverlayFacts, words: L10n = .app) -> String {
+    overlay.stillRunningAppName ?? picture.appName ?? words.appStillRunning
 }
 
-private func bannerForStatus(_ status: PicturePillStatus, screenPlay: ScreenPlayFacts, words: L10n) -> TVPlayBannerItem {
+private func bannerForStatus(
+    _ status: PicturePillStatus,
+    picture: ActivePictureFacts,
+    overlay: PlayOverlayFacts,
+    words: L10n
+) -> TVPlayBannerItem {
     switch status {
     case .starting: return simpleBanner(words.screenStarting, color: DishTheme.onSurface)
     case .applying: return simpleBanner(words.applyingStatus, color: DishTheme.onSurface)
@@ -133,11 +143,11 @@ private func bannerForStatus(_ status: PicturePillStatus, screenPlay: ScreenPlay
     case .screenNotAvailable: return simpleBanner(words.screenNotAvailable, color: DishTheme.warning)
     case .closing: return simpleBanner(words.appClosing, color: DishTheme.onSurface)
     case .stillRunning:
-        let name = tvForceCloseAppName(screenPlay, words: words)
+        let name = tvForceCloseAppName(picture: picture, overlay: overlay, words: words)
         return TVPlayBannerItem(
             text: words.appIsStillRunning(name),
             textColor: DishTheme.warning,
-            showForceClose: tvForceCloseAppId(screenPlay) != nil,
+            showForceClose: tvForceCloseAppId(picture: picture, overlay: overlay) != nil,
             diagnosticFix: nil,
             dismissible: true
         )
@@ -153,26 +163,27 @@ private func simpleBanner(_ text: String, color: Color) -> TVPlayBannerItem {
 /// Pure title derivation for `TVPlayCover` confirmation dialogs backed by `PlayOverlayStack`.
 package func tvConfirmDialogTitle(
     _ confirm: PlayOverlayConfirmation?,
-    screenPlay: ScreenPlayFacts,
+    picture: ActivePictureFacts,
+    overlay: PlayOverlayFacts,
     words: L10n = .app
 ) -> String {
     switch confirm {
     case let .closeApp(_, name): words.closeAppConfirmTitle(name)
     case let .forceCloseApp(_, name): words.forceCloseConfirmTitle(name)
     case .discardPendingChanges: words.discardPendingChangesTitle
-    case nil: words.forceCloseConfirmTitle(tvForceCloseAppName(screenPlay, words: words))
+    case nil: words.forceCloseConfirmTitle(tvForceCloseAppName(picture: picture, overlay: overlay, words: words))
     }
 }
 
 /// Pure body derivation for `TVPlayCover` confirmation dialogs backed by `PlayOverlayStack`.
 package func tvConfirmDialogMessage(
     _ confirm: PlayOverlayConfirmation?,
-    screenPlay: ScreenPlayFacts,
+    overlay: PlayOverlayFacts,
     words: L10n = .app
 ) -> String {
     switch confirm {
     case let .closeApp(_, name):
-        let viewers = screenPlay.pictureMultiStreamFacts.activeViewerCount
+        let viewers = overlay.multiStreamFacts.activeViewerCount
         if viewers > 1 {
             return words.closesAppForAllViewers(name, viewers)
         }
@@ -213,40 +224,41 @@ package struct TVCommandOverlayState {
 }
 
 package func tvCommandOverlayState(
-    screenPlay: ScreenPlayFacts,
+    picture: ActivePictureFacts,
+    overlay: PlayOverlayFacts,
     showSwitchAppStrip: Bool,
     words: L10n = .app
 ) -> TVCommandOverlayState {
-    let pc = screenPlay.activePicturePcName ?? screenPlay.activePicturePcId ?? words.pc
-    let title = screenPlay.pictureAppName.flatMap { $0.isEmpty ? nil : [$0, pc].joined(separator: lineSeparator) } ?? pc
-    let closeableId: String? = (!screenPlay.pictureAppIsDesktop
-        && screenPlay.pictureAppId != nil
-        && screenPlay.pictureAppId != ScreenDecisions.desktopAppId) ? screenPlay.pictureAppId : nil
-    let isDesktop = screenPlay.pictureSessionInputMode == .desktop
-    let switchRows = screenPlay.pictureApps.map { app in
+    let pc = picture.pcName ?? picture.pcId ?? words.pc
+    let title = picture.appName.flatMap { $0.isEmpty ? nil : [$0, pc].joined(separator: lineSeparator) } ?? pc
+    let closeableId: String? = (!picture.appIsDesktop
+        && picture.appId != nil
+        && picture.appId != ScreenDecisions.desktopAppId) ? picture.appId : nil
+    let isDesktop = picture.sessionInputMode == .desktop
+    let switchRows = overlay.apps.map { app in
         TVCommandOverlayState.SwitchAppRow(
             id: app.id,
             title: app.name.isEmpty ? app.id : app.name,
-            isCurrent: app.id == screenPlay.pictureAppId
+            isCurrent: app.id == picture.appId
         )
     }
     return TVCommandOverlayState(
         overlayTitle: title,
-        showSoundBadge: screenPlay.pictureSoundSupported && !screenPlay.pictureSoundHere,
-        soundBadgeTitle: screenPlay.pictureAudioState == .soundElsewhere ? words.soundElsewhere : words.soundMutedBadge,
+        showSoundBadge: overlay.soundSupported && !overlay.soundHere,
+        soundBadgeTitle: picture.audioState == .soundElsewhere ? words.soundElsewhere : words.soundMutedBadge,
         closeableAppId: closeableId,
-        isForceCloseEscalated: closeableId != nil && screenPlay.pictureStillRunningAppId == closeableId,
+        isForceCloseEscalated: closeableId != nil && overlay.stillRunningAppId == closeableId,
         isDesktopMode: isDesktop,
         inputModeTitle: isDesktop ? words.desktopMode : words.gameMode,
         showsSwitchAppControl: !switchRows.isEmpty,
         showSwitchAppRows: showSwitchAppStrip && !switchRows.isEmpty,
         switchApps: switchRows,
-        showMoveScreen: screenPlay.pictureIsSatellite,
-        viewersLabel: tvCommandViewersLabel(screenPlay.pictureMultiStreamFacts, words: words),
-        soundHere: screenPlay.pictureSoundHere,
-        soundSupported: screenPlay.pictureSoundSupported,
-        telemetryEnabled: screenPlay.pictureTelemetryHudEnabled,
-        telemetryTitle: tvCommandTelemetryTitle(screenPlay.pictureTelemetryHudMode, words: words)
+        showMoveScreen: picture.isSatellite,
+        viewersLabel: tvCommandViewersLabel(overlay.multiStreamFacts, words: words),
+        soundHere: overlay.soundHere,
+        soundSupported: overlay.soundSupported,
+        telemetryEnabled: picture.telemetryHudEnabled,
+        telemetryTitle: tvCommandTelemetryTitle(picture.telemetryHudMode, words: words)
     )
 }
 
@@ -278,11 +290,9 @@ package struct TVDestinationDrawerState {
     package let emptyText: String?
 }
 
-package func tvDestinationDrawerState(fact: PcScreenFact?, words: L10n = .app) -> TVDestinationDrawerState {
-    let placement = fact?.state?.video.placement ?? .none
-    let rawTargets = fact?.targets.targets ?? []
-    let rows = rawTargets.map { target in
-        let isSelected: Bool = if case let .cast(id, _, _) = placement {
+package func tvDestinationDrawerState(destination: PlayDestinationFacts, words: L10n = .app) -> TVDestinationDrawerState {
+    let rows = destination.targets.targets.map { target in
+        let isSelected: Bool = if case let .cast(id, _, _) = destination.placement {
             id == target.id
         } else {
             false
@@ -294,11 +304,11 @@ package func tvDestinationDrawerState(fact: PcScreenFact?, words: L10n = .app) -
         )
     }
     let emptyText: String? = rows.isEmpty
-        ? (fact?.targets.searching == true ? words.lookingForTVs : words.noTVsFound)
+        ? (destination.targets.searching ? words.lookingForTVs : words.noTVsFound)
         : nil
     return TVDestinationDrawerState(
-        selfSelected: placement == .selfDevice,
-        showCastFirewallHint: fact?.targets.castBlocked == true,
+        selfSelected: destination.placement == .selfDevice,
+        showCastFirewallHint: destination.targets.castBlocked,
         targets: rows,
         emptyText: emptyText
     )

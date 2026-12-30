@@ -200,7 +200,7 @@ final class PerformanceGuardTests: XCTestCase {
         XCTAssertLessThan(elapsed, .milliseconds(50), "stopAsync() must never block @MainActor waiting on media/audio join")
     }
 
-    func testTwoHzTelemetryTicksDoNotInvalidateScreenPlayFacts() async throws {
+    func testTwoHzTelemetryTicksDoNotInvalidateThePlaySlices() async throws {
         let fixture = try SatelliteModelFixture(self)
         defer { fixture.tearDown() }
         fixture.satellite.screenSupported = true
@@ -218,8 +218,9 @@ final class PerformanceGuardTests: XCTestCase {
 
         let playFactsInvalidated = AtomicBool(false)
         let leafInvalidated = AtomicBool(false)
+        let playStore = fixture.container.playStore
         withObservationTracking {
-            _ = fixture.container.playStore.screenPlayFacts
+            _ = (playStore.homePlayCardsFacts, playStore.activePictureFacts, playStore.playOverlayFacts)
         } onChange: {
             playFactsInvalidated.set(true)
         }
@@ -248,7 +249,7 @@ final class PerformanceGuardTests: XCTestCase {
             for: fixture.serverId
         )
 
-        XCTAssertFalse(playFactsInvalidated.get(), "2 Hz numeric telemetry ticks must never invalidate screenPlayFacts or PlayCover")
+        XCTAssertFalse(playFactsInvalidated.get(), "2 Hz numeric telemetry ticks must never invalidate the Play slices or PlayCover")
         XCTAssertTrue(leafInvalidated.get(), "leaf Telemetry HUD observer must receive 2 Hz updates")
         XCTAssertEqual(fixture.container.playStore.livePictureTelemetry(for: fixture.serverId).fps, 59)
     }

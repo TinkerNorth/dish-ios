@@ -61,9 +61,9 @@ struct TVPlayActionRouter {
         playStore.performDesktopInput(.keyboard(down: false, hidUsage: 0xE2, modifiers: 0))
     }
 
-    func openForceCloseConfirm(screenPlay: ScreenPlayFacts, words: L10n) {
-        guard let appId = tvForceCloseAppId(screenPlay) else { return }
-        let name = tvForceCloseAppName(screenPlay, words: words)
+    func openForceCloseConfirm(picture: ActivePictureFacts, overlay: PlayOverlayFacts, words: L10n) {
+        guard let appId = tvForceCloseAppId(picture: picture, overlay: overlay) else { return }
+        let name = tvForceCloseAppName(picture: picture, overlay: overlay, words: words)
         playStore.performOverlay(.openConfirmation(.forceCloseApp(appId: appId, appName: name)))
     }
 }

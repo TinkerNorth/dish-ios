@@ -247,24 +247,22 @@ final class TVMappersUnitTests: XCTestCase {
     func testPlayCoverAndCommandOverlayMappersDeriveChromeAndEscalation() {
         var stack = PlayOverlayStack()
         _ = reducePlayOverlay(&stack, .summonCommandBar(initialFocus: .quickSettings))
-        var facts = ScreenPlayFacts()
-        facts.activePicturePcId = "pc-1"
-        facts.activePicturePcName = "Living Room PC"
-        facts.pictureAppId = "hades2"
-        facts.pictureAppName = "Hades II"
-        facts.pictureOverlayVisible = true
-        facts.picturePlayOverlayStack = stack
-        facts.pictureStatus = .stillRunning
-        facts.pictureStillRunningAppId = "hades2"
-        facts.pictureStillRunningAppName = "Hades II"
+        let picture = ActivePictureFacts(pcId: "pc-1", pcName: "Living Room PC", appId: "hades2", appName: "Hades II")
+        let facts = PlayOverlayFacts(
+            isOverlayVisible: true,
+            stack: stack,
+            status: .stillRunning,
+            stillRunningAppId: "hades2",
+            stillRunningAppName: "Hades II"
+        )
 
-        let chrome = tvPlayCoverChromeState(screenPlay: facts, words: words)
+        let chrome = tvPlayCoverChromeState(picture: picture, overlay: facts, words: words)
         XCTAssertEqual(chrome.pcId, "pc-1")
         XCTAssertTrue(chrome.overlayVisible)
         XCTAssertTrue(chrome.banner?.showForceClose == true)
         XCTAssertTrue(chrome.canSaveForGame)
 
-        let overlay = tvCommandOverlayState(screenPlay: facts, showSwitchAppStrip: false, words: words)
+        let overlay = tvCommandOverlayState(picture: picture, overlay: facts, showSwitchAppStrip: false, words: words)
         XCTAssertEqual(overlay.closeableAppId, "hades2")
         XCTAssertTrue(overlay.isForceCloseEscalated)
     }

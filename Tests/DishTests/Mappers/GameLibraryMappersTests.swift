@@ -173,27 +173,25 @@ final class GameLibraryMappersTests: XCTestCase {
 
     func testLiveQuickSettingsStateSurfacesSessionPromotionAndApplyingBanners() {
         let display = ScreenDisplayMetrics(widthPx: 3840, heightPx: 2160, maxFps: 120, maxEdrHeadroom: 2.0)
-        let screenPlay = ScreenPlayFacts(
-            activePicturePcId: "pc-1",
-            activePicturePcName: "Living Room PC",
-            pictureAppId: "hades2",
-            pictureAppName: "Hades II",
-            pictureAppIsDesktop: false,
-            pictureStatus: .applying,
-            pictureQuickSettings: StreamQuickSettings(hdr: .on),
-            pictureHasLiveSessionOverrides: true,
-            displayMetrics: display
+        let picture = ActivePictureFacts(
+            pcId: "pc-1",
+            pcName: "Living Room PC",
+            appId: "hades2",
+            appName: "Hades II",
+            appIsDesktop: false,
+            displayMetrics: display,
+            quickSettings: StreamQuickSettings(hdr: .on)
         )
-        let cover = pictureCoverState(screenPlay: screenPlay, activeScreen: .picture)
+        var overlay = PlayOverlayFacts(status: .applying, hasLiveSessionOverrides: true, hasLiveVideoOverrides: true)
+        let cover = pictureCoverState(picture: picture, overlay: overlay, activeScreen: .picture)
         XCTAssertEqual(cover?.banner?.text, "Applying…")
         XCTAssertEqual(cover?.overlay.quickSettings.scopeFooter, "This session")
         XCTAssertEqual(cover?.overlay.quickSettings.saveForGameTitle, "Save video for this game")
         XCTAssertEqual(cover?.overlay.quickSettings.saveForPcTitle, "Save video for this PC")
         XCTAssertTrue(cover?.overlay.quickSettings.canSaveSession == true)
 
-        var switchingPlay = screenPlay
-        switchingPlay.pictureStatus = .switching
-        XCTAssertEqual(pictureBannerState(screenPlay: switchingPlay)?.text, "Switching…")
+        overlay.status = .switching
+        XCTAssertEqual(pictureBannerState(picture: picture, overlay: overlay)?.text, "Switching…")
     }
 
     private actor ArtworkFetchSpy {

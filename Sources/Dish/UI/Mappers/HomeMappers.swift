@@ -67,29 +67,7 @@ func homeResolvedTwoColumns(measuredWidth: CGFloat, fallback: Bool, pageInset: C
 func homePageState(
     controllers: ControllersFacts,
     connections: ConnectionsFacts,
-    homeCards: HomePlayCardsFacts,
-    forwarding: ForwardingFlags = ForwardingFlags(),
-    pads: [PadDiagnostics] = [],
-    settingsURL: URL? = nil,
-    window: WindowFacts = .phone,
-    words: L10n = .app
-) -> HomePageState {
-    homePageState(
-        controllers: controllers,
-        connections: connections,
-        screen: ScreenPlayFacts(pcs: homeCards.pcs, moonlightAppsByPc: homeCards.moonlightAppsByPc),
-        forwarding: forwarding,
-        pads: pads,
-        settingsURL: settingsURL,
-        window: window,
-        words: words
-    )
-}
-
-func homePageState(
-    controllers: ControllersFacts,
-    connections: ConnectionsFacts,
-    screen: ScreenPlayFacts = ScreenPlayFacts(),
+    homeCards: HomePlayCardsFacts = HomePlayCardsFacts(),
     forwarding: ForwardingFlags = ForwardingFlags(),
     pads: [PadDiagnostics] = [],
     settingsURL: URL? = nil,
@@ -100,7 +78,7 @@ func homePageState(
         buildHomePageState(
             controllers: controllers,
             connections: connections,
-            screen: screen,
+            homeCards: homeCards,
             forwarding: forwarding,
             pads: pads,
             settingsURL: settingsURL,
@@ -113,7 +91,7 @@ func homePageState(
 private func buildHomePageState(
     controllers: ControllersFacts,
     connections: ConnectionsFacts,
-    screen: ScreenPlayFacts,
+    homeCards: HomePlayCardsFacts,
     forwarding: ForwardingFlags,
     pads: [PadDiagnostics],
     settingsURL: URL?,
@@ -126,7 +104,7 @@ private func buildHomePageState(
     let localNetworkDenied = connections.localNetwork == .denied
     let needsLocalNetworkPrimer = !connections.localNetworkPrimed && !localNetworkDenied
     let denied = localNetworkDenied ? networkDenied(settingsURL: settingsURL, words: words) : nil
-    let playCards = homePlayCards(screen: screen, paired: connections.paired, words: words)
+    let playCards = homePlayCards(homeCards: homeCards, paired: connections.paired, words: words)
     let available = homeControllers(controllers, bindings: bindingCards, words: words)
     let destinations = homeConnections(connections, bindings: bindingCards, words: words)
     let isEmpty = playCards.isEmpty && bindingCards.isEmpty && available.isEmpty && destinations.isEmpty
@@ -153,9 +131,9 @@ private func buildHomePageState(
     )
 }
 
-private func homePlayCards(screen: ScreenPlayFacts, paired: [ConnectionFact], words: L10n) -> [PlayCardState] {
+private func homePlayCards(homeCards: HomePlayCardsFacts, paired: [ConnectionFact], words: L10n) -> [PlayCardState] {
     let byId = Dictionary(uniqueKeysWithValues: paired.map { ($0.id, $0) })
-    return screen.pcs
+    return homeCards.pcs
         .filter(\.showsPlayCard)
         .map { playCardState($0, connection: byId[$0.id], words: words) }
 }

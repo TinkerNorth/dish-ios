@@ -30,8 +30,9 @@ import XCTest
 /// - V12 no fallback words: `??`, `.isEmpty ?`. Pages.
 /// - V13 no window traits: `@Environment(\.horizontalSizeClass)`,
 ///   `@Environment(\.verticalSizeClass)`, `userInterfaceIdiom` outside the scene seams.
-/// - V14 narrow slice discipline: zero `.shellFacts` in views; `TVShellView` never
-///   reads `homePlayCardsFacts`; Home & PC Detail pages never read `playOverlayFacts`.
+/// - V14 narrow slice discipline: no store vends and no view names a whole
+///   (`shellFacts`, `screenPlayFacts`); `TVShellView` never reads `homePlayCardsFacts`;
+///   Home & PC Detail pages never read `playOverlayFacts`.
 /// - V15 view store-member budget: at most 20 distinct `<storeVar>.<member>` references
 ///   per view file across BOTH `Sources/Dish/` and `Sources/DishTV/`.
 final class ViewPurityTests: XCTestCase {
@@ -284,14 +285,14 @@ final class ViewPurityTests: XCTestCase {
     }
 
     func testViewsRespectNarrowSliceDiscipline() throws {
-        let wholeFacts = try NSRegularExpression(pattern: #"\.shellFacts\b"#)
+        let wholeFacts = try NSRegularExpression(pattern: #"\b(shellFacts|screenPlayFacts)\b"#)
         var offenders: [String] = []
-        for file in try allViewFiles {
+        for file in try allViewFiles + RepoFiles.swiftFiles(under: "Sources/DishEngine/UIState") {
             try offenders.append(contentsOf: RepoFiles.offendingLines(in: file) { Self.isCode($0) && Self.matches(wholeFacts, $0) })
         }
         let tvShell = "Sources/DishTV/TVShellView.swift"
         try offenders.append(contentsOf: RepoFiles.offendingLines(in: tvShell) {
-            Self.isCode($0) && ($0.contains("homePlayCardsFacts") || $0.contains("screenPlayFacts"))
+            Self.isCode($0) && $0.contains("homePlayCardsFacts")
         })
         for file in [
             "Sources/Dish/UI/Pages/HomePage.swift",
@@ -300,10 +301,10 @@ final class ViewPurityTests: XCTestCase {
             "Sources/DishTV/Pages/TVConnectionDetailView.swift"
         ] {
             try offenders.append(contentsOf: RepoFiles.offendingLines(in: file) {
-                Self.isCode($0) && ($0.contains("playOverlayFacts") || $0.contains("screenPlayFacts"))
+                Self.isCode($0) && $0.contains("playOverlayFacts")
             })
         }
-        XCTAssertEqual(offenders, [], "V14: views must read only their narrow observable slice, never shellFacts or unrelated play slices")
+        XCTAssertEqual(offenders, [], "V14: no store vends and no view reads a whole; a view reads only its own narrow slice")
     }
 
     func testViewsStayWithinDistinctStoreMemberBudget() throws {

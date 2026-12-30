@@ -4,9 +4,9 @@
 import DishCore
 import Foundation
 
-/// Pure `@MainActor` projector assembling `HomePlayCardsFacts`, `ScreenPlayFacts`,
-/// `AudioStreamFacts`, and `MultiStreamFacts` from live Screen, Moonlight,
-/// PlayOverlay, and StreamSettings state without any mutation or side effects.
+/// Pure `@MainActor` projector assembling `HomePlayCardsFacts`, `ActivePictureFacts`,
+/// `PlayOverlayFacts`, `AudioStreamFacts`, and `MultiStreamFacts` from live Screen,
+/// Moonlight, PlayOverlay, and StreamSettings state without any mutation or side effects.
 @MainActor
 struct ScreenPlayFactsProjector {
     let network: NetworkStack
@@ -44,14 +44,6 @@ struct ScreenPlayFactsProjector {
         return buildSatellitePlayOverlayFacts()
     }
 
-    var screenPlayFacts: ScreenPlayFacts {
-        let cards = homePlayCardsFacts
-        if let mlHostId = network.moonlight.activeVideoHostId {
-            return buildMoonlightActiveScreenPlayFacts(pcs: cards.pcs, moonlightAppsByPc: cards.moonlightAppsByPc, hostId: mlHostId)
-        }
-        return buildSatelliteScreenPlayFacts(pcs: cards.pcs, moonlightAppsByPc: cards.moonlightAppsByPc)
-    }
-
     func multiStreamFacts(for pcId: String) -> MultiStreamFacts {
         buildMultiStreamFacts(from: singlePcScreenFact(for: pcId))
     }
@@ -80,6 +72,7 @@ struct ScreenPlayFactsProjector {
             appIsDesktop: activeIsDesktop,
             isSatellite: true,
             stats: activeFact?.stats ?? ScreenStreamStats(),
+            streamVideo: activeFact?.state?.stream?.video,
             displayMaxFps: screen.displayMetrics.maxFps,
             displayMetrics: screen.displayMetrics,
             sessionInputMode: desktopInput.resolveSatelliteInputMode(pcId: activePcId, fact: activeFact, isDesktop: activeIsDesktop),
@@ -136,7 +129,8 @@ struct ScreenPlayFactsProjector {
             hasLiveAudioOverrides: activePcId.map(streamSettings.hasActiveLiveAudioOverrides) ?? false,
             diagnosticFix: activeFact.flatMap { streamSettings.activeStreamDiagnosticFix(for: $0) },
             audioStreamFacts: audioFacts,
-            multiStreamFacts: buildMultiStreamFacts(from: activeFact)
+            multiStreamFacts: buildMultiStreamFacts(from: activeFact),
+            destination: PlayDestinationFacts(activeFact)
         )
     }
 
@@ -154,103 +148,13 @@ struct ScreenPlayFactsProjector {
             hasLiveAudioOverrides: streamSettings.hasActiveLiveAudioOverrides(for: hostId),
             diagnosticFix: nil,
             audioStreamFacts: moonlightAudioFacts(hostId: hostId, locallyMuted: locallyMuted),
-            multiStreamFacts: MultiStreamFacts()
+            multiStreamFacts: MultiStreamFacts(),
+            destination: PlayDestinationFacts(placement: .selfDevice)
         )
     }
 }
 
 private extension ScreenPlayFactsProjector {
-    func buildSatelliteScreenPlayFacts(
-        pcs: [PcScreenFact],
-        moonlightAppsByPc: [String: [ScreenAppDto]]
-    ) -> ScreenPlayFacts {
-        let activePcId = screen.activePicturePcId
-        let activeFact = activePcId.flatMap { id in pcs.first { $0.id == id } }
-        let activeAppId = activeFact?.state?.app?.id
-        let activeApp = activeAppId.flatMap { id in activeFact?.state?.apps.first { $0.id == id } }
-        let activeIsDesktop = activeApp?.kind == "desktop" || activeAppId == ScreenDecisions.desktopAppId
-        let audioFacts = activePcId.map { buildSatelliteAudioStreamFacts(for: $0, fact: activeFact) } ?? AudioStreamFacts()
-        return ScreenPlayFacts(
-            pcs: pcs,
-            activePicturePcId: activePcId,
-            activePicturePcName: activeFact?.pcName,
-            pictureStats: activeFact?.stats ?? ScreenStreamStats(),
-            pictureOverlayVisible: playOverlay.isOverlayVisible,
-            picturePlayOverlayStack: playOverlay.stack,
-            pictureTelemetryHudEnabled: streaming.state.playTelemetryHudEnabled,
-            pictureTelemetryHudMode: streaming.state.telemetryHudMode,
-            pictureAppId: activeAppId,
-            pictureAppName: activeApp?.name,
-            pictureAppIsDesktop: activeIsDesktop,
-            pictureStillRunningAppId: activeFact?.stillRunningAppId,
-            pictureStillRunningAppName: activeFact?.stillRunningAppName,
-            pictureSoundHere: (activeFact?.hasSoundHere ?? false) && !audioFacts.locallyMuted,
-            pictureSoundSupported: activeFact?.soundSupported ?? false,
-            pictureAudioState: audioFacts.locallyMuted ? .soundOff : (activeFact?.telemetryAudioState ?? .soundOff),
-            pictureStatus: screen.currentPictureStatus(),
-            displayMaxFps: screen.displayMetrics.maxFps,
-            onScreenBoundToPicturePc: activePcId != nil && network.hub.bindings[onScreenSlotId] == activePcId,
-            pictureSessionInputMode: desktopInput.resolveSatelliteInputMode(pcId: activePcId, fact: activeFact, isDesktop: activeIsDesktop),
-            pictureDesktopTouchStyle: desktopInput.desktopTouchStyle,
-            pictureApps: (activeFact?.state?.apps ?? []).filter { !$0.hidden },
-            pictureQuickSettings: activePcId.map { streamSettings.resolvedStreamSettings(for: $0, appId: activeAppId) } ?? .defaults,
-            pictureHasLiveSessionOverrides: activePcId.map(streamSettings.hasActiveLiveSessionOverrides) ?? false,
-            pictureHasLiveVideoOverrides: activePcId.map(streamSettings.hasActiveLiveVideoOverrides) ?? false,
-            pictureHasLiveAudioOverrides: activePcId.map(streamSettings.hasActiveLiveAudioOverrides) ?? false,
-            pictureDiagnosticFix: activeFact.flatMap { streamSettings.activeStreamDiagnosticFix(for: $0) },
-            displayMetrics: screen.displayMetrics,
-            pictureCapabilityGate: activePcId.map { streamSettings.streamCapabilityGate(for: $0) },
-            moonlightAppsByPc: moonlightAppsByPc,
-            pictureAudioStreamFacts: audioFacts,
-            pictureMultiStreamFacts: buildMultiStreamFacts(from: activeFact),
-            pictureIsSatellite: true
-        )
-    }
-
-    func buildMoonlightActiveScreenPlayFacts(
-        pcs: [PcScreenFact],
-        moonlightAppsByPc: [String: [ScreenAppDto]],
-        hostId: String
-    ) -> ScreenPlayFacts {
-        let hostName = network.moonlight.hostFor(hostId)?.name ?? hostId
-        let appId = network.moonlight.activeVideoAppId
-        let appName = network.moonlight.activeVideoAppName
-        let isDesktop = (appName ?? "").localizedCaseInsensitiveContains("desktop")
-        let locallyMuted = isLocalAudioMuted(hostId)
-        return ScreenPlayFacts(
-            pcs: pcs,
-            activePicturePcId: hostId,
-            activePicturePcName: hostName,
-            pictureStats: network.moonlight.liveVideoStats(),
-            pictureOverlayVisible: playOverlay.isOverlayVisible,
-            picturePlayOverlayStack: playOverlay.stack,
-            pictureTelemetryHudEnabled: streaming.state.playTelemetryHudEnabled,
-            pictureTelemetryHudMode: streaming.state.telemetryHudMode,
-            pictureAppId: appId,
-            pictureAppName: appName,
-            pictureAppIsDesktop: isDesktop,
-            pictureSoundHere: !locallyMuted,
-            pictureSoundSupported: true,
-            pictureAudioState: locallyMuted ? .soundOff : .soundOn,
-            pictureStatus: network.moonlight.isSwitchingVideoStream ? .switching : nil,
-            displayMaxFps: screen.displayMetrics.maxFps,
-            onScreenBoundToPicturePc: network.hub.bindings[onScreenSlotId] == hostId,
-            pictureSessionInputMode: desktopInput.sessionInputModes.state[hostId] ?? (isDesktop ? .desktop : .game),
-            pictureDesktopTouchStyle: desktopInput.desktopTouchStyle,
-            pictureApps: moonlightAppsByPc[hostId] ?? library.moonlightLibraryApps(for: hostId),
-            pictureQuickSettings: streamSettings.resolvedStreamSettings(for: hostId, appId: appId),
-            pictureHasLiveSessionOverrides: streamSettings.hasActiveLiveSessionOverrides(for: hostId),
-            pictureHasLiveVideoOverrides: streamSettings.hasActiveLiveVideoOverrides(for: hostId),
-            pictureHasLiveAudioOverrides: streamSettings.hasActiveLiveAudioOverrides(for: hostId),
-            pictureDiagnosticFix: nil,
-            displayMetrics: screen.displayMetrics,
-            pictureCapabilityGate: streamSettings.streamCapabilityGate(for: hostId),
-            moonlightAppsByPc: moonlightAppsByPc,
-            pictureAudioStreamFacts: moonlightAudioFacts(hostId: hostId, locallyMuted: locallyMuted),
-            pictureIsSatellite: false
-        )
-    }
-
     func moonlightAudioFacts(hostId: String, locallyMuted: Bool) -> AudioStreamFacts {
         AudioStreamFacts(
             pcId: hostId,

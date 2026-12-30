@@ -92,7 +92,8 @@ package enum TVOverlayFocus: Hashable {
 /// Overlay inside Apple TV's `90 × 60 pt` safe area. All submenus & confirmations
 /// are owned by `PlayOverlayStack` in `TVPlayCover`.
 package struct TVCommandOverlay: View {
-    let screenPlay: ScreenPlayFacts
+    let picture: ActivePictureFacts
+    let overlay: PlayOverlayFacts
     let returnFocus: PlayOverlayControlID?
     let showSwitchAppStrip: Bool
     let isSubmenuOpen: Bool
@@ -103,7 +104,7 @@ package struct TVCommandOverlay: View {
     private let words = L10n.app
 
     package var body: some View {
-        let state = tvCommandOverlayState(screenPlay: screenPlay, showSwitchAppStrip: showSwitchAppStrip, words: words)
+        let state = tvCommandOverlayState(picture: picture, overlay: overlay, showSwitchAppStrip: showSwitchAppStrip, words: words)
         ZStack {
             edgeScrims
             VStack(spacing: DishSpace.s6) {

@@ -292,7 +292,7 @@ package final class ScreenTelemetryStore {
         statsByPc[pcId] ?? ScreenStreamStats()
     }
 
-    /// Non-observable raw telemetry lookup so `screenPlayFacts` and display-signal
+    /// Non-observable raw telemetry lookup so the Play slices and display-signal
     /// readers never subscribe `PlayCover` or `TVPlayCover` to 2 Hz telemetry ticks.
     package func rawStats(for pcId: String) -> ScreenStreamStats {
         rawStatsByPc[pcId] ?? ScreenStreamStats()
