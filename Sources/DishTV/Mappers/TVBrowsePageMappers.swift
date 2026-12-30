@@ -209,7 +209,7 @@ package func tvGameDetailPageState(
     let pc = paired.first { $0.id == pcId }
     let screen = homeCards.pcs.first { $0.id == pcId }
     let app = apps.first { $0.id == appId }
-    let pcName = tvResolvedPcName(pc: pc, screen: screen, fallback: words.pc)
+    let pcName = pc.flatMap { $0.name.isEmpty ? nil : $0.name } ?? words.pc
     let title = tvResolvedAppTitle(app: app, appId: appId, words: words)
     let isDesktop = appId == ScreenDecisions.desktopAppId || app?.kind == "desktop"
     let heroReq = tvGameHeroArtworkRequest(pcId: pcId, appId: appId, app: app, isDesktop: isDesktop)
