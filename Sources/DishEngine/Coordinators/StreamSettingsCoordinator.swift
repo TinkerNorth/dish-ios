@@ -18,13 +18,18 @@ package final class StreamSettingsCoordinator {
     package let quickSettings: StreamQuickSettingsStore
     package let perGameStreamSettings: PerGameStreamSettingsStore
     let liveSessionStreamOverrides = StateSource<[String: SparseStreamSettings]>(initial: [:])
+    let quickSettingsDebouncePending = StateSource<Bool>(initial: false)
 
     private let screen: ScreenSessionManager
     private let network: NetworkStack
     private let hardwareCaps: any HardwareCapabilitiesProviding
     private let audioOutput: any AudioOutputInfoProviding
     private let debounceTicker: any Ticker
-    private var pendingDebouncedMutation: ((inout StreamQuickSettings) -> Void)?
+    private var pendingDebouncedMutation: ((inout StreamQuickSettings) -> Void)? {
+        didSet {
+            quickSettingsDebouncePending.setState(pendingDebouncedMutation != nil)
+        }
+    }
 
     var onSessionModeChanged: (@MainActor (_ pcId: String, _ mode: SessionInputMode?) -> Void)?
     var onOverlayInteraction: (@MainActor () -> Void)?

@@ -19,10 +19,11 @@ package struct TVQuickSettingsDrawer: View {
     var isMoonlight = false
     var hasLiveOverrides = false
     var canSaveForGame = false
+    let isDebouncePending: Bool
     let onUpdate: @MainActor (@escaping (inout StreamQuickSettings) -> Void) -> Void
-    var onUpdateDebounced: (@MainActor (@escaping (inout StreamQuickSettings) -> Void) -> Void)?
-    var onFlushDebounced: (@MainActor () -> Void)?
-    var onCancelDebounced: (@MainActor () -> Void)?
+    let onUpdateDebounced: @MainActor (@escaping (inout StreamQuickSettings) -> Void) -> Void
+    let onFlushDebounced: @MainActor () -> Void
+    let onCancelDebounced: @MainActor () -> Void
     let onReset: @MainActor () -> Void
     var onSaveForGame: (@MainActor () -> Void)?
     var onSaveForPc: (@MainActor () -> Void)?
@@ -30,7 +31,6 @@ package struct TVQuickSettingsDrawer: View {
     let onDismiss: @MainActor () -> Void
 
     @State private var draft: StreamQuickSettings
-    @State private var pendingFastPath1Flush = false
     @State private var showBitrateGuide = false
 
     private let words = L10n.app
@@ -42,10 +42,11 @@ package struct TVQuickSettingsDrawer: View {
         isMoonlight: Bool = false,
         hasLiveOverrides: Bool = false,
         canSaveForGame: Bool = false,
+        isDebouncePending: Bool,
         onUpdate: @escaping @MainActor (@escaping (inout StreamQuickSettings) -> Void) -> Void,
-        onUpdateDebounced: (@MainActor (@escaping (inout StreamQuickSettings) -> Void) -> Void)? = nil,
-        onFlushDebounced: (@MainActor () -> Void)? = nil,
-        onCancelDebounced: (@MainActor () -> Void)? = nil,
+        onUpdateDebounced: @escaping @MainActor (@escaping (inout StreamQuickSettings) -> Void) -> Void,
+        onFlushDebounced: @escaping @MainActor () -> Void,
+        onCancelDebounced: @escaping @MainActor () -> Void,
         onReset: @escaping @MainActor () -> Void,
         onSaveForGame: (@MainActor () -> Void)? = nil,
         onSaveForPc: (@MainActor () -> Void)? = nil,
@@ -58,6 +59,7 @@ package struct TVQuickSettingsDrawer: View {
         self.isMoonlight = isMoonlight
         self.hasLiveOverrides = hasLiveOverrides
         self.canSaveForGame = canSaveForGame
+        self.isDebouncePending = isDebouncePending
         self.onUpdate = onUpdate
         self.onUpdateDebounced = onUpdateDebounced
         self.onFlushDebounced = onFlushDebounced
@@ -80,6 +82,7 @@ package struct TVQuickSettingsDrawer: View {
             draft: draft,
             display: display,
             isMoonlight: isMoonlight,
+            isDebouncePending: isDebouncePending,
             words: words
         )
     }
@@ -109,11 +112,11 @@ package struct TVQuickSettingsDrawer: View {
                 .strokeBorder(DishTheme.outlineStrong, lineWidth: DishSize.contrastStroke)
         )
         .onChange(of: current) { _, updated in
-            if !drawerState.hasPendingApply, !pendingFastPath1Flush {
+            if drawerState.draftFollowsCurrent {
                 draft = updated
             }
         }
-        .onDisappear(perform: flushFastPath1OnDismiss)
+        .onDisappear(perform: onFlushDebounced)
         .focusSection()
         #if os(tvOS)
         .onExitCommand(perform: requestDismiss)
@@ -260,27 +263,10 @@ package struct TVQuickSettingsDrawer: View {
 
 private extension TVQuickSettingsDrawer {
     func scheduleFastPath1DebounceIfEligible() {
-        onCancelDebounced?()
-        pendingFastPath1Flush = false
+        onCancelDebounced()
         guard drawerState.isFastPath1Eligible else { return }
         let pending = draft.videoSettings
-        if let onUpdateDebounced {
-            pendingFastPath1Flush = true
-            onUpdateDebounced { $0.videoSettings = pending }
-        } else {
-            onUpdate { $0.videoSettings = pending }
-        }
-    }
-
-    func flushFastPath1OnDismiss() {
-        guard pendingFastPath1Flush else { return }
-        pendingFastPath1Flush = false
-        if let onFlushDebounced {
-            onFlushDebounced()
-        } else {
-            let pending = draft.videoSettings
-            onUpdate { $0.videoSettings = pending }
-        }
+        onUpdateDebounced { $0.videoSettings = pending }
     }
 
     func requestDismiss() {
@@ -299,26 +285,23 @@ private extension TVQuickSettingsDrawer {
             }
             return
         }
-        flushFastPath1OnDismiss()
+        onFlushDebounced()
         onDismiss()
     }
 
     func applyDraftNow() {
-        onCancelDebounced?()
-        pendingFastPath1Flush = false
+        onCancelDebounced()
         let pending = draft.videoSettings
         onUpdate { $0.videoSettings = pending }
     }
 
     func discardDraft() {
-        onCancelDebounced?()
-        pendingFastPath1Flush = false
+        onCancelDebounced()
         draft = current
     }
 
     func resetVideoToAuto() {
-        onCancelDebounced?()
-        pendingFastPath1Flush = false
+        onCancelDebounced()
         draft.videoSettings = StreamQuickSettings.defaults.videoSettings
         let resetVideo = draft.videoSettings
         onUpdate { $0.videoSettings = resetVideo }

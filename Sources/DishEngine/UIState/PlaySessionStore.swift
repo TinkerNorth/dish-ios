@@ -109,6 +109,10 @@ package final class PlaySessionStore {
         streamSettings.activePictureStreamAppId
     }
 
+    package var quickSettingsDebouncePending: Bool {
+        streamSettings.quickSettingsDebouncePending.state
+    }
+
     // MARK: - Isolated 2 Hz Telemetry & Lock-Free Media Frame Reads
 
     package func livePictureTelemetry(for pcId: String) -> ScreenStreamStats {

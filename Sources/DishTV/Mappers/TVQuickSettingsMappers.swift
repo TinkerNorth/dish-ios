@@ -21,6 +21,7 @@ package struct TVQuickSettingsDrawerState {
     package let guideLines: [String]
     package let hasPendingApply: Bool
     package let isFastPath1Eligible: Bool
+    package let draftFollowsCurrent: Bool
     package let canResetVideoToAuto: Bool
 }
 
@@ -29,6 +30,7 @@ package func tvQuickSettingsDrawerState(
     draft: StreamQuickSettings,
     display: ScreenDisplayMetrics,
     isMoonlight: Bool,
+    isDebouncePending: Bool,
     words: L10n = .app
 ) -> TVQuickSettingsDrawerState {
     let dim = draft.resolution.dimensions ?? (display.widthPx, display.heightPx)
@@ -61,6 +63,7 @@ package func tvQuickSettingsDrawerState(
         guideLines: guideLines,
         hasPendingApply: hasPendingApply,
         isFastPath1Eligible: isFastPath1,
+        draftFollowsCurrent: !hasPendingApply && !isDebouncePending,
         canResetVideoToAuto: draft.videoSettings != StreamQuickSettings.defaults.videoSettings
     )
 }

@@ -259,6 +259,7 @@ package struct TVPlayCover: View {
             isMoonlight: !screenPlay.pictureIsSatellite,
             hasLiveOverrides: screenPlay.pictureHasLiveVideoOverrides,
             canSaveForGame: chrome.canSaveForGame,
+            isDebouncePending: playStore.quickSettingsDebouncePending,
             onUpdate: { playStore.performQuickSettings(.update($0)) },
             onUpdateDebounced: { playStore.performQuickSettings(.updateDebounced($0)) },
             onFlushDebounced: { playStore.performQuickSettings(.flushDebounced) },

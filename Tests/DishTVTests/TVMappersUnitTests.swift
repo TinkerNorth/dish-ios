@@ -168,6 +168,7 @@ final class TVMappersUnitTests: XCTestCase {
             draft: draft,
             display: ScreenDisplayMetrics(),
             isMoonlight: false,
+            isDebouncePending: false,
             words: words
         )
         XCTAssertTrue(fastPath1.isFastPath1Eligible)
@@ -179,6 +180,7 @@ final class TVMappersUnitTests: XCTestCase {
             draft: draft,
             display: ScreenDisplayMetrics(),
             isMoonlight: false,
+            isDebouncePending: false,
             words: words
         )
         XCTAssertTrue(fastPath2.hasPendingApply)
