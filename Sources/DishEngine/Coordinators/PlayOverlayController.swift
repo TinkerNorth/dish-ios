@@ -20,7 +20,6 @@ package final class PlayOverlayController {
     @ObservationIgnored package var autoHideDuration: TimeInterval
     @ObservationIgnored private let ticker: any Ticker
     @ObservationIgnored private var isActivePicture: @MainActor () -> Bool
-    @ObservationIgnored private var overlayPaused = false
     @ObservationIgnored private var voiceOverActive = false
 
     package init(
@@ -50,7 +49,6 @@ package final class PlayOverlayController {
     }
 
     package func dismiss() {
-        overlayPaused = false
         apply(.dismissAll)
     }
 
@@ -88,11 +86,6 @@ package final class PlayOverlayController {
         apply(.noteInteraction)
     }
 
-    package func setOverlayPaused(_ paused: Bool) {
-        overlayPaused = paused
-        apply(.setHold(.modalSheet, active: paused))
-    }
-
     package func setVoiceOverActive(_ active: Bool) {
         voiceOverActive = active
         apply(.setHold(.voiceOver, active: active))
@@ -100,7 +93,6 @@ package final class PlayOverlayController {
 
     package func resetForSessionEnd() {
         ticker.stop()
-        overlayPaused = false
         apply(.sessionEnded)
     }
 
@@ -128,7 +120,6 @@ package final class PlayOverlayController {
         guard isActivePicture(),
               stack.isCommandBarVisible,
               !stack.isAutoHideHeld,
-              !overlayPaused,
               !voiceOverActive else { return }
         let interval = max(autoHideDuration, 0.05)
         ticker.start(every: interval) { [weak self] in
@@ -141,7 +132,6 @@ package final class PlayOverlayController {
         guard isActivePicture(),
               stack.isCommandBarVisible,
               !stack.isAutoHideHeld,
-              !overlayPaused,
               !voiceOverActive else { return }
         apply(.autoHideFired)
     }

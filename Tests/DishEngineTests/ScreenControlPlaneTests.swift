@@ -310,12 +310,12 @@ final class ScreenControlPlaneTests: XCTestCase {
         XCTAssertTrue(overlay.isOverlayVisible, "Overlay interaction must extend auto-dismiss deadline")
 
         // Opening a child sheet/popover pauses auto-dismiss past the idle timeout.
-        overlay.setOverlayPaused(true)
+        overlay.openSubmenu(.quickSettings, from: .quickSettings)
         try await Task.sleep(nanoseconds: 950_000_000)
         XCTAssertTrue(overlay.isOverlayVisible, "Child modal open must suspend overlay auto-dismiss")
 
         // Closing the child modal resumes a fresh full countdown, then auto-dismisses when idle.
-        overlay.setOverlayPaused(false)
+        overlay.closeSubmenu(.quickSettings)
         try await Task.sleep(nanoseconds: 250_000_000)
         XCTAssertTrue(overlay.isOverlayVisible, "Closing child modal must arm a fresh countdown")
 

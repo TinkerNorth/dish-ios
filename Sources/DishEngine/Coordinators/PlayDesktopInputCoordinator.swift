@@ -13,7 +13,6 @@ package final class PlayDesktopInputCoordinator {
     package let hardwareInput = HardwareKeyboardMouseInput()
     package let desktopVirtualMouse: DesktopVirtualMouseDriver
     let sessionInputModes = StateSource<[String: SessionInputMode]>(initial: [:])
-    let desktopTouchStyleSource = StateSource<DesktopTouchStyle>(initial: .trackpad)
 
     private let pads: ControllerStack
     private let network: NetworkStack
@@ -40,18 +39,8 @@ package final class PlayDesktopInputCoordinator {
         wireDesktopVirtualMouse()
     }
 
-    var desktopTouchStyle: DesktopTouchStyle {
-        desktopTouchStyleSource.state
-    }
-
     var activePictureStreamPcId: String? {
         network.moonlight.activeVideoHostId ?? screen.activePicturePcId
-    }
-
-    func setDesktopTouchStyle(_ style: DesktopTouchStyle) {
-        guard desktopTouchStyleSource.state != style else { return }
-        desktopTouchStyleSource.updateState { _ in style }
-        playOverlay.noteInteraction()
     }
 
     func sessionInputMode(for pcId: String) -> SessionInputMode {

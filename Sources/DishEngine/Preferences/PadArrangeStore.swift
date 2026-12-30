@@ -17,7 +17,6 @@ package final class PadArrangeStore {
     private static let opacityKey = "pad_overlay_opacity_v1"
     private static let stickBehaviorKey = "pad_stick_behavior_v1"
     private static let hapticsKey = "pad_haptics_enabled_v1"
-    private static let hybridPresetKey = "pad_hybrid_preset_v1"
     private static let appModesKey = "pad_control_mode_by_app_v1"
 
     package private(set) var layouts: [String: PadSkinArrangement]
@@ -25,7 +24,6 @@ package final class PadArrangeStore {
     package private(set) var overlayOpacity: Double
     package private(set) var stickBehavior: PadStickBehavior
     package private(set) var hapticsEnabled: Bool
-    package private(set) var hybridPreset: HybridPreset
     package private(set) var controlModeByApp: [String: PlayControlMode]
     @ObservationIgnored private let defaults: UserDefaults?
 
@@ -47,8 +45,6 @@ package final class PadArrangeStore {
         stickBehavior = defaults?.string(forKey: Self.stickBehaviorKey)
             .flatMap(PadStickBehavior.init(rawValue:)) ?? .floatingTethered
         hapticsEnabled = (defaults?.object(forKey: Self.hapticsKey) as? Bool) ?? true
-        hybridPreset = defaults?.string(forKey: Self.hybridPresetKey)
-            .flatMap(HybridPreset.init(rawValue:)) ?? .leftStickAndMouse
         if let data = defaults?.data(forKey: Self.appModesKey),
            let decoded = try? JSONDecoder().decode([String: PlayControlMode].self, from: data)
         {
@@ -75,12 +71,6 @@ package final class PadArrangeStore {
         guard hapticsEnabled != enabled else { return }
         hapticsEnabled = enabled
         defaults?.set(enabled, forKey: Self.hapticsKey)
-    }
-
-    package func setHybridPreset(_ preset: HybridPreset) {
-        guard hybridPreset != preset else { return }
-        hybridPreset = preset
-        defaults?.set(preset.rawValue, forKey: Self.hybridPresetKey)
     }
 
     package func rememberedControlMode(forAppKey appKey: String) -> PlayControlMode? {

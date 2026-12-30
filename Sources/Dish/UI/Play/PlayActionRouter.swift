@@ -27,7 +27,6 @@ struct PlayActionRouter {
 
     private func wireDesktopAndQuickSettings(_ result: inout PlayActions) {
         result.toggleInputMode = { playStore.performDesktopInput(.toggleSessionInputMode) }
-        result.setDesktopTouchStyle = { playStore.performDesktopInput(.setTouchStyle($0)) }
         result.switchPictureApp = playStore.switchActivePictureApp
         result.sendDesktopKey = { playStore.performDesktopInput(.keyboard(down: $0, hidUsage: $1, modifiers: $2)) }
         result.sendDesktopText = { playStore.performDesktopInput(.text($0)) }
@@ -39,9 +38,6 @@ struct PlayActionRouter {
         result.sendDesktopPen = { playStore.performDesktopInput(.pen($0)) }
         result.updateViewportTransform = { playStore.updatePictureViewportTransform(zoom: $0, panX: $1, panY: $2) }
         result.updateQuickSettings = { playStore.performQuickSettings(.update($0)) }
-        result.resetQuickSettings = { playStore.performQuickSettings(.resetAll) }
-        result.saveSessionForGame = { playStore.performQuickSettings(.saveForCurrentGame) }
-        result.saveSessionForPc = { playStore.performQuickSettings(.saveForCurrentPc) }
         result.applyDiagnosticFix = playStore.applyActivePictureDiagnosticFix
         result.noteOverlayInteraction = { playStore.performOverlay(.noteInteraction) }
     }
@@ -72,19 +68,15 @@ struct PlayActionRouter {
             setOverlayOpacity: playStore.setPlayOverlayOpacity,
             setStickBehavior: playStore.setPadStickBehavior,
             setPadHaptics: playStore.setPadHapticsEnabled,
-            setHybridPreset: playStore.setPadHybridPreset,
             selectControlMode: { selectControlMode($0, picture: picture) },
             reconnect: playStore.reconnectPlayTarget,
-            selectScreen: { navigation.send(.openPlay($0)) },
-            togglePictureSound: playStore.togglePicturePlaySound,
             toggleTelemetryHud: playStore.cyclePictureTelemetryHudMode,
             closePictureApp: playStore.closeActivePictureApp,
             forceClosePictureApp: playStore.forceCloseActivePictureApp,
             dismissStillRunning: playStore.dismissActiveStillRunningNotice,
             toggleOverlay: { playStore.performOverlay(.toggle) },
             summonOverlay: { playStore.performOverlay(.summon(initialFocus: nil)) },
-            dismissOverlay: { playStore.performOverlay(.dismiss) },
-            setOverlayPaused: { playStore.performOverlay(.setOverlayPaused($0)) }
+            dismissOverlay: { playStore.performOverlay(.dismiss) }
         )
     }
 
@@ -108,7 +100,6 @@ struct PlayActionRouter {
             closeSubmenu: { playStore.performOverlay(.closeSubmenu($0)) },
             openConfirmation: { playStore.performOverlay(.openConfirmation($0)) },
             dismissConfirmation: { playStore.performOverlay(.dismissConfirmation) },
-            popOverlayBack: { playStore.performOverlay(.popBack(summonWhenEmpty: false)) },
             saveVideoForGame: { playStore.performQuickSettings(.saveVideoForCurrentGame) },
             saveVideoForPc: { playStore.performQuickSettings(.saveVideoForCurrentPc) },
             resetVideoQuickSettings: { playStore.performQuickSettings(.resetVideo) },

@@ -46,9 +46,9 @@ final class PlayOverlayControllerTests: XCTestCase {
         controller.setVoiceOverActive(false)
         XCTAssertTrue(ticker.running)
 
-        controller.setOverlayPaused(true)
-        XCTAssertFalse(ticker.running)
-        controller.setOverlayPaused(false)
+        controller.openSubmenu(.quickSettings, from: .quickSettings)
+        XCTAssertFalse(ticker.running, "an open sheet holds the bar")
+        controller.closeSubmenu(.quickSettings)
         XCTAssertTrue(ticker.running)
 
         controller.resetForSessionEnd()

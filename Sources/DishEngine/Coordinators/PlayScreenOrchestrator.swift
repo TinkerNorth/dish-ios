@@ -288,21 +288,6 @@ extension PlayScreenOrchestrator {
         return deps.screen.audioPlayerHealth(for: pcId)
     }
 
-    func togglePicturePlaySound() {
-        deps.playOverlay.noteInteraction()
-        if let mlHostId = deps.network.moonlight.activeVideoHostId {
-            setLocalAudioMuted(!isLocalAudioMuted(for: mlHostId), for: mlHostId)
-            return
-        }
-        guard let pcId = deps.screen.activePicturePcId else { return }
-        if deps.screen.snapshot(for: pcId).state?.audio.location == .selfDevice {
-            Task { [weak self] in await self?.deps.screen.setSoundOff(on: pcId) }
-        } else {
-            setLocalAudioMuted(false, for: pcId)
-            Task { [weak self] in await self?.deps.screen.setSoundWithPicture(on: pcId) }
-        }
-    }
-
     func setAudioStreamRoute(_ choice: PlayAudioRouteChoice, for pcId: String) {
         deps.playOverlay.noteInteraction()
         guard !ConnectionHub.isMoonlight(pcId) else {

@@ -33,7 +33,6 @@ package struct ActivePictureFacts: Equatable {
     package var displayMaxFps: Int
     package var displayMetrics: ScreenDisplayMetrics
     package var sessionInputMode: SessionInputMode
-    package var desktopTouchStyle: DesktopTouchStyle
     package var quickSettings: StreamQuickSettings
     package var capabilityGate: StreamCapabilityGate?
     package var telemetryHudEnabled: Bool
@@ -52,7 +51,6 @@ package struct ActivePictureFacts: Equatable {
         displayMaxFps: Int = 60,
         displayMetrics: ScreenDisplayMetrics = ScreenDisplayMetrics(),
         sessionInputMode: SessionInputMode = .game,
-        desktopTouchStyle: DesktopTouchStyle = .trackpad,
         quickSettings: StreamQuickSettings = .defaults,
         capabilityGate: StreamCapabilityGate? = nil,
         telemetryHudEnabled: Bool = false,
@@ -70,7 +68,6 @@ package struct ActivePictureFacts: Equatable {
         self.displayMaxFps = displayMaxFps
         self.displayMetrics = displayMetrics
         self.sessionInputMode = sessionInputMode
-        self.desktopTouchStyle = desktopTouchStyle
         self.quickSettings = quickSettings
         self.capabilityGate = capabilityGate
         self.telemetryHudEnabled = telemetryHudEnabled

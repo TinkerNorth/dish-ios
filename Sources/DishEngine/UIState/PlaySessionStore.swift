@@ -149,7 +149,6 @@ package extension PlaySessionStore {
         case let .popBack(summon): playOverlay.popBack(summonWhenEmpty: summon)
         case let .setHold(hold, active): playOverlay.setHold(hold, active: active)
         case .noteInteraction: playOverlay.noteInteraction()
-        case let .setOverlayPaused(paused): playOverlay.setOverlayPaused(paused)
         case let .setVoiceOverActive(active): playOverlay.setVoiceOverActive(active)
         }
     }
@@ -160,11 +159,8 @@ package extension PlaySessionStore {
         case let .updateDebounced(mutate): streamSettings.scheduleDebouncedQuickSettings(mutate)
         case .flushDebounced: streamSettings.flushDebouncedQuickSettings()
         case .cancelDebounced: streamSettings.cancelDebouncedQuickSettings()
-        case .resetAll: streamSettings.resetActivePictureQuickSettings()
         case .resetVideo: streamSettings.resetActiveVideoQuickSettings()
         case .resetAudio: streamSettings.resetActiveAudioQuickSettings()
-        case .saveForCurrentGame: streamSettings.saveActiveSessionSettingsForCurrentGame()
-        case .saveForCurrentPc: streamSettings.saveActiveSessionSettingsForCurrentPc()
         case .saveVideoForCurrentGame: streamSettings.saveActiveVideoSettingsForCurrentGame()
         case .saveVideoForCurrentPc: streamSettings.saveActiveVideoSettingsForCurrentPc()
         case .saveAudioForCurrentGame: streamSettings.saveActiveAudioSettingsForCurrentGame()
@@ -188,8 +184,6 @@ package extension PlaySessionStore {
             desktopInput.sendDesktopPen(event)
         case .toggleSessionInputMode:
             desktopInput.toggleSessionInputMode()
-        case let .setTouchStyle(style):
-            desktopInput.setDesktopTouchStyle(style)
         case .startHardware:
             desktopInput.startHardwareKeyboardMouse()
         case .stopHardware:
@@ -264,10 +258,6 @@ package extension PlaySessionStore {
         screen.consumeUiEvent(id)
     }
 
-    func togglePicturePlaySound() {
-        orchestrator.togglePicturePlaySound()
-    }
-
     func cyclePictureTelemetryHudMode() {
         lifecycle.cyclePictureTelemetryHudMode()
     }
@@ -326,10 +316,6 @@ package extension PlaySessionStore {
 
     func setPadHapticsEnabled(_ enabled: Bool) {
         surface.padArrange.setHapticsEnabled(enabled)
-    }
-
-    func setPadHybridPreset(_ preset: HybridPreset) {
-        surface.padArrange.setHybridPreset(preset)
     }
 
     func rememberPlayControlMode(_ mode: PlayControlMode, for pcId: String, appId: String?) {

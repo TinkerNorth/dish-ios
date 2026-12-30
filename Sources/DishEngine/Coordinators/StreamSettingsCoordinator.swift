@@ -259,16 +259,6 @@ package final class StreamSettingsCoordinator {
 }
 
 extension StreamSettingsCoordinator {
-    func resetActivePictureQuickSettings() {
-        cancelDebouncedQuickSettings()
-        guard let pcId = activePictureStreamPcId else { return }
-        let appId = activePictureStreamAppId
-        let previous = resolvedStreamSettings(for: pcId, appId: appId, includeLiveSession: true)
-        clearLiveSessionOverrides(for: pcId)
-        let next = resolvedStreamSettings(for: pcId, appId: appId, includeLiveSession: false)
-        dispatchLiveStreamReconfigure(from: previous, to: next, pcId: pcId)
-    }
-
     func resetActiveVideoQuickSettings() {
         cancelDebouncedQuickSettings()
         resetActiveDomainOverrides(clearing: { $0.clearingVideo() })
@@ -294,37 +284,6 @@ extension StreamSettingsCoordinator {
         }
         let next = resolvedStreamSettings(for: pcId, appId: appId, includeLiveSession: true)
         dispatchLiveStreamReconfigure(from: previous, to: next, pcId: pcId)
-    }
-
-    func saveActiveSessionSettingsForCurrentGame() {
-        guard let pcId = activePictureStreamPcId,
-              let appId = activePictureStreamAppId,
-              !appId.isEmpty,
-              let live = liveSessionStreamOverrides.state[pcId],
-              !live.isEmpty else { return }
-        let inherited = inheritedStreamSettings(for: pcId, appId: appId)
-        let target = resolvedStreamSettings(for: pcId, appId: appId, includeLiveSession: true)
-        let sparse = SparseStreamSettings.diff(from: inherited, to: target)
-        perGameStreamSettings.updateSparse(for: pcId, appId: appId) { $0 = sparse }
-        clearLiveSessionOverrides(for: pcId)
-    }
-
-    func saveActiveSessionSettingsForCurrentPc() {
-        guard let pcId = activePictureStreamPcId,
-              let live = liveSessionStreamOverrides.state[pcId],
-              !live.isEmpty else { return }
-        promoteOverridesToPc(live, pcId: pcId, clearGameKnobs: { gameSparse in
-            for knob in StreamSettingKnob.allCases where live.isCustomized(knob) {
-                gameSparse.resetKnob(knob)
-            }
-            if live.doubleRefresh != nil {
-                gameSparse.doubleRefresh = nil
-            }
-            if live.preferredProtocol != nil {
-                gameSparse.preferredProtocol = nil
-            }
-        })
-        clearLiveSessionOverrides(for: pcId)
     }
 
     func saveActiveVideoSettingsForCurrentGame() {

@@ -17,7 +17,6 @@ package enum PlayOverlayIntent {
     case popBack(summonWhenEmpty: Bool)
     case setHold(OverlayAutoHideHold, active: Bool)
     case noteInteraction
-    case setOverlayPaused(Bool)
     case setVoiceOverActive(Bool)
 }
 
@@ -27,11 +26,8 @@ package enum LiveQuickSettingsIntent {
     case updateDebounced((inout StreamQuickSettings) -> Void)
     case flushDebounced
     case cancelDebounced
-    case resetAll
     case resetVideo
     case resetAudio
-    case saveForCurrentGame
-    case saveForCurrentPc
     case saveVideoForCurrentGame
     case saveVideoForCurrentPc
     case saveAudioForCurrentGame
@@ -47,7 +43,6 @@ package enum DesktopInputIntent {
     case touch([Protocol7Wire.TouchContact])
     case pen(Protocol7Wire.PenEvent)
     case toggleSessionInputMode
-    case setTouchStyle(DesktopTouchStyle)
     case startHardware
     case stopHardware
     case setHardwareOverlayVisible(Bool)

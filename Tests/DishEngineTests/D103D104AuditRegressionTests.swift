@@ -47,7 +47,7 @@ final class D103D104AuditRegressionTests: XCTestCase {
         // 1) Tier 2 Per-PC must NOT store redundant frameRate == .fps60 (matches Global!).
         // 2) Tier 2 Per-PC MUST store hdr == .off.
         // 3) Tier 3 Per-Game MUST clear conflicting `hdr` override while keeping untouched `codec == .hevc`.
-        model.playStore.performQuickSettings(.saveForCurrentPc)
+        model.playStore.performQuickSettings(.saveVideoForCurrentPc)
         XCTAssertFalse(model.hasActiveLiveSessionOverrides(for: pcId))
         XCTAssertNil(model.perPcSparseSettings(for: pcId).frameRate, "Matching Global value must not pollute Tier 2 Per-PC")
         XCTAssertEqual(model.perPcSparseSettings(for: pcId).hdr, .off)
@@ -62,7 +62,7 @@ final class D103D104AuditRegressionTests: XCTestCase {
         // Now live-edit `codec` back to inherited `.auto` and Save for this game:
         // Tier 3 Per-Game must re-diff cleanly to empty instead of storing redundant `.auto`.
         model.playStore.performQuickSettings(.update { $0.codec = .auto })
-        model.playStore.performQuickSettings(.saveForCurrentGame)
+        model.playStore.performQuickSettings(.saveVideoForCurrentGame)
         XCTAssertNil(model.settingsStore.perGameSparseSettings(for: pcId, appId: appId).codec)
         XCTAssertTrue(model.settingsStore.perGameSparseSettings(for: pcId, appId: appId).isEmpty)
     }

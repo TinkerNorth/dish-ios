@@ -624,7 +624,7 @@ hosts under `Play/` (`TVPlayInputHost.swift`, `TVPlayInputPolicy.swift`,
 | V12 | No fallback words | `??`, `.isEmpty ?` | pages, and every other file that holds a store |
 | V13 | No window traits | `@Environment(\.horizontalSizeClass)`, `@Environment(\.verticalSizeClass)`, `userInterfaceIdiom` | every file under `Sources/Dish` but the scene and its seams (`DishScene.swift`, `Scene/`, `ShellEnvironment.swift`); a page takes `windowFacts` from the environment and hands it to its mapper |
 | V14 | A page reads its narrow slice | `shellFacts` or `screenPlayFacts` named by a view or declared by a store; `homePlayCardsFacts` in `TVShellView`; `playOverlayFacts` in Home / PC Detail pages | every view, and the six stores under `Sources/DishEngine/UIState` |
-| V15 | Store-member budget | more than 20 distinct `<store>.<member>` accesses in one file; a file above the budget is recorded at its count in `StoreUsePurityTests` and may only shrink (`PlayActionRouter.swift`, 26) | every file that holds a store |
+| V15 | Store-member budget | more than 20 distinct `<store>.<member>` accesses in one file; a file above the budget is recorded at its count in `StoreUsePurityTests` and may only shrink (`PlayActionRouter.swift`, 24) | every file that holds a store |
 
 "Pages" are every view but the components, which own their states (K2): the
 kit of each library (`Sources/Dish/UI/Kit/`, `Sources/DishTV/Kit/`) and
@@ -650,7 +650,7 @@ finds a store by its type in every file of `Sources/Dish` and
 `Sources/DishTV` outside the scene seams and the mappers, so a call moved from
 a view into a router is still read by V8, V9, V11, V12 and V15. Under V15 a
 router is counted on its own, like a view, with the same budget of 20;
-`PlayActionRouter` stands recorded at 26 and may only shrink. A page reports
+`PlayActionRouter` stands recorded at 24 and may only shrink. A page reports
 its appearance (`pageAppeared`, `pageDisappeared`) through a store it reads
 for its own facts, and no file holds a store for that report alone.
 

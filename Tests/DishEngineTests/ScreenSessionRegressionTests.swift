@@ -188,10 +188,10 @@ final class ScreenSessionRegressionTests: XCTestCase {
         XCTAssertTrue(dismissed, "overlay must auto-dismiss after inactivity")
 
         fixture.container.playStore.performOverlay(.summon(initialFocus: nil))
-        fixture.container.playStore.performOverlay(.setOverlayPaused(true))
+        fixture.container.playStore.performOverlay(.openConfirmation(.closeApp(appId: "steam", appName: "Steam")))
         try await Task.sleep(nanoseconds: 220_000_000)
         XCTAssertTrue(fixture.container.playOverlay.isOverlayVisible, "overlay must stay open while dialog is active")
-        fixture.container.playStore.performOverlay(.setOverlayPaused(false))
+        fixture.container.playStore.performOverlay(.dismissConfirmation)
         let dismissedAfterResume = await fixture.waitUntil(timeout: 3) { !self.fixture.container.playOverlay.isOverlayVisible }
         XCTAssertTrue(dismissedAfterResume)
     }

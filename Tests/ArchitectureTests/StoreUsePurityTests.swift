@@ -26,7 +26,7 @@ final class StoreUsePurityTests: XCTestCase {
     /// The files above the budget, each at the count it stands at. A count
     /// only goes down, and the entry goes when the file is within the budget.
     private static let storeMemberBudgetRatchet = [
-        "Sources/Dish/UI/Play/PlayActionRouter.swift": 26
+        "Sources/Dish/UI/Play/PlayActionRouter.swift": 24
     ]
 
     private static let routers = [

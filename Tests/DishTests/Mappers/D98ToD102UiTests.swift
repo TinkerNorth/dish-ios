@@ -53,7 +53,6 @@ final class D98ToD102UiTests: XCTestCase {
             appName: "Desktop",
             appIsDesktop: true,
             sessionInputMode: .desktop,
-            desktopTouchStyle: .directTouch,
             quickSettings: .defaults,
             telemetryHudEnabled: true,
             telemetryHudMode: .compact,
@@ -75,7 +74,8 @@ final class D98ToD102UiTests: XCTestCase {
             picture: picture,
             overlay: overlay,
             screen: .picture,
-            window: WindowFixture.phoneOnItsSide
+            window: WindowFixture.phoneOnItsSide,
+            controlMode: .directTouch
         )
         XCTAssertEqual(state.picture?.overlay.topSoundBadge?.title, "Sound muted")
         XCTAssertEqual(state.picture?.overlay.inputModeTitle, "Desktop mode")
