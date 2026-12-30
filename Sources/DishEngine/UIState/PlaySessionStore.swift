@@ -203,63 +203,11 @@ package extension PlaySessionStore {
     }
 
     func performScreen(_ intent: PlayScreenIntent, on pcId: String) {
-        switch intent {
-        case let .setVideoTarget(target):
-            Task { [weak screen] in await screen?.setVideoTarget(target, on: pcId) }
-        case let .setSoundHere(enabled):
-            Task { [weak screen] in await screen?.setSoundHere(enabled, on: pcId) }
-        case .setSoundOff:
-            Task { [weak screen] in await screen?.setSoundOff(on: pcId) }
-        case .setSoundWithPicture:
-            Task { [weak screen] in await screen?.setSoundWithPicture(on: pcId) }
-        case .stopStreaming:
-            orchestrator.stopScreenStreaming(on: pcId)
-        case let .closeApp(appId):
-            orchestrator.closeScreenApp(appId, on: pcId)
-        case let .forceCloseApp(appId):
-            orchestrator.forceCloseScreenApp(appId, on: pcId)
-        case .startTargetsPolling:
-            screen.startTargetPolling(for: pcId)
-        case .stopTargetsPolling:
-            screen.cancelTargetPolling(for: pcId)
-        case let .setLocalAudioMuted(muted):
-            orchestrator.setLocalAudioMuted(muted, for: pcId)
-        case let .setAudioRoute(choice):
-            orchestrator.setAudioStreamRoute(choice, for: pcId)
-        case let .setAudioSource(source):
-            streamSettings.setAudioStreamSource(source, for: pcId)
-        default:
-            performMultiStreamIntent(intent, on: pcId)
-        }
+        orchestrator.perform(intent, on: pcId)
     }
 
-    private func performMultiStreamIntent(_ intent: PlayScreenIntent, on pcId: String) {
-        switch intent {
-        case .clearMultiStreamConflict:
-            screen.clearMultiStreamConflict(for: pcId)
-        case let .joinMultiStream(mode, appId):
-            orchestrator.joinMultiStream(mode: mode, appId: appId, on: pcId)
-        case let .switchMultiStreamDisplay(displayId):
-            playOverlay.noteInteraction()
-            Task { [weak screen] in _ = await screen?.switchMultiStreamDisplay(displayId, on: pcId) }
-        case let .updateStreamInputPolicy(policy, streamId):
-            playOverlay.noteInteraction()
-            Task { [weak screen] in _ = await screen?.updateStreamInputPolicy(policy, streamId: streamId, on: pcId) }
-        case let .stopPeerStream(streamId):
-            playOverlay.noteInteraction()
-            Task { [weak screen] in _ = await screen?.stopPeerStream(streamId, stopApp: false, on: pcId) }
-        case let .setRosterPanicMute(muted):
-            playOverlay.noteInteraction()
-            Task { [weak screen] in _ = await screen?.setRosterPanicMute(muted, on: pcId) }
-        case .refreshHostDisplays:
-            orchestrator.refreshHostDisplays(for: pcId)
-        case .refreshStreamsRoster:
-            orchestrator.refreshStreamsRoster(for: pcId)
-        case let .setCastOverlayMode(mode):
-            Task { [weak screen] in _ = await screen?.setCastOverlayMode(mode, on: pcId) }
-        default:
-            break
-        }
+    func performMultiStream(_ intent: MultiStreamIntent, on pcId: String) {
+        orchestrator.perform(intent, on: pcId)
     }
 
     // MARK: - Core Play & On-Screen Intents

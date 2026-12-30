@@ -44,13 +44,13 @@ private struct ShellRosterSheet: View {
         let facts = playStore.multiStreamFacts(for: pcId)
         StreamRosterSheet(
             state: streamRosterSheetState(facts: facts),
-            switchDisplay: { playStore.performScreen(.switchMultiStreamDisplay($0), on: pcId) },
+            switchDisplay: { playStore.performMultiStream(.switchMultiStreamDisplay($0), on: pcId) },
             updatePolicy: { streamId, policy in
-                playStore.performScreen(.updateStreamInputPolicy(policy, streamId: streamId), on: pcId)
+                playStore.performMultiStream(.updateStreamInputPolicy(policy, streamId: streamId), on: pcId)
             },
-            kickViewer: { playStore.performScreen(.stopPeerStream($0), on: pcId) },
-            togglePanicMute: { playStore.performScreen(.setRosterPanicMute(!facts.panicMuted), on: pcId) },
-            onRefresh: { playStore.performScreen(.refreshStreamsRoster, on: pcId) },
+            kickViewer: { playStore.performMultiStream(.stopPeerStream($0), on: pcId) },
+            togglePanicMute: { playStore.performMultiStream(.setRosterPanicMute(!facts.panicMuted), on: pcId) },
+            onRefresh: { playStore.performMultiStream(.refreshStreamsRoster, on: pcId) },
             dismiss: { navigation.send(.closeSheet) }
         )
     }

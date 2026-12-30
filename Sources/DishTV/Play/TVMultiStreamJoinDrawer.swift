@@ -232,21 +232,21 @@ package struct TVMultiStreamJoinDrawer: View {
     private func appear() {
         let hasFallback = playStore.multiStreamFacts(for: pcId).joinConflict?.fallbackAttachDisplayId != nil
         focused = hasFallback ? .fallbackJoin : .join
-        playStore.performScreen(.refreshHostDisplays, on: pcId)
-        playStore.performScreen(.refreshStreamsRoster, on: pcId)
+        playStore.performMultiStream(.refreshHostDisplays, on: pcId)
+        playStore.performMultiStream(.refreshStreamsRoster, on: pcId)
     }
 
     private func dismissDrawer() {
-        playStore.performScreen(.clearMultiStreamConflict, on: pcId)
+        playStore.performMultiStream(.clearMultiStreamConflict, on: pcId)
         onDismiss()
     }
 
     private func clearConflict() {
-        playStore.performScreen(.clearMultiStreamConflict, on: pcId)
+        playStore.performMultiStream(.clearMultiStreamConflict, on: pcId)
     }
 
     private func choose(_ mode: MultiStreamJoinMode) {
         onDismiss()
-        playStore.performScreen(.joinMultiStream(mode: mode, appId: appId), on: pcId)
+        playStore.performMultiStream(.joinMultiStream(mode: mode, appId: appId), on: pcId)
     }
 }

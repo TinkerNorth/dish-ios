@@ -54,7 +54,7 @@ package enum DesktopInputIntent {
     case setVirtualMouseKeyboardHandler((@MainActor () -> Void)?)
 }
 
-/// Grouped per-PC screen, audio, and multi-stream intents.
+/// Grouped per-PC screen, sound and cast intents.
 package enum PlayScreenIntent {
     case setVideoTarget(String)
     case setSoundHere(Bool)
@@ -68,6 +68,11 @@ package enum PlayScreenIntent {
     case setLocalAudioMuted(Bool)
     case setAudioRoute(PlayAudioRouteChoice)
     case setAudioSource(ScreenAudioSourceV8)
+    case setCastOverlayMode(CastOverlayMode)
+}
+
+/// Grouped per-PC multi-stream intents (`MS-IOS-05`).
+package enum MultiStreamIntent {
     case clearMultiStreamConflict
     case joinMultiStream(mode: MultiStreamJoinMode, appId: String?)
     case switchMultiStreamDisplay(String)
@@ -76,5 +81,4 @@ package enum PlayScreenIntent {
     case setRosterPanicMute(Bool)
     case refreshHostDisplays
     case refreshStreamsRoster
-    case setCastOverlayMode(CastOverlayMode)
 }

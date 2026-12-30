@@ -30,22 +30,22 @@ struct MultiStreamJoinSheet: View {
     }
 
     private func closeSheet() {
-        playStore.performScreen(.clearMultiStreamConflict, on: pcId)
+        playStore.performMultiStream(.clearMultiStreamConflict, on: pcId)
         navigation.send(.closeSheet)
     }
 
     private func clearConflict() {
-        playStore.performScreen(.clearMultiStreamConflict, on: pcId)
+        playStore.performMultiStream(.clearMultiStreamConflict, on: pcId)
     }
 
     private func refreshDisplays() {
-        playStore.performScreen(.refreshHostDisplays, on: pcId)
-        playStore.performScreen(.refreshStreamsRoster, on: pcId)
+        playStore.performMultiStream(.refreshHostDisplays, on: pcId)
+        playStore.performMultiStream(.refreshStreamsRoster, on: pcId)
     }
 
     private func chooseMode(_ mode: MultiStreamJoinMode) {
         navigation.send(.closeSheet)
-        playStore.performScreen(.joinMultiStream(mode: mode, appId: appId), on: pcId)
+        playStore.performMultiStream(.joinMultiStream(mode: mode, appId: appId), on: pcId)
     }
 }
 

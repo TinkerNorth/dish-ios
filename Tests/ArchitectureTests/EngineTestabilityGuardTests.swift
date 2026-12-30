@@ -9,6 +9,7 @@ import XCTest
 /// 2. Zero uninjected `Date()` calls in `Coordinators/` & `UIState/`.
 /// 3. Zero raw `Task.sleep` in `Coordinators/` & `UIState/` (use `Ticker`).
 /// 4. Strict sub-layer import boundaries for `Coordinators/` & `UIState/`.
+/// 5. The `UIState/` stores forward: no `default:` arm and no `Task` of their own.
 final class EngineTestabilityGuardTests: XCTestCase {
 
     /// Zero discarded reducer effects (`Wave 2` invariant locked).
@@ -78,6 +79,22 @@ final class EngineTestabilityGuardTests: XCTestCase {
             }
         }
         XCTAssertEqual(offenders, [], "Coordinators/ and UIState/ may import only Foundation, Observation, DishCore, DishKernel")
+    }
+
+    func testUIStoresForwardWithoutDefaultArmsOrTasksOfTheirOwn() throws {
+        let task = try NSRegularExpression(pattern: #"\bTask(\.detached)?\s*[({]"#)
+        var defaultArms: [String] = []
+        var tasks: [String] = []
+        for file in RepoFiles.swiftFiles(under: "Sources/DishEngine/UIState") {
+            defaultArms += try RepoFiles.offendingLines(in: file) { line in
+                Self.isCode(line) && line.contains("default:")
+            }
+            tasks += try RepoFiles.offendingLines(in: file) { line in
+                Self.isCode(line) && Self.matches(task, line)
+            }
+        }
+        XCTAssertEqual(defaultArms, [], "a store's intent switch names every case, so a new intent cannot compile and do nothing")
+        XCTAssertEqual(tasks, [], "a store forwards; what an intent starts belongs in its coordinator")
     }
 
     private static func isCode(_ line: String) -> Bool {

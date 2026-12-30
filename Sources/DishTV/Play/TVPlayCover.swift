@@ -244,14 +244,14 @@ package struct TVPlayCover: View {
         TVStreamRosterDrawer(
             pcId: pcId,
             facts: facts,
-            onSwitchDisplay: { playStore.performScreen(.switchMultiStreamDisplay($0), on: pcId) },
-            onUpdatePolicy: { playStore.performScreen(.updateStreamInputPolicy($1, streamId: $0), on: pcId) },
-            onKickViewer: { playStore.performScreen(.stopPeerStream($0), on: pcId) },
+            onSwitchDisplay: { playStore.performMultiStream(.switchMultiStreamDisplay($0), on: pcId) },
+            onUpdatePolicy: { playStore.performMultiStream(.updateStreamInputPolicy($1, streamId: $0), on: pcId) },
+            onKickViewer: { playStore.performMultiStream(.stopPeerStream($0), on: pcId) },
             onTogglePanicMute: {
-                playStore.performScreen(.setRosterPanicMute(!facts.panicMuted), on: pcId)
+                playStore.performMultiStream(.setRosterPanicMute(!facts.panicMuted), on: pcId)
             },
             onLeaveSelfStream: playStore.leavePlayCover,
-            onRefreshRoster: { playStore.performScreen(.refreshStreamsRoster, on: pcId) },
+            onRefreshRoster: { playStore.performMultiStream(.refreshStreamsRoster, on: pcId) },
             onClose: popTopOverlayLayer
         )
         #if os(tvOS)
