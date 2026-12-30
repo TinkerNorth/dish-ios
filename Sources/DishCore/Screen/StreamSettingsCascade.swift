@@ -77,10 +77,6 @@ package struct SparseStreamSettings: Codable, Equatable, Sendable {
         self == .empty
     }
 
-    package var hasCustomOverrides: Bool {
-        !isEmpty
-    }
-
     package var customKnobCount: Int {
         StreamSettingKnob.allCases.count(where: isCustomized)
     }

@@ -39,13 +39,6 @@ package enum HybridPreset: String, Codable, Equatable, Hashable, Sendable, CaseI
     case leftStickAndMouse
 }
 
-/// Visibility mode for the floating quick-controls pill over live video.
-package enum QuickPillVisibility: String, Codable, Equatable, Hashable, Sendable, CaseIterable {
-    case autoFade
-    case alwaysSubtle
-    case hidden
-}
-
 /// Canonical opacity bounds for superimposed touch overlays (`D-108`, errata §1.1).
 package enum OverlayOpacityBounds {
     package static let minOpacity = 0.15
