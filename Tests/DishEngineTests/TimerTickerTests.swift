@@ -54,4 +54,10 @@ final class TimerTickerTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(seams.makeTicker() as? TimerTicker).mode, .common)
         XCTAssertFalse(seams.makeTicker() === seams.makeTicker(), "each wait keeps its own time")
     }
+
+    /// The bar's rows scroll under a finger and every scroll re-arms the four
+    /// seconds: in the default mode they cannot run out while a row still moves.
+    func testTheOverlaysAutoHideWaitsWhileAFingerMovesTheBar() throws {
+        XCTAssertEqual(try XCTUnwrap(AppContainerSeams().overlayTicker as? TimerTicker).mode, .default)
+    }
 }
