@@ -101,22 +101,3 @@ func localNetworkStatus(denied: Bool?) -> LocalNetworkStatus {
     case false?: .allowed
     }
 }
-
-/// An access for tests and previews: it counts what it was asked for and
-/// knows nothing, so the status stays unknown.
-@MainActor
-package final class RecordedLocalNetworkAccess: LocalNetworkAccess {
-    package let status = LocalNetworkStatus.unknown
-    package private(set) var asks = 0
-    package private(set) var scans = 0
-
-    package init() {}
-
-    package func ask() {
-        asks += 1
-    }
-
-    package func scan() {
-        scans += 1
-    }
-}

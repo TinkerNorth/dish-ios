@@ -73,15 +73,3 @@ package final class InertDiagnosticsMailer: DiagnosticsMailer {
 
     package func compose(_: DiagnosticsMail) {}
 }
-
-/// A mailer that keeps what it was asked to open, for the tests.
-@MainActor
-package final class RecordedDiagnosticsMailer: DiagnosticsMailer {
-    package private(set) var mails: [DiagnosticsMail] = []
-
-    package init() {}
-
-    package func compose(_ mail: DiagnosticsMail) {
-        mails.append(mail)
-    }
-}

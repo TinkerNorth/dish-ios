@@ -57,15 +57,3 @@ package func bundleThermal(_ state: ProcessInfo.ThermalState) -> BundleThermal? 
     @unknown default: nil
     }
 }
-
-/// A device whose conditions a test chose.
-@MainActor
-package final class FixedDeviceConditions: DeviceConditions {
-    package let thermal: BundleThermal?
-    package let lowPowerMode: Bool?
-
-    package init(thermal: BundleThermal?, lowPowerMode: Bool?) {
-        self.thermal = thermal
-        self.lowPowerMode = lowPowerMode
-    }
-}
