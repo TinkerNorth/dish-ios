@@ -74,6 +74,31 @@ final class BindingApplyCoordinatorTests: XCTestCase {
         XCTAssertNil(rig.network.hub.bindings[rig.pad], "a refused pad is let go")
     }
 
+    /// A run that failed is moot once the host carries the pad after all, or
+    /// once the person reaches for the PC again: its word goes.
+    func testAFailedRunsWordGoesWhenThePCCarriesThePadAfterAllOrIsReachedForAgain() throws {
+        let rig = try makeRig()
+        let pc = rig.network.poolSatellite("den").id
+
+        rig.binding.bind(slotId: rig.pad, to: pc)
+        rig.budget.fire()
+        rig.binding.slotConfirmed(connectionId: "another", slotId: rig.pad)
+        XCTAssertEqual(rig.binding.bindingProgress, .failed(.hostUnreachable), "another PC's word is not this run's")
+        rig.binding.slotConfirmed(connectionId: pc, slotId: rig.pad)
+        XCTAssertEqual(rig.binding.bindingProgress, .idle)
+
+        rig.binding.bind(slotId: rig.pad, to: pc)
+        rig.binding.slotRefused(rig.pad)
+        rig.binding.dismissFailedApply(on: "another")
+        XCTAssertEqual(rig.binding.bindingProgress, .failed(.rejected))
+        rig.binding.dismissFailedApply(on: pc)
+        XCTAssertEqual(rig.binding.bindingProgress, .idle)
+
+        rig.binding.bind(slotId: rig.pad, to: pc)
+        rig.binding.dismissFailedApply(on: pc)
+        XCTAssertEqual(rig.binding.bindingProgress, .running(.binding), "a run under way keeps its word")
+    }
+
     func testALinkThatFailsEndsOnlyTheRunWaitingForIt() throws {
         let rig = try makeRig()
         let pc = rig.network.poolSatellite("den").id

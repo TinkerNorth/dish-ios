@@ -9,7 +9,7 @@ import XCTest
 /// pad its session is asked to carry, the pad's feed routes to the host's
 /// link, the PIN prompt follows the pairing, and the intents reach the manager.
 @MainActor
-final class AppModelMoonlightTests: XCTestCase {
+final class MoonlightHostCoordinatorFlowTests: XCTestCase {
 
     private var gateway: ScriptedMoonlightGateway!
     private var edges: FakeMoonlightEdges!
@@ -302,7 +302,7 @@ final class AppModelMoonlightTests: XCTestCase {
     }
 }
 
-extension AppModelMoonlightTests {
+extension MoonlightHostCoordinatorFlowTests {
     func testCancelOrDismissCustomMoonlightStopsSpinnerAndNeverPopsPairSheetLate() async {
         let hold = gateway.holdPlain("/serverinfo")
         model.connectionsStore.pageAppeared(.addByAddress)

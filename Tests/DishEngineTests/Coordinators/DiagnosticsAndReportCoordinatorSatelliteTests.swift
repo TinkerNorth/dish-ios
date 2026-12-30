@@ -12,7 +12,7 @@ import XCTest
 /// no session leaves the client's own copy and the reason; and every live
 /// link carries the client's own view of the session.
 @MainActor
-final class AppModelReportSatelliteTests: XCTestCase {
+final class DiagnosticsAndReportCoordinatorSatelliteTests: XCTestCase {
 
     private static let document = #"{"format":"satellite-connection-diagnostics.v1","satellite":{"version":"2.3.0"}}"#
 

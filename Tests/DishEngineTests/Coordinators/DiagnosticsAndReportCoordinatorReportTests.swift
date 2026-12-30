@@ -10,7 +10,7 @@ import XCTest
 /// under the category's subject, and the file holds the person's words,
 /// the device's conditions and every controller path, input and output.
 @MainActor
-final class AppModelReportTests: XCTestCase {
+final class DiagnosticsAndReportCoordinatorReportTests: XCTestCase {
 
     private static let steam2026 = ControllerSlot(
         id: "ble:pad",

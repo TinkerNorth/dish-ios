@@ -7,7 +7,7 @@ import XCTest
 /// Support Dish: the shelf the App Store sells, a tip and its outcomes, and
 /// Restore, through the recorded store.
 @MainActor
-final class AppModelSupportTests: XCTestCase {
+final class SupportTipsCoordinatorTests: XCTestCase {
 
     private static let shelf = [
         TipProduct(tier: .large, displayPrice: "$9.99"),

@@ -11,7 +11,7 @@ import XCTest
 /// session takes over, and a wrong PIN, a cancel and a new code each leave
 /// the card as it should read.
 @MainActor
-final class AppModelPairingTests: XCTestCase {
+final class PairingCoordinatorSatelliteTests: XCTestCase {
 
     private var fixture: SatelliteModelFixture!
 

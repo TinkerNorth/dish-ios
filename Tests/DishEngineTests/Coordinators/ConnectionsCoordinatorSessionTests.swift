@@ -9,7 +9,7 @@ import XCTest
 /// satellite with its pads and its latency once one is, stopped responding
 /// when its acks falter, and Reconnect bringing it back.
 @MainActor
-final class AppModelSessionTests: XCTestCase {
+final class ConnectionsCoordinatorSessionTests: XCTestCase {
 
     private var fixture: SatelliteModelFixture!
 

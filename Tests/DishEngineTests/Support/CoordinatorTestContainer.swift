@@ -13,7 +13,12 @@ final class FakeWakePacketSender: WakePacketSending {
         let ip: String?
     }
 
-    private let state = Mutex<(requests: [Request], answer: Bool)>(([], true))
+    private let state: Mutex<(requests: [Request], answer: Bool)>
+
+    /// `woke` is what every wake reports: whether the PC came up.
+    init(woke: Bool = true) {
+        state = Mutex(([], woke))
+    }
 
     var requests: [Request] {
         state.withLock(\.requests)

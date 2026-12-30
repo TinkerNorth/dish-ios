@@ -12,7 +12,7 @@ import XCTest
 /// on-screen gamepad is bound again once it is listed; and a Moonlight
 /// binding is restored the same way, with its pick.
 @MainActor
-final class AppModelBindingMemoryTests: XCTestCase {
+final class BindingMemoryCoordinatorTests: XCTestCase {
 
     private var defaults: UserDefaults!
     private var source: FakeControllerSource!

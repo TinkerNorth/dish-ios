@@ -46,7 +46,7 @@ private final class DiscoveryCallbackRecorder {
 }
 
 @MainActor
-final class ContinuousDiscoveryTests: XCTestCase {
+final class DiscoveryCoordinatorTests: XCTestCase {
 
     @MainActor
     private final class Harness {

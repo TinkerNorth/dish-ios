@@ -11,7 +11,7 @@ import XCTest
 /// a touch, and rested by Never, the dim, a session that falters, a pad that
 /// is unbound or away, Keep screen on turned off, or the session ending.
 @MainActor
-final class AppModelLowPowerTests: XCTestCase {
+final class AppLifecycleCoordinatorLowPowerTests: XCTestCase {
 
     private var fixture: SatelliteModelFixture!
 

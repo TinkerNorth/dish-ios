@@ -10,7 +10,7 @@ import XCTest
 /// a later look at the link while the grace runs leaves it running, the link
 /// coming back cancels it, and the next drop starts a new one.
 @MainActor
-final class PlayLinkGraceTests: XCTestCase {
+final class PlaySurfaceCoordinatorLinkGuardTests: XCTestCase {
 
     private struct Stage {
         let container: AppContainer

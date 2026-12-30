@@ -34,7 +34,7 @@ private struct ClockedModel {
 }
 
 @MainActor
-final class AppModelPagesTests: XCTestCase {
+final class AppLifecycleCoordinatorTests: XCTestCase {
 
     func testConnectionsAppearingStartsTheClockAndATickMovesNow() throws {
         let clocked = try ClockedModel(self)

@@ -13,7 +13,7 @@ import XCTest
 /// neither host. The share sheet, where no mail account is set up, is
 /// handed the attachment alone (`DiagnosticsMailComposer.shareSheet`).
 @MainActor
-final class AppModelReportMailTests: XCTestCase {
+final class DiagnosticsAndReportCoordinatorReportMailTests: XCTestCase {
 
     static let canaries = ["CANARY-PC-NAME", "192.0.2.77", "fe80::c0ff:ee77", "CANARY-PC-NAME-ML"]
 

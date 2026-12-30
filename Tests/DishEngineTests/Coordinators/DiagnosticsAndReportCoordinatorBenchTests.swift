@@ -10,7 +10,7 @@ import XCTest
 /// path reaches, a test runs only where its path carries it and whatever the
 /// pad's switches say, and the answer is kept for the support file.
 @MainActor
-final class AppModelBenchTests: XCTestCase {
+final class DiagnosticsAndReportCoordinatorBenchTests: XCTestCase {
 
     private let dualSense = ControllerSlot(
         id: "gc:Sony:DualSense",

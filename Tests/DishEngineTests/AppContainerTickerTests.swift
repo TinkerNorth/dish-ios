@@ -25,6 +25,30 @@ final class AppContainerTickerTests: XCTestCase {
         XCTAssertEqual(overlayTicker.starts, [PlayOverlayController.defaultAutoHideSeconds])
     }
 
+    func testTheApplyBudgetThePlayGraceAndTheDebounceRunOnTheTickersOfTheirSeams() throws {
+        let budget = ManualTicker()
+        let grace = ManualTicker()
+        let debounce = ManualTicker()
+        let container = try makeCoordinatorTestContainer(
+            defaults: TestDefaults.fresh(self),
+            applyBudgetTicker: budget,
+            playGraceTicker: grace,
+            streamDebounceTicker: debounce
+        )
+        let pc = container.poolSatellite("seam-pc").id
+
+        container.controllersStore.bind(slotId: SatelliteModelFixture.pad.id, to: pc)
+        XCTAssertEqual(budget.starts, [applyBudgetSeconds], "an apply waiting for its PC")
+
+        container.controllersStore.bind(slotId: onScreenSlotId, to: pc)
+        container.openGamepad()
+        XCTAssertEqual(grace.starts, [playDisconnectGraceSeconds], "play open on a PC that is not connected")
+
+        container.network.moonlight.activeVideoHostId = pc
+        container.playStore.performQuickSettings(.updateDebounced { $0.bitrate = .mbps50 })
+        XCTAssertEqual(debounce.starts, [StreamSettingsCoordinator.liveDebounceSeconds], "a stepped live setting")
+    }
+
     func testTheScreenAndThePoolWaitOnTickersTheSeamsFactoryMade() throws {
         let tickers = ManualTickers()
         let container = try AppContainer(

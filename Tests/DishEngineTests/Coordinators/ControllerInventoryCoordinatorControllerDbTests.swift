@@ -10,7 +10,7 @@ import XCTest
 /// GameController reads carries none, the check is armed at launch and
 /// only in the foreground, and Settings' intents reach the store.
 @MainActor
-final class AppModelControllerDbTests: XCTestCase {
+final class ControllerInventoryCoordinatorControllerDbTests: XCTestCase {
 
     private static let steam2026 = ControllerSlot(
         id: "ble:pad",

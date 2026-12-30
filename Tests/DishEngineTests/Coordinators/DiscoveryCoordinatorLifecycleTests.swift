@@ -65,7 +65,7 @@ private final class ScriptedAccess: LocalNetworkAccess {
 }
 
 @MainActor
-final class ContinuousDiscoveryLifecycleTests: XCTestCase {
+final class DiscoveryCoordinatorLifecycleTests: XCTestCase {
 
     private func makeModel(
         defaults: UserDefaults,

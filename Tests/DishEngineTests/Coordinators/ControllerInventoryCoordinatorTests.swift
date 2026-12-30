@@ -8,7 +8,7 @@ import XCTest
 /// The bridge's slots become the shell's facts, and the controller page's
 /// intents reach the stores and the pads' feeds.
 @MainActor
-final class AppModelControllersTests: XCTestCase {
+final class ControllerInventoryCoordinatorTests: XCTestCase {
 
     private let dualSense = ControllerSlot(
         id: "gc:Sony:DualSense",

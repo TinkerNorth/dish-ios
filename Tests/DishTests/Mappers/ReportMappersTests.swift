@@ -205,7 +205,7 @@ final class ReportMappersTests: XCTestCase {
 
     /// The facts a report of pads bound to a satellite with a name and an
     /// address and to a Moonlight host name those hosts as each pad's
-    /// destination alone (`AppModelReportMailTests`); the body holds neither.
+    /// destination alone (`DiagnosticsAndReportCoordinatorReportMailTests`); the body holds neither.
     func testTheMailCarriesNoHostsNameOrAddress() throws {
         let toSatellite = ControllerFact(
             id: "pad",

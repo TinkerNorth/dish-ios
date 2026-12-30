@@ -10,7 +10,7 @@ import XCTest
 /// a claimed pad one of the controllers with its trackpads in place of the
 /// Touchpad switch, and its pick stored and in force.
 @MainActor
-final class AppModelSteamBluetoothTests: XCTestCase {
+final class ControllerInventoryCoordinatorSteamTests: XCTestCase {
 
     private static let input2015 = "100F6C33-1735-4313-B402-38567131E5F3"
     private static let input2026 = "100F6C7A-1735-4313-B402-38567131E5F3"

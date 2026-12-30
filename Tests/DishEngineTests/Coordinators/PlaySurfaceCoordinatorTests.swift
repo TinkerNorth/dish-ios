@@ -66,7 +66,7 @@ private struct PlayModel {
 /// own; and Stop gamepad closes the screen and nothing more, the on-screen
 /// controller being always listed.
 @MainActor
-final class AppModelPlayTests: XCTestCase {
+final class PlaySurfaceCoordinatorTests: XCTestCase {
 
     func testTheOnScreenControllerIsListedBeforeAnyScreenOpens() throws {
         let played = try PlayModel(self)

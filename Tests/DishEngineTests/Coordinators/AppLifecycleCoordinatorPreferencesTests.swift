@@ -6,7 +6,7 @@ import XCTest
 
 /// Every preference intent lands in the facts the shell draws.
 @MainActor
-final class AppModelPreferencesTests: XCTestCase {
+final class AppLifecycleCoordinatorPreferencesTests: XCTestCase {
 
     /// No pads: the simulator vends any controller plugged into the Mac it
     /// runs on, once GameController has looked, which an empty source holds

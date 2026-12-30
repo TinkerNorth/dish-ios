@@ -48,6 +48,26 @@ final class RecordedLocalNetworkAccess: LocalNetworkAccess {
     }
 }
 
+/// A Local Network seam whose status a test sets.
+@MainActor
+final class AnsweredLocalNetworkAccess: LocalNetworkAccess {
+    var status: LocalNetworkStatus
+    private(set) var asks = 0
+    private(set) var scans = 0
+
+    init(status: LocalNetworkStatus) {
+        self.status = status
+    }
+
+    func ask() {
+        asks += 1
+    }
+
+    func scan() {
+        scans += 1
+    }
+}
+
 /// A device whose conditions a test chose.
 @MainActor
 final class FixedDeviceConditions: DeviceConditions {
