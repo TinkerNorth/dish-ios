@@ -50,6 +50,31 @@ final class PerformanceGuardTests: XCTestCase {
         XCTAssertEqual(fixture.container.connectionsStore.liveLatencyMs(for: fixture.serverId), 5)
     }
 
+    func testAMoonlightEventDoesNotInvalidateThePairingSheetTheRootsFollow() throws {
+        let container = try makeCoordinatorTestContainer(defaults: TestDefaults.fresh(self))
+        defer { container.shutdown() }
+
+        let sheetInvalidated = AtomicBool(false)
+        let moonlightInvalidated = AtomicBool(false)
+        withObservationTracking {
+            _ = container.connectionsStore.activePairingSheetId
+            _ = container.connectionsStore.openPairing
+        } onChange: {
+            sheetInvalidated.set(true)
+        }
+        withObservationTracking {
+            _ = container.connectionsStore.moonlightFacts
+        } onChange: {
+            moonlightInvalidated.set(true)
+        }
+
+        container.network.moonlight.onEvent?(.noHostAnswered(address: "192.0.2.77"))
+
+        XCTAssertEqual(container.connectionsStore.moonlightFacts.lastEvent, .noHostAnswered(address: "192.0.2.77"))
+        XCTAssertTrue(moonlightInvalidated.get(), "the Moonlight facts must still follow the event")
+        XCTAssertFalse(sheetInvalidated.get(), "a Moonlight event that opens no pairing must never invalidate the pairing sheet's readers")
+    }
+
     func testOpeningSwitchingAndClosingPlayDoNotInvalidateTheTabRootsSessionFacts() throws {
         let container = try makeCoordinatorTestContainer(defaults: TestDefaults.fresh(self))
         defer { container.shutdown() }

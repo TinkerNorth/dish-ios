@@ -104,15 +104,11 @@ package enum MoonlightRowAction: Equatable {
 /// sheets, Moonlight PIN pairing lifecycle, and Moonlight host management intents.
 @MainActor
 package final class PairingCoordinator {
-    struct PairingState: Equatable {
-        var pairingTarget: DiscoveredServer?
-        var moonlightPairingTargetId: String?
-        var moonlightPairingFailure: MoonlightPairingFailure?
-        var moonlightPin: MoonlightPinPrompt?
-        var lastMoonlightEvent: MoonlightConnectionEvent?
-    }
-
-    let stateSource = StateSource<PairingState>(initial: PairingState())
+    private let pairingTargetSource = StateSource<DiscoveredServer?>(initial: nil)
+    private let moonlightTargetIdSource = StateSource<String?>(initial: nil)
+    private let moonlightFailureSource = StateSource<MoonlightPairingFailure?>(initial: nil)
+    private let moonlightPinSource = StateSource<MoonlightPinPrompt?>(initial: nil)
+    private let lastMoonlightEventSource = StateSource<MoonlightConnectionEvent?>(initial: nil)
 
     private let network: NetworkStack
     private let screen: ScreenSessionManager
@@ -166,19 +162,19 @@ package final class PairingCoordinator {
     }
 
     var pairingTarget: DiscoveredServer? {
-        stateSource.state.pairingTarget
+        pairingTargetSource.state
     }
 
     var moonlightPairingTargetId: String? {
-        stateSource.state.moonlightPairingTargetId
+        moonlightTargetIdSource.state
     }
 
     var moonlightPin: MoonlightPinPrompt? {
-        stateSource.state.moonlightPin
+        moonlightPinSource.state
     }
 
     var lastMoonlightEvent: MoonlightConnectionEvent? {
-        stateSource.state.lastMoonlightEvent
+        lastMoonlightEventSource.state
     }
 
     var pairingAttempts: [String: PairingAttempt] {
@@ -193,29 +189,28 @@ package final class PairingCoordinator {
     }
 
     var openPairing: OpenPairing? {
-        guard let server = stateSource.state.pairingTarget, let attempt = pairingAttempts[server.id] else { return nil }
+        guard let server = pairingTarget, let attempt = pairingAttempts[server.id] else { return nil }
         return OpenPairing(server: server, attempt: attempt, requestTimeoutMs: network.wifi.approvalPolling.timeoutMs)
     }
 
     var openMoonlightPairing: OpenMoonlightPairing? {
-        guard let targetId = stateSource.state.moonlightPairingTargetId,
+        guard let targetId = moonlightPairingTargetId,
               let host = network.moonlight.hostFor(targetId) else { return nil }
-        let pin = stateSource.state.moonlightPin?.host.id == targetId ? stateSource.state.moonlightPin?.pin : nil
+        let pin = moonlightPin?.host.id == targetId ? moonlightPin?.pin : nil
         return OpenMoonlightPairing(
             host: host,
             pin: pin,
             inFlight: network.moonlight.pairingInFlight.contains(targetId),
-            failure: stateSource.state.moonlightPairingFailure
+            failure: moonlightFailureSource.state
         )
     }
 
     var activePairingSheetId: String? {
-        openPairing?.server.id ?? stateSource.state.moonlightPairingTargetId
+        openPairing?.server.id ?? moonlightPairingTargetId
     }
 
     var moonlightFacts: MoonlightFacts {
         let moonlight = network.moonlight
-        let st = stateSource.state
         return MoonlightFacts(
             hosts: network.hub.connections.filter { $0.kind == .moonlight },
             discovered: moonlight.discoveredHosts,
@@ -224,8 +219,8 @@ package final class PairingCoordinator {
             phases: moonlight.connections.mapValues(\.phase),
             apps: moonlight.hostApps,
             pickedApps: Dictionary(uniqueKeysWithValues: moonlight.rememberedHosts.map { ($0.id, $0.lastAppId) }),
-            pin: st.moonlightPin,
-            lastEvent: st.lastMoonlightEvent
+            pin: moonlightPin,
+            lastEvent: lastMoonlightEvent
         )
     }
 
@@ -241,23 +236,15 @@ package final class PairingCoordinator {
     func beginPairing(serverId: String) {
         if ConnectionHub.isMoonlight(serverId) {
             closeCard(otherThan: serverId)
-            stateSource.updateState { st in
-                var copy = st
-                copy.moonlightPairingFailure = nil
-                copy.moonlightPairingTargetId = serverId
-                return copy
-            }
+            moonlightFailureSource.setState(nil)
+            moonlightTargetIdSource.setState(serverId)
             pairMoonlight(serverId)
             return
         }
         guard let server = resolvePairingServer(serverId) else { return }
         if let existing = pairingAttempts[server.id], existing.phase == .awaiting, !existing.clientPin.isEmpty {
             closeCard(otherThan: server.id)
-            stateSource.updateState { st in
-                var copy = st
-                copy.pairingTarget = server
-                return copy
-            }
+            pairingTargetSource.setState(server)
             return
         }
         beginPairing(server)
@@ -267,11 +254,7 @@ package final class PairingCoordinator {
         hooks.onSatellitePairingStarted?(server.id)
         closeCard(otherThan: server.id)
         network.wifi.pairWithClientPin(server, clientPin: PairingClient.generateClientPin(excluding: previousPin))
-        stateSource.updateState { st in
-            var copy = st
-            copy.pairingTarget = server
-            return copy
-        }
+        pairingTargetSource.setState(server)
         if let relayPin = pendingRelayPin {
             pendingRelayPin = nil
             network.wifi.pairWithPin(server, pin: relayPin)
@@ -285,11 +268,7 @@ package final class PairingCoordinator {
 
     func newCode(_ serverId: String) {
         if ConnectionHub.isMoonlight(serverId) {
-            stateSource.updateState { st in
-                var copy = st
-                copy.moonlightPairingFailure = nil
-                return copy
-            }
+            moonlightFailureSource.setState(nil)
             newMoonlightCode(serverId)
             return
         }
@@ -304,23 +283,12 @@ package final class PairingCoordinator {
         hooks.onPairingCancelled?(serverId)
         if ConnectionHub.isMoonlight(serverId) {
             cancelMoonlightPairing(serverId)
-            stateSource.updateState { st in
-                var copy = st
-                if copy.moonlightPairingTargetId == serverId {
-                    copy.moonlightPairingTargetId = nil
-                    copy.moonlightPairingFailure = nil
-                }
-                return copy
-            }
+            closeMoonlightCard(of: serverId)
             return
         }
         network.wifi.cancelApproval(serverId)
-        stateSource.updateState { st in
-            var copy = st
-            if copy.pairingTarget?.id == serverId {
-                copy.pairingTarget = nil
-            }
-            return copy
+        if pairingTarget?.id == serverId {
+            pairingTargetSource.setState(nil)
         }
     }
 
@@ -345,13 +313,7 @@ extension PairingCoordinator {
 
     func cancelMoonlightPairing(_ hostId: String) {
         network.moonlight.cancelPairing(hostId: hostId)
-        stateSource.updateState { st in
-            var copy = st
-            if copy.moonlightPin?.host.id == hostId {
-                copy.moonlightPin = nil
-            }
-            return copy
-        }
+        clearMoonlightPin(of: hostId)
     }
 
     func newMoonlightCode(_ hostId: String) {
@@ -371,12 +333,8 @@ extension PairingCoordinator {
     }
 
     func leftMoonlightHosts() {
-        let prompt = stateSource.state.moonlightPin
-        stateSource.updateState { st in
-            var copy = st
-            copy.lastMoonlightEvent = nil
-            return copy
-        }
+        let prompt = moonlightPin
+        lastMoonlightEventSource.setState(nil)
         if let prompt {
             cancelMoonlightPairing(prompt.host.id)
         }
@@ -417,51 +375,51 @@ extension PairingCoordinator {
     }
 
     private func handleMoonlight(_ event: MoonlightConnectionEvent) {
-        stateSource.updateState { st in
-            var copy = st
-            copy.lastMoonlightEvent = event
-            switch event {
-            case let .pairingPinReady(host, pin):
-                copy.moonlightPin = MoonlightPinPrompt(host: host, pin: pin)
-                copy.moonlightPairingFailure = nil
-            case let .paired(host):
-                if copy.moonlightPin?.host.id == host.id {
-                    copy.moonlightPin = nil
-                }
-                if copy.moonlightPairingTargetId == host.id {
-                    copy.moonlightPairingTargetId = nil
-                    copy.moonlightPairingFailure = nil
-                }
-            case let .pairingFailed(host, reason):
-                if copy.moonlightPin?.host.id == host.id {
-                    copy.moonlightPin = nil
-                }
-                if copy.moonlightPairingTargetId == host.id {
-                    copy.moonlightPairingFailure = reason
-                }
-            case .hostReplaced, .appAlreadyRunning, .rejoinRefused, .launchRefused, .setupFailed, .hostFull,
-                 .endedByHost, .appCloseRequested, .noHostAnswered, .noAppsAvailable, .appRemoved:
-                break
-            }
-            return copy
-        }
-        if case let .paired(host) = event {
+        lastMoonlightEventSource.setState(event)
+        switch event {
+        case let .pairingPinReady(host, pin):
+            moonlightPinSource.setState(MoonlightPinPrompt(host: host, pin: pin))
+            moonlightFailureSource.setState(nil)
+        case let .paired(host):
+            clearMoonlightPin(of: host.id)
+            closeMoonlightCard(of: host.id)
             hooks.onMoonlightPaired?(host.id)
+        case let .pairingFailed(host, reason):
+            clearMoonlightPin(of: host.id)
+            if moonlightPairingTargetId == host.id {
+                moonlightFailureSource.setState(reason)
+            }
+        case .hostReplaced, .appAlreadyRunning, .rejoinRefused, .launchRefused, .setupFailed, .hostFull,
+             .endedByHost, .appCloseRequested, .noHostAnswered, .noAppsAvailable, .appRemoved:
+            break
+        }
+    }
+
+    private func clearMoonlightPin(of hostId: String) {
+        if moonlightPin?.host.id == hostId {
+            moonlightPinSource.setState(nil)
+        }
+    }
+
+    private func closeMoonlightCard(of hostId: String) {
+        if moonlightPairingTargetId == hostId {
+            moonlightTargetIdSource.setState(nil)
+            moonlightFailureSource.setState(nil)
         }
     }
 
     private func resolvePairingServer(_ serverId: String) -> DiscoveredServer? {
-        if let target = stateSource.state.pairingTarget, target.id == serverId {
+        if let target = pairingTarget, target.id == serverId {
             return target
         }
         return network.wifi.knownServer(serverId)
     }
 
     private func closeCard(otherThan id: String) {
-        if let open = stateSource.state.pairingTarget, open.id != id {
+        if let open = pairingTarget, open.id != id {
             cancelPairing(open.id)
         }
-        if let targetId = stateSource.state.moonlightPairingTargetId, targetId != id {
+        if let targetId = moonlightPairingTargetId, targetId != id {
             cancelPairing(targetId)
         }
     }
