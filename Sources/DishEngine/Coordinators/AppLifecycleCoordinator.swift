@@ -117,10 +117,6 @@ package final class AppLifecycleCoordinator {
         sessionProjector.sessionFacts
     }
 
-    var liveSessions: [SessionFact] {
-        sessionProjector.liveSessions
-    }
-
     var liveSessionsWithoutLatency: [SessionFact] {
         sessionProjector.liveSessionsWithoutLatency
     }

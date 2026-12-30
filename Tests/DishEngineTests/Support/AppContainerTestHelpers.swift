@@ -148,10 +148,6 @@ extension AppContainer {
         coordinators.streamSettings.perPcSparseSettings(for: pcId)
     }
 
-    func updatePerPcSparseSettings(for pcId: String, _ mutate: (inout SparseStreamSettings) -> Void) {
-        coordinators.streamSettings.updatePerPcSparseSettings(for: pcId, mutate)
-    }
-
     func sessionInputMode(for pcId: String) -> SessionInputMode {
         coordinators.desktopInput.sessionInputMode(for: pcId)
     }
@@ -170,35 +166,6 @@ extension AppContainer {
 
     func hasDualProtocolPeer(for pcId: String) -> Bool {
         coordinators.wol.hasDualProtocolPeer(for: pcId)
-    }
-
-    func scanMoonlightHosts() {
-        coordinators.pairing.scanMoonlightHosts()
-    }
-
-    func leftMoonlightHosts() {
-        coordinators.pairing.leftMoonlightHosts()
-    }
-
-    @discardableResult
-    func addMoonlightHost(_ text: String) -> Bool {
-        coordinators.pairing.addMoonlightHost(text)
-    }
-
-    func setMoonlightEmulatedType(slotId: String, _ type: Int?) {
-        coordinators.pairing.setMoonlightEmulatedType(slotId: slotId, type)
-    }
-
-    func setPlayRumble(_ on: Bool) {
-        coordinators.surface.setPlayRumble(on)
-    }
-
-    func setPlayMotion(_ on: Bool) {
-        coordinators.surface.setPlayMotion(on)
-    }
-
-    func setPlayEmulateAs(_ pad: EmulatedPad) {
-        coordinators.surface.setPlayEmulateAs(pad)
     }
 
     func openGamepad() {

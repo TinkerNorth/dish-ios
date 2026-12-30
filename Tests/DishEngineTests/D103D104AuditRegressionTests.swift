@@ -23,7 +23,7 @@ final class D103D104AuditRegressionTests: XCTestCase {
             $0.frameRate = .fps60
             $0.hdr = .auto
         }
-        model.updatePerPcSparseSettings(for: pcId) {
+        model.settingsStore.updateQuickSettings(for: pcId) {
             $0.frameRate = .fps120
         }
         model.settingsStore.updatePerGameSparseSettings(for: pcId, appId: appId) {

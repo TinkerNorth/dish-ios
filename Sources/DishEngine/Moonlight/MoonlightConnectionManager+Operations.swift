@@ -54,10 +54,6 @@ extension MoonlightConnectionManager {
         await prober.probeEndpoint(host: host, port: port)
     }
 
-    func addManualHost(_ address: String) {
-        Task { @MainActor [weak self] in _ = await self?.addManualHostOutcome(address) }
-    }
-
     func addManualHostOutcome(_ address: String) async -> MoonlightHost? {
         let trimmed = address.trimmingCharacters(in: .whitespacesAndNewlines)
         let targetHost: String

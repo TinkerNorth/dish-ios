@@ -251,21 +251,6 @@ package final class PlaySurfaceCoordinator {
         }
     }
 
-    func setPlayRumble(_ on: Bool) {
-        hooks.onSetControllerFeature?(onScreenSlotId, .rumble, on)
-    }
-
-    func setPlayMotion(_ on: Bool) {
-        hooks.onSetControllerFeature?(onScreenSlotId, .motion, on)
-        syncPlayMotion()
-    }
-
-    func setPlayEmulateAs(_ pad: EmulatedPad) {
-        deps.pads.types.setType(pad, for: onScreenSlotId)
-        deps.onScreen.useAnalogTriggers(hasAnalogTriggers(pad))
-        syncPlayMotion()
-    }
-
     func adoptOnScreen(_ draft: SetupDraft) {
         guard draft.input == .onScreen else { return }
         deps.pads.types.setType(draft.emulateAs, for: onScreenSlotId)

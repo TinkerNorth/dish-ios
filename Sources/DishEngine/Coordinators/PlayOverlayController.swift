@@ -23,10 +23,6 @@ package final class PlayOverlayController {
     @ObservationIgnored private var overlayPaused = false
     @ObservationIgnored private var voiceOverActive = false
 
-    package var isPillHidden: Bool {
-        !isOverlayVisible
-    }
-
     package init(
         ticker: any Ticker = TimerTicker(),
         autoHideDuration: TimeInterval = PlayOverlayController.defaultAutoHideSeconds,

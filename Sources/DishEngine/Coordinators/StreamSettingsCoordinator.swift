@@ -125,10 +125,6 @@ package final class StreamSettingsCoordinator {
         quickSettings.sparseSettings(for: pcId)
     }
 
-    func updatePerPcSparseSettings(for pcId: String, _ mutate: (inout SparseStreamSettings) -> Void) {
-        quickSettings.updateSparse(for: pcId, mutate)
-    }
-
     func perGameSparseSettings(for pcId: String, appId: String) -> SparseStreamSettings {
         perGameStreamSettings.sparseSettings(for: pcId, appId: appId)
     }

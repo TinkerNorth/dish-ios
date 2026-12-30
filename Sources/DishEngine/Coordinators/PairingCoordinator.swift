@@ -300,11 +300,6 @@ package final class PairingCoordinator {
 }
 
 extension PairingCoordinator {
-    func setMoonlightEmulatedType(slotId: String, _ type: Int?) {
-        network.hub.setMoonlightEmulatedType(slotId: slotId, type)
-        hooks.onRefreshRouting?()
-    }
-
     func pairMoonlight(_ hostId: String) {
         guard let host = network.moonlight.hostFor(hostId) else { return }
         let moonlight = network.moonlight
@@ -319,25 +314,6 @@ extension PairingCoordinator {
     func newMoonlightCode(_ hostId: String) {
         cancelMoonlightPairing(hostId)
         pairMoonlight(hostId)
-    }
-
-    @discardableResult
-    func addMoonlightHost(_ text: String) -> Bool {
-        guard let address = moonlightAddress(from: text) else { return false }
-        network.moonlight.addManualHost(address)
-        return true
-    }
-
-    func scanMoonlightHosts() {
-        network.moonlight.startDiscovery()
-    }
-
-    func leftMoonlightHosts() {
-        let prompt = moonlightPin
-        lastMoonlightEventSource.setState(nil)
-        if let prompt {
-            cancelMoonlightPairing(prompt.host.id)
-        }
     }
 
     func quitMoonlightApp(_ hostId: String) {
