@@ -11,6 +11,7 @@ import XCTest
 /// 4. Strict sub-layer import boundaries for `Coordinators/` & `UIState/`.
 /// 5. The `UIState/` stores forward: no `default:` arm and no `Task` of their own.
 /// 6. A coordinator builds its projector once, not on every fact read.
+/// 7. Neither the root nor a coordinator is `@Observable`, the overlay controller excepted (`ERR-R4-17`).
 final class EngineTestabilityGuardTests: XCTestCase {
 
     /// Zero discarded reducer effects (`Wave 2` invariant locked).
@@ -107,6 +108,21 @@ final class EngineTestabilityGuardTests: XCTestCase {
             }
         }
         XCTAssertEqual(offenders, [], "a computed property that makes a projector rebuilds it on every read; hold it lazily")
+    }
+
+    func testOnlyTheOverlayControllerIsObservableAmongTheRootAndItsCoordinators() throws {
+        let observable = try NSRegularExpression(pattern: #"@Observable\b"#)
+        let files = RepoFiles.swiftFiles(under: "Sources/DishEngine/Coordinators")
+            + RepoFiles.swiftFiles(under: "Sources/DishEngine").filter { $0.hasPrefix("Sources/DishEngine/AppContainer") }
+        XCTAssertTrue(files.contains("Sources/DishEngine/AppContainer.swift"), "the scan must read the root")
+        let marked = try files.filter { file in
+            try !RepoFiles.offendingLines(in: file) { Self.isCode($0) && Self.matches(observable, $0) }.isEmpty
+        }
+        XCTAssertEqual(
+            marked,
+            ["Sources/DishEngine/Coordinators/PlayOverlayController.swift"],
+            "the root and a coordinator publish through StateSource; only the overlay controller, a leaf the stores project, is observed"
+        )
     }
 
     private static func isCode(_ line: String) -> Bool {

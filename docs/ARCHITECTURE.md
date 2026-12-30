@@ -205,6 +205,13 @@ that wants a PIN opens its pairing card; and the hosts' once, so a host's word
 reaches the page, its PIN card follows the pairing, and a pool or records change
 moves the routes and what each host is asked to carry.
 
+Neither the root nor a coordinator is `@Observable`: what a coordinator
+publishes it holds in a `StateSource`, and the stores read that. One type under
+`Coordinators/` is the recorded exception. `PlayOverlayController` is
+`@Observable` because it is a leaf: it holds the overlay stack and whether the
+overlay shows, the stores project the two, and nothing else is wired through
+it. `EngineTestabilityGuardTests` holds the rule and its one exception.
+
 `DishScene` is the composition root of the app layer. It makes `AppModel`,
 `NavigationStore` and the intents' `IntentRouter` once: SwiftUI calls the
 scene's initializer again on its own and keeps only the first build's state,
