@@ -10,9 +10,7 @@ import XCTest
 final class TVTopShelfTests: XCTestCase {
 
     func testSnapshotRoundTripIsUnderFourKilobytesWithZeroSecrets() throws {
-        let suiteName = "dish.tv.tests.topshelf.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
-        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let defaults = try TestDefaults.fresh(self)
 
         let pc = ConnectionFact(
             id: "mid:living-room",
@@ -69,9 +67,7 @@ final class TVTopShelfTests: XCTestCase {
     }
 
     func testSnapshotPreservesValidArtFilenamesRejectsTraversalAndFiltersHiddenApps() throws {
-        let suiteName = "dish.tv.tests.topshelf.art.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
-        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let defaults = try TestDefaults.fresh(self)
 
         let pc = ConnectionFact(
             id: "mid:living-room",
@@ -111,9 +107,7 @@ final class TVTopShelfTests: XCTestCase {
     }
 
     func testSnapshotSaveDropsOptionalArtFilesToStayWithin4096Bytes() throws {
-        let suiteName = "dish.tv.tests.topshelf.budget.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
-        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let defaults = try TestDefaults.fresh(self)
 
         let longHexFile = String(repeating: "a", count: 64) + ".jpg"
         let pcs: [TVTopShelfPC] = (1 ... 6).map { pcIndex in

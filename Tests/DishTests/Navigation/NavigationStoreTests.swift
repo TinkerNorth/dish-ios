@@ -67,9 +67,7 @@ final class NavigationStoreTests: XCTestCase {
     }
 
     private func freshDefaults() throws -> UserDefaults {
-        let suite = "com.tinkernorth.dish.ios.tests.\(UUID().uuidString)"
-        addTeardownBlock { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
-        return try XCTUnwrap(UserDefaults(suiteName: suite))
+        try TestDefaults.fresh(self)
     }
 
     private func completedOnboarding() throws -> OnboardingPreferenceStore {
@@ -351,9 +349,7 @@ final class NavigationStoreTests: XCTestCase {
 final class NavigationGuardSequenceTests: XCTestCase {
 
     private func completedStore(log: SetupLog = SetupLog()) throws -> NavigationStore {
-        let suite = "com.tinkernorth.dish.ios.tests.\(UUID().uuidString)"
-        addTeardownBlock { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
-        let onboarding = try OnboardingPreferenceStore(defaults: XCTUnwrap(UserDefaults(suiteName: suite)))
+        let onboarding = try OnboardingPreferenceStore(defaults: TestDefaults.fresh(self))
         onboarding.markWelcomeComplete()
         return NavigationStore(onboarding: onboarding, startSetup: log.start, endSetup: log.end)
     }

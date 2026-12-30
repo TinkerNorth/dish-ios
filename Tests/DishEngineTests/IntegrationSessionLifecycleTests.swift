@@ -36,8 +36,9 @@ final class IntegrationSessionLifecycleTests: XCTestCase {
         satellite = try FakeSatellite()
         ports = try satellite.start()
         try satellite.requireHTTPSTransport()
-        defaultsName = "dish.test.\(UUID().uuidString)"
-        defaults = UserDefaults(suiteName: defaultsName)
+        let scratch = try TestDefaults.suite(self)
+        defaultsName = scratch.name
+        defaults = scratch.defaults
         store = ConnectionStore(defaults: defaults, keyStore: InMemoryKeyStore(), pins: CertPins(file: nil))
         manager = WifiConnectionManager(
             store: store,
@@ -53,7 +54,7 @@ final class IntegrationSessionLifecycleTests: XCTestCase {
             manager.disconnect(id: id)
         }
         satellite.stop()
-        defaults.removePersistentDomain(forName: defaultsName)
+        TestDefaults.remove(defaultsName)
         try await super.tearDown()
     }
 

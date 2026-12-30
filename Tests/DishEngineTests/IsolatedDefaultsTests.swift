@@ -8,13 +8,13 @@ import XCTest
 /// The defaults a container or a preview keeps apart from the app's own.
 final class IsolatedDefaultsTests: XCTestCase {
 
-    func testANamedSuiteKeepsItsValuesApartFromTheStandardDefaults() throws {
-        let suite = "com.tinkernorth.dish.ios.tests.isolated.\(UUID().uuidString)"
-        addTeardownBlock { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
+    func testANamedSuiteKeepsItsValuesUnderItsNameAndApartFromEveryOther() throws {
+        let kept = try TestDefaults.suite(self).name
+        let other = try TestDefaults.suite(self).name
 
-        UserDefaults.isolated(suite: suite).set("kept", forKey: "probe")
+        UserDefaults.isolated(suite: kept).set("kept", forKey: "probe")
 
-        XCTAssertEqual(try XCTUnwrap(UserDefaults(suiteName: suite)).string(forKey: "probe"), "kept")
-        XCTAssertNil(UserDefaults().string(forKey: "probe"))
+        XCTAssertEqual(UserDefaults.isolated(suite: kept).string(forKey: "probe"), "kept")
+        XCTAssertNil(UserDefaults.isolated(suite: other).string(forKey: "probe"), "two suites are two stores, so neither is the app's own")
     }
 }

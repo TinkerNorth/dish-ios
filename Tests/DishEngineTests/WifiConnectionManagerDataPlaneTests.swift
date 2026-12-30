@@ -28,8 +28,9 @@ final class WifiConnectionManagerDataPlaneTests: XCTestCase {
         satellite = try FakeSatellite()
         ports = try satellite.start()
         try satellite.requireHTTPSTransport()
-        defaultsName = "dish.test.\(UUID().uuidString)"
-        defaults = UserDefaults(suiteName: defaultsName)
+        let scratch = try TestDefaults.suite(self)
+        defaultsName = scratch.name
+        defaults = scratch.defaults
         store = ConnectionStore(defaults: defaults, keyStore: InMemoryKeyStore(), pins: CertPins(file: nil))
         manager = WifiConnectionManager(store: store, deviceName: testDeviceName)
         // Plant matching trust material on both ends (skips the PIN dance).
@@ -43,7 +44,7 @@ final class WifiConnectionManagerDataPlaneTests: XCTestCase {
             manager.disconnect(id: id)
         }
         satellite.stop()
-        defaults.removePersistentDomain(forName: defaultsName)
+        TestDefaults.remove(defaultsName)
         try await super.tearDown()
     }
 

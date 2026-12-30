@@ -272,9 +272,7 @@ final class EditBindingMappersTests: XCTestCase {
 
     @MainActor
     func testContainsEditBindingPreservesDirtyStateWhileControllerSettingsIsPushedAbove() throws {
-        let suite = "com.tinkernorth.dish.ios.tests.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        addTeardownBlock { UserDefaults(suiteName: suite)?.removePersistentDomain(forName: suite) }
+        let defaults = try TestDefaults.fresh(self)
         let onboarding = OnboardingPreferenceStore(defaults: defaults)
         onboarding.markWelcomeComplete()
         let store = NavigationStore(onboarding: onboarding, startSetup: { _ in }, endSetup: {})

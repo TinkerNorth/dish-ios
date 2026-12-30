@@ -22,7 +22,7 @@ struct LockLawMoonlightRun {
     let rumbles: Int
     let lamps: Int
 
-    static func run() async throws -> LockLawMoonlightRun {
+    static func run(in test: XCTestCase) async throws -> LockLawMoonlightRun {
         guard let client = MoonlightIdentityFixtures.client(), let hostIdentity = MoonlightIdentityFixtures.host(),
               let tls = hostIdentity.secIdentity() else
         {
@@ -32,9 +32,7 @@ struct LockLawMoonlightRun {
         let fake = FakeMoonlightHost(identity: hostIdentity, tlsIdentity: tls, client: client) { shown.get() }
         try fake.start()
         defer { fake.stop() }
-        let suite = "dish.test.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        let defaults = try TestDefaults.fresh(test)
         let manager = makeManager(defaults: defaults, client: client, shown: shown)
         let conn = try await stream(manager, to: fake)
         let rig = Rig(manager: manager, conn: conn)

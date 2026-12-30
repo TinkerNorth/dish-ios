@@ -52,8 +52,9 @@ final class IntegrationLiveSatelliteE2ETests: XCTestCase {
         udpPort = env["DISH_E2E_UDP_PORT"].flatMap(Int.init) ?? udpPort
         adminPort = env["DISH_E2E_ADMIN_PORT"].flatMap(Int.init) ?? adminPort
 
-        defaultsName = "dish.e2e.\(UUID().uuidString)"
-        defaults = UserDefaults(suiteName: defaultsName)
+        let scratch = try TestDefaults.suite(self)
+        defaultsName = scratch.name
+        defaults = scratch.defaults
         store = ConnectionStore(defaults: defaults, keyStore: InMemoryKeyStore(), pins: CertPins(file: nil))
         manager = WifiConnectionManager(store: store, deviceName: testDeviceName)
         events = []
@@ -66,9 +67,7 @@ final class IntegrationLiveSatelliteE2ETests: XCTestCase {
                 manager.disconnect(id: id)
             }
         }
-        if let defaults, let defaultsName {
-            defaults.removePersistentDomain(forName: defaultsName)
-        }
+        TestDefaults.remove(defaultsName)
         try await super.tearDown()
     }
 

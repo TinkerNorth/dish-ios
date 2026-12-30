@@ -15,13 +15,14 @@ final class MoonlightHostStoreTests: XCTestCase {
 
     override func setUp() async throws {
         try await super.setUp()
-        suite = "dish.test.\(UUID().uuidString)"
-        defaults = UserDefaults(suiteName: suite)
+        let scratch = try TestDefaults.suite(self)
+        suite = scratch.name
+        defaults = scratch.defaults
         store = MoonlightHostStore(defaults: defaults)
     }
 
     override func tearDown() async throws {
-        defaults.removePersistentDomain(forName: suite)
+        TestDefaults.remove(suite)
         try await super.tearDown()
     }
 

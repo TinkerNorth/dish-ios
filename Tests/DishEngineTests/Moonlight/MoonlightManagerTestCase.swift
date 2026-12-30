@@ -44,8 +44,9 @@ class MoonlightManagerTestCase: XCTestCase {
     /// this after calling up.
     override func setUp() async throws {
         try await super.setUp()
-        suite = "dish.test.\(UUID().uuidString)"
-        defaults = UserDefaults(suiteName: suite)
+        let scratch = try TestDefaults.suite(self)
+        suite = scratch.name
+        defaults = scratch.defaults
         store = MoonlightHostStore(defaults: defaults)
         gateway = ScriptedMoonlightGateway()
         gateway.answerPlain("/serverinfo", .init(status: 200, body: Self.pairedInfo))
@@ -59,7 +60,7 @@ class MoonlightManagerTestCase: XCTestCase {
     }
 
     override func tearDown() async throws {
-        defaults.removePersistentDomain(forName: suite)
+        TestDefaults.remove(suite)
         try await super.tearDown()
     }
 
