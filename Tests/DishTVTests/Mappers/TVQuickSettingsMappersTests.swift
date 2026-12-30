@@ -76,13 +76,20 @@ final class TVQuickSettingsMappersTests: XCTestCase {
         }
     }
 
+    /// Frame pacing never reaches a Moonlight host, and the drawer still
+    /// stages it: nothing on Moonlight applies while the user steps.
     func testEveryVideoStepOnMoonlightWaitsForApply() {
-        var stepped = StreamQuickSettings.defaults
-        stepped.bitrate = .mbps50
-        let staged = state(draft: stepped, isMoonlight: true)
-        XCTAssertTrue(staged.hasPendingApply)
-        XCTAssertFalse(staged.isFastPath1Eligible)
-        XCTAssertFalse(staged.draftFollowsCurrent)
+        var bitrate = StreamQuickSettings.defaults
+        bitrate.bitrate = .mbps50
+        var pacing = StreamQuickSettings.defaults
+        pacing.pacingMode = .smooth
+        XCTAssertEqual(StreamReconfigureFastPath.classify(from: .defaults, to: pacing, isSatellite: false), .none)
+        for stepped in [bitrate, pacing] {
+            let staged = state(draft: stepped, isMoonlight: true)
+            XCTAssertTrue(staged.hasPendingApply)
+            XCTAssertFalse(staged.isFastPath1Eligible)
+            XCTAssertFalse(staged.draftFollowsCurrent)
+        }
     }
 
     func testADifferenceOutsideTheVideoSettingsIsNotAStagedChange() {

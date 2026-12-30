@@ -218,6 +218,7 @@ final class TVPlayCoverMappersTests: XCTestCase {
         let close = PlayOverlayConfirmation.closeApp(appId: "a", appName: "Celeste")
         XCTAssertEqual(message(close), paragraph(words.closeAppConfirmBody, words.closeAppStopsEverywhereNote))
         XCTAssertEqual(message(close, viewers: 1), paragraph(words.closeAppConfirmBody, words.closeAppStopsEverywhereNote))
+        XCTAssertEqual(message(close, viewers: 2), words.closesAppForAllViewers("Celeste", 2), "two viewers are several")
         XCTAssertEqual(message(close, viewers: 3), words.closesAppForAllViewers("Celeste", 3))
         XCTAssertEqual(message(.forceCloseApp(appId: "a", appName: "Celeste")), words.unsavedProgressWillBeLost("Celeste"))
         XCTAssertEqual(message(.discardPendingChanges), words.discardPendingChangesMessage)
