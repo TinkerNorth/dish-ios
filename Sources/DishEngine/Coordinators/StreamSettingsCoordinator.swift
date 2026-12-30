@@ -43,7 +43,7 @@ package final class StreamSettingsCoordinator {
         network: NetworkStack,
         hardwareCaps: any HardwareCapabilitiesProviding = SystemHardwareCapabilitiesProvider(),
         audioOutput: any AudioOutputInfoProviding = SystemAudioOutputInfoProvider(),
-        debounceTicker: any Ticker = TimerTicker()
+        debounceTicker: any Ticker
     ) {
         self.globalStreamSettings = globalStreamSettings
         self.quickSettings = quickSettings

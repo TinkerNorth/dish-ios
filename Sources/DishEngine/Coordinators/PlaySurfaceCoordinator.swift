@@ -85,7 +85,7 @@ package final class PlaySurfaceCoordinator {
     private var graceArmed = false
     private var hooks = Hooks()
 
-    init(dependencies: PlaySurfaceDependencies, playGraceTicker: any Ticker = TimerTicker()) {
+    init(dependencies: PlaySurfaceDependencies, playGraceTicker: any Ticker) {
         deps = dependencies
         self.playGraceTicker = playGraceTicker
     }

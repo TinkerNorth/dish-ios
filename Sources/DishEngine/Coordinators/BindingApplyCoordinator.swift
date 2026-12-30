@@ -74,7 +74,7 @@ package final class BindingApplyCoordinator {
     package init(
         pads: ControllerStack,
         network: NetworkStack,
-        applyBudgetTicker: any Ticker = TimerTicker()
+        applyBudgetTicker: any Ticker
     ) {
         self.pads = pads
         self.network = network
