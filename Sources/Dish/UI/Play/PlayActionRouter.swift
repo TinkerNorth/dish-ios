@@ -5,21 +5,15 @@ import DishCore
 import DishEngine
 
 /// The Play surface's actions on iPhone and iPad, each an intent on
-/// `PlaySessionStore` or `ControllersStore` or an event to navigation. It
-/// holds stores, so the store rules read it as they read a view
-/// (`StoreUsePurityTests`).
+/// `PlaySessionStore` or an event to navigation. It holds a store, so the
+/// store rules read it as they read a view (`StoreUsePurityTests`).
 @MainActor
 struct PlayActionRouter {
     let playStore: PlaySessionStore
-    let controllersStore: ControllersStore
     let navigation: NavigationStore
 
-    func makeActions(
-        skin: PadSkin,
-        orientation: PadArrangeOrientation,
-        picture: ActivePictureFacts
-    ) -> PlayActions {
-        var result = makeCorePlayActions(skin: skin, orientation: orientation, picture: picture)
+    func makeActions(picture: ActivePictureFacts) -> PlayActions {
+        var result = makeCorePlayActions(picture: picture)
         wireDesktopAndQuickSettings(&result)
         result.overlaySheets = makeOverlaySheetActions(pcId: picture.pcId)
         return result
@@ -42,32 +36,12 @@ struct PlayActionRouter {
         result.noteOverlayInteraction = { playStore.performOverlay(.noteInteraction) }
     }
 
-    private func makeCorePlayActions(
-        skin: PadSkin,
-        orientation: PadArrangeOrientation,
-        picture: ActivePictureFacts
-    ) -> PlayActions {
+    private func makeCorePlayActions(picture: ActivePictureFacts) -> PlayActions {
         PlayActions(
             pad: { playStore.onScreenPad($0) },
             touch: { playStore.onScreenTouch($0) },
             tap: playStore.tapOnScreenTouchpad,
             stop: { navigation.send(.closePlay) },
-            selectSkin: controllersStore.setPadSkin,
-            updateCluster: { cluster, layout in
-                controllersStore.updatePadCluster(
-                    skin: skin,
-                    orientation: orientation,
-                    cluster: cluster,
-                    offsetX: layout.offsetX,
-                    offsetY: layout.offsetY,
-                    scale: layout.scale,
-                    visible: layout.visible
-                )
-            },
-            resetArrangement: { controllersStore.resetPadArrange(skin: skin, orientation: orientation) },
-            setOverlayOpacity: playStore.setPlayOverlayOpacity,
-            setStickBehavior: playStore.setPadStickBehavior,
-            setPadHaptics: playStore.setPadHapticsEnabled,
             selectControlMode: { selectControlMode($0, picture: picture) },
             reconnect: playStore.reconnectPlayTarget,
             toggleTelemetryHud: playStore.cyclePictureTelemetryHudMode,

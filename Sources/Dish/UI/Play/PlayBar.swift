@@ -85,12 +85,6 @@ struct PlayActions {
     /// A tap on the gamepad's touchpad: its click.
     let tap: @MainActor () -> Void
     let stop: @MainActor () -> Void
-    let selectSkin: @MainActor (PadSkin) -> Void
-    let updateCluster: @MainActor (PadCluster, PadClusterLayout) -> Void
-    let resetArrangement: @MainActor () -> Void
-    let setOverlayOpacity: @MainActor (Double) -> Void
-    let setStickBehavior: @MainActor (PadStickBehavior) -> Void
-    let setPadHaptics: @MainActor (Bool) -> Void
     let selectControlMode: @MainActor (PlayControlMode) -> Void
     let reconnect: @MainActor () -> Void
     let toggleTelemetryHud: @MainActor () -> Void
@@ -119,12 +113,6 @@ struct PlayActions {
         touch: @escaping @MainActor (TouchSurfaceEvent) -> Void,
         tap: @escaping @MainActor () -> Void,
         stop: @escaping @MainActor () -> Void,
-        selectSkin: @escaping @MainActor (PadSkin) -> Void = { _ in },
-        updateCluster: @escaping @MainActor (PadCluster, PadClusterLayout) -> Void = { _, _ in },
-        resetArrangement: @escaping @MainActor () -> Void = {},
-        setOverlayOpacity: @escaping @MainActor (Double) -> Void = { _ in },
-        setStickBehavior: @escaping @MainActor (PadStickBehavior) -> Void = { _ in },
-        setPadHaptics: @escaping @MainActor (Bool) -> Void = { _ in },
         selectControlMode: @escaping @MainActor (PlayControlMode) -> Void = { _ in },
         reconnect: @escaping @MainActor () -> Void = {},
         toggleTelemetryHud: @escaping @MainActor () -> Void = {},
@@ -150,12 +138,6 @@ struct PlayActions {
         self.touch = touch
         self.tap = tap
         self.stop = stop
-        self.selectSkin = selectSkin
-        self.updateCluster = updateCluster
-        self.resetArrangement = resetArrangement
-        self.setOverlayOpacity = setOverlayOpacity
-        self.setStickBehavior = setStickBehavior
-        self.setPadHaptics = setPadHaptics
         self.selectControlMode = selectControlMode
         self.reconnect = reconnect
         self.toggleTelemetryHud = toggleTelemetryHud

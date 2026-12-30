@@ -6,6 +6,40 @@ import DishEngine
 import DishSharedUI
 import SwiftUI
 
+/// The Arrange editor over a play screen: the on-screen controller's skin,
+/// layout and feel, each an intent on the store that keeps it. The
+/// controller's page hosts the same editor in a sheet of its own.
+struct PlayPadArrangeEditor: View {
+    let state: PadArrangeState
+    let done: @MainActor () -> Void
+
+    @Environment(ControllersStore.self) private var controllersStore
+    @Environment(PlaySessionStore.self) private var playStore
+
+    var body: some View {
+        PadArrangeView(
+            state: state,
+            selectSkin: controllersStore.setPadSkin,
+            updateCluster: { cluster, layout in
+                controllersStore.updatePadCluster(
+                    skin: state.skin,
+                    orientation: state.orientation,
+                    cluster: cluster,
+                    offsetX: layout.offsetX,
+                    offsetY: layout.offsetY,
+                    scale: layout.scale,
+                    visible: layout.visible
+                )
+            },
+            setOverlayOpacity: playStore.setPlayOverlayOpacity,
+            setStickBehavior: playStore.setPadStickBehavior,
+            setHapticsEnabled: playStore.setPadHapticsEnabled,
+            reset: { controllersStore.resetPadArrange(skin: state.skin, orientation: state.orientation) },
+            done: done
+        )
+    }
+}
+
 /// PadArrange overlay (D-73, D-80): reposition clusters via `Fingers.swift`
 /// (`.onFingers` placed BEFORE `.position` so hit targets match visual chip
 /// positions, tracking touch-began baseline offsets with zero quadratic

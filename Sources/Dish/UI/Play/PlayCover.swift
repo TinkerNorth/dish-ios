@@ -40,15 +40,16 @@ struct PlayCover: View {
             controlMode: playStore.activePlayControlMode(for: picture),
             hasPhysicalController: controllersStore.hasPhysicalControllerConnected
         )
-        let router = PlayActionRouter(playStore: playStore, controllersStore: controllersStore, navigation: navigation)
+        let router = PlayActionRouter(playStore: playStore, navigation: navigation)
         PlayCoverBody(
             state: state,
-            actions: router.makeActions(skin: state.arrange.skin, orientation: state.arrange.orientation, picture: picture),
+            actions: router.makeActions(picture: picture),
             frameSource: playStore.activePictureFrameSource(),
             takePictureFrame: { playStore.takeLatestDecodedPictureFrame()?.asTuple },
             onMeasure: { playSize = $0 },
             livePill: { PlayLivePillObserver(buttonSize: $0) },
-            liveTelemetryHud: { PlayTelemetryHudObserver(picture: $0) }
+            liveTelemetryHud: { PlayTelemetryHudObserver(picture: $0) },
+            arrangeEditor: { PlayPadArrangeEditor(state: $0, done: $1) }
         )
         .background {
             PlayEdgeDeferralHost()
@@ -97,7 +98,7 @@ struct PlayCover: View {
     }
 }
 
-struct PlayCoverBody<LivePill: View, LiveTelemetryHud: View>: View {
+struct PlayCoverBody<LivePill: View, LiveTelemetryHud: View, ArrangeEditor: View>: View {
     let state: PlayCoverState
     let actions: PlayActions
     var frameSource: PictureFrameSource?
@@ -105,6 +106,7 @@ struct PlayCoverBody<LivePill: View, LiveTelemetryHud: View>: View {
     var onMeasure: @MainActor (CGSize) -> Void = { _ in }
     @ViewBuilder let livePill: (CGFloat) -> LivePill
     @ViewBuilder let liveTelemetryHud: (PictureCoverState) -> LiveTelemetryHud
+    @ViewBuilder let arrangeEditor: (PadArrangeState, @escaping @MainActor () -> Void) -> ArrangeEditor
 
     @State private var standaloneArranging = false
     @State private var standaloneKeyboardVisible = false
@@ -121,16 +123,7 @@ struct PlayCoverBody<LivePill: View, LiveTelemetryHud: View>: View {
                 pictureChromeLayer(picture)
             }
             if showingArrange {
-                PadArrangeView(
-                    state: state.arrange,
-                    selectSkin: actions.selectSkin,
-                    updateCluster: actions.updateCluster,
-                    setOverlayOpacity: actions.setOverlayOpacity,
-                    setStickBehavior: actions.setStickBehavior,
-                    setHapticsEnabled: actions.setPadHaptics,
-                    reset: actions.resetArrangement,
-                    done: finishArranging
-                )
+                arrangeEditor(state.arrange, finishArranging)
             }
             if let guardState = state.linkLostGuard {
                 PlayLinkLostOverlay(state: guardState, reconnect: actions.reconnect, leave: actions.stop)
@@ -349,7 +342,7 @@ struct PlayCoverBody<LivePill: View, LiveTelemetryHud: View>: View {
     }
 }
 
-extension PlayCoverBody where LivePill == StaticPlayPill, LiveTelemetryHud == EmptyView {
+extension PlayCoverBody where LivePill == StaticPlayPill, LiveTelemetryHud == EmptyView, ArrangeEditor == PadArrangeView {
     init(state: PlayCoverState, actions: PlayActions, onMeasure: @escaping @MainActor (CGSize) -> Void = { _ in }) {
         self.init(
             state: state,
@@ -360,7 +353,10 @@ extension PlayCoverBody where LivePill == StaticPlayPill, LiveTelemetryHud == Em
             livePill: { buttonSize in
                 StaticPlayPill(pill: state.pill, buttonSize: buttonSize)
             },
-            liveTelemetryHud: { _ in EmptyView() }
+            liveTelemetryHud: { _ in EmptyView() },
+            arrangeEditor: { arrange, done in
+                PadArrangeView(state: arrange, selectSkin: { _ in }, updateCluster: { _, _ in }, reset: {}, done: done)
+            }
         )
     }
 }

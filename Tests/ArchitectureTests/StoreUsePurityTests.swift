@@ -25,9 +25,7 @@ final class StoreUsePurityTests: XCTestCase {
 
     /// The files above the budget, each at the count it stands at. A count
     /// only goes down, and the entry goes when the file is within the budget.
-    private static let storeMemberBudgetRatchet = [
-        "Sources/Dish/UI/Play/PlayActionRouter.swift": 24
-    ]
+    private static let storeMemberBudgetRatchet: [String: Int] = [:]
 
     private static let routers = [
         "Sources/Dish/UI/Pages/ConnectionActionRouter.swift",
@@ -152,6 +150,47 @@ final class StoreUsePurityTests: XCTestCase {
         }
         XCTAssertEqual(offenders, [], "V15: each file that holds a store may reference at most 20 distinct store members")
         XCTAssertEqual(stale, [], "V15: lower the recorded count, or remove it once the file is within the budget")
+    }
+
+    /// A recorded file that was renamed, deleted or no longer holds a store
+    /// would never be counted, so its entry would stand for nothing.
+    func testEveryRecordedBudgetEntryNamesAFileThatHoldsAStore() throws {
+        let holders = try ViewSweep.storeHolderFiles()
+        XCTAssertEqual(Self.unheldEntries(of: Self.storeMemberBudgetRatchet, holders: holders), [])
+        XCTAssertEqual(
+            Self.unheldEntries(of: ["Sources/Dish/UI/Play/Gone.swift": 21], holders: ["Sources/Dish/UI/Play/PlayCover.swift"]),
+            ["Sources/Dish/UI/Play/Gone.swift"],
+            "the check must name an entry no holder answers to"
+        )
+    }
+
+    private static func unheldEntries(of recorded: [String: Int], holders: [String]) -> [String] {
+        recorded.keys.filter { !holders.contains($0) }.sorted()
+    }
+
+    /// The contract's V15 row is where a contributor reads the budget and
+    /// which files stand above it, so it names exactly what this test holds.
+    func testTheContractNamesTheBudgetAndTheFilesRecordedAboveIt() throws {
+        let contract = try RepoFiles.read("docs/UI_CONTRACT.md")
+        let row = try XCTUnwrap(contract.split(separator: "\n").first { $0.hasPrefix("| V15 |") }, "the contract has no V15 row")
+        let budget = try NSRegularExpression(pattern: #"more than (\d+) distinct"#)
+        XCTAssertEqual(ViewSweep.captures(budget, group: 1, in: String(row)), ["\(Self.maxStoreMembersPerFile)"], "V15: the budget")
+        let recorded = Self.storeMemberBudgetRatchet.map { "\(URL(fileURLWithPath: $0.key).lastPathComponent), \($0.value)" }
+        XCTAssertEqual(try Set(Self.recordedCounts(in: contract)), Set(recorded), "V15: the files recorded above the budget")
+        XCTAssertEqual(
+            try Self.recordedCounts(in: "(`PlayActionRouter.swift`, 26) and `PlayActionRouter` stands recorded at 26"),
+            ["PlayActionRouter.swift, 26", "PlayActionRouter.swift, 26"],
+            "the check must read both ways the contract words a recorded count"
+        )
+    }
+
+    /// Every `File.swift, N` and `File stands recorded at N` in `text`, as "File.swift, N".
+    private static func recordedCounts(in text: String) throws -> [String] {
+        let regex = try NSRegularExpression(pattern: #"`(\w+)\.swift`, (\d+)|`(\w+)` stands recorded at (\d+)"#)
+        return regex.matches(in: text, range: NSRange(text.startIndex..., in: text)).map { match in
+            let groups = (1 ... 4).map { Range(match.range(at: $0), in: text).map { String(text[$0]) } ?? "" }
+            return "\(groups[0])\(groups[2]).swift, \(groups[1])\(groups[3])"
+        }
     }
 
     /// A page reports its appearance through a store it reads for its own
