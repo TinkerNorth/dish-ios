@@ -36,6 +36,23 @@ package final class PlayOverlayController {
         isActivePicture = check
     }
 
+    package func perform(_ intent: PlayOverlayIntent) {
+        switch intent {
+        case .toggle: toggle()
+        case let .summon(focus): summon(initialFocus: focus)
+        case .dismiss: dismiss()
+        case let .openSubmenu(submenu, opener): openSubmenu(submenu, from: opener)
+        case let .closeSubmenu(submenu): closeSubmenu(submenu)
+        case let .toggleSubmenu(submenu, opener): toggleSubmenu(submenu, from: opener)
+        case let .openConfirmation(confirm): openConfirmation(confirm)
+        case .dismissConfirmation: dismissConfirmation()
+        case let .popBack(summon): popBack(summonWhenEmpty: summon)
+        case let .setHold(hold, active): setHold(hold, active: active)
+        case .noteInteraction: noteInteraction()
+        case let .setVoiceOverActive(active): setVoiceOverActive(active)
+        }
+    }
+
     package func toggle() {
         if stack.isCommandBarVisible {
             dismiss()

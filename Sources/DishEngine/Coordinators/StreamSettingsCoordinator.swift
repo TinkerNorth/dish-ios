@@ -105,6 +105,21 @@ package final class StreamSettingsCoordinator {
         layers.setLive(.empty, for: pcId)
     }
 
+    func perform(_ intent: LiveQuickSettingsIntent) {
+        switch intent {
+        case let .update(mutate): updateActivePictureQuickSettings(mutate)
+        case let .updateDebounced(mutate): scheduleDebouncedQuickSettings(mutate)
+        case .flushDebounced: flushDebouncedQuickSettings()
+        case .cancelDebounced: cancelDebouncedQuickSettings()
+        case .resetVideo: resetActiveVideoQuickSettings()
+        case .resetAudio: resetActiveAudioQuickSettings()
+        case .saveVideoForCurrentGame: saveActiveSettingsForCurrentGame(.video)
+        case .saveVideoForCurrentPc: saveActiveSettingsForCurrentPc(.video)
+        case .saveAudioForCurrentGame: saveActiveSettingsForCurrentGame(.audio)
+        case .saveAudioForCurrentPc: saveActiveSettingsForCurrentPc(.audio)
+        }
+    }
+
     func scheduleDebouncedQuickSettings(_ mutate: @escaping (inout StreamQuickSettings) -> Void) {
         pendingDebouncedMutation = mutate
         debounceTicker.start(every: Self.liveDebounceSeconds) { [weak self] in

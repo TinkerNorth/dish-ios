@@ -172,11 +172,6 @@ package final class AppContainer {
             controllerDb.resume()
         }
     }
-
-    private static let moonlightIdentityQueue = DispatchQueue(
-        label: "com.tinkernorth.dish.moonlight-identity",
-        qos: .utility
-    )
 }
 
 package extension AppContainer {
@@ -241,7 +236,7 @@ package extension AppContainer {
             controllerDb: db,
             seams: seams
         )
-        Self.mintMoonlightIdentity(into: network)
+        network.mintMoonlightIdentity()
     }
 
     var onHostForgotten: (@MainActor (String) -> Void)? {
@@ -271,20 +266,6 @@ package extension AppContainer {
         coordinators.desktopInput.stopHardwareKeyboardMouse()
         playOverlay.resetForSessionEnd()
         coordinators.lifecycle.shutdown()
-    }
-
-    private static func mintMoonlightIdentity(into network: NetworkStack) {
-        guard let gateway = network.moonlightGateway else { return }
-        let manager = network.moonlight
-        moonlightIdentityQueue.async { [weak manager, weak gateway] in
-            guard manager != nil, gateway != nil,
-                  let identity = MoonlightIdentityStore.loadOrCreate(),
-                  let liveManager = manager, let liveGateway = gateway else { return }
-            Task { @MainActor in
-                liveManager.adoptIdentity(identity)
-                liveGateway.adoptIdentity(identity)
-            }
-        }
     }
 }
 

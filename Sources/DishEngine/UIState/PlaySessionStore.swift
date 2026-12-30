@@ -140,64 +140,15 @@ package extension PlaySessionStore {
     // MARK: - Grouped Intents
 
     func performOverlay(_ intent: PlayOverlayIntent) {
-        switch intent {
-        case .toggle: playOverlay.toggle()
-        case let .summon(focus): playOverlay.summon(initialFocus: focus)
-        case .dismiss: playOverlay.dismiss()
-        case let .openSubmenu(submenu, opener): playOverlay.openSubmenu(submenu, from: opener)
-        case let .closeSubmenu(submenu): playOverlay.closeSubmenu(submenu)
-        case let .toggleSubmenu(submenu, opener): playOverlay.toggleSubmenu(submenu, from: opener)
-        case let .openConfirmation(confirm): playOverlay.openConfirmation(confirm)
-        case .dismissConfirmation: playOverlay.dismissConfirmation()
-        case let .popBack(summon): playOverlay.popBack(summonWhenEmpty: summon)
-        case let .setHold(hold, active): playOverlay.setHold(hold, active: active)
-        case .noteInteraction: playOverlay.noteInteraction()
-        case let .setVoiceOverActive(active): playOverlay.setVoiceOverActive(active)
-        }
+        playOverlay.perform(intent)
     }
 
     func performQuickSettings(_ intent: LiveQuickSettingsIntent) {
-        switch intent {
-        case let .update(mutate): streamSettings.updateActivePictureQuickSettings(mutate)
-        case let .updateDebounced(mutate): streamSettings.scheduleDebouncedQuickSettings(mutate)
-        case .flushDebounced: streamSettings.flushDebouncedQuickSettings()
-        case .cancelDebounced: streamSettings.cancelDebouncedQuickSettings()
-        case .resetVideo: streamSettings.resetActiveVideoQuickSettings()
-        case .resetAudio: streamSettings.resetActiveAudioQuickSettings()
-        case .saveVideoForCurrentGame: streamSettings.saveActiveSettingsForCurrentGame(.video)
-        case .saveVideoForCurrentPc: streamSettings.saveActiveSettingsForCurrentPc(.video)
-        case .saveAudioForCurrentGame: streamSettings.saveActiveSettingsForCurrentGame(.audio)
-        case .saveAudioForCurrentPc: streamSettings.saveActiveSettingsForCurrentPc(.audio)
-        }
+        streamSettings.perform(intent)
     }
 
     func performDesktopInput(_ intent: DesktopInputIntent) {
-        switch intent {
-        case let .keyboard(down, hidUsage, modifiers):
-            desktopInput.sendDesktopKeyboard(down: down, hidUsage: hidUsage, modifiers: modifiers)
-        case let .text(text):
-            desktopInput.sendDesktopText(text)
-        case let .pointerAbs(xNorm, yNorm, buttons):
-            desktopInput.sendDesktopPointerAbs(xNorm: xNorm, yNorm: yNorm, buttons: buttons)
-        case let .pointerRel(dx, dy, buttons, scrollV, scrollH):
-            desktopInput.sendDesktopPointerRel(dx: dx, dy: dy, buttons: buttons, scrollV: scrollV, scrollH: scrollH)
-        case let .touch(contacts):
-            desktopInput.sendDesktopTouch(contacts)
-        case let .pen(event):
-            desktopInput.sendDesktopPen(event)
-        case .toggleSessionInputMode:
-            desktopInput.toggleSessionInputMode()
-        case .startHardware:
-            desktopInput.startHardwareKeyboardMouse()
-        case .stopHardware:
-            desktopInput.stopHardwareKeyboardMouse()
-        case let .setHardwareOverlayVisible(visible):
-            desktopInput.setHardwareOverlayVisible(visible)
-        case let .setTvOverlayOrShellFocused(focused):
-            desktopInput.setTvOverlayOrShellFocused(focused)
-        case let .setVirtualMouseKeyboardHandler(handler):
-            desktopInput.setDesktopVirtualMouseKeyboardHandler(handler)
-        }
+        desktopInput.perform(intent)
     }
 
     func performScreen(_ intent: PlayScreenIntent, on pcId: String) {

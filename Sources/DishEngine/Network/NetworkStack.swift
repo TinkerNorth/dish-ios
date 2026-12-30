@@ -81,6 +81,28 @@ package struct NetworkStack {
             moonlightGateway: gateway
         )
     }
+
+    private static let moonlightIdentityQueue = DispatchQueue(
+        label: "com.tinkernorth.dish.moonlight-identity",
+        qos: .utility
+    )
+
+    /// Loads this device's Moonlight identity off the main actor, minting it
+    /// on first use, and hands it to the manager and the gateway; nothing
+    /// over a scripted gateway.
+    func mintMoonlightIdentity() {
+        guard let gateway = moonlightGateway else { return }
+        let manager = moonlight
+        Self.moonlightIdentityQueue.async { [weak manager, weak gateway] in
+            guard manager != nil, gateway != nil,
+                  let identity = MoonlightIdentityStore.loadOrCreate(),
+                  let liveManager = manager, let liveGateway = gateway else { return }
+            Task { @MainActor in
+                liveManager.adoptIdentity(identity)
+                liveGateway.adoptIdentity(identity)
+            }
+        }
+    }
 }
 
 /// The device Dish runs on, as the scene read it once: the engine imports no

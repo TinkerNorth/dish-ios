@@ -131,6 +131,35 @@ package final class PlayDesktopInputCoordinator {
         setSessionInputMode(sessionInputMode(for: targetId).toggled, for: targetId)
     }
 
+    func perform(_ intent: DesktopInputIntent) {
+        switch intent {
+        case let .keyboard(down, hidUsage, modifiers):
+            sendDesktopKeyboard(down: down, hidUsage: hidUsage, modifiers: modifiers)
+        case let .text(text):
+            sendDesktopText(text)
+        case let .pointerAbs(xNorm, yNorm, buttons):
+            sendDesktopPointerAbs(xNorm: xNorm, yNorm: yNorm, buttons: buttons)
+        case let .pointerRel(dx, dy, buttons, scrollV, scrollH):
+            sendDesktopPointerRel(dx: dx, dy: dy, buttons: buttons, scrollV: scrollV, scrollH: scrollH)
+        case let .touch(contacts):
+            sendDesktopTouch(contacts)
+        case let .pen(event):
+            sendDesktopPen(event)
+        case .toggleSessionInputMode:
+            toggleSessionInputMode()
+        case .startHardware:
+            startHardwareKeyboardMouse()
+        case .stopHardware:
+            stopHardwareKeyboardMouse()
+        case let .setHardwareOverlayVisible(visible):
+            setHardwareOverlayVisible(visible)
+        case let .setTvOverlayOrShellFocused(focused):
+            setTvOverlayOrShellFocused(focused)
+        case let .setVirtualMouseKeyboardHandler(handler):
+            setDesktopVirtualMouseKeyboardHandler(handler)
+        }
+    }
+
     func sendDesktopKeyboard(down: Bool, hidUsage: UInt16, modifiers: UInt8 = 0, to pcId: String? = nil) {
         guard let target = resolveDesktopInputTarget(for: pcId) else { return }
         target.sendKeyboard(down: down, hidUsage: hidUsage, modifiers: modifiers)
