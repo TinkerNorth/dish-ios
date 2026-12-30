@@ -291,7 +291,6 @@ package func tvDeduplicatedFoundConnections(
 ) -> [ConnectionFact] {
     let allowedIds = Set(deduplicated.map(\.id))
     let coveredIps = Set(deduplicated.map(\.ip))
-    guard !allowedIds.isEmpty else { return found }
     return found.filter { allowedIds.contains($0.id) || !coveredIps.contains($0.address) }
 }
 
