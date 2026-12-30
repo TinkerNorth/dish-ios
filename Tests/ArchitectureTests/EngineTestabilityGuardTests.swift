@@ -104,16 +104,18 @@ final class EngineTestabilityGuardTests: XCTestCase {
     }
 
     func testOnlyTheSeamsMakeTheSystemsHardwareAnswers() throws {
-        let systemAnswer = try NSRegularExpression(pattern: #"\bSystem(?:HardwareCapabilities|AudioOutputInfo)Provider\s*\("#)
+        let systemAnswer = try NSRegularExpression(
+            pattern: #"\b(?:System(?:HardwareCapabilities|AudioOutputInfo)Provider|LiveWakePacketSender)\s*\("#
+        )
         var makers: [String] = []
         for file in RepoFiles.swiftFiles(under: "Sources") {
             makers += try RepoFiles.offendingLines(in: file) { Self.isCode($0) && Self.matches(systemAnswer, $0) }
         }
-        XCTAssertEqual(makers.count, 2, "the scan must read the two answers the seams default to")
+        XCTAssertEqual(makers.count, 3, "the scan must read the three the seams default to")
         XCTAssertEqual(
             makers.filter { !$0.hasPrefix(Self.systemAnswersHome + ":") },
             [],
-            "an owner is handed its hardware port: a default of its own lets a caller forget it and ask the real device"
+            "an owner is handed its port: a default of its own lets a caller forget it and reach the real device or network"
         )
     }
 

@@ -31,11 +31,7 @@ package final class WakeOnLanCoordinator {
     var onConnect: (@MainActor (_ pcId: String) -> Void)?
     var onPressPlayAppTile: (@MainActor (_ appId: String, _ pcId: String, _ cardStaysInView: Bool) -> Void)?
 
-    package init(
-        network: NetworkStack,
-        quickSettings: StreamQuickSettingsStore,
-        wakeSender: any WakePacketSending = LiveWakePacketSender()
-    ) {
+    package init(network: NetworkStack, quickSettings: StreamQuickSettingsStore, wakeSender: any WakePacketSending) {
         self.network = network
         self.quickSettings = quickSettings
         self.wakeSender = wakeSender
