@@ -342,7 +342,7 @@ package final class AppLifecycleCoordinator {
             connections: deps.connections,
             lowPower: deps.lowPower,
             dimDrift: deps.dimDrift,
-            isPlayScreenActive: hooks.readPlayScreenActive?() ?? false
+            isPlayScreenActive: { [weak self] in self?.hooks.readPlayScreenActive?() ?? false }
         )
     }
 

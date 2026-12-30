@@ -13,7 +13,7 @@ struct LiveSessionProjector {
     let connections: ConnectionsCoordinator
     let lowPower: LowPowerWatch
     let dimDrift: DimDriftWatch
-    let isPlayScreenActive: Bool
+    let isPlayScreenActive: @MainActor () -> Bool
 
     var hasLiveBoundController: Bool {
         network.hub.connectionsWithoutLatency.contains { row in
@@ -163,7 +163,8 @@ struct LiveSessionProjector {
 
     private func activeBindings(_ boundSlotIds: [String]) -> Int {
         let present = Set(pads.slots.map(\.id))
-        return boundSlotIds.count(where: { present.contains($0) || ($0 == onScreenSlotId && isPlayScreenActive) })
+        let onScreenActive = isPlayScreenActive()
+        return boundSlotIds.count(where: { present.contains($0) || ($0 == onScreenSlotId && onScreenActive) })
     }
 
     private func noticeOf(_ row: ConnectionSummary) -> ConnectionFailure? {

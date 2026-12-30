@@ -50,6 +50,37 @@ final class PerformanceGuardTests: XCTestCase {
         XCTAssertEqual(fixture.container.connectionsStore.liveLatencyMs(for: fixture.serverId), 5)
     }
 
+    func testOpeningSwitchingAndClosingPlayDoNotInvalidateTheTabRootsSessionFacts() throws {
+        let container = try makeCoordinatorTestContainer(defaults: TestDefaults.fresh(self))
+        defer { container.shutdown() }
+        container.poolSatellite("tab-root").setSessionState(.live)
+
+        let tabRootInvalidated = AtomicBool(false)
+        let boundControllerInvalidated = AtomicBool(false)
+        withObservationTracking {
+            _ = container.connectionsStore.hasLiveSession
+            _ = container.connectionsStore.connectionsBadgeCount
+            _ = container.connectionsStore.hasTroubledSession
+        } onChange: {
+            tabRootInvalidated.set(true)
+        }
+        withObservationTracking {
+            _ = container.connectionsStore.hasLiveBoundController
+        } onChange: {
+            boundControllerInvalidated.set(true)
+        }
+
+        container.playStore.openPlay(.gamepad)
+        container.playStore.openPlay(.touchpad)
+        container.playStore.closePlay()
+
+        XCTAssertFalse(
+            tabRootInvalidated.get(),
+            "opening, switching or closing a play screen must never invalidate the facts the tab root reads"
+        )
+        XCTAssertTrue(boundControllerInvalidated.get(), "the bound-controller fact must still follow the play screen")
+    }
+
     func testUnchangedBatteryPollDoesNotInvalidateSlotsOrRouting() throws {
         let controller = GCController.withExtendedGamepad()
         let input = GameControllerInput(connected: [controller], center: NotificationCenter(), batteryTicker: ManualTicker())
