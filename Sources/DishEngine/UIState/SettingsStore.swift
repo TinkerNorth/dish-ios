@@ -5,9 +5,9 @@ import DishCore
 import Foundation
 import Observation
 
-/// Thin Layer-4 `@Observable` UI store exposing preferences, 3-tier stream
-/// settings defaults/overrides, display metrics, controller DB settings, and
-/// StoreKit support tips (`ERR-R4-17`: 5 flat refs).
+/// Thin Layer-4 `@Observable` UI store exposing preferences, the low-power
+/// watch they drive, 3-tier stream settings defaults/overrides, display
+/// metrics, controller DB settings, and StoreKit support tips.
 @MainActor
 @Observable
 package final class SettingsStore {

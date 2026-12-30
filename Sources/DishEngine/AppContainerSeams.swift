@@ -18,7 +18,7 @@ package struct AppContainerSeams {
     package var playGraceTicker: any Ticker
     package var streamDebounceTicker: any Ticker
     package var reachability: any NetworkReachability
-    package var padArrange: PadArrangeStore
+    package var padArrange: PadArrangeStore?
     package var globalStreamSettings: GlobalStreamSettingsStore?
     package var quickSettings: StreamQuickSettingsStore?
     package var perGameStreamSettings: PerGameStreamSettingsStore?
@@ -45,7 +45,7 @@ package struct AppContainerSeams {
         playGraceTicker: any Ticker = TimerTicker(),
         streamDebounceTicker: any Ticker = TimerTicker(),
         reachability: any NetworkReachability = InertNetworkReachability(),
-        padArrange: PadArrangeStore = PadArrangeStore(),
+        padArrange: PadArrangeStore? = nil,
         globalStreamSettings: GlobalStreamSettingsStore? = nil,
         quickSettings: StreamQuickSettingsStore? = nil,
         perGameStreamSettings: PerGameStreamSettingsStore? = nil,

@@ -199,7 +199,7 @@ package extension AppContainer {
             deviceBattery: seams.deviceBattery
         )
         var resolvedSeams = seams
-        resolvedSeams.padArrange = PadArrangeStore(defaults: defaults)
+        resolvedSeams.padArrange = resolvedSeams.padArrange ?? PadArrangeStore(defaults: defaults)
         resolvedSeams.globalStreamSettings = resolvedSeams.globalStreamSettings ?? GlobalStreamSettingsStore(defaults: defaults)
         resolvedSeams.quickSettings = resolvedSeams.quickSettings ?? StreamQuickSettingsStore(defaults: defaults)
         resolvedSeams.perGameStreamSettings = resolvedSeams.perGameStreamSettings ?? PerGameStreamSettingsStore(defaults: defaults)

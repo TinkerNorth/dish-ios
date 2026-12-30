@@ -8,7 +8,7 @@ import Observation
 
 /// Thin Layer-4 `@Observable` UI store exposing physical/on-screen controller
 /// facts, forwarding flags, Steam Bluetooth status, PadArrange preferences,
-/// binding & setup wizard intents (`ERR-R4-17`: 4 flat refs).
+/// binding & setup wizard intents.
 @MainActor
 @Observable
 package final class ControllersStore {

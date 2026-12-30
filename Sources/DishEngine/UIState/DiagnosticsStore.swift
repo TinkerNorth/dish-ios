@@ -6,8 +6,7 @@ import Foundation
 import Observation
 
 /// Thin Layer-4 `@Observable` UI store exposing Diagnostics, Bench, Support
-/// Report, isolated 1 Hz pad/host readouts, and page-visibility lifecycle hooks
-/// (`ERR-R4-17`: 2 flat refs).
+/// Report, isolated 1 Hz pad/host readouts, and the appearance of its pages.
 @MainActor
 @Observable
 package final class DiagnosticsStore {

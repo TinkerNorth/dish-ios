@@ -72,7 +72,7 @@ package struct TVPlayCover: View {
                 .onExitCommand(perform: popTopOverlayLayer)
                 #endif
             }
-            if chrome.showNonSwitchSubmenu, let submenu = chrome.activeSubmenu {
+            if chrome.isBlockingSubmenuOpen, let submenu = chrome.activeSubmenu {
                 submenuOverlay(submenu, chrome: chrome, picture: picture, overlay: overlay)
             }
         }

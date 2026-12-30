@@ -53,6 +53,18 @@ final class AppModelPreferencesTests: XCTestCase {
         XCTAssertEqual(phone.network.wifi.deviceName(), "iPhone", "an iPhone is the default")
     }
 
+    func testAPadArrangeStoreHandedInThroughTheSeamsIsKeptAndOneIsMadeOverTheDefaultsOtherwise() throws {
+        let defaults = try TestDefaults.fresh(self)
+        let handedIn = PadArrangeStore()
+        let seams = AppContainerSeams(padArrange: handedIn)
+        let given = AppContainer(defaults: defaults, controllerSource: FakeControllerSource(), seams: seams)
+        XCTAssertTrue(given.padArrange === handedIn, "the caller's store is the one the container uses")
+
+        let own = AppContainer(defaults: defaults, controllerSource: FakeControllerSource())
+        own.padArrange.setHapticsEnabled(false)
+        XCTAssertFalse(PadArrangeStore(defaults: defaults).hapticsEnabled, "a container given none keeps the arrangement in its defaults")
+    }
+
     func testTurningKeepScreenOnOffChangesTheFacts() throws {
         let container = try makeContainer()
         container.settingsStore.setKeepScreenOn(false)

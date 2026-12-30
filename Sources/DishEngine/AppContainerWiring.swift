@@ -210,7 +210,7 @@ private func makePlaySurfaceDependencies(
     return PlaySurfaceDependencies(
         onScreen: onScreen,
         onScreenBattery: battery,
-        padArrange: inputs.seams.padArrange,
+        padArrange: inputs.seams.padArrange ?? PadArrangeStore(),
         pads: inputs.pads,
         network: inputs.network,
         screen: inputs.screen,

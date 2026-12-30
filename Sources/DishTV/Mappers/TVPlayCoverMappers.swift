@@ -41,7 +41,6 @@ package struct TVPlayCoverChromeState {
     package let showFocusSentinel: Bool
     package let showSwitchAppStrip: Bool
     package let isBlockingSubmenuOpen: Bool
-    package let showNonSwitchSubmenu: Bool
     package let canSaveForGame: Bool
     package let streamFps: Int
     package let chromeKey: TVChromeOwnershipKey
@@ -71,7 +70,6 @@ package func tvPlayCoverChromeState(
         showFocusSentinel: !overlay.isOverlayVisible && !interactiveChrome,
         showSwitchAppStrip: activeSubmenu == .switchApp,
         isBlockingSubmenuOpen: activeSubmenu != nil && activeSubmenu != .switchApp,
-        showNonSwitchSubmenu: activeSubmenu != nil && activeSubmenu != .switchApp,
         canSaveForGame: !picture.appIsDesktop && picture.appId != nil,
         streamFps: picture.quickSettings.frameRate.fps ?? picture.displayMaxFps,
         chromeKey: TVChromeOwnershipKey(

@@ -11,6 +11,7 @@ import XCTest
 /// 3. Stored instance property cap (`<= 18` non-RT; `<= 25` RT hot-path).
 /// 4. Cross-extension non-private mutable stored `var` cap (`<= 4` on multi-file classes).
 /// 5. Domain-named files only (zero `+D<n>`, `+Round<n>`, `+Dish<n>`, `+Phase<n>`, `+StreamDomainSplit`).
+/// 6. The six `@Observable` UI stores hold `<= 12` flat stored properties each (`ERR-R4-17`).
 final class TypeSizeAndEncapsulationTests: XCTestCase {
 
     /// SwiftLint-bounded (`file_length <= 500`) real-time hot-path classes (`ERR-R4-14`).
@@ -100,6 +101,18 @@ final class TypeSizeAndEncapsulationTests: XCTestCase {
         XCTAssertEqual(offenders, [], "group flat properties into cohesive value structs or collaborators")
         let stale = Set(Self.storedPropsRatchet.keys).subtracting(exceededNames).sorted()
         XCTAssertEqual(stale, [], "remove cleaned types from storedPropsRatchet")
+    }
+
+    func testTheSixUIStoresKeepAtMostTwelveStoredProperties() throws {
+        let stores = try TypeScanner.scan(under: "Sources/DishEngine/UIState")
+            .filter { $0.key.hasSuffix("Store") && $0.value.isStateful }
+        XCTAssertEqual(stores.keys.sorted(), [
+            "ConnectionsStore", "ControllersStore", "DiagnosticsStore", "LibraryStore", "PlaySessionStore", "SettingsStore"
+        ])
+        let empty = stores.filter { $0.value.storedProps == 0 }.keys.sorted()
+        XCTAssertEqual(empty, [], "the scanner must see what each store holds")
+        let offenders = stores.filter { $0.value.storedProps > 12 }.map { "\($0.key): \($0.value.storedProps) stored props" }.sorted()
+        XCTAssertEqual(offenders, [], "a UI store holds at most 12 coordinators and seams; split its domain instead of widening it")
     }
 
     func testMultiFileClassesRespectCrossExtensionMutableStateCap() throws {

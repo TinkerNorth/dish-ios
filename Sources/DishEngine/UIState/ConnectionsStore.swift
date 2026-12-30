@@ -7,8 +7,8 @@ import Foundation
 import Observation
 
 /// Thin Layer-4 `@Observable` UI store exposing Connections, Sessions, Pairing,
-/// Custom Connection, Moonlight, Wake-on-LAN, and Discovery facts & intents
-/// (`ERR-R4-17`: 7 flat `@ObservationIgnored` coordinator refs, <= 12 cap).
+/// Custom Connection, Moonlight, Wake-on-LAN, and Discovery facts & intents,
+/// and the visible pages and covers that discovery follows.
 @MainActor
 @Observable
 package final class ConnectionsStore {

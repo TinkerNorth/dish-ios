@@ -9,7 +9,7 @@ import Observation
 /// Thin Layer-4 `@Observable` UI store exposing the 4 narrow Play slices
 /// (`hasActivePictureStream`, `homePlayCardsFacts`, `activePictureFacts`,
 /// `playOverlayFacts`), isolated 2 Hz telemetry reads, lock-free frame handoff,
-/// and Play/Overlay/Audio/Multi-Stream/Desktop-Input intents (`ERR-R4-17`: 7 flat refs).
+/// and Play/Overlay/Audio/Multi-Stream/Desktop-Input intents.
 @MainActor
 @Observable
 package final class PlaySessionStore {

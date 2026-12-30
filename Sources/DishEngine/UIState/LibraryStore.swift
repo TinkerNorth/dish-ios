@@ -7,7 +7,7 @@ import Observation
 
 /// Thin Layer-4 `@Observable` UI store exposing D-104 game library catalogs,
 /// per-game custom settings badges, ETag refresh intents, and authenticated
-/// artwork fetches (`ERR-R4-17`: 2 flat refs).
+/// artwork fetches.
 @MainActor
 @Observable
 package final class LibraryStore {
