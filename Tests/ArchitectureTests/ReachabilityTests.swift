@@ -4,14 +4,21 @@
 import Foundation
 import XCTest
 
-/// Nothing under `Sources/DishEngine/Coordinators` or `Sources/DishEngine/UIState`
-/// is there for a test alone: every non-private function, and every
-/// non-private property of a class, is used from `Sources` through a receiver
-/// of its own type, or says `ForTesting` in its name. The name alone is not a
-/// use: `hub.rename()` does not call `PairingCoordinator.rename()`.
-final class EngineReachabilityTests: XCTestCase {
+/// Nothing is there for a test alone, or wired for nobody.
+///
+/// - Under `Sources/DishEngine/Coordinators` and `Sources/DishEngine/UIState`
+///   every non-private function, and every non-private property of a class,
+///   is used from `Sources` through a receiver of its own type, or says
+///   `ForTesting` in its name.
+/// - Every action a view is handed (a field of a `...Actions` struct under
+///   `Sources/Dish` or `Sources/DishTV`) is invoked by a view.
+///
+/// The name alone is not a use: `hub.rename()` does not call
+/// `PairingCoordinator.rename()`, and filling a field is not invoking it.
+final class ReachabilityTests: XCTestCase {
 
     private static let scopes = ["Sources/DishEngine/Coordinators", "Sources/DishEngine/UIState"]
+    private static let viewScopes = ["Sources/Dish", "Sources/DishTV"]
 
     /// A tree of its own for the rule: one coordinator, another type with a
     /// function of the same name, and a page that uses both.
@@ -36,6 +43,21 @@ final class EngineReachabilityTests: XCTestCase {
         func freeUsed() {}
         func freeOrphan() {}
         """,
+        "Sources/Dish/PageActions.swift": """
+        struct PageActions {
+            let open: () -> Void
+            var filledOnly: () -> Void = {}
+            var sheets = SheetActions()
+            static let preview = PageActions(open: {})
+        }
+        struct SheetActions {
+            var close: () -> Void = {}
+            var orphan: () -> Void = {}
+        }
+        func makeActions(_ result: inout PageActions) {
+            result.filledOnly = {}
+        }
+        """,
         "Sources/DishEngine/Network/Hub.swift": """
         final class Hub {
             func rename() {}
@@ -53,7 +75,10 @@ final class EngineReachabilityTests: XCTestCase {
             let hub: Hub
             let renaming: any Renaming
             let roots: Roots
+            let actions: PageActions
             func draw() {
+                actions.open()
+                actions.sheets.close()
                 hub.rename()
                 alpha.used()
                 _ = alpha.read
@@ -67,9 +92,12 @@ final class EngineReachabilityTests: XCTestCase {
         """
     ]
 
+    private static func repoSources() throws -> [String: String] {
+        try Dictionary(uniqueKeysWithValues: RepoFiles.swiftFiles(under: "Sources").map { try ($0, RepoFiles.read($0)) })
+    }
+
     func testEveryCoordinatorAndStoreMemberIsUsedThroughAReceiverOfItsOwnType() throws {
-        let sources = try Dictionary(uniqueKeysWithValues: RepoFiles.swiftFiles(under: "Sources").map { try ($0, RepoFiles.read($0)) })
-        let index = try SourceIndex(scopes: Self.scopes, sources: sources)
+        let index = try SourceIndex(scopes: Self.scopes, sources: Self.repoSources())
         XCTAssertGreaterThan(index.members.count, 400, "the scan must find the coordinators' and the stores' members")
         let unused = index.members.filter { !index.isUsed($0) }.map(\.description)
         XCTAssertEqual(unused, [], "delete it, call it from the app, or name it ...ForTesting when a test must read it")
@@ -90,6 +118,20 @@ final class EngineReachabilityTests: XCTestCase {
         let unused = index.members.filter { !index.isUsed($0) }.map(\.name).sorted()
         XCTAssertEqual(unused, ["freeOrphan", "orphan", "rename"])
     }
+
+    func testEveryActionAViewIsHandedIsInvokedByAView() throws {
+        let index = try SourceIndex(scopes: Self.viewScopes, sources: Self.repoSources(), holding: .fieldsOfTypes(suffix: "Actions"))
+        XCTAssertGreaterThan(index.members.count, 120, "the scan must find the pages' actions")
+        let unused = index.members.filter { !index.isUsed($0) }.map(\.description)
+        XCTAssertEqual(unused, [], "an action no view invokes goes, with the engine path only it reached")
+    }
+
+    func testFillingAnActionIsNotInvokingIt() throws {
+        let index = try SourceIndex(scopes: ["Sources/Dish"], sources: Self.sample, holding: .fieldsOfTypes(suffix: "Actions"))
+        XCTAssertEqual(index.members.map(\.name).sorted(), ["close", "filledOnly", "open", "orphan", "sheets"])
+        let unused = index.members.filter { !index.isUsed($0) }.map(\.name).sorted()
+        XCTAssertEqual(unused, ["filledOnly", "orphan"])
+    }
 }
 
 /// A non-private function or class property, with where it is declared.
@@ -104,10 +146,20 @@ struct EngineMember: CustomStringConvertible {
     }
 }
 
-/// The sources as the reachability rule reads them: what the files under
+/// The sources as the reachability rules read them: what the files under
 /// `scopes` declare, and which type each name is bound to where it is used
 /// as a receiver.
 struct SourceIndex {
+
+    /// Which declarations a rule holds to a use.
+    enum Holding {
+        /// Non-private functions, and the non-private properties of classes;
+        /// what a type uses of its own counts.
+        case functionsAndClassProperties
+        /// The stored fields of the types named with `suffix`; only a read
+        /// or a call through a receiver counts.
+        case fieldsOfTypes(suffix: String)
+    }
 
     private struct OpenType {
         let name: String
@@ -145,7 +197,7 @@ struct SourceIndex {
                     + #"(\w+)\s*=\s*[\w.?]*?(\w+)\??\s*(?=$|[\],{])"#,
                 options: .anchorsMatchLines
             )
-            access = try NSRegularExpression(pattern: #"(?<!\w)(\w+)\??\.(?=(\w+)\b)"#)
+            access = try NSRegularExpression(pattern: #"(?<!\w)(\w+)\??\.(?=(\w+)\b(?!\s*=[^=]))"#)
             declared = try NSRegularExpression(pattern: #"\b(?:func|var|let|case)\s+(\w+)\b"#)
             mention = try NSRegularExpression(pattern: #"(?:\bself\??\.|\bSelf\.|(?<![\w.]))(\w+)\b"#)
         }
@@ -154,7 +206,9 @@ struct SourceIndex {
     private static let dot = UInt16(UInt8(ascii: "."))
 
     private(set) var members: [EngineMember] = []
+    private let holding: Holding
     private var properties: Set<String> = []
+    private var statics: Set<String> = []
     private var referenceTypes: Set<String> = []
     private var bodies: [String: [String]] = [:]
     private var adopters: [String: Set<String>] = [:]
@@ -164,7 +218,8 @@ struct SourceIndex {
     private var mentioned: [String: Set<String>] = [:]
     private var freeMentions: Set<String> = []
 
-    init(scopes: [String], sources: [String: String]) throws {
+    init(scopes: [String], sources: [String: String], holding: Holding = .functionsAndClassProperties) throws {
+        self.holding = holding
         let patterns = try Patterns()
         let stripped = sources.mapValues(SwiftLexStripper.strip)
         let continuation = try NSRegularExpression(pattern: #"\n\s*(?=\.)"#)
@@ -176,22 +231,33 @@ struct SourceIndex {
             let inScope = scopes.contains { file.hasPrefix($0 + "/") }
             scanDeclarations(in: file, lines: lines, collecting: inScope, patterns)
         }
-        members.removeAll { member in
-            guard properties.contains(member.description) else { return false }
-            return !(member.owner.map(referenceTypes.contains) ?? false)
-        }
+        let held = members.filter { isHeld($0) }
+        members = held
         bindNames(in: flat, patterns)
         try collectUses(in: flat, patterns)
     }
 
     func isUsed(_ member: EngineMember) -> Bool {
-        if member.name.hasSuffix("ForTesting") {
-            return true
-        }
         guard let owner = member.owner else {
             return freeMentions.contains(member.name)
         }
-        return reached.contains("\(owner).\(member.name)") || (mentioned[owner]?.contains(member.name) ?? false)
+        let throughReceiver = reached.contains("\(owner).\(member.name)")
+        switch holding {
+        case .functionsAndClassProperties:
+            return member.name.hasSuffix("ForTesting") || throughReceiver || (mentioned[owner]?.contains(member.name) ?? false)
+        case .fieldsOfTypes:
+            return throughReceiver
+        }
+    }
+
+    private func isHeld(_ member: EngineMember) -> Bool {
+        let isProperty = properties.contains(member.description)
+        switch holding {
+        case .functionsAndClassProperties:
+            return !isProperty || (member.owner.map(referenceTypes.contains) ?? false)
+        case let .fieldsOfTypes(suffix):
+            return isProperty && !statics.contains(member.description) && (member.owner?.hasSuffix(suffix) ?? false)
+        }
     }
 
     // MARK: - Declarations
@@ -215,6 +281,9 @@ struct SourceIndex {
                     members.append(member)
                     if function == nil {
                         properties.insert(member.description)
+                    }
+                    if found[0].contains("static ") {
+                        statics.insert(member.description)
                     }
                 }
             }
