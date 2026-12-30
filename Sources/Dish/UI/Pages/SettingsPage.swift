@@ -30,7 +30,8 @@ struct SettingsActions {
 
 /// The canonical 9-section Settings tab (D-72).
 struct SettingsPage: View {
-    @Environment(AppModel.self) private var model
+    @Environment(SettingsStore.self) private var settingsStore
+    @Environment(ControllersStore.self) private var controllersStore
     @Environment(NavigationStore.self) private var navigation
     @Environment(\.appVersion) private var appVersion
     @Environment(\.openURL) private var openURL
@@ -40,13 +41,13 @@ struct SettingsPage: View {
     var body: some View {
         SettingsPageBody(
             state: settingsPageState(
-                preferences: model.preferencesFacts,
-                forwarding: model.forwardingFacts,
-                steamBluetooth: model.steamBluetoothFacts,
-                controllerDb: model.controllerDbFacts.status,
-                globalStream: model.globalStreamDefaults,
-                displayMetrics: model.displayMetrics,
-                telemetryMode: model.telemetryHudMode,
+                preferences: settingsStore.preferencesFacts,
+                forwarding: controllersStore.forwardingFacts,
+                steamBluetooth: controllersStore.steamBluetoothFacts,
+                controllerDb: settingsStore.controllerDbFacts.status,
+                globalStream: settingsStore.globalStreamDefaults,
+                displayMetrics: settingsStore.displayMetrics,
+                telemetryMode: settingsStore.telemetryHudMode,
                 settingsURL: settingsURL,
                 appVersion: appVersion
             ),
@@ -60,26 +61,26 @@ struct SettingsPage: View {
                 openSupport: { push(.support) },
                 openLicenses: { push(.licenses) },
                 open: open,
-                setKeepScreenOn: model.setKeepScreenOn,
-                setDimAfter: model.setDimAfter,
-                setAppearance: model.setAppearance,
+                setKeepScreenOn: settingsStore.setKeepScreenOn,
+                setDimAfter: settingsStore.setDimAfter,
+                setAppearance: settingsStore.setAppearance,
                 setForwarded: setForwarded,
-                setLightBar: model.setLightbarMode,
-                setSteamControllers: model.setSteamControllersOverBluetooth,
-                setControllerDbChecks: model.setControllerDbChecks,
-                checkControllerDbNow: model.checkControllerDbNow,
-                setCrashReports: model.setCrashReportingEnabled,
+                setLightBar: controllersStore.setLightbarMode,
+                setSteamControllers: controllersStore.setSteamControllersOverBluetooth,
+                setControllerDbChecks: settingsStore.setControllerDbChecks,
+                checkControllerDbNow: settingsStore.checkControllerDbNow,
+                setCrashReports: settingsStore.setCrashReportingEnabled,
                 openGlobalStreamSettings: { navigation.send(.openSheet(.globalQuickSettings)) },
-                setTelemetryMode: model.setTelemetryHudMode
+                setTelemetryMode: settingsStore.setTelemetryHudMode
             )
         )
     }
 
     private func setForwarded(_ feature: ForwardedFeature, _ on: Bool) {
         switch feature {
-        case .motion: model.setMotionForwarded(on)
-        case .rumble: model.setRumbleForwarded(on)
-        case .touchpad: model.setTouchpadForwarded(on)
+        case .motion: controllersStore.setMotionForwarded(on)
+        case .rumble: controllersStore.setRumbleForwarded(on)
+        case .touchpad: controllersStore.setTouchpadForwarded(on)
         }
     }
 

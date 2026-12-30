@@ -99,42 +99,38 @@ struct PictureCoverState: Equatable {
     let diagnosticBanner: PictureDiagnosticBannerState?
     let banner: PictureBannerState?
     let overlay: PictureOverlayState
-
-    /// Compatibility alias reflecting overlay visibility.
-    var pillHidden: Bool {
-        !overlayVisible
-    }
 }
 
 func pictureCoverState(
-    screenPlay: ScreenPlayFacts,
+    picture: ActivePictureFacts,
+    overlay: PlayOverlayFacts,
     activeScreen: PlayScreen,
     controlMode: PlayControlMode? = nil,
     window: WindowFacts = .phone,
     words: L10n = .app
 ) -> PictureCoverState? {
-    guard let pcId = screenPlay.activePicturePcId else { return nil }
-    let pcName = screenPlay.activePicturePcName ?? pcId
-    let overlayVisible = screenPlay.pictureOverlayVisible
-    let isDesktop = screenPlay.pictureSessionInputMode == .desktop
-    let resolvedMode = resolvePictureControlMode(screenPlay: screenPlay, activeScreen: activeScreen, override: controlMode)
+    guard let pcId = picture.pcId else { return nil }
+    let pcName = picture.pcName ?? pcId
+    let overlayVisible = overlay.isOverlayVisible
+    let isDesktop = picture.sessionInputMode == .desktop
+    let resolvedMode = resolvePictureControlMode(picture: picture, activeScreen: activeScreen, override: controlMode)
     let isTouchLayer = activeScreen != .picture || resolvedMode != .none
     let touchStyle: DesktopTouchStyle = resolvedMode == .directTouch ? .directTouch : .trackpad
     let showsTouchSurface = resolvedMode.showsTouchpadOrMouse
-    let videoDims = resolvedPictureVideoDims(screenPlay: screenPlay, pcId: pcId)
-    let condensed = isTelemetryCondensed(screenPlay: screenPlay, window: window)
+    let videoDims = resolvedPictureVideoDims(picture)
+    let condensed = isTelemetryCondensed(picture: picture, window: window)
     return PictureCoverState(
         pcId: pcId,
         pcName: pcName,
-        maxFps: screenPlay.displayMaxFps,
-        streamFps: screenPlay.pictureQuickSettings.frameRate.fps ?? screenPlay.displayMaxFps,
-        pacingMode: screenPlay.pictureQuickSettings.pacingMode,
+        maxFps: picture.displayMaxFps,
+        streamFps: picture.quickSettings.frameRate.fps ?? picture.displayMaxFps,
+        pacingMode: picture.quickSettings.pacingMode,
         isRegularWidth: window.width == .regular,
         controlMode: resolvedMode,
         overlayVisible: overlayVisible,
-        telemetryHudEnabled: screenPlay.pictureTelemetryHudEnabled,
-        telemetryHudMode: screenPlay.pictureTelemetryHudMode,
-        telemetryAudioState: screenPlay.pictureAudioState,
+        telemetryHudEnabled: picture.telemetryHudEnabled,
+        telemetryHudMode: picture.telemetryHudMode,
+        telemetryAudioState: picture.audioState,
         telemetryCondensed: condensed,
         telemetryTopOffset: overlayVisible ? DishSize.telemetryHudOverlayOffset : 0,
         showsSummonHandle: (isTouchLayer || isDesktop) && !overlayVisible,
@@ -145,10 +141,11 @@ func pictureCoverState(
             ? desktopOverlayState(touchStyle: touchStyle, videoWidth: videoDims.width, videoHeight: videoDims.height, words: words)
             : nil,
         showsGamepadOverlay: resolvedMode.showsGamepad,
-        diagnosticBanner: pictureDiagnosticBannerState(screenPlay.pictureDiagnosticFix, words: words),
-        banner: pictureBannerState(screenPlay: screenPlay, words: words),
+        diagnosticBanner: pictureDiagnosticBannerState(overlay.diagnosticFix, words: words),
+        banner: pictureBannerState(picture: picture, overlay: overlay, words: words),
         overlay: pictureOverlayState(
-            screenPlay: screenPlay,
+            picture: picture,
+            overlay: overlay,
             pcId: pcId,
             pcName: pcName,
             activeScreen: activeScreen,
@@ -158,8 +155,12 @@ func pictureCoverState(
     )
 }
 
-func pictureBannerState(screenPlay: ScreenPlayFacts, words: L10n = .app) -> PictureBannerState? {
-    guard let status = screenPlay.pictureStatus else { return nil }
+func pictureBannerState(
+    picture: ActivePictureFacts,
+    overlay: PlayOverlayFacts,
+    words: L10n = .app
+) -> PictureBannerState? {
+    guard let status = overlay.status else { return nil }
     switch status {
     case .starting:
         return simpleBanner(words.screenStarting, mark: .busy, color: DishTheme.onSurface)
@@ -174,7 +175,7 @@ func pictureBannerState(screenPlay: ScreenPlayFacts, words: L10n = .app) -> Pict
     case .closing:
         return simpleBanner(words.appClosing, mark: .busy, color: DishTheme.onSurface)
     case .stillRunning:
-        return stillRunningBanner(screenPlay: screenPlay, words: words)
+        return stillRunningBanner(picture: picture, overlay: overlay, words: words)
     case .couldntPlaySound:
         return simpleBanner(words.couldntPlayTheSound, mark: .ring(DishTheme.muted), color: DishTheme.muted)
     case .soundOff:
@@ -186,12 +187,12 @@ private func simpleBanner(_ text: String, mark: StatusMark, color: Color) -> Pic
     PictureBannerState(text: text, mark: mark, textColor: color, forceCloseConfirm: nil, dismissTitle: nil)
 }
 
-private func stillRunningBanner(screenPlay: ScreenPlayFacts, words: L10n) -> PictureBannerState {
-    let appName = screenPlay.pictureStillRunningAppName ?? screenPlay.pictureAppName ?? words.appStillRunning
-    let hasName = screenPlay.pictureStillRunningAppName != nil || screenPlay.pictureAppName != nil
+private func stillRunningBanner(picture: ActivePictureFacts, overlay: PlayOverlayFacts, words: L10n) -> PictureBannerState {
+    let appName = overlay.stillRunningAppName ?? picture.appName ?? words.appStillRunning
+    let hasName = overlay.stillRunningAppName != nil || picture.appName != nil
     let text = hasName ? words.appIsStillRunning(appName) : words.appStillRunning
-    let forceConfirm: CloseAppConfirmState? = if !screenPlay.pictureAppIsDesktop,
-                                                 let appId = screenPlay.pictureStillRunningAppId ?? screenPlay.pictureAppId,
+    let forceConfirm: CloseAppConfirmState? = if !picture.appIsDesktop,
+                                                 let appId = overlay.stillRunningAppId ?? picture.appId,
                                                  appId != ScreenDecisions.desktopAppId
     {
         forceCloseAppConfirmState(appId: appId, appName: appName, words: words)
@@ -207,17 +208,30 @@ private func stillRunningBanner(screenPlay: ScreenPlayFacts, words: L10n) -> Pic
     )
 }
 
-private func resolvedPictureVideoDims(screenPlay: ScreenPlayFacts, pcId: String) -> (width: Int, height: Int) {
-    if screenPlay.pictureStats.width > 0, screenPlay.pictureStats.height > 0 {
-        return (screenPlay.pictureStats.width, screenPlay.pictureStats.height)
+private func resolvedPictureVideoDims(_ picture: ActivePictureFacts) -> (width: Int, height: Int) {
+    if picture.stats.width > 0, picture.stats.height > 0 {
+        return (picture.stats.width, picture.stats.height)
     }
-    guard let video = screenPlay.pcs.first(where: { $0.id == pcId })?.state?.stream?.video,
-          video.width > 0, video.height > 0 else { return (0, 0) }
+    guard let video = picture.streamVideo, video.width > 0, video.height > 0 else { return (0, 0) }
     return (video.width, video.height)
 }
 
+/// The control mode a play screen opens in before the person picks one.
+func defaultControlMode(for screen: PlayScreen, picture: ActivePictureFacts) -> PlayControlMode {
+    switch screen {
+    case .gamepad: .gamepad
+    case .mouse, .touchpad: .trackpad
+    case .picture:
+        if picture.sessionInputMode == .desktop {
+            picture.desktopTouchStyle == .directTouch ? .directTouch : .trackpad
+        } else {
+            .none
+        }
+    }
+}
+
 private func resolvePictureControlMode(
-    screenPlay: ScreenPlayFacts,
+    picture: ActivePictureFacts,
     activeScreen: PlayScreen,
     override: PlayControlMode?
 ) -> PlayControlMode {
@@ -227,28 +241,29 @@ private func resolvePictureControlMode(
     if activeScreen == .gamepad {
         return .gamepad
     }
-    guard screenPlay.pictureSessionInputMode == .desktop else { return .none }
-    return screenPlay.pictureDesktopTouchStyle == .directTouch ? .directTouch : .trackpad
+    guard picture.sessionInputMode == .desktop else { return .none }
+    return picture.desktopTouchStyle == .directTouch ? .directTouch : .trackpad
 }
 
-private func isTelemetryCondensed(screenPlay: ScreenPlayFacts, window: WindowFacts) -> Bool {
-    screenPlay.pictureTelemetryHudMode == .compact || (window.width == .compact && window.shape == .portrait)
+private func isTelemetryCondensed(picture: ActivePictureFacts, window: WindowFacts) -> Bool {
+    picture.telemetryHudMode == .compact || (window.width == .compact && window.shape == .portrait)
 }
 
 /// Selects the active pill over a controller-only PlayCover (no live picture)
 /// or maps picture status for compatibility tests.
 func effectivePlayPill(
-    screenPlay: ScreenPlayFacts,
+    picture: ActivePictureFacts,
+    overlay: PlayOverlayFacts,
     session: SessionFact?,
     destination: DestinationFact? = nil,
     lowPower: LowPowerFact = .idle,
     words: L10n = .app
 ) -> PlayPillState? {
-    guard let pcId = screenPlay.activePicturePcId else {
+    guard let pcId = picture.pcId else {
         return playPill(session, destination: destination, lowPower: lowPower, words: words)
     }
-    let pcName = screenPlay.activePicturePcName ?? pcId
-    if let status = screenPlay.pictureStatus {
+    let pcName = picture.pcName ?? pcId
+    if let status = overlay.status {
         return pictureStatusPill(pcName: pcName, status: status, words: words)
     }
     if let sessionPill = playPill(session, destination: destination, lowPower: .idle, words: words) {

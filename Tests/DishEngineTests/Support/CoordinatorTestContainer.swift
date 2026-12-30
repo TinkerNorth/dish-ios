@@ -1,0 +1,83 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+// Copyright (C) 2026 Dish contributors.
+
+import DishCore
+import Foundation
+import Synchronization
+@testable import DishEngine
+
+/// A wake sender that records what it was asked and answers at once.
+final class FakeWakePacketSender: WakePacketSending {
+    struct Request: Equatable, Sendable {
+        let mac: String
+        let ip: String?
+    }
+
+    private let state = Mutex<(requests: [Request], answer: Bool)>(([], true))
+
+    var requests: [Request] {
+        state.withLock(\.requests)
+    }
+
+    func wakeAndWait(
+        macAddress: String,
+        lastKnownIp: String?,
+        isAwake: @escaping @Sendable () async -> Bool
+    ) async -> Bool {
+        _ = await isAwake()
+        return state.withLock { storage in
+            storage.requests.append(Request(mac: macAddress, ip: lastKnownIp))
+            return storage.answer
+        }
+    }
+}
+
+/// A container over in-memory fakes whose timers the test fires by hand and
+/// whose settings live in the test's own `defaults`.
+@MainActor
+func makeCoordinatorTestContainer(
+    defaults: UserDefaults,
+    applyBudgetTicker: ManualTicker = ManualTicker(),
+    playGraceTicker: ManualTicker = ManualTicker(),
+    streamDebounceTicker: ManualTicker = ManualTicker(),
+    wakeSender: any WakePacketSending = FakeWakePacketSender(),
+    pasteboard: any Pasteboard = InertPasteboard()
+) -> AppContainer {
+    AppContainer(
+        onboarding: OnboardingPreferenceStore(defaults: defaults),
+        appearance: AppearancePreferenceStore(defaults: defaults),
+        device: DevicePreferenceStore(defaults: defaults),
+        streaming: StreamingPreferenceStore(defaults: defaults),
+        clock: ClockSource(ticker: ManualTicker(), now: Date.init),
+        localNetwork: RecordedLocalNetworkAccess(),
+        pads: ControllerStack(source: FakeControllerSource(slots: [SatelliteModelFixture.pad]), defaults: defaults),
+        network: TestNetwork.stack(defaults: defaults),
+        tips: RecordedTipStore(shelf: .success([])),
+        motionSensor: FakeMotionSensor(),
+        resendTicker: ManualTicker(),
+        controllerDb: .offline(defaults: defaults),
+        seams: AppContainerSeams(
+            pasteboard: pasteboard,
+            lowPowerTicker: ManualTicker(),
+            dimDriftTicker: ManualTicker(),
+            applyBudgetTicker: applyBudgetTicker,
+            playGraceTicker: playGraceTicker,
+            streamDebounceTicker: streamDebounceTicker,
+            globalStreamSettings: GlobalStreamSettingsStore(defaults: defaults),
+            quickSettings: StreamQuickSettingsStore(defaults: defaults),
+            perGameStreamSettings: PerGameStreamSettingsStore(defaults: defaults),
+            wakeSender: wakeSender
+        )
+    )
+}
+
+extension AppContainer {
+    /// A satellite in the pool whose session state the test sets by hand
+    /// (`setSessionState`), with no client behind it.
+    func poolSatellite(_ machineId: String) -> WifiConnection {
+        let server = TestNetwork.satellite(machineId)
+        network.wifi.store.remember(server)
+        network.wifi.refreshRemembered()
+        return network.wifi.pooledConnection(for: server)
+    }
+}

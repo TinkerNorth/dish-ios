@@ -11,29 +11,29 @@ import SwiftUI
 /// Read-only: every figure is one the rest of the app already acts on, not
 /// a second measurement. The source ticks while the page shows.
 struct DiagnosticsPage: View {
-    @Environment(AppModel.self) private var model
+    @Environment(DiagnosticsStore.self) private var diagnosticsStore
     @Environment(NavigationStore.self) private var navigation
     @Environment(\.appVersion) private var appVersion
 
     var body: some View {
         DiagnosticsPageBody(
             state: diagnosticsPageState(
-                diagnostics: model.diagnosticsFacts,
-                localNetwork: model.localNetworkStatus,
-                port: model.hardwarePort,
-                controllerDb: model.controllerDbFacts,
+                diagnostics: diagnosticsStore.diagnosticsFacts,
+                localNetwork: diagnosticsStore.localNetworkStatus,
+                port: diagnosticsStore.hardwarePort,
+                controllerDb: diagnosticsStore.controllerDbFacts,
                 appVersion: appVersion
             ),
             copy: copy,
             report: report,
             test: test
         )
-        .onAppear { model.pageAppeared(.diagnostics) }
-        .onDisappear { model.pageDisappeared(.diagnostics) }
+        .onAppear { diagnosticsStore.pageAppeared(.diagnostics) }
+        .onDisappear { diagnosticsStore.pageDisappeared(.diagnostics) }
     }
 
     private func copy(_ transcript: String) {
-        model.copyToPasteboard(transcript)
+        diagnosticsStore.copyToPasteboard(transcript)
     }
 
     private func report(_ start: ReportStart) {

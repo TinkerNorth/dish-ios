@@ -15,36 +15,40 @@ import SwiftUI
 struct PlayCover: View {
     let screen: PlayScreen
 
-    @Environment(AppModel.self) private var model
+    @Environment(PlaySessionStore.self) private var playStore
+    @Environment(ControllersStore.self) private var controllersStore
     @Environment(NavigationStore.self) private var navigation
     @Environment(\.windowFacts) private var window
     @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
     @State private var playSize = CGSize.zero
 
     var body: some View {
-        let screenPlay = model.screenPlayFacts
+        let picture = playStore.activePictureFacts
+        let overlay = playStore.playOverlayFacts
         let state = playCoverState(
-            play: model.playFacts,
+            play: playStore.playFacts,
             sessions: [],
             lowPower: .idle,
-            screenPlay: screenPlay,
+            picture: picture,
+            overlay: overlay,
             screen: screen,
             window: window,
             playSize: playSize,
-            overlayOpacity: model.playOverlayOpacity,
-            stickBehavior: model.padStickBehavior,
-            hapticsEnabled: model.padHapticsEnabled,
-            controlMode: model.activePlayControlMode(for: screenPlay),
-            hasPhysicalController: model.hasPhysicalControllerConnected
+            overlayOpacity: playStore.playOverlayOpacity,
+            stickBehavior: playStore.padStickBehavior,
+            hapticsEnabled: playStore.padHapticsEnabled,
+            controlMode: playStore.activePlayControlMode(for: picture),
+            hasPhysicalController: controllersStore.hasPhysicalControllerConnected
         )
+        let router = PlayActionRouter(playStore: playStore, controllersStore: controllersStore, navigation: navigation)
         PlayCoverBody(
             state: state,
-            actions: actions(skin: state.arrange.skin, orientation: state.arrange.orientation, screenPlay: screenPlay),
-            frameSource: model.activePictureFrameSource(),
-            takePictureFrame: { model.takeLatestPictureFrameWithHdr() },
+            actions: router.makeActions(skin: state.arrange.skin, orientation: state.arrange.orientation, picture: picture),
+            frameSource: playStore.activePictureFrameSource(),
+            takePictureFrame: { playStore.takeLatestDecodedPictureFrame()?.asTuple },
             onMeasure: { playSize = $0 },
             livePill: { PlayLivePillObserver(buttonSize: $0) },
-            liveTelemetryHud: { picture in PlayTelemetryHudObserver(picture: picture) }
+            liveTelemetryHud: { PlayTelemetryHudObserver(picture: $0) }
         )
         .background {
             PlayEdgeDeferralHost()
@@ -55,13 +59,13 @@ struct PlayCover: View {
         .onAppear(perform: handleAppear)
         .onDisappear(perform: handleDisappear)
         .onChange(of: voiceOverEnabled, initial: true) { _, active in
-            model.setPictureVoiceOverActive(active)
+            playStore.performOverlay(.setVoiceOverActive(active))
         }
-        .onChange(of: screenPlay.picturePlayOverlayStack.isBlockingRemoteInput, initial: true) { _, visible in
-            model.setHardwareOverlayVisible(visible)
+        .onChange(of: overlay.stack.isBlockingRemoteInput, initial: true) { _, visible in
+            playStore.performDesktopInput(.setHardwareOverlayVisible(visible))
         }
-        .onChange(of: model.hasPhysicalControllerConnected) { _, connected in
-            handlePhysicalControllerChanged(connected: connected, screenPlay: screenPlay)
+        .onChange(of: controllersStore.hasPhysicalControllerConnected) { _, connected in
+            handlePhysicalControllerChanged(connected: connected, picture: picture)
         }
         .statusBarHidden()
         .persistentSystemOverlays(.hidden)
@@ -70,147 +74,26 @@ struct PlayCover: View {
         .environment(\.colorScheme, .dark)
     }
 
-    private func actions(
-        skin: PadSkin,
-        orientation: PadArrangeOrientation,
-        screenPlay: ScreenPlayFacts
-    ) -> PlayActions {
-        var result = makeCorePlayActions(skin: skin, orientation: orientation, screenPlay: screenPlay)
-        result.toggleInputMode = { model.toggleSessionInputMode() }
-        result.setDesktopTouchStyle = model.setDesktopTouchStyle
-        result.switchPictureApp = model.switchActivePictureApp
-        result.sendDesktopKey = { down, usage, mods in model.sendDesktopKeyboard(down: down, hidUsage: usage, modifiers: mods) }
-        result.sendDesktopText = { model.sendDesktopText($0) }
-        result.sendDesktopPointerAbs = { x, y, buttons in model.sendDesktopPointerAbs(xNorm: x, yNorm: y, buttons: buttons) }
-        result.sendDesktopPointerRel = { dx, dy, buttons, sv, sh in
-            model.sendDesktopPointerRel(dx: dx, dy: dy, buttons: buttons, scrollV: sv, scrollH: sh)
-        }
-        result.sendDesktopTouch = { model.sendDesktopTouch($0) }
-        result.sendDesktopPen = { model.sendDesktopPen($0) }
-        result.updateViewportTransform = { zoom, panX, panY in
-            model.updatePictureViewportTransform(zoom: zoom, panX: panX, panY: panY)
-        }
-        result.updateQuickSettings = model.updateActivePictureQuickSettings
-        result.resetQuickSettings = model.resetActivePictureQuickSettings
-        result.saveSessionForGame = model.saveActiveSessionSettingsForCurrentGame
-        result.saveSessionForPc = model.saveActiveSessionSettingsForCurrentPc
-        result.applyDiagnosticFix = model.applyActivePictureDiagnosticFix
-        result.noteOverlayInteraction = model.notePictureOverlayInteraction
-        result.overlaySheets = makeOverlaySheetActions(pcId: screenPlay.activePicturePcId)
-        return result
-    }
-
-    private func makeOverlaySheetActions(pcId: String?) -> PlayOverlaySheetActions {
-        guard let pcId else { return PlayOverlaySheetActions() }
-        return PlayOverlaySheetActions(
-            setLocalAudioMuted: { model.setLocalAudioMuted($0, for: pcId) },
-            setAudioStreamRoute: { model.setAudioStreamRoute($0, for: pcId) },
-            setAudioStreamSource: { model.setAudioStreamSource($0, for: pcId) },
-            selectVideoTarget: { model.setScreenVideoTarget($0, on: pcId) },
-            pullScreenHere: { model.showScreenHere(on: pcId) },
-            stopStreamingOnTv: { model.stopScreenStreaming(on: pcId) },
-            startTargetsPolling: { model.startScreenTargetsPolling(for: pcId) },
-            stopTargetsPolling: { model.stopScreenTargetsPolling(for: pcId) },
-            switchMultiStreamDisplay: { model.switchMultiStreamDisplay($0, on: pcId) },
-            updateStreamInputPolicy: { streamId, policy in model.updateStreamInputPolicy(policy, streamId: streamId, on: pcId) },
-            kickPeerStream: { model.stopPeerStream($0, on: pcId) },
-            setRosterPanicMute: { model.setRosterPanicMute($0, on: pcId) },
-            refreshStreamsRoster: { model.refreshStreamsRoster(for: pcId) },
-            openSubmenu: { model.openPlayOverlaySubmenu($0, from: $1) },
-            closeSubmenu: { model.closePlayOverlaySubmenu($0) },
-            openConfirmation: { model.openPlayOverlayConfirmation($0) },
-            dismissConfirmation: { model.dismissPlayOverlayConfirmation() },
-            popOverlayBack: { model.handlePlayOverlayBack(summonWhenEmpty: false) },
-            saveVideoForGame: model.saveActiveVideoSettingsForCurrentGame,
-            saveVideoForPc: model.saveActiveVideoSettingsForCurrentPc,
-            resetVideoQuickSettings: model.resetActiveVideoQuickSettings,
-            saveAudioForGame: model.saveActiveAudioSettingsForCurrentGame,
-            saveAudioForPc: model.saveActiveAudioSettingsForCurrentPc,
-            resetAudioQuickSettings: model.resetActiveAudioQuickSettings
-        )
-    }
-
-    private func makeCorePlayActions(
-        skin: PadSkin,
-        orientation: PadArrangeOrientation,
-        screenPlay: ScreenPlayFacts
-    ) -> PlayActions {
-        PlayActions(
-            pad: { model.onScreenPad($0) },
-            touch: { model.onScreenTouch($0) },
-            tap: model.tapOnScreenTouchpad,
-            stop: stop,
-            selectSkin: model.setPadSkin,
-            updateCluster: { cluster, layout in
-                model.updatePadCluster(
-                    skin: skin,
-                    orientation: orientation,
-                    cluster: cluster,
-                    offsetX: layout.offsetX,
-                    offsetY: layout.offsetY,
-                    scale: layout.scale,
-                    visible: layout.visible
-                )
-            },
-            resetArrangement: { model.resetPadArrange(skin: skin, orientation: orientation) },
-            setOverlayOpacity: model.setPlayOverlayOpacity,
-            setStickBehavior: model.setPadStickBehavior,
-            setPadHaptics: model.setPadHapticsEnabled,
-            setHybridPreset: model.setPadHybridPreset,
-            selectControlMode: { selectControlMode($0, screenPlay: screenPlay) },
-            reconnect: model.reconnectPlayTarget,
-            selectScreen: selectScreen,
-            togglePictureSound: model.togglePicturePlaySound,
-            toggleTelemetryHud: model.togglePictureTelemetryHud,
-            closePictureApp: model.closeActivePictureApp,
-            forceClosePictureApp: model.forceCloseActivePictureApp,
-            dismissStillRunning: model.dismissActiveStillRunningNotice,
-            toggleOverlay: model.togglePictureOverlay,
-            summonOverlay: { model.summonPictureOverlay() },
-            dismissOverlay: model.dismissPictureOverlay,
-            setOverlayPaused: model.setPictureOverlayPaused
-        )
-    }
-
     private func handleAppear() {
-        model.pageAppeared(.play)
-        model.startHardwareKeyboardMouse()
+        playStore.pageAppeared(.play)
+        playStore.performDesktopInput(.startHardware)
         PadHapticsEngine.shared.prepare()
     }
 
     private func handleDisappear() {
-        model.pageDisappeared(.play)
-        model.stopHardwareKeyboardMouse()
+        playStore.pageDisappeared(.play)
+        playStore.performDesktopInput(.stopHardware)
     }
 
-    private func handlePhysicalControllerChanged(connected: Bool, screenPlay: ScreenPlayFacts) {
+    private func handlePhysicalControllerChanged(connected: Bool, picture: ActivePictureFacts) {
         guard connected,
-              let pcId = screenPlay.activePicturePcId,
-              model.hideGamepadOverlayForPhysicalController(
+              let pcId = picture.pcId,
+              playStore.hideGamepadOverlayForPhysicalController(
                   for: pcId,
-                  appId: screenPlay.pictureAppId,
-                  isDesktop: screenPlay.pictureAppIsDesktop
+                  appId: picture.appId,
+                  isDesktop: picture.appIsDesktop
               ) else { return }
         navigation.showToast(ToastMessage(message: L10n.app.controllerConnectedHiddenToast, tone: .notice))
-    }
-
-    private func selectControlMode(_ mode: PlayControlMode, screenPlay: ScreenPlayFacts) {
-        if let pcId = screenPlay.activePicturePcId {
-            model.rememberPlayControlMode(mode, for: pcId, appId: screenPlay.pictureAppId)
-        }
-        if mode.showsGamepad {
-            navigation.send(.openPlay(.gamepad))
-        } else {
-            navigation.send(.openPlay(.picture))
-        }
-    }
-
-    private func selectScreen(_ next: PlayScreen) {
-        navigation.send(.openPlay(next))
-    }
-
-    private func stop() {
-        navigation.send(.closePlay)
     }
 }
 

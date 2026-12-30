@@ -122,7 +122,7 @@ package struct AudioStreamFacts: Equatable, Sendable {
     }
 }
 
-/// Protocol 8 multi-stream facts exposed on `ScreenPlayFacts` for the Play overlay,
+/// Protocol 8 multi-stream facts exposed on `PlayOverlayFacts` for the Play overlay,
 /// Join choice sheet, and Admin Roster drawer/sheet (`D-106`, `D-112`, `MS-IOS-01..08`).
 package struct MultiStreamFacts: Equatable, Sendable {
     package var enabled: Bool
@@ -358,122 +358,5 @@ package struct PcScreenFact: Equatable, Identifiable {
         self.soundErrorNotice = soundErrorNotice
         self.soundOffNotice = soundOffNotice
         self.pictureFailedNotice = pictureFailedNotice
-    }
-}
-
-/// Narrow observable slice for Home's `Play` section, PC detail's `Screen and sound`
-/// section, and the full-screen D-96 Video-Player Play surface.
-/// Does NOT carry 2 Hz live telemetry numbers so `PlayCover` and 120 Hz touch
-/// layers never re-evaluate on telemetry ticks.
-package struct ScreenPlayFacts: Equatable {
-    package var pcs: [PcScreenFact]
-    package var activePicturePcId: String?
-    package var activePicturePcName: String?
-    package var pictureStats: ScreenStreamStats
-    package var pictureOverlayVisible: Bool
-    package var picturePlayOverlayStack: PlayOverlayStack
-    package var pictureTelemetryHudEnabled: Bool
-    package var pictureTelemetryHudMode: TelemetryHudMode
-    package var pictureAppId: String?
-    package var pictureAppName: String?
-    package var pictureAppIsDesktop: Bool
-    package var pictureStillRunningAppId: String?
-    package var pictureStillRunningAppName: String?
-    package var pictureSoundHere: Bool
-    package var pictureSoundSupported: Bool
-    package var pictureAudioState: TelemetryAudioState
-    package var pictureStatus: PicturePillStatus?
-    package var displayMaxFps: Int
-    package var onScreenBoundToPicturePc: Bool
-    package var pictureSessionInputMode: SessionInputMode
-    package var pictureDesktopTouchStyle: DesktopTouchStyle
-    package var pictureApps: [ScreenAppDto]
-    package var pictureQuickSettings: StreamQuickSettings
-    package var pictureHasLiveSessionOverrides: Bool
-    package var pictureHasLiveVideoOverrides: Bool
-    package var pictureHasLiveAudioOverrides: Bool
-    package var pictureDiagnosticFix: StreamDiagnosticFix?
-    package var displayMetrics: ScreenDisplayMetrics
-    package var pictureCapabilityGate: StreamCapabilityGate?
-    package var moonlightAppsByPc: [String: [ScreenAppDto]]
-    package var pictureAudioStreamFacts: AudioStreamFacts
-    package var pictureMultiStreamFacts: MultiStreamFacts
-    package var pictureIsSatellite: Bool
-
-    /// Convenience alias for tests/callers inspecting visibility.
-    package var picturePillHidden: Bool {
-        !pictureOverlayVisible
-    }
-
-    package init(
-        pcs: [PcScreenFact] = [],
-        activePicturePcId: String? = nil,
-        activePicturePcName: String? = nil,
-        pictureStats: ScreenStreamStats = ScreenStreamStats(),
-        pictureOverlayVisible: Bool = false,
-        picturePlayOverlayStack: PlayOverlayStack = PlayOverlayStack(),
-        picturePillHidden: Bool? = nil,
-        pictureTelemetryHudEnabled: Bool = false,
-        pictureTelemetryHudMode: TelemetryHudMode? = nil,
-        pictureAppId: String? = nil,
-        pictureAppName: String? = nil,
-        pictureAppIsDesktop: Bool = false,
-        pictureStillRunningAppId: String? = nil,
-        pictureStillRunningAppName: String? = nil,
-        pictureSoundHere: Bool = false,
-        pictureSoundSupported: Bool = false,
-        pictureAudioState: TelemetryAudioState = .soundOff,
-        pictureStatus: PicturePillStatus? = nil,
-        displayMaxFps: Int = 60,
-        onScreenBoundToPicturePc: Bool = false,
-        pictureSessionInputMode: SessionInputMode = .game,
-        pictureDesktopTouchStyle: DesktopTouchStyle = .trackpad,
-        pictureApps: [ScreenAppDto] = [],
-        pictureQuickSettings: StreamQuickSettings = .defaults,
-        pictureHasLiveSessionOverrides: Bool = false,
-        pictureHasLiveVideoOverrides: Bool? = nil,
-        pictureHasLiveAudioOverrides: Bool? = nil,
-        pictureDiagnosticFix: StreamDiagnosticFix? = nil,
-        displayMetrics: ScreenDisplayMetrics = ScreenDisplayMetrics(),
-        pictureCapabilityGate: StreamCapabilityGate? = nil,
-        moonlightAppsByPc: [String: [ScreenAppDto]] = [:],
-        pictureAudioStreamFacts: AudioStreamFacts = AudioStreamFacts(),
-        pictureMultiStreamFacts: MultiStreamFacts = MultiStreamFacts(),
-        pictureIsSatellite: Bool = true
-    ) {
-        self.pcs = pcs
-        self.activePicturePcId = activePicturePcId
-        self.activePicturePcName = activePicturePcName
-        self.pictureStats = pictureStats
-        self.pictureOverlayVisible = picturePillHidden.map { !$0 } ?? pictureOverlayVisible
-        self.picturePlayOverlayStack = picturePlayOverlayStack
-        let resolvedHudMode = pictureTelemetryHudMode ?? (pictureTelemetryHudEnabled ? .full : .off)
-        self.pictureTelemetryHudMode = resolvedHudMode
-        self.pictureTelemetryHudEnabled = resolvedHudMode.isVisible
-        self.pictureAppId = pictureAppId
-        self.pictureAppName = pictureAppName
-        self.pictureAppIsDesktop = pictureAppIsDesktop
-        self.pictureStillRunningAppId = pictureStillRunningAppId
-        self.pictureStillRunningAppName = pictureStillRunningAppName
-        self.pictureSoundHere = pictureSoundHere
-        self.pictureSoundSupported = pictureSoundSupported
-        self.pictureAudioState = pictureAudioState
-        self.pictureStatus = pictureStatus
-        self.displayMaxFps = displayMaxFps
-        self.onScreenBoundToPicturePc = onScreenBoundToPicturePc
-        self.pictureSessionInputMode = pictureSessionInputMode
-        self.pictureDesktopTouchStyle = pictureDesktopTouchStyle
-        self.pictureApps = pictureApps
-        self.pictureQuickSettings = pictureQuickSettings
-        self.pictureHasLiveSessionOverrides = pictureHasLiveSessionOverrides
-        self.pictureHasLiveVideoOverrides = pictureHasLiveVideoOverrides ?? pictureHasLiveSessionOverrides
-        self.pictureHasLiveAudioOverrides = pictureHasLiveAudioOverrides ?? false
-        self.pictureDiagnosticFix = pictureDiagnosticFix
-        self.displayMetrics = displayMetrics
-        self.pictureCapabilityGate = pictureCapabilityGate
-        self.moonlightAppsByPc = moonlightAppsByPc
-        self.pictureAudioStreamFacts = pictureAudioStreamFacts
-        self.pictureMultiStreamFacts = pictureMultiStreamFacts
-        self.pictureIsSatellite = pictureIsSatellite
     }
 }

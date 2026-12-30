@@ -11,12 +11,12 @@ final class AppModelPreferencesTests: XCTestCase {
     /// No pads: the simulator vends any controller plugged into the Mac it
     /// runs on, once GameController has looked, which an empty source holds
     /// out of the facts.
-    private func model() throws -> AppModel {
-        try AppModel(defaults: TestDefaults.fresh(self), controllerSource: FakeControllerSource())
+    private func makeContainer() throws -> AppContainer {
+        try AppContainer(defaults: TestDefaults.fresh(self), controllerSource: FakeControllerSource())
     }
 
     func testAFreshModelPublishesRealEmptyFactsAndTheDefaults() throws {
-        let facts = try model().shellFacts
+        let facts = try makeContainer().shellFacts
         XCTAssertEqual(facts.controllers.map(\.id), [onScreenSlotId], "the on-screen controller is always listed")
         XCTAssertEqual(facts.paired, [])
         XCTAssertEqual(facts.found, [])
@@ -30,9 +30,9 @@ final class AppModelPreferencesTests: XCTestCase {
     }
 
     func testSettingTheDeviceNameChangesTheFacts() throws {
-        let model = try model()
-        model.setDeviceName("Den iPhone")
-        XCTAssertEqual(model.shellFacts.preferences.deviceName, "Den iPhone")
+        let container = try makeContainer()
+        container.settingsStore.setDeviceName("Den iPhone")
+        XCTAssertEqual(container.shellFacts.preferences.deviceName, "Den iPhone")
     }
 
     /// iOS tells an app only the model's own name, so an unnamed device is
@@ -45,35 +45,47 @@ final class AppModelPreferencesTests: XCTestCase {
 
     func testTheModelNamesTheSatelliteTheDeviceItWasBuiltFor() throws {
         let defaults = try TestDefaults.fresh(self)
-        let pad = AppModel(defaults: defaults, deviceKind: .pad)
+        let pad = AppContainer(defaults: defaults, deviceKind: .pad)
         XCTAssertEqual(pad.network.wifi.deviceName(), "iPad")
-        pad.setDeviceName("Den iPad")
+        pad.settingsStore.setDeviceName("Den iPad")
         XCTAssertEqual(pad.network.wifi.deviceName(), "Den iPad")
-        let phone = try AppModel(defaults: TestDefaults.fresh(self))
+        let phone = try AppContainer(defaults: TestDefaults.fresh(self))
         XCTAssertEqual(phone.network.wifi.deviceName(), "iPhone", "an iPhone is the default")
     }
 
+    func testAPadArrangeStoreHandedInThroughTheSeamsIsKeptAndOneIsMadeOverTheDefaultsOtherwise() throws {
+        let defaults = try TestDefaults.fresh(self)
+        let handedIn = PadArrangeStore()
+        let seams = AppContainerSeams(padArrange: handedIn)
+        let given = AppContainer(defaults: defaults, controllerSource: FakeControllerSource(), seams: seams)
+        XCTAssertTrue(given.padArrange === handedIn, "the caller's store is the one the container uses")
+
+        let own = AppContainer(defaults: defaults, controllerSource: FakeControllerSource())
+        own.padArrange.setHapticsEnabled(false)
+        XCTAssertFalse(PadArrangeStore(defaults: defaults).hapticsEnabled, "a container given none keeps the arrangement in its defaults")
+    }
+
     func testTurningKeepScreenOnOffChangesTheFacts() throws {
-        let model = try model()
-        model.setKeepScreenOn(false)
-        XCTAssertFalse(model.shellFacts.preferences.keepScreenOn)
+        let container = try makeContainer()
+        container.settingsStore.setKeepScreenOn(false)
+        XCTAssertFalse(container.shellFacts.preferences.keepScreenOn)
     }
 
     func testChoosingADimDelayChangesTheFacts() throws {
-        let model = try model()
-        model.setDimAfter(.never)
-        XCTAssertEqual(model.shellFacts.preferences.dimAfter, .never)
+        let container = try makeContainer()
+        container.settingsStore.setDimAfter(.never)
+        XCTAssertEqual(container.shellFacts.preferences.dimAfter, .never)
     }
 
     func testChoosingAnAppearanceChangesTheFacts() throws {
-        let model = try model()
-        model.setAppearance(.dark)
-        XCTAssertEqual(model.shellFacts.preferences.appearance, .dark)
+        let container = try makeContainer()
+        container.settingsStore.setAppearance(.dark)
+        XCTAssertEqual(container.shellFacts.preferences.appearance, .dark)
     }
 
     func testTheModelSharesItsDefaultsWithTheOnboardingStore() throws {
         let defaults = try TestDefaults.fresh(self)
-        AppModel(defaults: defaults).onboarding.markWelcomeComplete()
+        AppContainer(defaults: defaults).onboarding.markWelcomeComplete()
         XCTAssertTrue(OnboardingPreferenceStore(defaults: defaults).state.welcomeCompleted)
     }
 }

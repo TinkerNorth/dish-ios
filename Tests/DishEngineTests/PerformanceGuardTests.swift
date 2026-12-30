@@ -19,25 +19,25 @@ final class PerformanceGuardTests: XCTestCase {
         let connected = await fixture.connectPaired()
         XCTAssertTrue(connected)
         let conn = try XCTUnwrap(fixture.network.wifi.get(fixture.serverId))
-        fixture.model.openGamepad()
+        fixture.container.openGamepad()
 
         let structuralInvalidated = AtomicBool(false)
         let leafInvalidated = AtomicBool(false)
 
         withObservationTracking {
-            _ = fixture.model.liveSessionsWithoutLatency
-            _ = fixture.model.connectionsFacts
-            _ = fixture.model.controllersFacts
-            _ = fixture.model.playFacts
-            _ = fixture.model.hasLiveSession
-            _ = fixture.model.connectionsBadgeCount
-            _ = fixture.model.hasTroubledSession
+            _ = fixture.container.connectionsStore.liveSessionsWithoutLatency
+            _ = fixture.container.connectionsStore.connectionsFacts
+            _ = fixture.container.controllersStore.controllersFacts
+            _ = fixture.container.playStore.playFacts
+            _ = fixture.container.connectionsStore.hasLiveSession
+            _ = fixture.container.connectionsStore.connectionsBadgeCount
+            _ = fixture.container.connectionsStore.hasTroubledSession
         } onChange: {
             structuralInvalidated.set(true)
         }
 
         withObservationTracking {
-            _ = fixture.model.liveLatencyMs(for: fixture.serverId)
+            _ = fixture.container.connectionsStore.liveLatencyMs(for: fixture.serverId)
         } onChange: {
             leafInvalidated.set(true)
         }
@@ -47,7 +47,112 @@ final class PerformanceGuardTests: XCTestCase {
 
         XCTAssertFalse(structuralInvalidated.get(), "1 Hz RTT ticks must never invalidate structural facts or scene/play observers")
         XCTAssertTrue(leafInvalidated.get(), "leaf telemetry observer must still receive RTT updates")
-        XCTAssertEqual(fixture.model.liveLatencyMs(for: fixture.serverId), 5)
+        XCTAssertEqual(fixture.container.connectionsStore.liveLatencyMs(for: fixture.serverId), 5)
+    }
+
+    func testAMoonlightEventDoesNotInvalidateThePairingSheetTheRootsFollow() throws {
+        let container = try makeCoordinatorTestContainer(defaults: TestDefaults.fresh(self))
+        defer { container.shutdown() }
+
+        let sheetInvalidated = AtomicBool(false)
+        let moonlightInvalidated = AtomicBool(false)
+        withObservationTracking {
+            _ = container.connectionsStore.activePairingSheetId
+            _ = container.connectionsStore.openPairing
+        } onChange: {
+            sheetInvalidated.set(true)
+        }
+        withObservationTracking {
+            _ = container.connectionsStore.moonlightFacts
+        } onChange: {
+            moonlightInvalidated.set(true)
+        }
+
+        container.network.moonlight.onEvent?(.noHostAnswered(address: "192.0.2.77"))
+
+        XCTAssertEqual(container.connectionsStore.moonlightFacts.lastEvent, .noHostAnswered(address: "192.0.2.77"))
+        XCTAssertTrue(moonlightInvalidated.get(), "the Moonlight facts must still follow the event")
+        XCTAssertFalse(sheetInvalidated.get(), "a Moonlight event that opens no pairing must never invalidate the pairing sheet's readers")
+    }
+
+    /// A second pad that is gone while the first failure still stands
+    /// changes whose run the card shows and nothing else.
+    func testASecondFailedApplyForAnotherPadIsPublishedThoughItsProgressIsTheSame() throws {
+        let container = try makeCoordinatorTestContainer(defaults: TestDefaults.fresh(self))
+        defer { container.shutdown() }
+        let first = container.poolSatellite("apply-first").id
+        let second = container.poolSatellite("apply-second").id
+
+        container.controllersStore.bind(slotId: "ghost-1", to: first)
+        XCTAssertEqual(
+            container.controllersStore.controllersFacts.apply,
+            ApplyFact(slotId: "ghost-1", connectionId: first, progress: .failed(.padGone))
+        )
+        let applyInvalidated = AtomicBool(false)
+        withObservationTracking {
+            _ = container.controllersStore.controllersFacts.apply
+        } onChange: {
+            applyInvalidated.set(true)
+        }
+
+        container.controllersStore.bind(slotId: "ghost-2", to: second)
+
+        XCTAssertEqual(
+            container.controllersStore.controllersFacts.apply,
+            ApplyFact(slotId: "ghost-2", connectionId: second, progress: .failed(.padGone))
+        )
+        XCTAssertTrue(applyInvalidated.get(), "the card must learn that the failure it shows is another pad's")
+    }
+
+    func testAimingThePhoneAtAPadIsPublishedToWhatReadsTheAim() throws {
+        let container = try makeCoordinatorTestContainer(defaults: TestDefaults.fresh(self))
+        defer { container.shutdown() }
+        let surface = container.coordinators.surface
+        let pad = SatelliteModelFixture.pad.id
+        let aimInvalidated = AtomicBool(false)
+        withObservationTracking {
+            _ = surface.phoneSurface(on: pad)
+        } onChange: {
+            aimInvalidated.set(true)
+        }
+
+        container.playStore.aimPlay(at: pad)
+
+        XCTAssertTrue(aimInvalidated.get(), "where the phone is aimed is a fact the controller rows read")
+        container.playStore.openPlay(.touchpad)
+        XCTAssertEqual(surface.phoneSurface(on: pad), .touchpad)
+        XCTAssertNil(surface.phoneSurface(on: onScreenSlotId))
+    }
+
+    func testOpeningSwitchingAndClosingPlayDoNotInvalidateTheTabRootsSessionFacts() throws {
+        let container = try makeCoordinatorTestContainer(defaults: TestDefaults.fresh(self))
+        defer { container.shutdown() }
+        container.poolSatellite("tab-root").setSessionState(.live)
+
+        let tabRootInvalidated = AtomicBool(false)
+        let boundControllerInvalidated = AtomicBool(false)
+        withObservationTracking {
+            _ = container.connectionsStore.hasLiveSession
+            _ = container.connectionsStore.connectionsBadgeCount
+            _ = container.connectionsStore.hasTroubledSession
+        } onChange: {
+            tabRootInvalidated.set(true)
+        }
+        withObservationTracking {
+            _ = container.connectionsStore.hasLiveBoundController
+        } onChange: {
+            boundControllerInvalidated.set(true)
+        }
+
+        container.playStore.openPlay(.gamepad)
+        container.playStore.openPlay(.touchpad)
+        container.playStore.closePlay()
+
+        XCTAssertFalse(
+            tabRootInvalidated.get(),
+            "opening, switching or closing a play screen must never invalidate the facts the tab root reads"
+        )
+        XCTAssertTrue(boundControllerInvalidated.get(), "the bound-controller fact must still follow the play screen")
     }
 
     func testUnchangedBatteryPollDoesNotInvalidateSlotsOrRouting() throws {
@@ -169,38 +274,39 @@ final class PerformanceGuardTests: XCTestCase {
         XCTAssertLessThan(elapsed, .milliseconds(50), "stopAsync() must never block @MainActor waiting on media/audio join")
     }
 
-    func testTwoHzTelemetryTicksDoNotInvalidateScreenPlayFacts() async throws {
+    func testTwoHzTelemetryTicksDoNotInvalidateThePlaySlices() async throws {
         let fixture = try SatelliteModelFixture(self)
         defer { fixture.tearDown() }
         fixture.satellite.screenSupported = true
         fixture.satellite.soundSupported = true
         fixture.satellite.allowScreen = true
-        fixture.model.screen.enableAudioHardware = false
+        fixture.container.screen.enableAudioHardware = false
         let connected = await fixture.connectPaired()
         XCTAssertTrue(connected)
 
         // Establish initial picture-present coarse state first.
-        fixture.model.screen.applyIncomingStats(
+        fixture.container.screen.applyIncomingStats(
             ScreenStreamStats(width: 1920, height: 1080, fps: 60, latencyMs: 12, hasPicture: true),
             for: fixture.serverId
         )
 
         let playFactsInvalidated = AtomicBool(false)
         let leafInvalidated = AtomicBool(false)
+        let playStore = fixture.container.playStore
         withObservationTracking {
-            _ = fixture.model.screenPlayFacts
+            _ = (playStore.homePlayCardsFacts, playStore.activePictureFacts, playStore.playOverlayFacts)
         } onChange: {
             playFactsInvalidated.set(true)
         }
         withObservationTracking {
-            _ = fixture.model.livePictureTelemetry(for: fixture.serverId)
+            _ = fixture.container.playStore.livePictureTelemetry(for: fixture.serverId)
         } onChange: {
             leafInvalidated.set(true)
         }
 
         // Steady-state 2 Hz numeric telemetry tick (same coarse hasPicture/stalled/videoBlocked).
-        fixture.model.screen.lastTelemetryPublishAt[fixture.serverId] = Date.distantPast
-        fixture.model.screen.applyIncomingStats(
+        fixture.container.screen.lastTelemetryPublishAt[fixture.serverId] = Date.distantPast
+        fixture.container.screen.applyIncomingStats(
             ScreenStreamStats(
                 width: 1920,
                 height: 1080,
@@ -217,8 +323,8 @@ final class PerformanceGuardTests: XCTestCase {
             for: fixture.serverId
         )
 
-        XCTAssertFalse(playFactsInvalidated.get(), "2 Hz numeric telemetry ticks must never invalidate screenPlayFacts or PlayCover")
+        XCTAssertFalse(playFactsInvalidated.get(), "2 Hz numeric telemetry ticks must never invalidate the Play slices or PlayCover")
         XCTAssertTrue(leafInvalidated.get(), "leaf Telemetry HUD observer must receive 2 Hz updates")
-        XCTAssertEqual(fixture.model.livePictureTelemetry(for: fixture.serverId).fps, 59)
+        XCTAssertEqual(fixture.container.playStore.livePictureTelemetry(for: fixture.serverId).fps, 59)
     }
 }

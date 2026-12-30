@@ -21,25 +21,29 @@ struct DeadZonesActions {
 struct DeadZonesPage: View {
     let id: String
 
-    @Environment(AppModel.self) private var model
+    @Environment(ControllersStore.self) private var controllersStore
 
     var body: some View {
         DeadZonesPageBody(
-            state: deadZonesPageState(id: id, controllers: model.controllersFacts.controllers, zones: model.controllersFacts.deadzones),
+            state: deadZonesPageState(
+                id: id,
+                controllers: controllersStore.controllersFacts.controllers,
+                zones: controllersStore.controllersFacts.deadzones
+            ),
             actions: DeadZonesActions(setStick: setStick, setTrigger: setTrigger, reset: reset)
         )
     }
 
     private func setStick(_ percent: Double) {
-        model.setStickDeadzone(percent: Int(percent), slotId: id)
+        controllersStore.setStickDeadzone(percent: Int(percent), slotId: id)
     }
 
     private func setTrigger(_ percent: Double) {
-        model.setTriggerDeadzone(percent: Int(percent), slotId: id)
+        controllersStore.setTriggerDeadzone(percent: Int(percent), slotId: id)
     }
 
     private func reset() {
-        model.resetDeadzones(slotId: id)
+        controllersStore.resetDeadzones(slotId: id)
     }
 }
 

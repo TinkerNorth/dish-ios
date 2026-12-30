@@ -9,6 +9,9 @@ import XCTest
 /// 2. Zero uninjected `Date()` calls in `Coordinators/` & `UIState/`.
 /// 3. Zero raw `Task.sleep` in `Coordinators/` & `UIState/` (use `Ticker`).
 /// 4. Strict sub-layer import boundaries for `Coordinators/` & `UIState/`.
+/// 5. The `UIState/` stores forward: no `default:` arm and no `Task` of their own.
+/// 6. A coordinator builds its projector once, not on every fact read.
+/// 7. Neither the root nor a coordinator is `@Observable`, the overlay controller excepted (`ERR-R4-17`).
 final class EngineTestabilityGuardTests: XCTestCase {
 
     /// Zero discarded reducer effects (`Wave 2` invariant locked).
@@ -78,6 +81,48 @@ final class EngineTestabilityGuardTests: XCTestCase {
             }
         }
         XCTAssertEqual(offenders, [], "Coordinators/ and UIState/ may import only Foundation, Observation, DishCore, DishKernel")
+    }
+
+    func testUIStoresForwardWithoutDefaultArmsOrTasksOfTheirOwn() throws {
+        let task = try NSRegularExpression(pattern: #"\bTask(\.detached)?\s*[({]"#)
+        var defaultArms: [String] = []
+        var tasks: [String] = []
+        for file in RepoFiles.swiftFiles(under: "Sources/DishEngine/UIState") {
+            defaultArms += try RepoFiles.offendingLines(in: file) { line in
+                Self.isCode(line) && line.contains("default:")
+            }
+            tasks += try RepoFiles.offendingLines(in: file) { line in
+                Self.isCode(line) && Self.matches(task, line)
+            }
+        }
+        XCTAssertEqual(defaultArms, [], "a store's intent switch names every case, so a new intent cannot compile and do nothing")
+        XCTAssertEqual(tasks, [], "a store forwards; what an intent starts belongs in its coordinator")
+    }
+
+    func testACoordinatorBuildsItsProjectorOnce() throws {
+        let rebuilt = try NSRegularExpression(pattern: #"\bvar\s+\w+\s*:\s*\w+Projector\s*\{"#)
+        var offenders: [String] = []
+        for file in RepoFiles.swiftFiles(under: "Sources/DishEngine/Coordinators") {
+            offenders += try RepoFiles.offendingLines(in: file) { line in
+                Self.isCode(line) && Self.matches(rebuilt, line)
+            }
+        }
+        XCTAssertEqual(offenders, [], "a computed property that makes a projector rebuilds it on every read; hold it lazily")
+    }
+
+    func testOnlyTheOverlayControllerIsObservableAmongTheRootAndItsCoordinators() throws {
+        let observable = try NSRegularExpression(pattern: #"@Observable\b"#)
+        let files = RepoFiles.swiftFiles(under: "Sources/DishEngine/Coordinators")
+            + RepoFiles.swiftFiles(under: "Sources/DishEngine").filter { $0.hasPrefix("Sources/DishEngine/AppContainer") }
+        XCTAssertTrue(files.contains("Sources/DishEngine/AppContainer.swift"), "the scan must read the root")
+        let marked = try files.filter { file in
+            try !RepoFiles.offendingLines(in: file) { Self.isCode($0) && Self.matches(observable, $0) }.isEmpty
+        }
+        XCTAssertEqual(
+            marked,
+            ["Sources/DishEngine/Coordinators/PlayOverlayController.swift"],
+            "the root and a coordinator publish through StateSource; only the overlay controller, a leaf the stores project, is observed"
+        )
     }
 
     private static func isCode(_ line: String) -> Bool {

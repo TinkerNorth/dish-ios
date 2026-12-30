@@ -24,7 +24,7 @@ package struct TVMultiStreamJoinDrawer: View {
     let appId: String?
     let onDismiss: @MainActor () -> Void
 
-    @Environment(AppModel.self) private var model
+    @Environment(PlaySessionStore.self) private var playStore
     @FocusState private var focused: JoinFocus?
     @State private var confirmTakeOver = false
 
@@ -41,10 +41,9 @@ package struct TVMultiStreamJoinDrawer: View {
     }
 
     package var body: some View {
-        let pcName = model.screenPlayFacts.pcs.first { $0.id == pcId }?.pcName ?? ""
         let state = tvMultiStreamJoinState(
-            pcName: pcName,
-            facts: model.multiStreamFacts(for: pcId),
+            pcName: tvMultiStreamPcName(pcs: playStore.homePlayCardsFacts.pcs, pcId: pcId),
+            facts: playStore.multiStreamFacts(for: pcId),
             words: words
         )
         ScrollView {
@@ -73,7 +72,7 @@ package struct TVMultiStreamJoinDrawer: View {
             isPresented: $confirmTakeOver,
             titleVisibility: .visible
         ) {
-            Button(state.takeOverTitle ?? words.takeOverScreenAction, role: .destructive) {
+            Button(tvMultiStreamTakeOverActionTitle(state.takeOverTitle, words: words), role: .destructive) {
                 choose(.takeOver)
             }
             Button(state.cancelTitle, role: .cancel) {}
@@ -170,7 +169,7 @@ package struct TVMultiStreamJoinDrawer: View {
                     title: state.startNewTitle,
                     subtitle: state.startNewSubtitle,
                     symbol: DishSymbol.picture,
-                    tint: state.startNewEnabled ? DishTheme.primary : DishTheme.disabled,
+                    tint: tvMultiStreamEnabledTint(state.startNewEnabled),
                     enabled: state.startNewEnabled
                 )
             }
@@ -221,7 +220,7 @@ package struct TVMultiStreamJoinDrawer: View {
             VStack(alignment: .leading, spacing: DishSpace.s1) {
                 Text(title)
                     .font(DishFont.headline)
-                    .foregroundStyle(enabled ? DishTheme.onSurface : DishTheme.disabled)
+                    .foregroundStyle(tvMultiStreamEnabledTextColor(enabled))
                 Text(subtitle)
                     .font(DishFont.detail)
                     .foregroundStyle(DishTheme.muted)
@@ -231,23 +230,23 @@ package struct TVMultiStreamJoinDrawer: View {
     }
 
     private func appear() {
-        let hasFallback = model.multiStreamFacts(for: pcId).joinConflict?.fallbackAttachDisplayId != nil
+        let hasFallback = playStore.multiStreamFacts(for: pcId).joinConflict?.fallbackAttachDisplayId != nil
         focused = hasFallback ? .fallbackJoin : .join
-        model.refreshHostDisplays(for: pcId)
-        model.refreshStreamsRoster(for: pcId)
+        playStore.performMultiStream(.refreshHostDisplays, on: pcId)
+        playStore.performMultiStream(.refreshStreamsRoster, on: pcId)
     }
 
     private func dismissDrawer() {
-        model.clearMultiStreamConflict(for: pcId)
+        playStore.performMultiStream(.clearMultiStreamConflict, on: pcId)
         onDismiss()
     }
 
     private func clearConflict() {
-        model.clearMultiStreamConflict(for: pcId)
+        playStore.performMultiStream(.clearMultiStreamConflict, on: pcId)
     }
 
     private func choose(_ mode: MultiStreamJoinMode) {
         onDismiss()
-        model.joinMultiStream(mode: mode, appId: appId, on: pcId)
+        playStore.performMultiStream(.joinMultiStream(mode: mode, appId: appId), on: pcId)
     }
 }

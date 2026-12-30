@@ -5,10 +5,11 @@ import DishEngine
 import DishSharedUI
 import SwiftUI
 
-/// Both PC inventories use the same actions and retain their own navigation stack.
+/// Both PC inventories and `PcDetailPage` share connection/power action dispatch.
 @MainActor
 struct ConnectionActionRouter {
-    let model: AppModel
+    let connectionsStore: ConnectionsStore
+    let playStore: PlaySessionStore
     let navigation: NavigationStore
     let open: (Page) -> Void
     let openURL: OpenURLAction
@@ -17,18 +18,54 @@ struct ConnectionActionRouter {
         switch action {
         case let .open(id): open(.pcDetail(id: id))
         case let .pair(serverId): navigation.send(.openSheet(.pair(serverId: serverId)))
-        case let .connect(id): model.connect(id)
-        case let .reconnect(id): model.reconnect(id)
-        case let .cancel(id): model.disconnect(id)
-        case let .disconnect(id): model.disconnect(id)
-        case let .forget(id): model.forget(id)
+        case let .connect(id): connectionsStore.connect(id)
+        case let .reconnect(id): connectionsStore.reconnect(id)
+        case let .cancel(id): connectionsStore.disconnect(id)
+        case let .disconnect(id): connectionsStore.disconnect(id)
+        case let .forget(id): connectionsStore.forget(id)
         case let .openMouse(id):
-            model.openMouse(for: id)
+            playStore.openMouse(for: id)
             navigation.send(.openPlay(.mouse))
         case .updateDish:
             if let url = DishLinks.website {
                 openURL(url)
             }
         }
+    }
+
+    func performPc(_ action: PcAction, id: String) {
+        switch action {
+        case .editAddress: openEditAddress(id: id)
+        case .copyAddress: connectionsStore.copyConnectionAddress(id)
+        case .repair: navigation.send(.openSheet(.pair(serverId: id)))
+        case .cancelPairing: connectionsStore.cancelPairing(id)
+        case .connect: connectionsStore.connect(id)
+        case .reconnect: connectionsStore.reconnect(id)
+        case .cancel: connectionsStore.disconnect(id)
+        case .disconnect: connectionsStore.disconnect(id)
+        case .openMouse:
+            playStore.openMouse(for: id)
+            navigation.send(.openPlay(.mouse))
+        case .wakePc: connectionsStore.wakePc(id)
+        case .sleepPc: connectionsStore.sleepPc(id)
+        }
+    }
+
+    /// Scrubs all stale pages for this PC across every tab before forgetting (`NAV-IOS-13`).
+    func forgetPc(id: String) {
+        navigation.send(.removePagesForConnection(id: id))
+        connectionsStore.forget(id)
+    }
+
+    private func openEditAddress(id: String) {
+        guard let info = connectionsStore.connectionAddressInfo(id: id) else { return }
+        let transport: CustomConnectionTransport = info.kind == .moonlight ? .moonlight : .satellite
+        let prefill = CustomConnectionPrefill(
+            transport: transport,
+            address: info.address,
+            udpPort: info.udpPort,
+            editingConnectionId: id
+        )
+        navigation.send(.openSheet(.addByAddressPrefilled(prefill)))
     }
 }

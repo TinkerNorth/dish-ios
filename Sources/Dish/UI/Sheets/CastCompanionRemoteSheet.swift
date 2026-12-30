@@ -12,19 +12,19 @@ import SwiftUI
 struct CastCompanionRemoteSheet: View {
     let pcId: String
 
-    @Environment(AppModel.self) private var model
+    @Environment(PlaySessionStore.self) private var playStore
     @Environment(NavigationStore.self) private var navigation
 
     var body: some View {
-        let state = castCompanionRemoteState(pcs: model.screenPlayFacts.pcs, pcId: pcId)
+        let state = castCompanionRemoteState(pcs: playStore.homePlayCardsFacts.pcs, pcId: pcId)
         CastCompanionRemoteSheetBody(
             state: state,
             setPrivateListening: { setPrivateListening($0) },
-            setOverlayMode: { model.setCastOverlayMode($0, on: pcId) },
+            setOverlayMode: { playStore.performScreen(.setCastOverlayMode($0), on: pcId) },
             pullHere: pullHere,
             openPad: openPad,
             openMouse: openMouse,
-            showDesktop: { model.pressPlayAppTile(appId: ScreenDecisions.desktopAppId, on: pcId, cardStaysInView: true) },
+            showDesktop: { playStore.pressPlayAppTile(appId: ScreenDecisions.desktopAppId, on: pcId, cardStaysInView: true) },
             stopTv: stopTv,
             dismiss: { navigation.send(.closeSheet) }
         )
@@ -32,15 +32,15 @@ struct CastCompanionRemoteSheet: View {
 
     private func setPrivateListening(_ privateOn: Bool) {
         if privateOn {
-            model.setScreenSoundHere(true, on: pcId)
+            playStore.performScreen(.setSoundHere(true), on: pcId)
         } else {
-            model.setScreenSoundWithPicture(on: pcId)
+            playStore.performScreen(.setSoundWithPicture, on: pcId)
         }
     }
 
     private func pullHere() {
         navigation.send(.closeSheet)
-        model.showScreenHere(on: pcId)
+        playStore.showScreenHere(on: pcId)
     }
 
     private func openPad() {
@@ -50,13 +50,13 @@ struct CastCompanionRemoteSheet: View {
 
     private func openMouse() {
         navigation.send(.closeSheet)
-        model.openMouse(for: pcId)
+        playStore.openMouse(for: pcId)
         navigation.send(.openPlay(.mouse))
     }
 
     private func stopTv() {
         navigation.send(.closeSheet)
-        model.stopScreenStreaming(on: pcId)
+        playStore.performScreen(.stopStreaming, on: pcId)
     }
 }
 

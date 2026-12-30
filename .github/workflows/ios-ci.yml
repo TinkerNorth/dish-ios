@@ -185,10 +185,12 @@ jobs:
 
   # The UI tests again on an iPad, where the tabs open into a sidebar,
   # Controllers and Connections split, and the windows turn with the device.
-  # Runs in parallel with the iPhone test jobs against the same prebuilt
-  # `.xctestrun` products.
+  # Two jobs with the iPhone's complementary -skip-testing / -only-testing
+  # filters, so neither nears its time limit and a newly added UI test class
+  # or method runs on the iPad automatically. Both run in parallel with the
+  # iPhone test jobs against the same prebuilt `.xctestrun` products.
   test-ipad-ui:
-    name: UI tests on an iPad
+    name: iPad UI tests (non-Connections)
     needs: [build-and-lint]
     runs-on: macos-26
     timeout-minutes: 30
@@ -216,7 +218,43 @@ jobs:
           [ -n "$xctestrun" ] || { echo "::error::no .xctestrun in test-products"; exit 1; }
           echo "DISH_XCTESTRUN=$xctestrun" >> "$GITHUB_ENV"
 
-      - name: UI tests on an iPad
+      - name: Run non-Connections UI tests on an iPad
+        env:
+          DISH_SKIP_TESTING: DishUITests/ConnectionsUITests
+        run: scripts/test.sh ipad
+
+  test-ipad-ui-connections:
+    name: iPad UI tests (Connections)
+    needs: [build-and-lint]
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Select Xcode
+        run: scripts/select-xcode.sh
+
+      - name: Download test products
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: test-products
+          path: ${{ runner.temp }}/test-products-archive
+
+      - name: Extract test products
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/test-products"
+          tar -xf "$RUNNER_TEMP/test-products-archive/test-products.tar" -C "$RUNNER_TEMP/test-products"
+          xctestrun="$(find "$RUNNER_TEMP/test-products" -maxdepth 1 -name '*.xctestrun' | head -n 1)"
+          [ -n "$xctestrun" ] || { echo "::error::no .xctestrun in test-products"; exit 1; }
+          echo "DISH_XCTESTRUN=$xctestrun" >> "$GITHUB_ENV"
+
+      - name: Run Connections UI tests on an iPad
+        env:
+          DISH_ONLY_TESTING: DishUITests/ConnectionsUITests
         run: scripts/test.sh ipad
 
   # Release simulator build + unsigned generic iOS device archive, run
@@ -378,6 +416,7 @@ jobs:
       - test-iphone-unit-and-ui
       - test-iphone-ui-connections
       - test-ipad-ui
+      - test-ipad-ui-connections
       - release-and-archive
       - build-tvos-for-testing
       - test-tvos-unit-and-ui
@@ -391,6 +430,7 @@ jobs:
           TEST_IPHONE_UNIT_AND_UI: ${{ needs.test-iphone-unit-and-ui.result }}
           TEST_IPHONE_UI_CONNECTIONS: ${{ needs.test-iphone-ui-connections.result }}
           TEST_IPAD_UI: ${{ needs.test-ipad-ui.result }}
+          TEST_IPAD_UI_CONNECTIONS: ${{ needs.test-ipad-ui-connections.result }}
           RELEASE_AND_ARCHIVE: ${{ needs.release-and-archive.result }}
           BUILD_TVOS_FOR_TESTING: ${{ needs.build-tvos-for-testing.result }}
           TEST_TVOS_UNIT_AND_UI: ${{ needs.test-tvos-unit-and-ui.result }}
@@ -398,7 +438,7 @@ jobs:
         run: |
           set -euo pipefail
           fail=0
-          for check in BUILD_AND_LINT TEST_IPHONE_UNIT_AND_UI TEST_IPHONE_UI_CONNECTIONS TEST_IPAD_UI RELEASE_AND_ARCHIVE BUILD_TVOS_FOR_TESTING TEST_TVOS_UNIT_AND_UI ARCHIVE_TVOS; do
+          for check in BUILD_AND_LINT TEST_IPHONE_UNIT_AND_UI TEST_IPHONE_UI_CONNECTIONS TEST_IPAD_UI TEST_IPAD_UI_CONNECTIONS RELEASE_AND_ARCHIVE BUILD_TVOS_FOR_TESTING TEST_TVOS_UNIT_AND_UI ARCHIVE_TVOS; do
             result="${!check}"
             printf '%s: %s\n' "$check" "$result"
             if [ "$result" != "success" ]; then

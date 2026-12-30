@@ -7,6 +7,21 @@ import Darwin
 import Foundation
 import Synchronization
 
+/// Opaque decoded video frame handle keeping `CoreVideo` out of pure UI stores.
+package struct DecodedPictureFrame {
+    package let buffer: CVPixelBuffer
+    package let isHdr10: Bool
+
+    package init(buffer: CVPixelBuffer, isHdr10: Bool) {
+        self.buffer = buffer
+        self.isHdr10 = isHdr10
+    }
+
+    package var asTuple: (buffer: CVPixelBuffer, isHdr10: Bool) {
+        (buffer: buffer, isHdr10: isHdr10)
+    }
+}
+
 /// Immutable `Sendable` holder for a `CMVideoFormatDescription` (retained via
 /// `Unmanaged` bitPattern for strict Swift 6 `Sendable` without unchecked
 /// concurrency) so `ScreenMediaClient` can hand the active SPS/VUI format

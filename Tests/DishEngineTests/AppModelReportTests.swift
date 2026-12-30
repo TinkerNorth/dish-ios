@@ -38,14 +38,21 @@ final class AppModelReportTests: XCTestCase {
         diagnosticsFolder = freshCacheFolder(self)
     }
 
-    private func model(
+    private func makeContainer(
         _ pads: [ControllerSlot],
         battery: BatteryReading? = nil,
         conditions: any DeviceConditions = InertDeviceConditions()
-    ) throws -> AppModel {
+    ) throws -> AppContainer {
         let defaults = try TestDefaults.fresh(self)
         source = FakeControllerSource(slots: pads)
-        return AppModel(
+        var seams = AppContainerSeams()
+        seams.diagnostics = DiagnosticsSource(ticker: ManualTicker())
+        seams.deviceBattery = FakeDeviceBattery(battery)
+        seams.identity = DeviceIdentity(appVersion: "1.1.0", appBuild: "7", model: "iPhone18,1", systemVersion: "26.1")
+        seams.mailer = mailer
+        seams.diagnosticsFolder = diagnosticsFolder
+        seams.deviceConditions = conditions
+        return AppContainer(
             onboarding: OnboardingPreferenceStore(defaults: defaults),
             appearance: AppearancePreferenceStore(defaults: defaults),
             device: DevicePreferenceStore(defaults: defaults),
@@ -57,13 +64,8 @@ final class AppModelReportTests: XCTestCase {
             tips: RecordedTipStore(shelf: .success([])),
             motionSensor: FakeMotionSensor(),
             resendTicker: ManualTicker(),
-            diagnostics: DiagnosticsSource(ticker: ManualTicker()),
-            deviceBattery: FakeDeviceBattery(battery),
             controllerDb: .offline(defaults: defaults),
-            identity: DeviceIdentity(appVersion: "1.1.0", appBuild: "7", model: "iPhone18,1", systemVersion: "26.1"),
-            mailer: mailer,
-            diagnosticsFolder: diagnosticsFolder,
-            deviceConditions: conditions
+            seams: seams
         )
     }
 
@@ -88,8 +90,8 @@ final class AppModelReportTests: XCTestCase {
     // MARK: - The mail
 
     func testContinueInMailHandsTheMailAppOneMessageToSupportUnderTheCategory() async throws {
-        let model = try model([Self.steam2026])
-        await model.continueReport(draft(), mail: Self.mail).value
+        let container = try makeContainer([Self.steam2026])
+        await container.diagnosticsStore.continueReport(draft(), mail: Self.mail).value
         let mail = try XCTUnwrap(mailer.mails.first)
         XCTAssertEqual(mailer.mails.count, 1)
         XCTAssertEqual(mail.recipient, "support@tinkernorth.com")
@@ -101,8 +103,8 @@ final class AppModelReportTests: XCTestCase {
     }
 
     func testTheFileCarriesThePersonsReportAndTheirPadByItsRecord() async throws {
-        let model = try model([Self.steam2026])
-        await model.continueReport(draft(controller: Self.steam2026.id), mail: Self.mail).value
+        let container = try makeContainer([Self.steam2026])
+        await container.diagnosticsStore.continueReport(draft(controller: Self.steam2026.id), mail: Self.mail).value
         let report = try XCTUnwrap(sentFile()["report"] as? [String: Any])
         XCTAssertEqual(report["category"] as? String, "noFeedback")
         XCTAssertEqual(report["text"] as? String, "It never rumbles.")
@@ -110,20 +112,23 @@ final class AppModelReportTests: XCTestCase {
     }
 
     func testAPadNoRecordMatchedGoesByItsName() async throws {
-        let model = try model([Self.xbox])
-        await model.continueReport(draft(controller: Self.xbox.id), mail: Self.mail).value
+        let container = try makeContainer([Self.xbox])
+        await container.diagnosticsStore.continueReport(draft(controller: Self.xbox.id), mail: Self.mail).value
         XCTAssertEqual(try (sentFile()["report"] as? [String: Any])?["controller"] as? String, "Xbox Wireless Controller")
     }
 
     func testTheOnScreenControllerGoesByItsSlot() async throws {
-        let model = try model([])
-        await model.continueReport(draft(controller: onScreenSlotId), mail: Self.mail).value
+        let container = try makeContainer([])
+        await container.diagnosticsStore.continueReport(draft(controller: onScreenSlotId), mail: Self.mail).value
         XCTAssertEqual(try (sentFile()["report"] as? [String: Any])?["controller"] as? String, "on-screen")
     }
 
     func testAReportAboutNoControllerSaysNull() async throws {
-        let model = try model([Self.xbox])
-        await model.continueReport(draft(.question, text: "Does it work with a Switch pad?"), mail: Self.mail).value
+        let container = try makeContainer([Self.xbox])
+        await container.diagnosticsStore.continueReport(
+            draft(.question, text: "Does it work with a Switch pad?"),
+            mail: Self.mail
+        ).value
         let report = try XCTUnwrap(sentFile()["report"] as? [String: Any])
         XCTAssertEqual(report["category"] as? String, "question")
         XCTAssertTrue(report["controller"] is NSNull)
@@ -132,10 +137,10 @@ final class AppModelReportTests: XCTestCase {
     // MARK: - Preview
 
     func testPreviewWritesTheFileAndShowsItsText() async throws {
-        let model = try model([Self.xbox])
-        await model.previewReport(draft()).value
-        guard case let .ready(made, prepared) = model.reportFacts.preparation else {
-            return XCTFail("expected a prepared file, got \(model.reportFacts.preparation)")
+        let container = try makeContainer([Self.xbox])
+        await container.diagnosticsStore.previewReport(draft()).value
+        guard case let .ready(made, prepared) = container.diagnosticsStore.reportFacts.preparation else {
+            return XCTFail("expected a prepared file, got \(container.diagnosticsStore.reportFacts.preparation)")
         }
         XCTAssertEqual(made, draft())
         XCTAssertTrue(prepared.text.contains("\"text\" : \"It never rumbles.\""))
@@ -144,30 +149,30 @@ final class AppModelReportTests: XCTestCase {
     }
 
     func testContinueAfterAPreviewSendsTheFilePreviewed() async throws {
-        let model = try model([Self.xbox])
-        await model.previewReport(draft()).value
-        guard case let .ready(_, previewed) = model.reportFacts.preparation else { return XCTFail("no preview") }
-        await model.continueReport(draft(), mail: Self.mail).value
+        let container = try makeContainer([Self.xbox])
+        await container.diagnosticsStore.previewReport(draft()).value
+        guard case let .ready(_, previewed) = container.diagnosticsStore.reportFacts.preparation else { return XCTFail("no preview") }
+        await container.diagnosticsStore.continueReport(draft(), mail: Self.mail).value
         XCTAssertEqual(mailer.mails.first?.attachment, previewed.file)
     }
 
     func testADraftChangedSinceThePreviewIsANewFile() async throws {
-        let model = try model([Self.xbox])
-        await model.previewReport(draft(text: "first")).value
-        await model.continueReport(draft(text: "second"), mail: Self.mail).value
+        let container = try makeContainer([Self.xbox])
+        await container.diagnosticsStore.previewReport(draft(text: "first")).value
+        await container.diagnosticsStore.continueReport(draft(text: "second"), mail: Self.mail).value
         XCTAssertEqual(try (sentFile()["report"] as? [String: Any])?["text"] as? String, "second")
     }
 
     func testNothingIsPreparedUntilAsked() throws {
-        XCTAssertEqual(try model([]).reportFacts.preparation, .idle)
+        XCTAssertEqual(try makeContainer([]).diagnosticsStore.reportFacts.preparation, .idle)
     }
 
     // MARK: - The device
 
     func testTheDeviceTellsItsBatteryTemperatureAndPowerSaving() async throws {
         let conditions = FixedDeviceConditions(thermal: .serious, lowPowerMode: true)
-        let model = try model([], battery: BatteryReading(level: 41, state: .charging), conditions: conditions)
-        await model.continueReport(draft(), mail: Self.mail).value
+        let container = try makeContainer([], battery: BatteryReading(level: 41, state: .charging), conditions: conditions)
+        await container.diagnosticsStore.continueReport(draft(), mail: Self.mail).value
         let device = try XCTUnwrap(sentFile()["device"] as? [String: Any])
         XCTAssertEqual((device["battery"] as? [String: Any])?["level"] as? Int, 41)
         XCTAssertEqual((device["battery"] as? [String: Any])?["charging"] as? Bool, true)
@@ -186,19 +191,19 @@ final class AppModelReportTests: XCTestCase {
     // MARK: - Every controller path
 
     func testTheOnScreenControllerIsTheVirtualPathAndRumblesThePhone() async throws {
-        let model = try model([])
-        await model.continueReport(draft(), mail: Self.mail).value
+        let container = try makeContainer([])
+        await container.diagnosticsStore.continueReport(draft(), mail: Self.mail).value
         let onScreen = try controller(sentFile(), path: "virtual")
         XCTAssertTrue(onScreen["transport"] is NSNull)
         XCTAssertEqual(((onScreen["output"] as? [String: Any])?["rumble"] as? [String: Any])?["target"] as? String, "phone")
     }
 
     func testAPadCarriesTheFramesItPublishedAndTheLastOfThem() async throws {
-        let model = try model([Self.xbox])
+        let container = try makeContainer([Self.xbox])
         let report = GamepadReport(buttons: 0x1000, lt: 0, rt: 200, lx: 0, ly: 0, rx: 0, ry: 0)
         source.processor.feed(for: Self.xbox.id).publish(report)
         source.processor.feed(for: Self.xbox.id).publish(GamepadReport(buttons: 0x1000, lt: 0, rt: 255, lx: 0, ly: 0, rx: 0, ry: 0))
-        await model.continueReport(draft(), mail: Self.mail).value
+        await container.diagnosticsStore.continueReport(draft(), mail: Self.mail).value
         let input = try XCTUnwrap(controller(sentFile(), path: "gameController")["input"] as? [String: Any])
         XCTAssertEqual(input["frames"] as? Int, 2)
         XCTAssertEqual((input["last"] as? [String: Any])?["rt"] as? Int, 255)
@@ -206,12 +211,12 @@ final class AppModelReportTests: XCTestCase {
     }
 
     func testAPadCarriesWhatReachedItsActuatorsPerLane() async throws {
-        let model = try model([Self.xbox])
+        let container = try makeContainer([Self.xbox])
         let pad = source.feedback.pad(for: Self.xbox.id)
         pad.post(rumbleStrong: 32768, weak: 512, durationMs: 100)
         pad.post(lightbarRed: 0, green: 0, blue: 255)
         source.feedback.queue.sync {}
-        await model.continueReport(draft(), mail: Self.mail).value
+        await container.diagnosticsStore.continueReport(draft(), mail: Self.mail).value
         let output = try XCTUnwrap(controller(sentFile(), path: "gameController")["output"] as? [String: Any])
         let rumble = try XCTUnwrap(output["rumble"] as? [String: Any])
         XCTAssertEqual(rumble["count"] as? Int, 1)
@@ -224,8 +229,8 @@ final class AppModelReportTests: XCTestCase {
     }
 
     func testASteamControllerIsDishsOwnBluetoothPath() async throws {
-        let model = try model([Self.steam2026])
-        await model.continueReport(draft(), mail: Self.mail).value
+        let container = try makeContainer([Self.steam2026])
+        await container.diagnosticsStore.continueReport(draft(), mail: Self.mail).value
         let steam = try controller(sentFile(), path: "bluetooth")
         XCTAssertEqual(steam["bluetooth"] as? [String: String], ["profile": "ble", "transportLayer": "le"])
         XCTAssertEqual(((steam["output"] as? [String: Any])?["rumble"] as? [String: Any])?["target"] as? String, "directBle")

@@ -13,7 +13,7 @@ struct ReviewStep: View {
     /// The cover's Bind: the model binds, the navigation lowers the cover.
     let bind: () -> Void
 
-    @Environment(AppModel.self) private var model
+    @Environment(ControllersStore.self) private var controllersStore
 
     var body: some View {
         List {
@@ -50,11 +50,11 @@ struct ReviewStep: View {
     }
 
     private var emulateAs: Binding<EmulatedPad> {
-        Binding(get: { state.emulateAs }, set: { model.setSetupEmulateAs($0) })
+        Binding(get: { state.emulateAs }, set: { controllersStore.setSetupEmulateAs($0) })
     }
 
     private var motion: Binding<Bool> {
-        Binding(get: { state.motion }, set: { model.setSetupMotion($0) })
+        Binding(get: { state.motion }, set: { controllersStore.setSetupMotion($0) })
     }
 }
 
@@ -159,5 +159,5 @@ struct CarryColumnView: View {
 
 #Preview("A seen DualSense to a paired PC") {
     ReviewStep(state: reviewStepState(PreviewSetup.reviewDraft, PreviewSetup.padsAndPCs), bind: {})
-        .environment(PreviewSetup.emptyModel())
+        .dishStores(PreviewSetup.emptyContainer())
 }

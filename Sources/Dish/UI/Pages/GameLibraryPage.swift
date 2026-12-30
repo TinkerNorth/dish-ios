@@ -14,7 +14,9 @@ import SwiftUI
 struct GameLibraryPage: View {
     let pcId: String
 
-    @Environment(AppModel.self) private var model
+    @Environment(ConnectionsStore.self) private var connectionsStore
+    @Environment(LibraryStore.self) private var libraryStore
+    @Environment(PlaySessionStore.self) private var playStore
     @Environment(NavigationStore.self) private var navigation
     @Environment(\.windowFacts) private var window
 
@@ -26,14 +28,14 @@ struct GameLibraryPage: View {
     var body: some View {
         let state = gameLibraryPageState(
             pcId: pcId,
-            paired: model.pairedConnectionsWithoutLatency,
-            apps: model.libraryApps(for: pcId),
-            customSettingsAppIds: model.customSettingsAppIds(for: pcId),
-            scanning: model.isScanningLibrary(for: pcId),
+            paired: connectionsStore.pairedConnectionsWithoutLatency,
+            apps: libraryStore.libraryApps(for: pcId),
+            customSettingsAppIds: libraryStore.customSettingsAppIds(for: pcId),
+            scanning: libraryStore.isScanningLibrary(for: pcId),
             searchQuery: searchQuery,
             selectedFilter: selectedFilter,
             selectedSort: selectedSort,
-            screenPcs: model.screenPlayFacts.pcs,
+            screenPcs: playStore.homePlayCardsFacts.pcs,
             window: window
         )
         GameLibraryPageBody(
@@ -48,21 +50,21 @@ struct GameLibraryPage: View {
             act: { performCardAction($0, state: state) }
         )
         .modifier(CloseAppDialog(state: $closingApp) { appId in
-            model.closeScreenApp(appId, on: pcId)
+            playStore.performScreen(.closeApp(appId), on: pcId)
         })
         .onAppear(perform: appear)
     }
 
     private func appear() {
-        model.refreshGameLibrary(for: pcId, force: false)
+        libraryStore.refreshGameLibrary(for: pcId, force: false)
     }
 
     private func refreshLibrary() {
-        model.refreshGameLibrary(for: pcId, force: true)
+        libraryStore.refreshGameLibrary(for: pcId, force: true)
     }
 
     private func refreshLibraryAsync() async {
-        await model.refreshGameLibraryAsync(for: pcId, force: true)
+        await libraryStore.refreshGameLibraryAsync(for: pcId, force: true)
     }
 
     private func selectFilter(_ filter: LibraryFilterKind) {
@@ -81,7 +83,7 @@ struct GameLibraryPage: View {
     private func performCardAction(_ action: GameLibraryCardAction, state: GameLibraryPageState) {
         switch action {
         case let .play(appId):
-            if case let .openJoinChoice(joinPcId, joinAppId) = model.requestPlay(appId: appId, on: pcId) {
+            if case let .openJoinChoice(joinPcId, joinAppId) = playStore.requestPlay(appId: appId, on: pcId) {
                 navigation.send(.openSheet(.multiStreamJoin(pcId: joinPcId, appId: joinAppId)))
             }
         case let .openDetail(appId):
@@ -92,9 +94,8 @@ struct GameLibraryPage: View {
     }
 
     private func makeArtworkFetcher() -> DishArtworkFetcher {
-        let appModel = model
-        return { request, etag in
-            await appModel.fetchAppArtworkBytes(
+        { [libraryStore] request, etag in
+            await libraryStore.fetchAppArtworkBytes(
                 pcId: request.pcId,
                 appId: request.appId,
                 kind: request.kind,

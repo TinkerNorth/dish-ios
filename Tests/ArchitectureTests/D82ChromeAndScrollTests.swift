@@ -34,8 +34,8 @@ final class D82ChromeAndScrollTests: XCTestCase {
         XCTAssertTrue(messages.contains("DishTheme.floatingShadow"))
 
         let shell = try RepoFiles.read("Sources/Dish/UI/Shell/ShellView.swift")
-        XCTAssertTrue(shell.contains("model.hasLiveSession"))
-        XCTAssertTrue(shell.contains("model.connectionsBadgeCount"))
+        XCTAssertTrue(shell.contains("connectionsStore.hasLiveSession"))
+        XCTAssertTrue(shell.contains("connectionsStore.connectionsBadgeCount"))
         XCTAssertTrue(shell.contains("SessionAccessoryContent"))
     }
 
@@ -54,8 +54,12 @@ final class D82ChromeAndScrollTests: XCTestCase {
         XCTAssertFalse(controllers.contains("diagnosticsFacts"), "ControllersPage must stay calm beside ControllerPage in iPad split view")
 
         let controllerPage = try RepoFiles.read("Sources/Dish/UI/Pages/ControllerPage.swift")
-        let occurrences = controllerPage.components(separatedBy: "model.diagnosticsFacts").count - 1
-        XCTAssertEqual(occurrences, 1, "Only ControllerLiveTelemetryObserver may read model.diagnosticsFacts inside ControllerPage")
+        let occurrences = controllerPage.components(separatedBy: "diagnosticsStore.diagnosticsFacts").count - 1
+        XCTAssertEqual(
+            occurrences,
+            1,
+            "Only ControllerLiveTelemetryObserver may read diagnosticsStore.diagnosticsFacts inside ControllerPage"
+        )
         XCTAssertTrue(controllerPage.contains("ControllerLiveTelemetryObserver"))
     }
 

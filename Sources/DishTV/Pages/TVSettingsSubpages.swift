@@ -10,13 +10,14 @@ import SwiftUI
 /// `UIScreen.calibratedLatency`, 500 KB `UserDefaults` footprint, Local Network
 /// status, active PC sessions + actionable single-fix hints, and live events.
 package struct TVDiagnosticsView: View {
-    @Environment(AppModel.self) private var model
+    @Environment(DiagnosticsStore.self) private var diagnosticsStore
+    @Environment(PlaySessionStore.self) private var playStore
     @Environment(TVShellState.self) private var shell
 
     private let words = L10n.app
 
     package var body: some View {
-        let diag = model.diagnosticsFacts
+        let diag = diagnosticsStore.diagnosticsFacts
         let display = shell.displayDiagnostics
         let usedKb = max(1, (display.userDefaultsBytes + 1023) / 1024)
 
@@ -30,8 +31,8 @@ package struct TVDiagnosticsView: View {
         }
         .background(DishTheme.background.ignoresSafeArea())
         .navigationTitle(words.diagnostics)
-        .onAppear { _ = model.pageAppeared(.diagnostics) }
-        .onDisappear { model.pageDisappeared(.diagnostics) }
+        .onAppear { _ = diagnosticsStore.pageAppeared(.diagnostics) }
+        .onDisappear { diagnosticsStore.pageDisappeared(.diagnostics) }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("tv.diagnostics")
     }
@@ -42,9 +43,12 @@ package struct TVDiagnosticsView: View {
             infoRow(label: words.tvRefreshRate, value: words.hertz(display.maxFramesPerSecond))
             infoRow(
                 label: words.tvCalibratedLatency,
-                value: display.calibratedLatencyMs.map(words.latency) ?? words.notAvailable
+                value: tvCalibratedLatencyText(display.calibratedLatencyMs, words: words)
             )
-            infoRow(label: words.localNetwork, value: localNetworkText(model.localNetworkStatus))
+            infoRow(
+                label: words.localNetwork,
+                value: tvLocalNetworkStatusText(diagnosticsStore.localNetworkStatus, words: words)
+            )
             infoRow(label: words.tvUserDefaultsBudget, value: words.tvMemoryKbOfLimit(usedKb, 500))
             if display.storageLimitExceeded {
                 Text(words.tvStorageLimitWarning)
@@ -55,7 +59,7 @@ package struct TVDiagnosticsView: View {
     }
 
     private var sessionsSection: some View {
-        let pcs = model.screenPlayFacts.pcs
+        let pcs = playStore.homePlayCardsFacts.pcs
         return VStack(alignment: .leading, spacing: DishSpace.s4) {
             TVSectionHeader(title: words.pcs)
             if pcs.isEmpty {
@@ -66,7 +70,7 @@ package struct TVDiagnosticsView: View {
                 ForEach(pcs) { pc in
                     VStack(alignment: .leading, spacing: DishSpace.s3) {
                         infoRow(label: pc.pcName, value: tvHostPipelineSummary(screen: pc, words: words))
-                        if let fix = model.activeStreamDiagnosticFix(for: pc) {
+                        if let fix = playStore.activeStreamDiagnosticFix(for: pc) {
                             let copy = tvDiagnosticFixCopy(fix)
                             HStack(spacing: DishSpace.s5) {
                                 Text(copy.message)
@@ -74,7 +78,7 @@ package struct TVDiagnosticsView: View {
                                     .foregroundStyle(DishTheme.warning)
                                 Spacer(minLength: 0)
                                 Button(copy.actionTitle) {
-                                    model.applyStreamDiagnosticFix(fix, for: pc.id)
+                                    playStore.applyStreamDiagnosticFix(fix, for: pc.id)
                                 }
                                 .buttonStyle(TVActionButtonStyle(emphasis: .tonal, compact: true))
                             }
@@ -94,7 +98,7 @@ package struct TVDiagnosticsView: View {
                     .foregroundStyle(DishTheme.muted)
             } else {
                 ForEach(events.prefix(12)) { event in
-                    Text(eventSummary(event))
+                    Text(tvDiagnosticsEventSummary(event, words: words))
                         .font(DishFont.monoDetail)
                         .foregroundStyle(DishTheme.muted)
                 }
@@ -119,40 +123,16 @@ package struct TVDiagnosticsView: View {
                 .fill(DishTheme.surface)
         )
     }
-
-    private func localNetworkText(_ status: LocalNetworkStatus) -> String {
-        switch status {
-        case .allowed: words.localNetworkAllowed
-        case .denied: words.localNetworkDenied
-        case .unknown: words.localNetworkNotAsked
-        }
-    }
-
-    private func eventSummary(_ event: DiagnosticsEvent) -> String {
-        let subjectText: String = switch event.subject {
-        case let .named(name): name
-        case .onScreenGamepad: words.onScreenController
-        }
-        return switch event.kind {
-        case .linkAppeared: words.eventLinkAppeared(subjectText, String(describing: event.to))
-        case .linkChanged: words.eventLinkChanged(subjectText, String(describing: event.from), String(describing: event.to))
-        case .linkRemoved: words.eventLinkRemoved(subjectText)
-        case .padAttached: words.eventPadAttached(subjectText)
-        case .padDetached: words.eventPadDetached(subjectText)
-        case .padBound: words.eventPadBound(subjectText, event.host)
-        case .padUnbound: words.eventPadUnbound(subjectText, event.host)
-        }
-    }
 }
 
 /// Shared StoreKit 2 Universal Purchase tips on Apple TV (`D-97`).
 package struct TVSupportView: View {
-    @Environment(AppModel.self) private var model
+    @Environment(SettingsStore.self) private var settingsStore
 
     private let words = L10n.app
 
     package var body: some View {
-        let support = model.supportFacts
+        let support = settingsStore.supportFacts
         ScrollView {
             VStack(alignment: .leading, spacing: DishSpace.s8) {
                 Text(words.supportDish)
@@ -163,7 +143,7 @@ package struct TVSupportView: View {
                     .foregroundStyle(DishTheme.muted)
                 shelfView(support)
                 momentView(support.moment)
-                Button(words.restorePurchases) { _ = model.restoreTips() }
+                Button(words.restorePurchases) { _ = settingsStore.restoreTips() }
                     .buttonStyle(TVActionButtonStyle(emphasis: .subtle))
                     .disabled(support.busy)
                 Text(words.supportFootnote)
@@ -174,7 +154,7 @@ package struct TVSupportView: View {
         }
         .background(DishTheme.background.ignoresSafeArea())
         .navigationTitle(words.supportDish)
-        .onAppear { _ = model.loadTips() }
+        .onAppear { _ = settingsStore.loadTips() }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("tv.support")
     }
@@ -189,13 +169,13 @@ package struct TVSupportView: View {
                 Text(words.tipsUnavailable)
                     .font(DishFont.body)
                     .foregroundStyle(DishTheme.muted)
-                Button(words.tryAgain) { _ = model.loadTips() }
+                Button(words.tryAgain) { _ = settingsStore.loadTips() }
                     .buttonStyle(TVActionButtonStyle(emphasis: .tonal))
             }
         case let .ready(products):
             HStack(spacing: DishSpace.s6) {
                 ForEach(products, id: \.tier) { product in
-                    Button { _ = model.tip(product.tier) } label: {
+                    Button { _ = settingsStore.tip(product.tier) } label: {
                         VStack(spacing: DishSpace.s2) {
                             Text(tierTitle(product.tier))
                             Text(product.displayPrice)
@@ -360,7 +340,7 @@ package struct TVLicensesView: View {
     package var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: DishSpace.s6) {
-                Text(noticeText ?? words.licenseManifestUnreadable)
+                Text(tvLicenseNoticeText(noticeText, words: words))
                     .font(DishFont.monoDetail)
                     .foregroundStyle(DishTheme.onSurface)
             }

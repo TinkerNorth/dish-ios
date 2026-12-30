@@ -9,7 +9,7 @@ import SwiftUI
 /// transport picker, unified `host[:port]` field (IPv4, DNS/mDNS, bracketed IPv6),
 /// collapsed Advanced UDP port for Satellite, and Connect above the keyboard.
 struct AddByAddressSheet: View {
-    @Environment(AppModel.self) private var model
+    @Environment(ConnectionsStore.self) private var connectionsStore
     @Environment(NavigationStore.self) private var navigation
     private let editingConnectionId: String?
     private let prefillPin: String
@@ -32,8 +32,8 @@ struct AddByAddressSheet: View {
             draft: draft,
             udpPortDraft: udpPortDraft,
             rejected: rejected,
-            added: model.connectionsFacts.addedByAddress,
-            addedMoonlight: model.connectionsFacts.addedMoonlightByAddress,
+            added: connectionsStore.connectionsFacts.addedByAddress,
+            addedMoonlight: connectionsStore.connectionsFacts.addedMoonlightByAddress,
             isEditing: editingConnectionId != nil
         )
         AddByAddressSheetBody(
@@ -44,8 +44,8 @@ struct AddByAddressSheet: View {
             connect: connect,
             cancel: cancel
         )
-        .onAppear { model.pageAppeared(.addByAddress) }
-        .onDisappear { model.pageDisappeared(.addByAddress) }
+        .onAppear { connectionsStore.pageAppeared(.addByAddress) }
+        .onDisappear { connectionsStore.pageDisappeared(.addByAddress) }
         .onChange(of: transport) { _, _ in switchTransport() }
         .onChange(of: draft) { _, _ in clearRejection() }
         .onChange(of: udpPortDraft) { _, _ in clearRejection() }
@@ -58,15 +58,15 @@ struct AddByAddressSheet: View {
             return
         }
         let accepted = switch transport {
-        case .auto: model.probeAndConnectHost(address: draft, udpPort: udpPortDraft, prefillPin: prefillPin)
-        case .satellite: model.addByAddress(draft, udpPort: udpPortDraft, prefillPin: prefillPin)
-        case .moonlight: model.connectCustomMoonlight(draft)
+        case .auto: connectionsStore.probeAndConnectHost(address: draft, udpPort: udpPortDraft, prefillPin: prefillPin)
+        case .satellite: connectionsStore.addByAddress(draft, udpPort: udpPortDraft, prefillPin: prefillPin)
+        case .moonlight: connectionsStore.connectCustomMoonlight(draft)
         }
         rejected = !accepted
     }
 
     private func saveEditedAddress(_ editId: String) {
-        guard let nextId = model.updateConnectionAddress(id: editId, address: draft, udpPort: udpPortDraft) else {
+        guard let nextId = connectionsStore.updateConnectionAddress(id: editId, address: draft, udpPort: udpPortDraft) else {
             rejected = true
             return
         }
@@ -78,7 +78,7 @@ struct AddByAddressSheet: View {
 
     private func switchTransport() {
         rejected = false
-        model.cancelCustomConnection()
+        connectionsStore.cancelCustomConnection()
     }
 
     private func clearRejection() {
@@ -92,7 +92,7 @@ struct AddByAddressSheet: View {
     }
 
     private func cancel() {
-        model.cancelCustomConnection()
+        connectionsStore.cancelCustomConnection()
         navigation.send(.closeSheet)
     }
 }

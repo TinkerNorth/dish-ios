@@ -16,7 +16,7 @@ final class SatelliteModelFixture {
     let source: FakeControllerSource
     let keyStore = InMemoryKeyStore()
     let network: NetworkStack
-    let model: AppModel
+    let container: AppContainer
     /// The low-power countdown's ticks, in the test's hands.
     let lowPowerTicker = ManualTicker()
     private(set) var events: [ConnectionEvent] = []
@@ -48,7 +48,9 @@ final class SatelliteModelFixture {
         case .bonjour: BonjourLocalNetworkAccess(wifi: network.wifi)
         case .recorded: RecordedLocalNetworkAccess()
         }
-        model = AppModel(
+        var seams = AppContainerSeams()
+        seams.lowPowerTicker = lowPowerTicker
+        container = AppContainer(
             onboarding: OnboardingPreferenceStore(defaults: defaults),
             appearance: AppearancePreferenceStore(defaults: defaults),
             device: DevicePreferenceStore(defaults: defaults),
@@ -60,8 +62,8 @@ final class SatelliteModelFixture {
             tips: RecordedTipStore(shelf: .success([])),
             motionSensor: FakeMotionSensor(),
             resendTicker: ManualTicker(),
-            lowPowerTicker: lowPowerTicker,
-            controllerDb: .offline(defaults: defaults)
+            controllerDb: .offline(defaults: defaults),
+            seams: seams
         )
     }
 
@@ -97,12 +99,12 @@ final class SatelliteModelFixture {
     /// A scan, then the satellite's session up, from a past pairing.
     func connectPaired() async -> Bool {
         prePair()
-        model.connect(serverId)
+        container.connectionsStore.connect(serverId)
         return await waitUntil { self.network.wifi.get(self.serverId)?.state == .live }
     }
 
     func scan() async -> Bool {
-        model.startScan()
+        container.connectionsStore.startScan()
         return await waitUntil { !self.network.wifi.isScanning && self.network.wifi.localNetworkDenied != nil }
     }
 

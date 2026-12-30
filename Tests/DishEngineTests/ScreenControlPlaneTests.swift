@@ -36,18 +36,18 @@ final class ScreenControlPlaneTests: XCTestCase {
         XCTAssertTrue(live)
         XCTAssertEqual(fixture.satellite.sessionPuts.count, 1)
 
-        fixture.model.disconnect(fixture.serverId)
+        fixture.container.connectionsStore.disconnect(fixture.serverId)
         XCTAssertEqual(fixture.network.wifi.get(fixture.serverId)?.state, .idle)
 
         // Silent sweeps (autoReconnectAll and foreground return) leave a
         // user-disconnected PC alone until asked again or Dish restarts.
         fixture.network.wifi.autoReconnectAll()
-        fixture.model.enteredForeground()
+        fixture.container.enteredForeground()
         XCTAssertEqual(fixture.network.wifi.get(fixture.serverId)?.state, .idle)
         XCTAssertEqual(fixture.satellite.sessionPuts.count, 1)
 
         // Asking for the PC again lifts suppression and opens a new session.
-        fixture.model.connect(fixture.serverId)
+        fixture.container.connectionsStore.connect(fixture.serverId)
         let reconnected = await fixture.waitUntil { self.fixture.network.wifi.get(self.fixture.serverId)?.state == .live }
         XCTAssertTrue(reconnected)
         XCTAssertEqual(fixture.satellite.sessionPuts.count, 2)
@@ -57,10 +57,10 @@ final class ScreenControlPlaneTests: XCTestCase {
         let live = await fixture.connectPaired()
         XCTAssertTrue(live)
 
-        fixture.model.enteredBackground()
+        fixture.container.enteredBackground()
         XCTAssertEqual(fixture.network.wifi.get(fixture.serverId)?.state, .idle)
 
-        fixture.model.enteredForeground()
+        fixture.container.enteredForeground()
         let back = await fixture.waitUntil { self.fixture.network.wifi.get(self.fixture.serverId)?.state == .live }
         XCTAssertTrue(back)
     }
@@ -200,6 +200,10 @@ final class ScreenControlPlaneTests: XCTestCase {
 
         let live = await fixture.connectPaired()
         XCTAssertTrue(live)
+        let initialScreenSettled = await fixture.waitUntil(timeout: 5) {
+            self.fixture.container.screen.snapshot(for: self.fixture.serverId).state != nil
+        }
+        XCTAssertTrue(initialScreenSettled)
 
         // Sparse write asking for "self" without viewer or keep must fail with HTTP 400.
         let rejected = await fixture.network.wifi.screenRestGateway.writeScreen(
@@ -236,7 +240,10 @@ final class ScreenControlPlaneTests: XCTestCase {
         let desktopClose = await fixture.network.wifi.screenRestGateway.closeScreenApp("desktop", on: fixture.serverId)
         XCTAssertEqual(desktopClose.httpStatus, 400)
 
-        // GET /api/screen/targets polling.
+        await assertTargetsPollingDeliversUpdates()
+    }
+
+    private func assertTargetsPollingDeliversUpdates() async {
         var targetUpdates: [ScreenTargetsResponse] = []
         let pollTask = fixture.network.wifi.screenRestGateway.startScreenTargetsPolling(
             for: fixture.serverId,
@@ -287,7 +294,7 @@ final class ScreenControlPlaneTests: XCTestCase {
     // MARK: - Overlay auto-dismiss interaction reset & modal suspension
 
     func testOverlayAutoDismissExtendsOnInteractionAndSuspendsWhileModalOpen() async throws {
-        let overlay = fixture.model.playOverlay
+        let overlay = fixture.container.playOverlay
         overlay.autoHideDuration = 0.8
         overlay.bindActivePicture { true }
 

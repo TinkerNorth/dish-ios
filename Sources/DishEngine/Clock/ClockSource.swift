@@ -12,14 +12,23 @@ package protocol Ticker: AnyObject {
 }
 
 /// The production ticker: a repeating `Timer` on the main run loop, in
-/// `mode`; `.common` keeps ticking while a scroll view tracks a finger.
+/// `mode`; `.common` keeps ticking while a scroll view tracks a finger. A
+/// ticker that is released takes its timer off the run loop.
 @MainActor
 package final class TimerTicker: Ticker {
-    private let mode: RunLoop.Mode
+    package let mode: RunLoop.Mode
     private var timer: Timer?
 
     package init(mode: RunLoop.Mode = .default) {
         self.mode = mode
+    }
+
+    isolated deinit {
+        timer?.invalidate()
+    }
+
+    var scheduledTimerForTesting: Timer? {
+        timer
     }
 
     package func start(every seconds: TimeInterval, _ tick: @escaping @MainActor () -> Void) {
@@ -63,7 +72,9 @@ package final class ClockSource {
         guard !running else { return }
         running = true
         source.setState(now())
-        ticker.start(every: Self.tickSeconds, tick)
+        ticker.start(every: Self.tickSeconds) { [weak self] in
+            self?.tick()
+        }
     }
 
     package func stop() {

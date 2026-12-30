@@ -77,7 +77,7 @@ final class ContinuousDiscoveryLifecycleTests: XCTestCase {
         wifiCancels: LifecycleCounter = LifecycleCounter(),
         moonlightStarts: LifecycleCounter = LifecycleCounter(),
         moonlightCancels: LifecycleCounter = LifecycleCounter()
-    ) -> AppModel {
+    ) -> AppContainer {
         let wifi = wifiOverride ?? WifiConnectionManager(
             store: ConnectionStore(defaults: defaults, keyStore: keyStore, pins: CertPins(file: nil)),
             deviceName: testDeviceName,
@@ -101,7 +101,7 @@ final class ContinuousDiscoveryLifecycleTests: XCTestCase {
                 return WifiConnectionManager.ContinuousDiscoveryHandle { moonlightCancels.increment() }
             }
         )
-        return AppModel(
+        return AppContainer(
             onboarding: OnboardingPreferenceStore(defaults: defaults),
             appearance: AppearancePreferenceStore(defaults: defaults),
             device: DevicePreferenceStore(defaults: defaults),
@@ -118,7 +118,7 @@ final class ContinuousDiscoveryLifecycleTests: XCTestCase {
     }
 
     private func seedRememberedSatellite(
-        into model: AppModel,
+        into model: AppContainer,
         satellite: FakeSatellite,
         ports: FakeSatellite.Ports,
         keyStore: InMemoryKeyStore
@@ -159,7 +159,7 @@ final class ContinuousDiscoveryLifecycleTests: XCTestCase {
         let serverId = seedRememberedSatellite(into: model, satellite: satellite, ports: ports, keyStore: keyStore)
 
         model.onboarding.markLocalNetworkPrimed()
-        model.pageAppeared(.home)
+        model.connectionsStore.pageAppeared(.home)
         model.enteredForeground()
         XCTAssertEqual(starts.count, 1)
 
@@ -170,11 +170,11 @@ final class ContinuousDiscoveryLifecycleTests: XCTestCase {
         XCTAssertEqual(cancels.count, 0, "idle connected Satellite with 0 bound controllers must NOT pause discovery")
         XCTAssertTrue(model.network.wifi.isContinuousDiscoveryActive)
 
-        model.bind(slotId: SatelliteModelFixture.pad.id, to: serverId)
+        model.controllersStore.bind(slotId: SatelliteModelFixture.pad.id, to: serverId)
         XCTAssertEqual(cancels.count, 1, "bound streaming Satellite pauses discovery outside Connections/Setup")
         XCTAssertFalse(model.network.wifi.isContinuousDiscoveryActive)
 
-        model.unbind(slotId: SatelliteModelFixture.pad.id)
+        model.controllersStore.unbind(slotId: SatelliteModelFixture.pad.id)
         XCTAssertEqual(starts.count, 2, "0 bound controllers resumes discovery")
         XCTAssertTrue(model.network.wifi.isContinuousDiscoveryActive)
         model.network.wifi.disconnect(id: serverId)
@@ -195,32 +195,32 @@ final class ContinuousDiscoveryLifecycleTests: XCTestCase {
             moonlightCancels: mlCancels
         )
         model.onboarding.markLocalNetworkPrimed()
-        model.pageAppeared(.connections)
+        model.connectionsStore.pageAppeared(.connections)
         model.enteredForeground()
         XCTAssertEqual(wifiStarts.count, 1)
         XCTAssertEqual(mlStarts.count, 1)
 
-        model.pageAppeared(.dim)
+        model.connectionsStore.pageAppeared(.dim)
         XCTAssertEqual(wifiCancels.count, 1)
         XCTAssertEqual(mlCancels.count, 1)
-        XCTAssertFalse(model.connectionsFacts.scanning)
+        XCTAssertFalse(model.connectionsStore.connectionsFacts.scanning)
 
-        model.pageDisappeared(.dim)
+        model.connectionsStore.pageDisappeared(.dim)
         XCTAssertEqual(wifiStarts.count, 2)
         XCTAssertEqual(mlStarts.count, 2)
 
-        model.setPlayCoverActive(true)
+        model.connectionsStore.setPlayCoverActive(true)
         XCTAssertEqual(wifiCancels.count, 2)
         XCTAssertEqual(mlCancels.count, 2)
 
-        model.setPlayCoverActive(false)
+        model.connectionsStore.setPlayCoverActive(false)
         XCTAssertEqual(wifiStarts.count, 3)
         XCTAssertEqual(mlStarts.count, 3)
 
-        model.openPlay(.mouse)
+        model.playStore.openPlay(.mouse)
         XCTAssertEqual(wifiCancels.count, 3)
         XCTAssertEqual(mlCancels.count, 3)
-        model.closePlay()
+        model.playStore.closePlay()
         XCTAssertEqual(wifiStarts.count, 4)
         XCTAssertEqual(mlStarts.count, 4)
     }
@@ -236,7 +236,7 @@ final class ContinuousDiscoveryLifecycleTests: XCTestCase {
         let unprimedModel = makeModel(defaults: defaults, keyStore: keyStore, access: ScriptedAccess(status: .unknown))
         XCTAssertNil(unprimedModel.network.wifi.get(remembered.id), "unprimed launch must not touch LAN via autoReconnectAll")
 
-        unprimedModel.primeLocalNetwork()
+        unprimedModel.connectionsStore.primeLocalNetwork()
         XCTAssertNotNil(unprimedModel.network.wifi.get(remembered.id), "primeLocalNetwork triggers autoReconnectAll")
         unprimedModel.network.wifi.disconnect(id: remembered.id)
 
@@ -256,7 +256,7 @@ final class ContinuousDiscoveryLifecycleTests: XCTestCase {
         let access = BonjourLocalNetworkAccess(wifi: wifi, watch: watch)
         let model = makeModel(defaults: defaults, access: access, wifiOverride: wifi)
 
-        model.primeLocalNetwork()
+        model.connectionsStore.primeLocalNetwork()
         for _ in 0 ..< 40 {
             if access.status == .denied {
                 break
@@ -286,7 +286,7 @@ final class ContinuousDiscoveryLifecycleTests: XCTestCase {
         XCTAssertFalse(model.isScanningOrDiscovering)
         model.network.moonlight.startContinuousDiscovery()
         XCTAssertTrue(model.isScanningOrDiscovering)
-        XCTAssertTrue(model.connectionsFacts.scanning)
+        XCTAssertTrue(model.connectionsStore.connectionsFacts.scanning)
         model.network.moonlight.stopContinuousDiscovery()
         XCTAssertFalse(model.isScanningOrDiscovering)
     }
@@ -302,18 +302,18 @@ final class ContinuousDiscoveryLifecycleTests: XCTestCase {
             ScriptedMoonlightGateway.reply("<root status_code=\"200\"><hostname>Workshop</hostname><uniqueid>ws-1</uniqueid></root>")
         )
 
-        model.pageAppeared(.addByAddress)
-        XCTAssertTrue(model.connectCustomMoonlight("192.168.1.88:47989"))
+        model.connectionsStore.pageAppeared(.addByAddress)
+        XCTAssertTrue(model.connectionsStore.connectCustomMoonlight("192.168.1.88:47989"))
         for _ in 0 ..< 40 {
             if !model.addingCustomMoonlight {
                 break
             }
             try await Task.sleep(for: .milliseconds(10))
         }
-        XCTAssertNil(model.activePairingSheetId, "already-paired Moonlight must not open PairSheet")
-        XCTAssertEqual(model.connectionsFacts.addedMoonlightByAddress?.completed, true)
-        model.pageDisappeared(.addByAddress)
-        XCTAssertEqual(model.connectionsFacts.addedMoonlightByAddress?.completed, false)
+        XCTAssertNil(model.connectionsStore.activePairingSheetId, "already-paired Moonlight must not open PairSheet")
+        XCTAssertEqual(model.connectionsStore.connectionsFacts.addedMoonlightByAddress?.completed, true)
+        model.connectionsStore.pageDisappeared(.addByAddress)
+        XCTAssertEqual(model.connectionsStore.connectionsFacts.addedMoonlightByAddress?.completed, false)
     }
 
     func testAlreadyPairedSatelliteCustomConnectionCompletesWithoutPairSheet() async throws {
@@ -321,14 +321,14 @@ final class ContinuousDiscoveryLifecycleTests: XCTestCase {
         defer { fixture.tearDown() }
         fixture.prePair()
 
-        fixture.model.pageAppeared(.addByAddress)
-        XCTAssertTrue(fixture.model.addByAddress("127.0.0.1:\(fixture.ports.rest)", udpPort: "\(fixture.ports.udp)"))
-        let live = await fixture.waitUntil { fixture.model.connectionsFacts.addedByAddress?.completed == true }
+        fixture.container.connectionsStore.pageAppeared(.addByAddress)
+        XCTAssertTrue(fixture.container.connectionsStore.addByAddress("127.0.0.1:\(fixture.ports.rest)", udpPort: "\(fixture.ports.udp)"))
+        let live = await fixture.waitUntil { fixture.container.connectionsStore.connectionsFacts.addedByAddress?.completed == true }
         XCTAssertTrue(live, "already-paired Satellite sets completed = true for AddByAddressSheet dismissal")
-        XCTAssertNil(fixture.model.activePairingSheetId)
+        XCTAssertNil(fixture.container.connectionsStore.activePairingSheetId)
 
-        fixture.model.pageAppeared(.addByAddress)
-        XCTAssertTrue(fixture.model.addByAddress("127.0.0.1:\(fixture.ports.rest)", udpPort: "\(fixture.ports.udp)"))
-        XCTAssertEqual(fixture.model.connectionsFacts.addedByAddress?.completed, true)
+        fixture.container.connectionsStore.pageAppeared(.addByAddress)
+        XCTAssertTrue(fixture.container.connectionsStore.addByAddress("127.0.0.1:\(fixture.ports.rest)", udpPort: "\(fixture.ports.udp)"))
+        XCTAssertEqual(fixture.container.connectionsStore.connectionsFacts.addedByAddress?.completed, true)
     }
 }

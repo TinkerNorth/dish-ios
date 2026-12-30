@@ -110,9 +110,10 @@ Within the engine, pick the primitive that matches what the thing does:
 | You have... | Use |
 |---|---|
 | state owned from a socket, timer, cache or setting | a store that **holds** a `StateSource<S>` |
-| a UI-facing mutation | an intent, a method of `AppModel` in an extension by topic (`AppModel+Setup.swift`) |
+| a fact a page draws | a computed property of the UI store the page reads (`Sources/DishEngine/UIState/`), over the coordinator or domain store that owns the state |
+| a UI-facing mutation | an intent: a method of the UI store the page reads, which forwards to the coordinator that owns the behaviour (`Sources/DishEngine/Coordinators/`) |
 | a platform capability the tests must replace (a ticker, the Local Network permission) | a protocol seam, with the production implementation beside it |
-| imperative commands spanning several sources | a coordinator, constructed by `AppModel` |
+| imperative commands spanning several sources | a coordinator, constructed by `AppContainer` (`AppContainerWiring.swift`) and joined to the others' hooks in `AppContainerCoordinatorWiring.swift` |
 
 `StateSource` is held, not subclassed: it is a `final class`, and a store has
 one as a private property and forwards its `state`. `Repository`, dumb
@@ -123,8 +124,9 @@ keyed storage, is ported with the controller database's cache
 The rules, and why each exists, are in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 Two that catch people out: the engine never words anything (a fact is an enum
 or a number; the app's mapper turns it into a sentence), and a view never
-reaches an engine object (it calls an intent on `AppModel` or sends an event
-to `NavigationStore`). The engine's UI-facing surface is `package`; the app is
+reaches an engine object (it calls an intent on one of the six UI stores or
+sends an event to `NavigationStore`). The engine's UI-facing surface is
+`package`; the app is
 `public` only at `DishScene`; everything else is `internal`, and tests reach
 it through `@testable import`.
 
@@ -163,9 +165,10 @@ a pure function under `Sources/Dish/UI/Mappers/<Page>Mappers.swift` returning
 an `Equatable` view-state struct whose last parameter is `words: L10n = .app`,
 tested in `Tests/DishTests/Mappers/<Page>MappersTests.swift`, one test per flow
 (empty, content, each variant). Never an expression inside a `body`:
-`ViewPurityTests` rules V1 to V14 read every view for a clock, IO, formatting,
-an engine object, a decision on a fact, a picked token, a boolean rule, a
-fallback word or a size class or idiom of its own: the scene reads the device
+`ViewPurityTests` and `StoreUsePurityTests` rules V1 to V15 read every view,
+and every file that holds a UI store, for a clock, IO, formatting, an engine
+object, a decision on a fact, a picked token, a boolean rule, a fallback word
+or a size class or idiom of its own: the scene reads the device
 and the window once and hands them down (`windowFacts`), and a page passes
 them to its mapper. Navigation is data: a view sends
 `navigation.send(.push(.deviceName))` and holds no `NavigationPath` or
@@ -300,11 +303,11 @@ Dish clients follow, so a fact ported between clients keeps its shape.
   (`map`, `filter`, `first`), and as a SwiftUI view builder. A closure that
   carries an algorithm becomes a method, so it can be found, read and tested
   on its own, and a callback that is stored rather than called immediately
-  prefers a method reference (`endSetup: model.endSetup`).
+  prefers a method reference (`endSetup: controllers.endSetup`).
 
 - **No singletons.** A stateless helper is a free function in the file that
   owns it. There is no `static var` and no `.shared` of our own; every
-  collaborator is constructed by `AppModel` or `DishScene`, the composition
+  collaborator is constructed by `AppContainer` or `DishScene`, the composition
   roots, and handed to whoever needs it, which is also what makes it
   replaceable in a test. `UIApplication.shared`, `UserDefaults.standard`,
   `UIDevice.current` and `Bundle.main` are read only in
@@ -359,8 +362,11 @@ Dish clients follow, so a fact ported between clients keeps its shape.
 | `ThemeTokenTests` | no raw colour, font size or kit size; `DESIGN.md` lists every token; every token outside the shared palette is drawn |
 | `InteractionFeedbackTests` | every control answers the finger: `.plain`, `.borderless`, `NavigationLink` and `Link` nowhere under `Sources/Dish`, a kit file that draws a `Button` names its style, and a control that tracks a finger reads it from the kit's touch surface, so `DragGesture` and `SpatialEventGesture` are used nowhere under `Sources/Dish` |
 | `StoreKitConfigurationTests` | `App/Dish.storekit` declares the three tips as consumables under the identifiers `TipTier` asks for, and the scheme's run action uses it |
-| `ViewPurityTests` | rules V1 to V14 of [`docs/UI_CONTRACT.md`](docs/UI_CONTRACT.md) |
-| `DeviceFamilyTests` | the app targets the iPhone and the iPad; the Info.plist turns an iPad all four ways and an iPhone upright or on its side; CI and `ci-local.sh` run the UI tests on the same iPad |
+| `ViewPurityTests`, `StoreUsePurityTests` | rules V1 to V15 of [`docs/UI_CONTRACT.md`](docs/UI_CONTRACT.md), over every view of both UI libraries and every file that holds a UI store, the action routers included; the table's V6 and V7 rows name what the tests' lists hold |
+| `MapperPurityTests`, `TVMapperCoverageTests` | a mapper names no store and no container, waits for nothing and does no IO; every Apple TV mapper file has its suite and every function a view can call is named by a test |
+| `EngineTestabilityGuardTests` | no session reducer's effects are discarded; under `Coordinators/` and `UIState/`: no uninjected `Date()`, no `Task.sleep`, only Foundation, Observation, `DishCore` and `DishKernel` imported; a store forwards (no `default:` arm, no `Task` of its own); a projector is built once; neither `AppContainer` nor a coordinator is `@Observable`, `PlayOverlayController` excepted |
+| `TypeSizeAndEncapsulationTests` | a type's lines, files and stored properties across its extensions stay within their caps, and each of the six UI stores holds at most 12 stored properties |
+| `DeviceFamilyTests` | the app targets the iPhone and the iPad; the Info.plist turns an iPad all four ways and an iPhone upright or on its side; CI and `ci-local.sh` run the UI tests on the same iPad, CI as two jobs with the iPhone's complementary filters; the merge gate waits for every build, test and archive job of `ios-ci.yml` |
 | `PrivacyUsageTests` | a framework the engine imports that asks the person (CoreBluetooth) has its question in the Info.plist, without which iOS terminates the app; every question is worded in the six languages in `App/Resources/InfoPlist.xcstrings` |
 | `NavigationCoverageTests` | every tab, page and cover is worded, built, tested and drawn |
 

@@ -46,27 +46,37 @@ final class D98ToD102UiTests: XCTestCase {
     }
 
     func testOverlayShowsTopBarSoundBadgeDesktopModeQuickSettingsAndDiagnosticFix() {
-        let screenPlay = ScreenPlayFacts(
-            activePicturePcId: "den",
-            activePicturePcName: "Den PC",
-            pictureOverlayVisible: true,
-            pictureTelemetryHudMode: .compact,
-            pictureAppId: "desktop",
-            pictureAppName: "Desktop",
-            pictureAppIsDesktop: true,
-            pictureSoundHere: false,
-            pictureSoundSupported: true,
-            pictureAudioState: .soundOff,
-            pictureSessionInputMode: .desktop,
-            pictureDesktopTouchStyle: .directTouch,
-            pictureApps: [
+        let picture = ActivePictureFacts(
+            pcId: "den",
+            pcName: "Den PC",
+            appId: "desktop",
+            appName: "Desktop",
+            appIsDesktop: true,
+            sessionInputMode: .desktop,
+            desktopTouchStyle: .directTouch,
+            quickSettings: .defaults,
+            telemetryHudEnabled: true,
+            telemetryHudMode: .compact,
+            audioState: .soundOff
+        )
+        let overlay = PlayOverlayFacts(
+            isOverlayVisible: true,
+            soundHere: false,
+            soundSupported: true,
+            apps: [
                 ScreenAppDto(id: "desktop", kind: "desktop", name: "Desktop", running: true),
                 ScreenAppDto(id: "steam", kind: "steam", name: "Steam Big Picture", running: false)
             ],
-            pictureQuickSettings: .defaults,
-            pictureDiagnosticFix: .sustainedPacketLoss(lossPercent: 8.2)
+            diagnosticFix: .sustainedPacketLoss(lossPercent: 8.2)
         )
-        let state = playCoverState(play: nil, session: nil, screenPlay: screenPlay, screen: .picture, window: WindowFixture.phoneOnItsSide)
+        let state = playCoverState(
+            play: nil,
+            session: nil,
+            picture: picture,
+            overlay: overlay,
+            screen: .picture,
+            window: WindowFixture.phoneOnItsSide
+        )
         XCTAssertEqual(state.picture?.overlay.topSoundBadge?.title, "Sound muted")
         XCTAssertEqual(state.picture?.overlay.inputModeTitle, "Desktop mode")
         XCTAssertEqual(state.picture?.overlay.switchableApps.count, 2)

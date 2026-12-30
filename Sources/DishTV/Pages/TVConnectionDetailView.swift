@@ -11,11 +11,13 @@ import SwiftUI
 /// - Read-only `Host pipeline` row
 /// - Per-PC Stream defaults (`StreamQuickSettings`)
 /// - Collapsed `Advanced` section with `Protocol` override (`Auto` / `Satellite` / `Moonlight`)
-/// - Playable Apps shortcuts
+/// - Playable Apps shortcuts.
 package struct TVConnectionDetailView: View {
     let pcId: String
 
-    @Environment(AppModel.self) private var model
+    @Environment(ConnectionsStore.self) private var connectionsStore
+    @Environment(PlaySessionStore.self) private var playStore
+    @Environment(SettingsStore.self) private var settingsStore
     @Environment(TVShellState.self) private var shell
     @Environment(\.dismiss) private var dismiss
 
@@ -25,19 +27,24 @@ package struct TVConnectionDetailView: View {
     private let words = L10n.app
 
     package var body: some View {
-        let pc = findConnection()
-        let screen = model.screenPlayFacts.pcs.first { $0.id == pcId }
-        let quick = model.quickSettings(for: pcId)
-        let title = pc?.name.isEmpty == false ? (pc?.name ?? words.pc) : (pc?.address ?? words.pc)
+        let state = tvConnectionDetailPageState(
+            pcId: pcId,
+            paired: connectionsStore.pairedConnectionsWithoutLatency,
+            found: connectionsStore.connectionsFacts.found,
+            homeCards: playStore.homePlayCardsFacts,
+            power: connectionsStore.pcPowerFacts(for: pcId),
+            words: words
+        )
+        let stream = settingsStore.pcStreamSettingsFacts(for: pcId)
 
         ScrollView {
-            if let pc {
+            if let pc = state.pc {
                 VStack(alignment: .leading, spacing: DishSpace.s12) {
-                    statusAndActions(pc: pc, screen: screen)
-                    hostPipelineSection(screen: screen)
-                    appsSection(pc: pc, screen: screen)
-                    streamDefaultsSection(pc: pc, quick: quick)
-                    advancedSection(quick: quick)
+                    statusAndActions(pc: pc, state: state)
+                    hostPipelineSection(summary: state.hostPipeline)
+                    appsSection(shortcuts: state.appShortcuts)
+                    streamDefaultsSection(pc: pc, stream: stream)
+                    advancedSection(quick: stream.current)
                     forgetSection(pc: pc)
                 }
                 .tvOverscanSafeArea()
@@ -51,10 +58,10 @@ package struct TVConnectionDetailView: View {
             }
         }
         .background(DishTheme.background.ignoresSafeArea())
-        .navigationTitle(title)
+        .navigationTitle(state.title)
         .confirmationDialog(words.forgetThisPC, isPresented: $confirmForget, titleVisibility: .visible) {
             Button(words.forget, role: .destructive) {
-                model.forget(pcId)
+                connectionsStore.forget(pcId)
                 dismiss()
             }
             Button(words.cancel, role: .cancel) {}
@@ -65,89 +72,66 @@ package struct TVConnectionDetailView: View {
         .accessibilityIdentifier("tv.connectionDetail")
     }
 
-    private func findConnection() -> ConnectionFact? {
-        model.pairedConnectionsWithoutLatency.first { $0.id == pcId }
-            ?? model.connectionsFacts.found.first { $0.id == pcId }
-    }
-
-    private func statusAndActions(pc: ConnectionFact, screen: PcScreenFact?) -> some View {
-        let status = tvConnectionStatus(pc, words: words)
-        return VStack(alignment: .leading, spacing: DishSpace.s6) {
+    private func statusAndActions(pc: ConnectionFact, state: TVConnectionDetailPageState) -> some View {
+        VStack(alignment: .leading, spacing: DishSpace.s6) {
             HStack(spacing: DishSpace.s4) {
-                StatusDot(color: status.color)
-                Text(status.text)
+                StatusDot(color: state.statusColor)
+                Text(state.statusText)
                     .font(DishFont.headline)
-                    .foregroundStyle(status.color)
-                Text(tvConnectionDetail(pc, words: words))
+                    .foregroundStyle(state.statusColor)
+                Text(state.statusDetail)
                     .font(DishFont.monoDetail)
                     .foregroundStyle(DishTheme.muted)
             }
-            connectionActionButtons(pc: pc, screen: screen, online: status.online)
+            connectionActionButtons(pc: pc, state: state)
         }
     }
 
-    private func connectionActionButtons(pc: ConnectionFact, screen: PcScreenFact?, online: Bool) -> some View {
-        let hasMac = model.pcHasLearnedMac(for: pcId)
-        let waking = model.isWakingPc(pcId)
-        let primaryLabel = tvResolvePlayCta(screen: screen, appId: nil, words: words)
-        let showHereTitle = primaryLabel == words.playSection ? words.showHere : primaryLabel
-        return HStack(spacing: DishSpace.s5) {
-            if online {
+    private func connectionActionButtons(pc: ConnectionFact, state: TVConnectionDetailPageState) -> some View {
+        HStack(spacing: DishSpace.s5) {
+            if state.online {
                 Button { requestPlay(appId: nil) } label: {
-                    Label(showHereTitle, systemImage: DishSymbol.picture)
+                    Label(state.showHereTitle, systemImage: DishSymbol.picture)
                 }
                 .buttonStyle(TVActionButtonStyle(emphasis: .filled))
                 .accessibilityIdentifier("tv.pcDetail.showHere")
 
-                Button(words.disconnect) { model.disconnect(pcId) }
+                Button(words.disconnect) { connectionsStore.disconnect(pcId) }
                     .buttonStyle(TVActionButtonStyle(emphasis: .subtle))
                     .accessibilityIdentifier("tv.pcDetail.disconnect")
 
                 if pc.kind == .satellite {
-                    Button { model.sleepPc(pcId) } label: {
+                    Button { connectionsStore.sleepPc(pcId) } label: {
                         Label(words.sleepPcAction, systemImage: DishSymbol.sleep)
                     }
                     .buttonStyle(TVActionButtonStyle(emphasis: .subtle))
                     .accessibilityIdentifier("tv.pcDetail.sleep")
                 }
             } else {
-                if hasMac {
-                    Button { model.wakePc(pcId) } label: {
-                        Label(waking ? words.wakingPcStatus : words.wakePcAction, systemImage: DishSymbol.wake)
+                if state.hasLearnedMac {
+                    Button { connectionsStore.wakePc(pcId) } label: {
+                        Label(state.waking ? words.wakingPcStatus : words.wakePcAction, systemImage: DishSymbol.wake)
                     }
                     .buttonStyle(TVActionButtonStyle(emphasis: .filled))
-                    .disabled(waking)
+                    .disabled(state.waking)
                     .accessibilityIdentifier("tv.pcDetail.wake")
                 }
-                Button(words.connect) { model.connect(pcId) }
-                    .buttonStyle(TVActionButtonStyle(emphasis: hasMac ? .tonal : .filled))
+                Button(words.connect) { connectionsStore.connect(pcId) }
+                    .buttonStyle(TVActionButtonStyle(emphasis: state.hasLearnedMac ? .tonal : .filled))
                     .accessibilityIdentifier("tv.pcDetail.connect")
             }
-            streamStopButton(screen: screen)
+            if let stopTitle = state.stopButtonTitle {
+                Button(stopTitle) { playStore.performScreen(.stopStreaming, on: pcId) }
+                    .buttonStyle(TVActionButtonStyle(emphasis: .subtle))
+            }
         }
         .focusSection()
     }
 
-    @ViewBuilder
-    private func streamStopButton(screen: PcScreenFact?) -> some View {
-        let placement = screen?.state?.video.placement ?? .none
-        if placement == .selfDevice {
-            Button(tvIsMultiStreamPc(screen) ? words.leaveStreamAction : words.stopAction) {
-                model.stopScreenStreaming(on: pcId)
-            }
-            .buttonStyle(TVActionButtonStyle(emphasis: .subtle))
-        } else if case .cast = placement {
-            Button(tvIsMultiStreamPc(screen) ? words.stopCastingAction : words.stopAction) {
-                model.stopScreenStreaming(on: pcId)
-            }
-            .buttonStyle(TVActionButtonStyle(emphasis: .subtle))
-        }
-    }
-
-    private func hostPipelineSection(screen: PcScreenFact?) -> some View {
+    private func hostPipelineSection(summary: String) -> some View {
         VStack(alignment: .leading, spacing: DishSpace.s4) {
             TVSectionHeader(title: words.hostPipeline)
-            Text(tvHostPipelineSummary(screen: screen, words: words))
+            Text(summary)
                 .font(DishFont.mono)
                 .foregroundStyle(DishTheme.onSurface)
                 .padding(DishSpace.s6)
@@ -160,10 +144,8 @@ package struct TVConnectionDetailView: View {
         }
     }
 
-    private func appsSection(pc: ConnectionFact, screen: PcScreenFact?) -> some View {
-        let mlApps = model.screenPlayFacts.moonlightAppsByPc[pcId] ?? []
-        let apps = tvAllApps(pc: pc, screen: screen, moonlightApps: mlApps, words: words)
-        return VStack(alignment: .leading, spacing: DishSpace.s5) {
+    private func appsSection(shortcuts: [TVPlayTileItem]) -> some View {
+        VStack(alignment: .leading, spacing: DishSpace.s5) {
             TVSectionHeader(title: words.appsSection)
             HStack(spacing: DishSpace.s5) {
                 Button {
@@ -178,7 +160,7 @@ package struct TVConnectionDetailView: View {
                 .buttonStyle(TVActionButtonStyle(emphasis: .tonal, compact: true))
                 .accessibilityIdentifier("tv.pcDetail.library")
 
-                ForEach(apps.prefix(4)) { tile in
+                ForEach(shortcuts) { tile in
                     Button(tile.title) {
                         requestPlay(appId: tile.appId)
                     }
@@ -190,24 +172,24 @@ package struct TVConnectionDetailView: View {
         }
     }
 
-    private func streamDefaultsSection(pc: ConnectionFact, quick: StreamQuickSettings) -> some View {
+    private func streamDefaultsSection(pc: ConnectionFact, stream: PcStreamSettingsFacts) -> some View {
         VStack(alignment: .leading, spacing: DishSpace.s5) {
             TVSectionHeader(title: words.tvStreamDefaults)
             TVStreamSettingsGrid(
-                current: quick,
-                display: model.displayMetrics,
-                capabilities: model.streamCapabilityGate(for: pcId),
-                sparseOverrides: model.perPcSparseSettings(for: pcId),
-                inherited: model.globalStreamDefaults,
+                current: stream.current,
+                display: stream.display,
+                capabilities: stream.capabilityGate,
+                sparseOverrides: stream.sparse,
+                inherited: stream.inherited,
                 isMoonlight: pc.kind == .moonlight,
-                onUpdate: { mutate in model.updateQuickSettings(for: pcId, mutate) },
-                onReset: { model.resetQuickSettings(for: pcId) }
+                onUpdate: { mutate in settingsStore.updateQuickSettings(for: pcId, mutate) },
+                onReset: { settingsStore.resetQuickSettings(for: pcId) }
             )
         }
     }
 
     private func requestPlay(appId: String?) {
-        if case let .openJoinChoice(joinPcId, joinAppId) = model.requestPlay(appId: appId, on: pcId) {
+        if case let .openJoinChoice(joinPcId, joinAppId) = playStore.requestPlay(appId: appId, on: pcId) {
             shell.openMultiStreamJoin(pcId: joinPcId, appId: joinAppId)
         }
     }
@@ -245,7 +227,7 @@ package struct TVConnectionDetailView: View {
         current: HostProtocolKind?
     ) -> some View {
         Button(title) {
-            model.updateQuickSettings(for: pcId) { $0.preferredProtocol = value }
+            settingsStore.updateQuickSettings(for: pcId) { $0.preferredProtocol = value }
         }
         .buttonStyle(TVActionButtonStyle(emphasis: current == value ? .tonal : .subtle, compact: true))
     }
@@ -254,7 +236,7 @@ package struct TVConnectionDetailView: View {
         HStack(spacing: DishSpace.s5) {
             if pc.state == .needsPairing {
                 Button(words.pair) {
-                    model.beginPairing(serverId: pcId)
+                    connectionsStore.beginPairing(serverId: pcId)
                     shell.openPair(serverId: pcId)
                 }
                 .buttonStyle(TVActionButtonStyle(emphasis: .filled))

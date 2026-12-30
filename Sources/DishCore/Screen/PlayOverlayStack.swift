@@ -83,6 +83,7 @@ package enum PlayOverlayEvent: Equatable, Sendable {
     case summonCommandBar(initialFocus: PlayOverlayControlID? = nil)
     case openSubmenu(PlayOverlaySubmenu, from: PlayOverlayControlID? = nil)
     case closeSubmenu(PlayOverlaySubmenu)
+    case toggleSubmenu(PlayOverlaySubmenu, from: PlayOverlayControlID? = nil)
     case openConfirmation(PlayOverlayConfirmation)
     case dismissConfirmation
     case setHold(OverlayAutoHideHold, active: Bool)
@@ -172,6 +173,8 @@ package func reducePlayOverlay(
         return applyOpenSubmenu(&state, submenu: submenu, opener: opener)
     case let .closeSubmenu(submenu):
         return applyCloseSubmenu(&state, submenu: submenu)
+    case let .toggleSubmenu(submenu, opener):
+        return applyToggleSubmenu(&state, submenu: submenu, opener: opener)
     case let .openConfirmation(confirmation):
         state.layers.removeAll(where: \.isConfirmation)
         state.layers.append(.confirmation(confirmation))
@@ -238,6 +241,19 @@ private func applyCloseSubmenu(
         return false
     }
     return timerEffect(for: state)
+}
+
+/// The control that opened a submenu takes the top layer off while that
+/// submenu is the active one, as Back does; otherwise it opens it.
+private func applyToggleSubmenu(
+    _ state: inout PlayOverlayStack,
+    submenu: PlayOverlaySubmenu,
+    opener: PlayOverlayControlID?
+) -> PlayOverlayTimerEffect {
+    guard state.activeSubmenu == submenu else {
+        return applyOpenSubmenu(&state, submenu: submenu, opener: opener)
+    }
+    return applyPopBack(&state, summonWhenEmpty: false, defaultFocus: .leaveStream)
 }
 
 private func applyPopBack(

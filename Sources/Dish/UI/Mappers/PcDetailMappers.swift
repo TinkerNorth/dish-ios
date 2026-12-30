@@ -167,7 +167,7 @@ struct PcDetailPageState: Equatable {
 /// The whole, for a test or a preview that holds one.
 func pcDetailPageState(
     facts: ShellFacts,
-    screen: ScreenPlayFacts = ScreenPlayFacts(),
+    screen: HomePlayCardsFacts = HomePlayCardsFacts(),
     id: String,
     words: L10n = .app
 ) -> PcDetailPageState {
@@ -178,7 +178,7 @@ func pcDetailPageState(
 func pcDetailPageState(
     connections: ConnectionsFacts,
     controllers: [ControllerFact],
-    screen: ScreenPlayFacts = ScreenPlayFacts(),
+    screen: HomePlayCardsFacts = HomePlayCardsFacts(),
     id: String,
     words: L10n = .app
 ) -> PcDetailPageState {
@@ -191,7 +191,7 @@ func pcDetailPageState(
     paired: [ConnectionFact],
     now: Date,
     controllers: [ControllerFact],
-    screen: ScreenPlayFacts = ScreenPlayFacts(),
+    screen: HomePlayCardsFacts = HomePlayCardsFacts(),
     activePairing: OpenPairing? = nil,
     deviceName: String = "",
     hasLearnedMac: Bool = false,

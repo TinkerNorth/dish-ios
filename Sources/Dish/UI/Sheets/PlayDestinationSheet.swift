@@ -11,11 +11,11 @@ struct PlayDestinationSheet: View {
     let pcId: String
     var onDismiss: (@MainActor () -> Void)?
 
-    @Environment(AppModel.self) private var model
+    @Environment(PlaySessionStore.self) private var playStore
     @Environment(NavigationStore.self) private var navigation
 
     var body: some View {
-        let state = playDestinationSheetState(pcs: model.screenPlayFacts.pcs, pcId: pcId)
+        let state = playDestinationSheetState(pcs: playStore.homePlayCardsFacts.pcs, pcId: pcId)
         PlayDestinationSheetBody(
             state: state,
             selectTarget: selectTarget,
@@ -23,22 +23,22 @@ struct PlayDestinationSheet: View {
             stopTv: stopTv,
             dismiss: dismissSheet
         )
-        .onAppear { model.startScreenTargetsPolling(for: pcId) }
-        .onDisappear { model.stopScreenTargetsPolling(for: pcId) }
+        .onAppear { playStore.performScreen(.startTargetsPolling, on: pcId) }
+        .onDisappear { playStore.performScreen(.stopTargetsPolling, on: pcId) }
     }
 
     private func selectTarget(_ target: String) {
-        model.setScreenVideoTarget(target, on: pcId)
+        playStore.performScreen(.setVideoTarget(target), on: pcId)
         dismissSheet()
     }
 
     private func pullHere() {
-        model.showScreenHere(on: pcId)
+        playStore.showScreenHere(on: pcId)
         dismissSheet()
     }
 
     private func stopTv() {
-        model.stopScreenStreaming(on: pcId)
+        playStore.performScreen(.stopStreaming, on: pcId)
         dismissSheet()
     }
 

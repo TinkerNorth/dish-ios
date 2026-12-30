@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // Copyright (C) 2026 Dish contributors.
 
-import CoreMedia
 import CoreVideo
 import DishCore
 import Foundation
@@ -210,16 +209,12 @@ package extension ScreenSessionManager {
         mediaHost.audioPlayerHealth(for: pcId)
     }
 
-    func takeActiveVideoFormatDescription() -> CMVideoFormatDescription? {
-        activeVideoFormatDescription(for: activePicturePcId)
+    func activeVideoFormatBox(for pcId: String? = nil) -> VideoFormatDescriptionBox? {
+        mediaHost.activeVideoFormatBox(for: pcId ?? activePicturePcId)
     }
 
-    func activeVideoFormatDescription(for pcId: String? = nil) -> CMVideoFormatDescription? {
-        mediaHost.activeVideoFormatDescription(for: pcId ?? activePicturePcId)
-    }
-
-    func takeLatestPictureFrame() -> CVPixelBuffer? {
-        takeLatestPictureFrameWithHdr()?.buffer
+    func takeLatestDecodedPictureFrame() -> DecodedPictureFrame? {
+        takeLatestPictureFrameWithHdr().map { DecodedPictureFrame(buffer: $0.buffer, isHdr10: $0.isHdr10) }
     }
 
     func takeLatestPictureFrameWithHdr() -> (buffer: CVPixelBuffer, isHdr10: Bool)? {
@@ -279,10 +274,6 @@ package extension ScreenSessionManager {
 
     func activeV8StreamId(for pcId: String) -> String? {
         multiStream.activeV8StreamId(for: pcId, state: snapshots[pcId]?.state)
-    }
-
-    func setPreferredDestination(_ target: String, on pcId: String) {
-        castController.setPreferredDestination(target, on: pcId)
     }
 
     func cancelTargetPolling(for pcId: String) {

@@ -118,16 +118,22 @@ func playDestinationSheetState(
     pcId: String,
     words: L10n = .app
 ) -> PlayDestinationSheetState {
-    let fact = pcs.first { $0.id == pcId }
-    let placement = fact?.state?.video.placement ?? .none
-    let activeTargetId = resolveActiveDestinationTarget(placement: placement, fact: fact)
+    playDestinationSheetState(destination: PlayDestinationFacts(pcs.first { $0.id == pcId }), pcId: pcId, words: words)
+}
+
+func playDestinationSheetState(
+    destination: PlayDestinationFacts,
+    pcId: String,
+    words: L10n = .app
+) -> PlayDestinationSheetState {
+    let activeTargetId = resolveActiveDestinationTarget(destination)
     let (dishTv, chromecast) = partitionDestinationTargets(
-        fact?.targets.targets ?? [],
+        destination.targets.targets,
         activeTargetId: activeTargetId,
         words: words
     )
-    let isCasting = isCastPlacement(placement)
-    let searching = fact?.targets.searching ?? false
+    let isCasting = isCastPlacement(destination.placement)
+    let searching = destination.targets.searching
     return PlayDestinationSheetState(
         pcId: pcId,
         title: words.destinationSheetTitle,
@@ -138,18 +144,18 @@ func playDestinationSheetState(
         chromecastOptions: chromecast,
         searching: searching,
         emptyFooter: destinationEmptyFooter(isEmpty: dishTv.isEmpty && chromecast.isEmpty, searching: searching, words: words),
-        firewallWarning: (fact?.targets.castBlocked == true) ? words.castFirewallBlockedHint : nil,
+        firewallWarning: destination.targets.castBlocked ? words.castFirewallBlockedHint : nil,
         pullHereTitle: isCasting ? words.pullHereAction : nil,
         stopTvTitle: isCasting ? words.stopTvStreamAction : nil,
         doneTitle: words.done
     )
 }
 
-private func resolveActiveDestinationTarget(placement: ScreenVideoPlacement, fact: PcScreenFact?) -> String {
-    switch placement {
+private func resolveActiveDestinationTarget(_ destination: PlayDestinationFacts) -> String {
+    switch destination.placement {
     case .selfDevice: "self"
     case let .cast(id, _, _): id
-    case .none, .otherDevice: fact?.preferredDestinationTarget ?? "self"
+    case .none, .otherDevice: destination.preferredTarget ?? "self"
     }
 }
 

@@ -89,7 +89,9 @@ package final class OnScreenPad {
         guard !running else { return }
         running = true
         drainTicks = 0
-        ticker.start(every: Double(ResendPacer.tickIntervalNs) / 1_000_000_000, tick)
+        ticker.start(every: Double(ResendPacer.tickIntervalNs) / 1_000_000_000) { [weak self] in
+            self?.tick()
+        }
     }
 
     /// The screen closed: everything held is released, motion stops, and

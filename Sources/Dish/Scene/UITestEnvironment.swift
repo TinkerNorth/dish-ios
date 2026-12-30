@@ -99,13 +99,13 @@ struct UITestHarness {
     }
 
     @MainActor
-    func apply(to model: AppModel) {
-        model.screen.enableAudioHardware = false
+    func apply(to container: AppContainer) {
+        container.screen.enableAudioHardware = false
         if let closeWatchSeconds {
-            model.screen.closeAppWatchDuration = closeWatchSeconds
+            container.screen.closeAppWatchDuration = closeWatchSeconds
         }
         if let overlayHideSeconds {
-            model.playOverlay.autoHideDuration = overlayHideSeconds
+            container.playOverlay.autoHideDuration = overlayHideSeconds
         }
     }
 }

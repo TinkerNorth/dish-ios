@@ -10,49 +10,37 @@ import SwiftUI
 /// between Apple TV and discovered Chromecast targets (`D-107`).
 struct TVPlayDestinationDrawer: View {
     let pcId: String
-    let fact: PcScreenFact?
+    let destination: PlayDestinationFacts
     let onSelectTarget: @MainActor (String) -> Void
     let onClose: @MainActor () -> Void
 
     private let words = L10n.app
 
     var body: some View {
-        let placement = fact?.state?.video.placement ?? .none
-        let targets = fact?.targets.targets ?? []
+        let state = tvDestinationDrawerState(destination: destination, words: words)
         VStack(alignment: .leading, spacing: DishSpace.s5) {
             Text(words.moveScreenAction)
                 .font(DishFont.headline)
                 .foregroundStyle(DishTheme.onSurface)
             ScrollView {
                 VStack(alignment: .leading, spacing: DishSpace.s4) {
-                    destinationButton(
-                        title: words.appleTV,
-                        selected: placement == .selfDevice
-                    ) {
+                    destinationButton(title: words.appleTV, selected: state.selfSelected) {
                         onSelectTarget("self")
                         onClose()
                     }
-                    if fact?.targets.castBlocked == true {
+                    if state.showCastFirewallHint {
                         Text(words.castFirewallBlockedHint)
                             .font(DishFont.detail)
                             .foregroundStyle(DishTheme.warning)
                     }
-                    ForEach(targets) { target in
-                        let isSelected: Bool = if case let .cast(id, _, _) = placement {
-                            id == target.id
-                        } else {
-                            false
-                        }
-                        destinationButton(
-                            title: target.nativeDish?.name ?? target.name,
-                            selected: isSelected
-                        ) {
+                    ForEach(state.targets) { target in
+                        destinationButton(title: target.title, selected: target.selected) {
                             onSelectTarget(target.id)
                             onClose()
                         }
                     }
-                    if targets.isEmpty {
-                        Text(fact?.targets.searching == true ? words.lookingForTVs : words.noTVsFound)
+                    if let emptyText = state.emptyText {
+                        Text(emptyText)
                             .font(DishFont.detail)
                             .foregroundStyle(DishTheme.muted)
                     }

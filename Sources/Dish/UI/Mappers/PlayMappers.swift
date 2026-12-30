@@ -172,7 +172,8 @@ func playCoverState(
     play: PlayFacts?,
     sessions: [SessionFact],
     lowPower: LowPowerFact = .idle,
-    screenPlay: ScreenPlayFacts = ScreenPlayFacts(),
+    picture: ActivePictureFacts = ActivePictureFacts(),
+    overlay: PlayOverlayFacts = PlayOverlayFacts(),
     screen: PlayScreen,
     window: WindowFacts,
     playSize: CGSize? = nil,
@@ -187,7 +188,8 @@ func playCoverState(
         play: play,
         session: playTargetSession(play: play, sessions: sessions),
         lowPower: lowPower,
-        screenPlay: screenPlay,
+        picture: picture,
+        overlay: overlay,
         screen: screen,
         window: window,
         playSize: playSize,
@@ -204,7 +206,8 @@ func playCoverState(
     play: PlayFacts?,
     session: SessionFact?,
     lowPower: LowPowerFact = .idle,
-    screenPlay: ScreenPlayFacts = ScreenPlayFacts(),
+    picture: ActivePictureFacts = ActivePictureFacts(),
+    overlay: PlayOverlayFacts = PlayOverlayFacts(),
     screen: PlayScreen,
     window: WindowFacts,
     playSize: CGSize? = nil,
@@ -217,30 +220,27 @@ func playCoverState(
     words: L10n = .app
 ) -> PlayCoverState {
     let padSetup = resolvePlayPadSetup(play: play, window: window, playSize: playSize, words: words)
-    let resolvedControlMode = controlMode ?? defaultControlMode(for: screen, screenPlay: screenPlay)
-    let picture = pictureCoverState(
-        screenPlay: screenPlay,
+    let pictureCover = pictureCoverState(
+        picture: picture,
+        overlay: overlay,
         activeScreen: screen,
-        controlMode: resolvedControlMode,
+        controlMode: controlMode ?? defaultControlMode(for: screen, picture: picture),
         window: window,
         words: words
     )
-    let showingPicture = hasPicture || picture != nil
-    let pill = effectivePlayPill(screenPlay: screenPlay, session: session, destination: play?.destination, lowPower: lowPower, words: words)
-    let arrange = padArrangeState(
-        play: play,
-        skin: padSetup.skin,
-        orientation: padSetup.pad.mode.arrangeOrientation,
-        overlayOpacity: overlayOpacity,
-        stickBehavior: stickBehavior,
-        hapticsEnabled: hapticsEnabled,
-        words: words
-    )
+    let showingPicture = hasPicture || pictureCover != nil
     return PlayCoverState(
         screen: screen,
         ground: showingPicture ? DishTheme.pictureGround : DishTheme.background,
-        picture: picture,
-        pill: pill,
+        picture: pictureCover,
+        pill: effectivePlayPill(
+            picture: picture,
+            overlay: overlay,
+            session: session,
+            destination: play?.destination,
+            lowPower: lowPower,
+            words: words
+        ),
         back: words.back,
         backHint: showingPicture ? words.pictureStopsHereAppKeepsRunning : "",
         trackpad: padSetup.hasTrackpad,
@@ -249,7 +249,14 @@ func playCoverState(
         mouseLayout: mouseSurfaceLayout(for: padSetup.size),
         touchpad: touchpadCoverState(words: words),
         pad: padSetup.pad,
-        arrange: arrange,
+        arrange: padArrangeState(
+            play: play,
+            setup: padSetup,
+            overlayOpacity: overlayOpacity,
+            stickBehavior: stickBehavior,
+            hapticsEnabled: hapticsEnabled,
+            words: words
+        ),
         linkLostGuard: showingPicture ? nil : playLinkLostState(play: play, words: words),
         overlayOpacity: showingPicture ? OverlayOpacityBounds.clamp(overlayOpacity) : 1.0,
         overlayFloatingSticks: showingPicture && stickBehavior == .floatingTethered,
@@ -289,19 +296,6 @@ private func touchpadCoverState(words: L10n) -> TouchpadCoverState {
         click: words.click,
         hint: words.touchpadHint
     )
-}
-
-private func defaultControlMode(for screen: PlayScreen, screenPlay: ScreenPlayFacts) -> PlayControlMode {
-    switch screen {
-    case .gamepad: .gamepad
-    case .mouse, .touchpad: .trackpad
-    case .picture:
-        if screenPlay.pictureSessionInputMode == .desktop {
-            screenPlay.pictureDesktopTouchStyle == .directTouch ? .directTouch : .trackpad
-        } else {
-            .none
-        }
-    }
 }
 
 private func mouseCoverState(pointerRefused: Bool, words: L10n) -> MouseCoverState {
@@ -355,13 +349,13 @@ func onScreenPadArrangeState(
 
 private func padArrangeState(
     play: PlayFacts?,
-    skin: PadSkin,
-    orientation: PadArrangeOrientation,
+    setup: PlayPadSetup,
     overlayOpacity: Double,
     stickBehavior: PadStickBehavior,
     hapticsEnabled: Bool,
     words: L10n
 ) -> PadArrangeState {
+    let orientation = setup.pad.mode.arrangeOrientation
     let arrangement = orientation == .landscape
         ? (play?.landscapeArrangement ?? PadSkinArrangement())
         : (play?.uprightArrangement ?? PadSkinArrangement())
@@ -381,7 +375,7 @@ private func padArrangeState(
         stickBehavior: stickBehavior,
         feedbackLabel: words.padFeedbackLabel,
         hapticsEnabled: hapticsEnabled,
-        skin: skin,
+        skin: setup.skin,
         skinOptions: PadSkin.allCases.map { PadSkinOption(skin: $0, title: padSkinTitle($0, words: words)) },
         orientation: orientation,
         arrangement: arrangement,

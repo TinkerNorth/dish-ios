@@ -15,7 +15,8 @@ import SwiftUI
 /// - `Support Dish` (StoreKit 2 Universal Purchase tips)
 /// - `Diagnostics`, `Help & FAQ`, `Privacy`, `About` (QR links via `TVLinkQRModal`)
 package struct TVSettingsView: View {
-    @Environment(AppModel.self) private var model
+    @Environment(SettingsStore.self) private var settingsStore
+    @Environment(ControllersStore.self) private var controllersStore
     @Environment(TVShellState.self) private var shell
 
     @State private var editingName = false
@@ -25,10 +26,10 @@ package struct TVSettingsView: View {
     private let words = L10n.app
 
     package var body: some View {
-        let prefs = model.preferencesFacts
-        let forwarding = model.forwardingFacts
-        let steam = model.steamBluetoothFacts
-        let dbFacts = model.controllerDbFacts
+        let prefs = settingsStore.preferencesFacts
+        let forwarding = controllersStore.forwardingFacts
+        let steam = controllersStore.steamBluetoothFacts
+        let dbFacts = settingsStore.controllerDbFacts
 
         ScrollView {
             VStack(alignment: .leading, spacing: DishSpace.s12) {
@@ -47,7 +48,7 @@ package struct TVSettingsView: View {
     }
 
     private func deviceNameSection(prefs: PreferencesFacts) -> some View {
-        let displayedName = prefs.deviceName.isEmpty ? words.appleTV : prefs.deviceName
+        let displayedName = tvDisplayedAppleTVName(prefs.deviceName, words: words)
         return VStack(alignment: .leading, spacing: DishSpace.s5) {
             TVSectionHeader(title: words.thisAppleTV)
             if editingName {
@@ -92,15 +93,15 @@ package struct TVSettingsView: View {
     }
 
     private var streamDefaultsSection: some View {
-        let mode = model.telemetryHudMode
+        let mode = settingsStore.telemetryHudMode
         return VStack(alignment: .leading, spacing: DishSpace.s6) {
             TVSectionHeader(title: words.tvStreamDefaults)
             TVStreamSettingsGrid(
-                current: model.globalStreamDefaults,
-                display: model.displayMetrics,
-                capabilities: model.streamCapabilityGate(for: nil),
-                onUpdate: model.updateGlobalStreamSettings,
-                onReset: model.resetGlobalStreamSettings
+                current: settingsStore.globalStreamDefaults,
+                display: settingsStore.displayMetrics,
+                capabilities: settingsStore.streamCapabilityGate(for: nil),
+                onUpdate: settingsStore.updateGlobalStreamSettings,
+                onReset: settingsStore.resetGlobalStreamSettings
             )
             VStack(alignment: .leading, spacing: DishSpace.s3) {
                 Text(words.telemetry)
@@ -117,7 +118,7 @@ package struct TVSettingsView: View {
     }
 
     private func telemetryModeButton(title: String, value: TelemetryHudMode, current: TelemetryHudMode) -> some View {
-        Button(title) { model.setTelemetryHudMode(value) }
+        Button(title) { settingsStore.setTelemetryHudMode(value) }
             .buttonStyle(TVActionButtonStyle(emphasis: current == value ? .filled : .subtle, compact: true))
             .accessibilityIdentifier("tv.settings.telemetry.\(value.rawValue)")
     }
@@ -135,7 +136,7 @@ package struct TVSettingsView: View {
     }
 
     private func appearanceButton(title: String, value: Appearance, current: Appearance) -> some View {
-        Button(title) { model.setAppearance(value) }
+        Button(title) { settingsStore.setAppearance(value) }
             .buttonStyle(TVActionButtonStyle(emphasis: current == value ? .filled : .subtle, compact: true))
             .accessibilityIdentifier("tv.settings.appearance.\(value.rawValue)")
     }
@@ -144,23 +145,23 @@ package struct TVSettingsView: View {
         VStack(alignment: .leading, spacing: DishSpace.s5) {
             TVSectionHeader(title: words.forwardedFeatures)
             toggleRow(id: "tv.settings.motion", title: words.motionRate, isOn: forwarding.motion) {
-                model.setMotionForwarded(!forwarding.motion)
+                controllersStore.setMotionForwarded(!forwarding.motion)
             }
             toggleRow(id: "tv.settings.rumble", title: words.rumbleDetail, isOn: forwarding.rumble) {
-                model.setRumbleForwarded(!forwarding.rumble)
+                controllersStore.setRumbleForwarded(!forwarding.rumble)
             }
             toggleRow(id: "tv.settings.touchpad", title: words.clusterTouchpad, isOn: forwarding.touchpad) {
-                model.setTouchpadForwarded(!forwarding.touchpad)
+                controllersStore.setTouchpadForwarded(!forwarding.touchpad)
             }
             toggleRow(
                 id: "tv.settings.lightbar",
                 title: words.lightbarDetail,
                 isOn: forwarding.lightbar
             ) {
-                model.setLightbarMode(forwarding.lightbar ? .off : .followGame)
+                controllersStore.setLightbarMode(forwarding.lightbar ? .off : .followGame)
             }
             toggleRow(id: "tv.settings.steamBle", title: words.steamControllers, isOn: steam != .off) {
-                model.setSteamControllersOverBluetooth(steam == .off)
+                controllersStore.setSteamControllersOverBluetooth(steam == .off)
             }
         }
         .focusSection()
@@ -174,7 +175,7 @@ package struct TVSettingsView: View {
                 title: words.checkForControllerUpdatesAutomatically,
                 isOn: dbFacts.status.checksEnabled
             ) {
-                model.setControllerDbChecks(!dbFacts.status.checksEnabled)
+                settingsStore.setControllerDbChecks(!dbFacts.status.checksEnabled)
             }
         }
         .focusSection()
@@ -212,7 +213,7 @@ package struct TVSettingsView: View {
                 Spacer(minLength: 0)
                 Text(isOn ? words.capabilityActive : words.off)
                     .font(DishFont.subheadline.weight(.semibold))
-                    .foregroundStyle(isOn ? DishTheme.primary : DishTheme.muted)
+                    .foregroundStyle(tvToggleStatusColor(isOn))
             }
         }
         .buttonStyle(TVRowButtonStyle())
@@ -239,7 +240,7 @@ package struct TVSettingsView: View {
     }
 
     private func saveDeviceName() {
-        model.setDeviceName(nameDraft)
+        settingsStore.setDeviceName(nameDraft)
         editingName = false
         deviceNameFocused = true
     }

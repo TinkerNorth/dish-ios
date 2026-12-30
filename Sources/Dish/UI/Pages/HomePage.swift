@@ -19,7 +19,10 @@ struct HomeActions {
 }
 
 struct HomePage: View {
-    @Environment(AppModel.self) private var model
+    @Environment(ControllersStore.self) private var controllersStore
+    @Environment(ConnectionsStore.self) private var connectionsStore
+    @Environment(PlaySessionStore.self) private var playStore
+    @Environment(LibraryStore.self) private var libraryStore
     @Environment(NavigationStore.self) private var navigation
     @Environment(\.settingsURL) private var settingsURL
     @Environment(\.openURL) private var openURL
@@ -28,10 +31,10 @@ struct HomePage: View {
     var body: some View {
         HomePageBody(
             state: homePageState(
-                controllers: model.controllersFacts,
-                connections: model.connectionsFacts,
-                screen: model.screenPlayFacts,
-                forwarding: model.forwardingFacts,
+                controllers: controllersStore.controllersFacts,
+                connections: connectionsStore.connectionsFacts,
+                homeCards: playStore.homePlayCardsFacts,
+                forwarding: controllersStore.forwardingFacts,
                 settingsURL: settingsURL,
                 window: window
             ),
@@ -48,13 +51,13 @@ struct HomePage: View {
                 fetchArt: makeArtworkFetcher()
             )
         )
-        .onAppear { model.pageAppeared(.home) }
+        .onAppear { connectionsStore.pageAppeared(.home) }
         .onDisappear { leaveHome() }
     }
 
     private func leaveHome() {
-        model.pageDisappeared(.home)
-        model.clearPendingPlayTiles()
+        connectionsStore.pageDisappeared(.home)
+        playStore.clearPendingPlayTiles()
     }
 
     private func open(_ page: Page) {
@@ -70,9 +73,9 @@ struct HomePage: View {
         case let .openGameDetail(pcId, appId):
             navigation.send(.openSheet(.gameDetail(pcId: pcId, appId: appId)))
         case let .closeApp(pcId, appId):
-            model.closeScreenApp(appId, on: pcId)
+            playStore.performScreen(.closeApp(appId), on: pcId)
         case let .pressTile(pcId, appId, cardStaysInView):
-            if case let .openJoinChoice(joinPcId, joinAppId) = model.requestPlay(
+            if case let .openJoinChoice(joinPcId, joinAppId) = playStore.requestPlay(
                 appId: appId,
                 on: pcId,
                 cardStaysInView: cardStaysInView
@@ -80,19 +83,19 @@ struct HomePage: View {
                 navigation.send(.openSheet(.multiStreamJoin(pcId: joinPcId, appId: joinAppId)))
             }
         case let .showHere(pcId):
-            if case let .openJoinChoice(joinPcId, joinAppId) = model.requestPlay(appId: nil, on: pcId) {
+            if case let .openJoinChoice(joinPcId, joinAppId) = playStore.requestPlay(appId: nil, on: pcId) {
                 navigation.send(.openSheet(.multiStreamJoin(pcId: joinPcId, appId: joinAppId)))
             }
         case let .joinStream(pcId):
             navigation.send(.openSheet(.multiStreamJoin(pcId: pcId, appId: nil)))
         case let .soundHere(pcId, enabled):
-            model.setScreenSoundHere(enabled, on: pcId)
+            playStore.performScreen(.setSoundHere(enabled), on: pcId)
         case let .soundWithScreen(pcId):
-            model.setScreenSoundWithPicture(on: pcId)
+            playStore.performScreen(.setSoundWithPicture, on: pcId)
         case let .stop(pcId):
-            model.stopScreenStreaming(on: pcId)
+            playStore.performScreen(.stopStreaming, on: pcId)
         case let .reconnect(pcId):
-            model.reconnect(pcId)
+            connectionsStore.reconnect(pcId)
         case let .pairAgain(pcId):
             navigation.send(.openSheet(.pair(serverId: pcId)))
         case let .openDestination(pcId):
@@ -107,11 +110,22 @@ struct HomePage: View {
     }
 
     private func actController(_ action: ControllerAction) {
-        ControllerActionRouter(model: model, navigation: navigation).perform(action)
+        ControllerActionRouter(
+            controllersStore: controllersStore,
+            connectionsStore: connectionsStore,
+            playStore: playStore,
+            navigation: navigation
+        ).perform(action)
     }
 
     private func actPC(_ action: ConnectionRowAction) {
-        ConnectionActionRouter(model: model, navigation: navigation, open: open, openURL: openURL).perform(action)
+        ConnectionActionRouter(
+            connectionsStore: connectionsStore,
+            playStore: playStore,
+            navigation: navigation,
+            open: open,
+            openURL: openURL
+        ).perform(action)
     }
 
     private func actBinding(_ action: BindingAction) {
@@ -121,23 +135,23 @@ struct HomePage: View {
         case .openGamepad:
             navigation.send(.openPlay(.gamepad))
         case let .openTouchpad(slotId):
-            model.aimPlay(at: slotId)
+            playStore.aimPlay(at: slotId)
             navigation.send(.openPlay(.touchpad))
         case let .pair(serverId):
             navigation.send(.openSheet(.pair(serverId: serverId)))
         case let .reconnect(connectionId):
-            model.reconnect(connectionId)
+            connectionsStore.reconnect(connectionId)
         case let .tryAgain(slotId, connectionId):
-            model.bind(slotId: slotId, to: connectionId)
+            controllersStore.bind(slotId: slotId, to: connectionId)
         case let .unbind(slotId):
-            model.unbind(slotId: slotId)
+            controllersStore.unbind(slotId: slotId)
         case let .unbindIdle(slotId, control):
             unbindIdle(slotId, control)
         }
     }
 
     private func unbindIdle(_ slotId: String, _ control: UnbindControlState) {
-        model.unbind(slotId: slotId)
+        controllersStore.unbind(slotId: slotId)
         navigation.showToast(ToastMessage(
             message: control.toastMessage,
             actionTitle: control.undoTitle,
@@ -151,13 +165,12 @@ struct HomePage: View {
     }
 
     private func refresh() async {
-        await model.refreshConnections()
+        await connectionsStore.refreshConnections()
     }
 
     private func makeArtworkFetcher() -> DishArtworkFetcher {
-        let appModel = model
-        return { request, etag in
-            await appModel.fetchAppArtworkBytes(
+        { [libraryStore] request, etag in
+            await libraryStore.fetchAppArtworkBytes(
                 pcId: request.pcId,
                 appId: request.appId,
                 kind: request.kind,

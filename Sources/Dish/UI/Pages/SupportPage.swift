@@ -15,27 +15,27 @@ struct SupportActions {
 /// Support Dish, from the Controllers tab's heart and Settings › About:
 /// tips through the App Store, which unlock nothing.
 struct SupportPage: View {
-    @Environment(AppModel.self) private var model
+    @Environment(SettingsStore.self) private var settingsStore
 
     var body: some View {
         SupportPageBody(
-            state: supportPageState(support: model.supportFacts),
+            state: supportPageState(support: settingsStore.supportFacts),
             actions: SupportActions(tip: tip, restore: restore, retry: retry)
         )
-        .onAppear { model.pageAppeared(.support) }
-        .onDisappear { model.pageDisappeared(.support) }
+        .onAppear { settingsStore.pageAppeared(.support) }
+        .onDisappear { settingsStore.pageDisappeared(.support) }
     }
 
     private func tip(_ tier: TipTier) {
-        model.tip(tier)
+        settingsStore.tip(tier)
     }
 
     private func restore() {
-        model.restoreTips()
+        settingsStore.restoreTips()
     }
 
     private func retry() {
-        model.loadTips()
+        settingsStore.loadTips()
     }
 }
 

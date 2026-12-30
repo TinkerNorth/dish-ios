@@ -13,10 +13,10 @@ struct PcLiveOnlineStatusLabel: View {
     let font: Font
     let color: Color
 
-    @Environment(AppModel.self) private var model
+    @Environment(ConnectionsStore.self) private var connectionsStore
 
     var body: some View {
-        Text(pcOnlineStatusText(latencyMs: model.liveLatencyMs(for: connectionId)))
+        Text(pcOnlineStatusText(latencyMs: connectionsStore.liveLatencyMs(for: connectionId)))
             .font(font)
             .foregroundStyle(color)
     }
@@ -29,11 +29,11 @@ struct PcLiveTelemetryObserver: View {
     let connectionId: String
     let backendName: String?
 
-    @Environment(AppModel.self) private var model
+    @Environment(DiagnosticsStore.self) private var diagnosticsStore
 
     var body: some View {
         if let telemetry = pcLiveTelemetryState(
-            host: model.liveHostDiagnostics(for: connectionId),
+            host: diagnosticsStore.liveHostDiagnostics(for: connectionId),
             backendName: backendName
         ) {
             Section {

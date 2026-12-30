@@ -21,26 +21,24 @@ struct PcActions {
 struct PcDetailPage: View {
     let id: String
 
-    @Environment(AppModel.self) private var model
+    @Environment(ConnectionsStore.self) private var connectionsStore
+    @Environment(ControllersStore.self) private var controllersStore
+    @Environment(PlaySessionStore.self) private var playStore
+    @Environment(SettingsStore.self) private var settingsStore
     @Environment(NavigationStore.self) private var navigation
+    @Environment(\.openURL) private var openURL
 
     var body: some View {
         PcDetailPageBody(
             state: pcDetailPageState(
-                paired: model.pairedConnectionsWithoutLatency,
-                now: model.clockNow,
-                controllers: model.controllersFacts.controllers,
-                screen: model.screenPlayFacts,
-                activePairing: model.activePairing(for: id),
-                deviceName: model.preferencesFacts.deviceName,
-                hasLearnedMac: model.pcHasLearnedMac(for: id),
-                waking: model.isWakingPc(id),
-                hasDualProtocolPeer: model.hasDualProtocolPeer(for: id),
-                quickSettings: model.quickSettings(for: id),
-                sparseQuickSettings: model.perPcSparseSettings(for: id),
-                inheritedQuickSettings: model.globalStreamDefaults,
-                displayMetrics: model.displayMetrics,
-                capabilityGate: model.streamCapabilityGate(for: id),
+                paired: connectionsStore.pairedConnectionsWithoutLatency,
+                now: connectionsStore.clockNow,
+                controllers: controllersStore.controllersFacts.controllers,
+                homeCards: playStore.homePlayCardsFacts,
+                activePairing: connectionsStore.activePairing(for: id),
+                deviceName: settingsStore.preferencesFacts.deviceName,
+                power: connectionsStore.pcPowerFacts(for: id),
+                streamSettings: settingsStore.pcStreamSettingsFacts(for: id),
                 id: id
             ),
             actions: PcActions(
@@ -49,8 +47,8 @@ struct PcDetailPage: View {
                 open: openPage,
                 forget: forget,
                 openQuickSettings: { navigation.send(.openSheet(.pcQuickSettings(pcId: id))) },
-                updateQuickSettings: { model.updateQuickSettings(for: id, $0) },
-                resetQuickSettings: { model.resetQuickSettings(for: id) }
+                updateQuickSettings: { settingsStore.updateQuickSettings(for: id, $0) },
+                resetQuickSettings: { settingsStore.resetQuickSettings(for: id) }
             ),
             liveStatus: { pc in
                 PcLiveOnlineStatusLabel(connectionId: pc.id, font: DishFont.headline, color: pc.status.lineColor)
@@ -63,15 +61,25 @@ struct PcDetailPage: View {
         .onDisappear { leaveDetail() }
     }
 
+    private var connectionRouter: ConnectionActionRouter {
+        ConnectionActionRouter(
+            connectionsStore: connectionsStore,
+            playStore: playStore,
+            navigation: navigation,
+            open: openPage,
+            openURL: openURL
+        )
+    }
+
     private func enterDetail() {
-        model.pageAppeared(.pcDetail)
-        model.startScreenTargetsPolling(for: id)
+        connectionsStore.pageAppeared(.pcDetail)
+        playStore.performScreen(.startTargetsPolling, on: id)
     }
 
     private func leaveDetail() {
-        model.pageDisappeared(.pcDetail)
-        model.stopScreenTargetsPolling(for: id)
-        model.clearPendingPlayTiles()
+        connectionsStore.pageDisappeared(.pcDetail)
+        playStore.performScreen(.stopTargetsPolling, on: id)
+        playStore.clearPendingPlayTiles()
     }
 
     private func openPage(_ page: Page) {
@@ -81,69 +89,29 @@ struct PcDetailPage: View {
     private func actScreen(_ action: PcScreenAction) {
         switch action {
         case let .playApp(appId, cardStaysInView):
-            if case let .openJoinChoice(joinPcId, joinAppId) = model.requestPlay(
+            if case let .openJoinChoice(joinPcId, joinAppId) = playStore.requestPlay(
                 appId: appId,
                 on: id,
                 cardStaysInView: cardStaysInView
             ) {
                 navigation.send(.openSheet(.multiStreamJoin(pcId: joinPcId, appId: joinAppId)))
             }
-        case let .closeApp(appId):
-            model.closeScreenApp(appId, on: id)
-        case let .forceCloseApp(appId):
-            model.forceCloseScreenApp(appId, on: id)
-        case let .setVideoTarget(target):
-            model.setScreenVideoTarget(target, on: id)
-        case .setSoundWithScreen:
-            model.setScreenSoundWithPicture(on: id)
-        case .setSoundHere:
-            model.setScreenSoundHere(true, on: id)
-        case .setSoundOff:
-            model.setScreenSoundOff(on: id)
+        case let .closeApp(appId): playStore.performScreen(.closeApp(appId), on: id)
+        case let .forceCloseApp(appId): playStore.performScreen(.forceCloseApp(appId), on: id)
+        case let .setVideoTarget(target): playStore.performScreen(.setVideoTarget(target), on: id)
+        case .setSoundWithScreen: playStore.performScreen(.setSoundWithPicture, on: id)
+        case .setSoundHere: playStore.performScreen(.setSoundHere(true), on: id)
+        case .setSoundOff: playStore.performScreen(.setSoundOff, on: id)
         }
     }
 
     private func act(_ action: PcAction) {
-        switch action {
-        case .editAddress: openEditAddress()
-        case .copyAddress: copyAddress()
-        case .repair: navigation.send(.openSheet(.pair(serverId: id)))
-        case .cancelPairing: model.cancelPairing(id)
-        case .connect: model.connect(id)
-        case .reconnect: model.reconnect(id)
-        case .cancel: model.disconnect(id)
-        case .disconnect: model.disconnect(id)
-        case .openMouse:
-            model.openMouse(for: id)
-            navigation.send(.openPlay(.mouse))
-        case .wakePc:
-            model.wakePc(id)
-        case .sleepPc:
-            model.sleepPc(id)
-        }
-    }
-
-    private func copyAddress() {
-        guard let address = model.connectionAddressInfo(id: id)?.address else { return }
-        model.copyToPasteboard(address)
-    }
-
-    private func openEditAddress() {
-        guard let info = model.connectionAddressInfo(id: id) else { return }
-        let transport: CustomConnectionTransport = info.kind == .moonlight ? .moonlight : .satellite
-        let prefill = CustomConnectionPrefill(
-            transport: transport,
-            address: info.address,
-            udpPort: info.udpPort,
-            editingConnectionId: id
-        )
-        navigation.send(.openSheet(.addByAddressPrefilled(prefill)))
+        connectionRouter.performPc(action, id: id)
     }
 
     /// Scrubs all stale pages for this PC across every tab before forgetting (`NAV-IOS-13`).
     private func forget() {
-        navigation.send(.removePagesForConnection(id: id))
-        model.forget(id)
+        connectionRouter.forgetPc(id: id)
     }
 }
 
@@ -417,10 +385,10 @@ private struct PcLivePictureStatsObserver: View {
     let pcId: String
     let fallback: String
 
-    @Environment(AppModel.self) private var model
+    @Environment(PlaySessionStore.self) private var playStore
 
     var body: some View {
-        Text(pcLivePictureStatsText(stats: model.livePictureTelemetry(for: pcId), fallback: fallback))
+        Text(pcLivePictureStatsText(stats: playStore.livePictureTelemetry(for: pcId), fallback: fallback))
             .font(DishFont.numeric)
             .foregroundStyle(DishTheme.muted)
     }

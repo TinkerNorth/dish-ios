@@ -13,28 +13,27 @@ import SwiftUI
 package struct TVControllerDetailView: View {
     let slotId: String
 
-    @Environment(AppModel.self) private var model
+    @Environment(ControllersStore.self) private var controllersStore
+    @Environment(ConnectionsStore.self) private var connectionsStore
     @Environment(\.dismiss) private var dismiss
 
     @State private var confirmForget = false
 
     private let words = L10n.app
-    private let deadzoneSteps = [0, 5, 10, 15, 20, 25]
 
     package var body: some View {
-        let controller = model.controllersFacts.controllers.first { $0.id == slotId }
-        let pairedPcs = model.pairedConnectionsWithoutLatency
-        let zones = model.controllersFacts.deadzones[slotId] ?? .defaults
+        let state = tvControllerDetailState(slotId: slotId, facts: controllersStore.controllersFacts, words: words)
+        let pairedPcs = connectionsStore.pairedConnectionsWithoutLatency
 
         ScrollView {
-            if let controller {
+            if let controller = state.controller {
                 VStack(alignment: .leading, spacing: DishSpace.s12) {
                     destinationSection(controller, pcs: pairedPcs)
                     emulationSection(controller)
                     if !controller.features.isEmpty {
                         featuresSection(controller)
                     }
-                    deadzoneSection(zones)
+                    deadzoneSection(state: state)
                     forgetSection(controller)
                 }
                 .tvOverscanSafeArea()
@@ -48,10 +47,10 @@ package struct TVControllerDetailView: View {
             }
         }
         .background(DishTheme.background.ignoresSafeArea())
-        .navigationTitle(controller?.name ?? words.controller)
+        .navigationTitle(state.title)
         .confirmationDialog(words.forgetControllerTitle, isPresented: $confirmForget, titleVisibility: .visible) {
             Button(words.forgetController, role: .destructive) {
-                model.forgetController(slotId: slotId)
+                controllersStore.forgetController(slotId: slotId)
                 dismiss()
             }
             Button(words.cancel, role: .cancel) {}
@@ -78,7 +77,7 @@ package struct TVControllerDetailView: View {
                     .buttonStyle(TVRowButtonStyle())
                 }
                 if controller.destination != nil {
-                    Button(words.unbind) { model.unbind(slotId: slotId) }
+                    Button(words.unbind) { controllersStore.unbind(slotId: slotId) }
                         .buttonStyle(TVActionButtonStyle(emphasis: .subtle, compact: true))
                 }
             }
@@ -91,8 +90,8 @@ package struct TVControllerDetailView: View {
             TVSectionHeader(title: words.type)
             HStack(spacing: DishSpace.s4) {
                 ForEach(EmulatedPad.allCases, id: \.self) { pad in
-                    Button(emulatedLabel(pad)) {
-                        model.setEmulatedType(slotId: slotId, pad)
+                    Button(tvEmulatedPadLabel(pad, words: words)) {
+                        controllersStore.setEmulatedType(slotId: slotId, pad)
                     }
                     .buttonStyle(TVActionButtonStyle(emphasis: controller.emulateAs == pad ? .filled : .subtle, compact: true))
                 }
@@ -105,7 +104,7 @@ package struct TVControllerDetailView: View {
         VStack(alignment: .leading, spacing: DishSpace.s5) {
             TVSectionHeader(title: words.functions)
             ForEach(controller.features, id: \.feature) { item in
-                Button { model.setControllerFeature(slotId: slotId, item.feature, enabled: !item.enabled) } label: {
+                Button { controllersStore.setControllerFeature(slotId: slotId, item.feature, enabled: !item.enabled) } label: {
                     featureRowLabel(item)
                 }
                 .buttonStyle(TVRowButtonStyle())
@@ -116,15 +115,15 @@ package struct TVControllerDetailView: View {
 
     private func toggleDestination(pcId: String, isBound: Bool) {
         if isBound {
-            model.unbind(slotId: slotId)
+            controllersStore.unbind(slotId: slotId)
         } else {
-            model.bind(slotId: slotId, to: pcId)
+            controllersStore.bind(slotId: slotId, to: pcId)
         }
     }
 
     private func destinationRowLabel(pc: ConnectionFact, isBound: Bool) -> some View {
         HStack {
-            Text(pc.name.isEmpty ? pc.address : pc.name)
+            Text(tvConnectionRowName(pc))
                 .font(DishFont.headline)
                 .foregroundStyle(DishTheme.onSurface)
             Spacer(minLength: 0)
@@ -137,38 +136,36 @@ package struct TVControllerDetailView: View {
 
     private func featureRowLabel(_ item: ControllerFeatureFact) -> some View {
         HStack {
-            Text(switchLabel(item.feature))
+            Text(tvSwitchLabel(item.feature, words: words))
                 .font(DishFont.headline)
                 .foregroundStyle(DishTheme.onSurface)
             Spacer(minLength: 0)
             Text(item.enabled ? words.capabilityActive : words.off)
                 .font(DishFont.detail)
-                .foregroundStyle(item.enabled ? DishTheme.primary : DishTheme.muted)
+                .foregroundStyle(tvToggleStatusColor(item.enabled))
         }
     }
 
-    private func deadzoneSection(_ zones: DeadzoneSetting) -> some View {
+    private func deadzoneSection(state: TVControllerDetailState) -> some View {
         VStack(alignment: .leading, spacing: DishSpace.s5) {
             TVSectionHeader(title: words.deadZones)
             HStack(spacing: DishSpace.s5) {
                 Button {
-                    let next = nextDeadzone(after: zones.stickPercent)
-                    model.setStickDeadzone(percent: next, slotId: slotId)
+                    controllersStore.setStickDeadzone(percent: tvNextDeadzone(after: state.zones.stickPercent), slotId: slotId)
                 } label: {
-                    Text([words.stickDeadZone, words.percent(zones.stickPercent)].joined(separator: lineSeparator))
+                    Text(state.stickButtonLabel)
                 }
                 .buttonStyle(TVActionButtonStyle(emphasis: .subtle, compact: true))
 
                 Button {
-                    let next = nextDeadzone(after: zones.triggerPercent)
-                    model.setTriggerDeadzone(percent: next, slotId: slotId)
+                    controllersStore.setTriggerDeadzone(percent: tvNextDeadzone(after: state.zones.triggerPercent), slotId: slotId)
                 } label: {
-                    Text([words.triggerDeadZone, words.percent(zones.triggerPercent)].joined(separator: lineSeparator))
+                    Text(state.triggerButtonLabel)
                 }
                 .buttonStyle(TVActionButtonStyle(emphasis: .subtle, compact: true))
 
                 Button(words.resetToDefaults) {
-                    model.resetDeadzones(slotId: slotId)
+                    controllersStore.resetDeadzones(slotId: slotId)
                 }
                 .buttonStyle(TVActionButtonStyle(emphasis: .tonal, compact: true))
             }
@@ -180,31 +177,5 @@ package struct TVControllerDetailView: View {
         Button(words.forgetController) { confirmForget = true }
             .buttonStyle(TVActionButtonStyle(emphasis: .destructive))
             .disabled(controller.id == onScreenSlotId)
-    }
-
-    private func nextDeadzone(after current: Int) -> Int {
-        guard let idx = deadzoneSteps.firstIndex(where: { $0 >= current }) else { return 0 }
-        return deadzoneSteps[(idx + 1) % deadzoneSteps.count]
-    }
-
-    private func emulatedLabel(_ pad: EmulatedPad) -> String {
-        switch pad {
-        case .xboxWireless: words.skinXbox
-        case .dualShock4: words.skinPlayStation
-        case .dualSense: words.skinDualSense
-        case .dualSenseEdge: words.skinDualSense
-        case .switchPro: words.skinSwitch
-        }
-    }
-
-    private func switchLabel(_ feature: SlotSwitch) -> String {
-        switch feature {
-        case .motion: words.motionSectionTitle
-        case .rumble: words.rumbleSectionTitle
-        case .triggerEffects: words.adaptiveTriggers
-        case .touchpad: words.clusterTouchpad
-        case .lightbar: words.lightBarSectionTitle
-        case .playerLeds: words.playerLeds
-        }
     }
 }

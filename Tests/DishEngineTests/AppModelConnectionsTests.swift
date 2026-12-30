@@ -25,7 +25,7 @@ final class AppModelConnectionsTests: XCTestCase {
     }
 
     func testBeforeAnyScanNothingIsFoundAndTheStatusIsUnknown() {
-        let facts = fixture.model.shellFacts
+        let facts = fixture.container.shellFacts
         XCTAssertEqual(facts.paired, [])
         XCTAssertEqual(facts.found, [])
         XCTAssertFalse(facts.scanning)
@@ -35,7 +35,7 @@ final class AppModelConnectionsTests: XCTestCase {
     func testAScanFindsTheSatelliteThatWantsPairingAndTheNetworkIsAllowed() async {
         let scanned = await fixture.scan()
         XCTAssertTrue(scanned)
-        let facts = fixture.model.shellFacts
+        let facts = fixture.container.shellFacts
         XCTAssertEqual(facts.localNetwork, .allowed)
         XCTAssertEqual(facts.found, [ConnectionFact(
             id: fixture.serverId,
@@ -50,8 +50,8 @@ final class AppModelConnectionsTests: XCTestCase {
     /// Pull to refresh on Connections holds its spinner until discovery has
     /// adopted the scan, so it lets go with the PCs it heard on the page.
     func testPullToRefreshReturnsOnceTheScanIsAdopted() async {
-        await fixture.model.refreshConnections()
-        let facts = fixture.model.shellFacts
+        await fixture.container.connectionsStore.refreshConnections()
+        let facts = fixture.container.shellFacts
         XCTAssertFalse(facts.scanning, "the spinner stays while the scan runs")
         XCTAssertEqual(facts.found.map(\.name), ["Den PC"])
     }
@@ -73,24 +73,24 @@ final class AppModelConnectionsTests: XCTestCase {
     func testAPairedSatelliteReadsOnlineWithItsLatencyAndPads() async {
         let live = await fixture.connectPaired()
         XCTAssertTrue(live)
-        fixture.model.bind(slotId: "pad", to: fixture.serverId)
+        fixture.container.controllersStore.bind(slotId: "pad", to: fixture.serverId)
         let measured = await fixture.waitUntil(timeout: 8) {
             self.fixture.network.wifi.get(self.fixture.serverId)?.latencyOneWayMs != nil
         }
         XCTAssertTrue(measured, "the alive tick publishes the heartbeat window")
-        guard case let .online(latencyMs, controllers) = fixture.model.shellFacts.paired.first?.state else {
-            return XCTFail("a live satellite reads online: \(fixture.model.shellFacts.paired)")
+        guard case let .online(latencyMs, controllers) = fixture.container.shellFacts.paired.first?.state else {
+            return XCTFail("a live satellite reads online: \(fixture.container.shellFacts.paired)")
         }
         XCTAssertGreaterThanOrEqual(latencyMs, 0)
         XCTAssertEqual(controllers, 1)
-        XCTAssertEqual(fixture.model.shellFacts.found, [], "a paired satellite is not found again")
+        XCTAssertEqual(fixture.container.shellFacts.found, [], "a paired satellite is not found again")
     }
 
     func testADisconnectedSatelliteReadsOfflineSinceItsSession() async {
         let live = await fixture.connectPaired()
         XCTAssertTrue(live)
-        fixture.model.disconnect(fixture.serverId)
-        guard case let .offline(lastSeen) = fixture.model.shellFacts.paired.first?.state else {
+        fixture.container.connectionsStore.disconnect(fixture.serverId)
+        guard case let .offline(lastSeen) = fixture.container.shellFacts.paired.first?.state else {
             return XCTFail("a rested satellite reads offline")
         }
         XCTAssertNotNil(lastSeen, "the session's end is its last sighting")
@@ -100,8 +100,8 @@ final class AppModelConnectionsTests: XCTestCase {
         let live = await fixture.connectPaired()
         XCTAssertTrue(live)
         XCTAssertNotNil(fixture.network.wifi.store.certPin(host: "127.0.0.1"))
-        fixture.model.forget(fixture.serverId)
-        XCTAssertEqual(fixture.model.shellFacts.paired, [])
+        fixture.container.connectionsStore.forget(fixture.serverId)
+        XCTAssertEqual(fixture.container.shellFacts.paired, [])
         XCTAssertNil(fixture.keyStore.pairingKeyHex(for: fixture.serverId))
         XCTAssertNil(fixture.network.wifi.store.certPin(host: "127.0.0.1"))
         let unpaired = await fixture.waitUntil { !self.fixture.satellite.unpairCalls.isEmpty }
@@ -109,10 +109,10 @@ final class AppModelConnectionsTests: XCTestCase {
     }
 
     func testATypedAddressIsReadBeforeAnythingIsSent() {
-        XCTAssertFalse(fixture.model.addByAddress("not a valid host"))
-        XCTAssertFalse(fixture.model.addByAddress("fd00::1"))
+        XCTAssertFalse(fixture.container.connectionsStore.addByAddress("not a valid host"))
+        XCTAssertFalse(fixture.container.connectionsStore.addByAddress("fd00::1"))
         XCTAssertTrue(fixture.network.wifi.connections.isEmpty)
-        XCTAssertTrue(fixture.model.addByAddress("127.0.0.1:\(fixture.ports.rest)", udpPort: "\(fixture.ports.udp)"))
+        XCTAssertTrue(fixture.container.connectionsStore.addByAddress("127.0.0.1:\(fixture.ports.rest)", udpPort: "\(fixture.ports.udp)"))
         XCTAssertNotNil(fixture.network.wifi.get("wifi:127.0.0.1:\(fixture.ports.udp)"))
     }
 
@@ -123,17 +123,17 @@ final class AppModelConnectionsTests: XCTestCase {
     /// connecting until it answers or fails.
     func testAPCAddedByAddressIsFoundBeforeItIsPaired() {
         let id = "wifi:127.0.0.1:\(fixture.ports.udp)"
-        XCTAssertTrue(fixture.model.addByAddress("127.0.0.1:\(fixture.ports.rest)", udpPort: "\(fixture.ports.udp)"))
-        XCTAssertEqual(fixture.model.shellFacts.found, [ConnectionFact(
+        XCTAssertTrue(fixture.container.connectionsStore.addByAddress("127.0.0.1:\(fixture.ports.rest)", udpPort: "\(fixture.ports.udp)"))
+        XCTAssertEqual(fixture.container.shellFacts.found, [ConnectionFact(
             id: id,
             name: "",
             address: "127.0.0.1",
             kind: .satellite,
             state: .connecting
         )])
-        fixture.model.cancelPairing(id)
-        XCTAssertEqual(fixture.model.shellFacts.found.map(\.id), [id], "cancelling the sheet leaves the row")
-        XCTAssertEqual(fixture.model.shellFacts.paired, [])
+        fixture.container.connectionsStore.cancelPairing(id)
+        XCTAssertEqual(fixture.container.shellFacts.found.map(\.id), [id], "cancelling the sheet leaves the row")
+        XCTAssertEqual(fixture.container.shellFacts.paired, [])
     }
 
     func testAPCAddedByAddressThatIsAlreadyPairedIsPairedNotFound() {
@@ -148,24 +148,24 @@ final class AppModelConnectionsTests: XCTestCase {
         )
         fixture.network.wifi.store.remember(remembered)
         fixture.network.wifi.refreshRemembered()
-        XCTAssertTrue(fixture.model.addByAddress("127.0.0.1:\(fixture.ports.rest)", udpPort: "\(port)"))
-        XCTAssertEqual(fixture.model.shellFacts.found, [])
-        XCTAssertEqual(fixture.model.shellFacts.paired.map(\.id), [remembered.id])
+        XCTAssertTrue(fixture.container.connectionsStore.addByAddress("127.0.0.1:\(fixture.ports.rest)", udpPort: "\(port)"))
+        XCTAssertEqual(fixture.container.shellFacts.found, [])
+        XCTAssertEqual(fixture.container.shellFacts.paired.map(\.id), [remembered.id])
     }
 
     func testAPCThatScanAndAddressBothNameIsListedOnce() async {
         let scanned = await fixture.scan()
         XCTAssertTrue(scanned)
-        XCTAssertTrue(fixture.model.addByAddress("127.0.0.1:\(fixture.ports.rest)", udpPort: "\(fixture.ports.udp)"))
-        let ids = fixture.model.shellFacts.found.map(\.id)
+        XCTAssertTrue(fixture.container.connectionsStore.addByAddress("127.0.0.1:\(fixture.ports.rest)", udpPort: "\(fixture.ports.udp)"))
+        let ids = fixture.container.shellFacts.found.map(\.id)
         XCTAssertEqual(Set(ids).count, ids.count, "no PC is listed twice")
     }
 
     func testStartScanGoesThroughTheLocalNetworkSeam() throws {
         let recorded = try SatelliteModelFixture(self, localNetwork: .recorded)
         defer { recorded.tearDown() }
-        recorded.model.startScan()
-        XCTAssertEqual((recorded.model.localNetwork as? RecordedLocalNetworkAccess)?.scans, 1)
+        recorded.container.connectionsStore.startScan()
+        XCTAssertEqual((recorded.container.localNetwork as? RecordedLocalNetworkAccess)?.scans, 1)
     }
 
     /// A paired satellite's row carries what its page shows: the pads it
@@ -173,10 +173,10 @@ final class AppModelConnectionsTests: XCTestCase {
     func testAPairedSatellitesRowCarriesItsPadsVersionProtocolAndFeatures() async {
         let live = await fixture.connectPaired()
         XCTAssertTrue(live)
-        fixture.model.bind(slotId: "pad", to: fixture.serverId)
+        fixture.container.controllersStore.bind(slotId: "pad", to: fixture.serverId)
         let applied = await fixture.waitUntil { self.fixture.satellite.appliedControllers.count == 1 }
         XCTAssertTrue(applied)
-        let row = fixture.model.shellFacts.paired.first
+        let row = fixture.container.shellFacts.paired.first
         XCTAssertEqual(row?.boundControllerIds, ["pad"])
         XCTAssertEqual(row?.satelliteVersion, "1.6.0")
         XCTAssertEqual(row?.protocolVersion, 8)
@@ -188,8 +188,8 @@ final class AppModelConnectionsTests: XCTestCase {
     func testARestedSatellitesRowHasNoProtocolOrPads() async {
         let live = await fixture.connectPaired()
         XCTAssertTrue(live)
-        fixture.model.disconnect(fixture.serverId)
-        let row = fixture.model.shellFacts.paired.first
+        fixture.container.connectionsStore.disconnect(fixture.serverId)
+        let row = fixture.container.shellFacts.paired.first
         XCTAssertEqual(row?.boundControllerIds, [])
         XCTAssertEqual(row?.satelliteVersion, "1.6.0", "the probe is remembered")
         XCTAssertNil(row?.protocolVersion)
@@ -198,14 +198,14 @@ final class AppModelConnectionsTests: XCTestCase {
     /// The PC typed by its address is published, so setup's Bind and Review
     /// know which PC it is, and a fresh attempt starts with no stale failure.
     func testATypedAddressIsPublishedAndStartsAFreshAttempt() {
-        XCTAssertNil(fixture.model.connectionsFacts.addedByAddress)
+        XCTAssertNil(fixture.container.connectionsStore.connectionsFacts.addedByAddress)
         let id = "wifi:127.0.0.1:\(fixture.ports.udp)"
-        fixture.model.recordNotice(.unreachable(detail: "timed out"), for: id)
-        XCTAssertTrue(fixture.model.addByAddress("127.0.0.1:\(fixture.ports.rest)", udpPort: "\(fixture.ports.udp)"))
-        let added = fixture.model.connectionsFacts.addedByAddress
+        fixture.container.recordNotice(.unreachable(detail: "timed out"), for: id)
+        XCTAssertTrue(fixture.container.connectionsStore.addByAddress("127.0.0.1:\(fixture.ports.rest)", udpPort: "\(fixture.ports.udp)"))
+        let added = fixture.container.connectionsStore.connectionsFacts.addedByAddress
         XCTAssertEqual(added?.id, id)
         XCTAssertNil(added?.failure, "a fresh attempt starts clean")
-        XCTAssertEqual(fixture.model.shellFacts.addedByAddress?.id, id, "setup reads the same PC")
+        XCTAssertEqual(fixture.container.shellFacts.addedByAddress?.id, id, "setup reads the same PC")
     }
 
     // MARK: - Every step of a connection, on the row
@@ -214,12 +214,12 @@ final class AppModelConnectionsTests: XCTestCase {
     /// and online once its session is up.
     func testConnectReadsConnectingUntilTheSessionIsUp() async {
         fixture.prePair()
-        fixture.model.connect(fixture.serverId)
-        XCTAssertEqual(fixture.model.connectionsFacts.paired.first?.state, .connecting)
+        fixture.container.connectionsStore.connect(fixture.serverId)
+        XCTAssertEqual(fixture.container.connectionsStore.connectionsFacts.paired.first?.state, .connecting)
         let live = await fixture.waitUntil { self.fixture.network.wifi.get(self.fixture.serverId)?.state == .live }
         XCTAssertTrue(live)
-        guard case .online = fixture.model.connectionsFacts.paired.first?.state else {
-            return XCTFail("online once up: \(String(describing: fixture.model.connectionsFacts.paired.first?.state))")
+        guard case .online = fixture.container.connectionsStore.connectionsFacts.paired.first?.state else {
+            return XCTFail("online once up: \(String(describing: fixture.container.connectionsStore.connectionsFacts.paired.first?.state))")
         }
     }
 
@@ -228,14 +228,14 @@ final class AppModelConnectionsTests: XCTestCase {
     func testAFailedAttemptLeavesItsNoticeOnTheRowUntilTheNextAttempt() async {
         fixture.prePair()
         fixture.satellite.stop()
-        fixture.model.connect(fixture.serverId)
-        let noticed = await fixture.waitUntil { self.fixture.model.connectionsFacts.paired.first?.notice != nil }
+        fixture.container.connectionsStore.connect(fixture.serverId)
+        let noticed = await fixture.waitUntil { self.fixture.container.connectionsStore.connectionsFacts.paired.first?.notice != nil }
         XCTAssertTrue(noticed, "the attempt fails and the row says why")
-        guard case .offline = fixture.model.connectionsFacts.paired.first?.state else {
-            return XCTFail("the PC rests: \(String(describing: fixture.model.connectionsFacts.paired.first?.state))")
+        guard case .offline = fixture.container.connectionsStore.connectionsFacts.paired.first?.state else {
+            return XCTFail("the PC rests: \(String(describing: fixture.container.connectionsStore.connectionsFacts.paired.first?.state))")
         }
-        fixture.model.connect(fixture.serverId)
-        XCTAssertNil(fixture.model.connectionsFacts.paired.first?.notice, "a fresh attempt starts clean")
+        fixture.container.connectionsStore.connect(fixture.serverId)
+        XCTAssertNil(fixture.container.connectionsStore.connectionsFacts.paired.first?.notice, "a fresh attempt starts clean")
     }
 
     /// The foreground's silent sweep that fails leaves no notice: only an
@@ -243,10 +243,10 @@ final class AppModelConnectionsTests: XCTestCase {
     func testASilentReconnectLeavesNoNotice() async {
         fixture.prePair()
         fixture.satellite.stop()
-        fixture.model.enteredForeground()
+        fixture.container.enteredForeground()
         let rested = await fixture.waitUntil { self.fixture.network.wifi.get(self.fixture.serverId)?.state == .idle }
         XCTAssertTrue(rested, "the sweep reached for the PC and gave up")
-        XCTAssertNil(fixture.model.connectionsFacts.paired.first?.notice)
+        XCTAssertNil(fixture.container.connectionsStore.connectionsFacts.paired.first?.notice)
     }
 
     /// A session whose acks falter reads unsteady with its pads; Reconnect
@@ -255,17 +255,17 @@ final class AppModelConnectionsTests: XCTestCase {
     func testAnUnsteadySessionReadsUnsteadyAndReconnectReachesAgain() async throws {
         let live = await fixture.connectPaired()
         XCTAssertTrue(live)
-        fixture.model.bind(slotId: "pad", to: fixture.serverId)
+        fixture.container.controllersStore.bind(slotId: "pad", to: fixture.serverId)
         let conn = try XCTUnwrap(fixture.network.wifi.get(fixture.serverId))
         let first = try XCTUnwrap(conn.client)
         first.missedAcks.set(ProtocolConstants.heartbeatMissNotResponding)
         conn.aliveTick()
-        guard case let .unsteady(_, controllers) = fixture.model.connectionsFacts.paired.first?.state else {
-            return XCTFail("unsteady: \(String(describing: fixture.model.connectionsFacts.paired.first?.state))")
+        guard case let .unsteady(_, controllers) = fixture.container.connectionsStore.connectionsFacts.paired.first?.state else {
+            return XCTFail("unsteady: \(String(describing: fixture.container.connectionsStore.connectionsFacts.paired.first?.state))")
         }
         XCTAssertEqual(controllers, 1)
-        fixture.model.reconnect(fixture.serverId)
-        XCTAssertEqual(fixture.model.connectionsFacts.paired.first?.state, .connecting)
+        fixture.container.connectionsStore.reconnect(fixture.serverId)
+        XCTAssertEqual(fixture.container.connectionsStore.connectionsFacts.paired.first?.state, .connecting)
         let again = await fixture.waitUntil { conn.state == .live && conn.client !== first }
         XCTAssertTrue(again, "a fresh session on a fresh client")
     }
@@ -273,10 +273,12 @@ final class AppModelConnectionsTests: XCTestCase {
     /// The PC typed by its address reads connecting while the pool reaches
     /// for it, on the found rows and on the sheet's own fact, and settles.
     func testATypedPCReadsConnectingWhileItIsReachedFor() async {
-        XCTAssertTrue(fixture.model.addByAddress("127.0.0.1:\(fixture.ports.udp)"))
-        XCTAssertEqual(fixture.model.connectionsFacts.addedByAddress?.reaching, true)
-        XCTAssertEqual(fixture.model.connectionsFacts.found.first?.state, .connecting)
-        let settled = await fixture.waitUntil { self.fixture.model.connectionsFacts.addedByAddress?.reaching == false }
+        XCTAssertTrue(fixture.container.connectionsStore.addByAddress("127.0.0.1:\(fixture.ports.udp)"))
+        XCTAssertEqual(fixture.container.connectionsStore.connectionsFacts.addedByAddress?.reaching, true)
+        XCTAssertEqual(fixture.container.connectionsStore.connectionsFacts.found.first?.state, .connecting)
+        let settled = await fixture.waitUntil {
+            self.fixture.container.connectionsStore.connectionsFacts.addedByAddress?.reaching == false
+        }
         XCTAssertTrue(settled)
     }
 
@@ -284,11 +286,13 @@ final class AppModelConnectionsTests: XCTestCase {
     /// and the accessory, had it shown the PC coming back, lets it go.
     func testDisconnectStopsAReach() {
         fixture.prePair()
-        fixture.model.connect(fixture.serverId)
-        XCTAssertEqual(fixture.model.reaching.state, [fixture.serverId])
-        fixture.model.disconnect(fixture.serverId)
-        XCTAssertEqual(fixture.model.reaching.state, [])
-        guard case .offline = fixture.model.connectionsFacts.paired.first?.state else { return XCTFail("the PC rests") }
+        fixture.container.connectionsStore.connect(fixture.serverId)
+        XCTAssertEqual(fixture.container.reaching.state, [fixture.serverId])
+        fixture.container.connectionsStore.disconnect(fixture.serverId)
+        XCTAssertEqual(fixture.container.reaching.state, [])
+        guard case .offline = fixture.container.connectionsStore.connectionsFacts.paired.first?.state else {
+            return XCTFail("the PC rests")
+        }
     }
 
     /// Another device's PUT took the session: the row rests and says so, no
@@ -299,11 +303,13 @@ final class AppModelConnectionsTests: XCTestCase {
         let conn = try XCTUnwrap(fixture.network.wifi.get(fixture.serverId))
         try XCTUnwrap(conn.client).sessionCloseReason.set(Int(CloseReason.replaced.rawValue))
         conn.aliveTick()
-        XCTAssertEqual(fixture.model.connectionsFacts.paired.first?.notice, .sessionReplaced)
-        guard case .offline = fixture.model.connectionsFacts.paired.first?.state else { return XCTFail("the row rests") }
+        XCTAssertEqual(fixture.container.connectionsStore.connectionsFacts.paired.first?.notice, .sessionReplaced)
+        guard case .offline = fixture.container.connectionsStore.connectionsFacts.paired.first?.state else {
+            return XCTFail("the row rests")
+        }
         XCTAssertEqual(fixture.network.wifi.retry[fixture.serverId]?.suppressed, true, "no silent retry fights the newer owner")
-        fixture.model.reconnect(fixture.serverId)
-        XCTAssertNil(fixture.model.connectionsFacts.paired.first?.notice)
+        fixture.container.connectionsStore.reconnect(fixture.serverId)
+        XCTAssertNil(fixture.container.connectionsStore.connectionsFacts.paired.first?.notice)
         let again = await fixture.waitUntil { conn.state == .live }
         XCTAssertTrue(again)
     }
@@ -314,34 +320,40 @@ final class AppModelConnectionsTests: XCTestCase {
         fixture.prePair()
         fixture.satellite.stop()
         let started = Date()
-        fixture.model.bind(slotId: "pad", to: fixture.serverId)
-        let failed = await fixture.waitUntil(timeout: 10) { self.fixture.model.bindingProgress == .failed(.hostUnreachable) }
-        XCTAssertTrue(failed, "\(fixture.model.bindingProgress)")
+        fixture.container.controllersStore.bind(slotId: "pad", to: fixture.serverId)
+        let failed = await fixture.waitUntil(timeout: 10) { self.fixture.container.bindingProgress == .failed(.hostUnreachable) }
+        XCTAssertTrue(failed, "\(fixture.container.bindingProgress)")
         XCTAssertLessThan(Date().timeIntervalSince(started), 10, "well before the fifteen-second budget")
-        guard case .unreachable = fixture.model.connectionsFacts.paired.first?.notice else {
-            return XCTFail("the PC's own failure: \(String(describing: fixture.model.connectionsFacts.paired.first?.notice))")
+        guard case .unreachable = fixture.container.connectionsStore.connectionsFacts.paired.first?.notice else {
+            let notice = String(describing: fixture.container.connectionsStore.connectionsFacts.paired.first?.notice)
+            return XCTFail("the PC's own failure: \(notice)")
         }
     }
 
     func testCancelOrDismissCustomSatelliteStopsReachingAndCancelsProbeTask() async throws {
-        fixture.model.pageAppeared(.addByAddress)
-        XCTAssertTrue(fixture.model.addByAddress("127.0.0.1:\(fixture.ports.rest)", udpPort: "\(fixture.ports.udp)"))
-        let manualId = try XCTUnwrap(fixture.model.addedByAddress?.id)
-        XCTAssertEqual(fixture.model.reaching.state, [manualId])
-        XCTAssertEqual(fixture.model.connectionsFacts.addedByAddress?.reaching, true)
+        fixture.container.connectionsStore.pageAppeared(.addByAddress)
+        XCTAssertTrue(fixture.container.connectionsStore.addByAddress("127.0.0.1:\(fixture.ports.rest)", udpPort: "\(fixture.ports.udp)"))
+        let manualId = try XCTUnwrap(fixture.container.addedByAddress?.id)
+        XCTAssertEqual(fixture.container.reaching.state, [manualId])
+        XCTAssertEqual(fixture.container.connectionsStore.connectionsFacts.addedByAddress?.reaching, true)
 
-        fixture.model.cancelCustomConnection()
-        fixture.model.pageDisappeared(.addByAddress)
+        fixture.container.connectionsStore.cancelCustomConnection()
+        fixture.container.connectionsStore.pageDisappeared(.addByAddress)
 
-        XCTAssertEqual(fixture.model.reaching.state, [])
-        XCTAssertEqual(fixture.model.connectionsFacts.addedByAddress?.reaching, false)
+        XCTAssertEqual(fixture.container.reaching.state, [])
+        XCTAssertEqual(fixture.container.connectionsStore.connectionsFacts.addedByAddress?.reaching, false)
         XCTAssertTrue(fixture.network.wifi.connectTasks.isEmpty)
 
         try? await Task.sleep(nanoseconds: 100_000_000)
-        XCTAssertNil(fixture.model.openPairing, "cancelled custom Satellite probe never pops PairSheet late")
-        XCTAssertNil(fixture.model.activePairingSheetId)
-        XCTAssertFalse(fixture.model.customSatelliteCompleted)
+        XCTAssertNil(fixture.container.connectionsStore.openPairing, "cancelled custom Satellite probe never pops PairSheet late")
+        XCTAssertNil(fixture.container.connectionsStore.activePairingSheetId)
+        XCTAssertFalse(fixture.container.customSatelliteCompleted)
     }
+}
+
+// MARK: - Blocked data path & driver availability
+
+extension AppModelConnectionsTests {
 
     /// A session that opens over HTTPS but never hears an ack over UDP dies,
     /// and the row names the data path the network blocks, with Reconnect;
@@ -349,34 +361,34 @@ final class AppModelConnectionsTests: XCTestCase {
     func testASessionWithNoAcksIsNamedABlockedDataPath() async throws {
         fixture.prePair()
         fixture.satellite.silenceUdp()
-        fixture.model.bind(slotId: "pad", to: fixture.serverId)
+        fixture.container.controllersStore.bind(slotId: "pad", to: fixture.serverId)
         let live = await fixture.waitUntil { self.fixture.network.wifi.get(self.fixture.serverId)?.state == .live }
         XCTAssertTrue(live, "the session opens over REST")
         let conn = try XCTUnwrap(fixture.network.wifi.get(fixture.serverId))
         XCTAssertEqual(conn.latencySamples, 0, "no ack came back")
         try XCTUnwrap(conn.client).connectionAlive.set(false)
         conn.aliveTick()
-        XCTAssertEqual(fixture.model.connectionsFacts.paired.first?.notice, .dataPathBlocked)
-        guard case .unsteady = fixture.model.connectionsFacts.paired.first?.state else {
-            return XCTFail("parked on the retry window: \(String(describing: fixture.model.connectionsFacts.paired.first?.state))")
+        XCTAssertEqual(fixture.container.connectionsStore.connectionsFacts.paired.first?.notice, .dataPathBlocked)
+        guard case .unsteady = fixture.container.connectionsStore.connectionsFacts.paired.first?.state else {
+            let state = String(describing: fixture.container.connectionsStore.connectionsFacts.paired.first?.state)
+            return XCTFail("parked on the retry window: \(state)")
         }
-        XCTAssertEqual(fixture.model.sessionFacts.session?.phase, .failed(.dataPathBlocked), "the accessory names it on every tab")
+        XCTAssertEqual(
+            fixture.container.connectionsStore.sessionFacts.session?.phase,
+            .failed(.dataPathBlocked),
+            "the accessory names it on every tab"
+        )
     }
-}
-
-// MARK: - Driver availability on a live PC
-
-extension AppModelConnectionsTests {
 
     func testPairedCardChangesOnBackendRefusalAndRecoversWithoutAnotherProbe() async throws {
         let live = await fixture.connectPaired()
         XCTAssertTrue(live)
         let connection = try XCTUnwrap(fixture.network.wifi.get(fixture.serverId))
-        let healthy = try XCTUnwrap(fixture.model.pairedConnectionsWithoutLatency.first)
+        let healthy = try XCTUnwrap(fixture.container.connectionsStore.pairedConnectionsWithoutLatency.first)
         connection.markBackendApplyUnavailable()
-        XCTAssertTrue(fixture.model.pairedConnectionsWithoutLatency.first?.backendUnavailable == true)
+        XCTAssertTrue(fixture.container.connectionsStore.pairedConnectionsWithoutLatency.first?.backendUnavailable == true)
         connection.markBackendApplySucceeded()
-        XCTAssertEqual(fixture.model.pairedConnectionsWithoutLatency.first, healthy)
+        XCTAssertEqual(fixture.container.connectionsStore.pairedConnectionsWithoutLatency.first, healthy)
     }
 
     func testPairedCardObservesBusFailureAndRecoveryWithNoSlotChange() async throws {
@@ -389,7 +401,7 @@ extension AppModelConnectionsTests {
         XCTAssertTrue(occupied)
         let changed = AtomicBool(false)
         withObservationTracking {
-            _ = fixture.model.pairedConnectionsWithoutLatency
+            _ = fixture.container.connectionsStore.pairedConnectionsWithoutLatency
         } onChange: {
             changed.set(true)
         }
@@ -397,17 +409,17 @@ extension AppModelConnectionsTests {
         let closed = await fixture.waitUntil(timeout: 8) { connection.lastHeartbeatAck?.backendAvailable == false }
         XCTAssertTrue(closed)
         XCTAssertTrue(changed.get())
-        XCTAssertTrue(fixture.model.pairedConnectionsWithoutLatency.first?.backendUnavailable == true)
+        XCTAssertTrue(fixture.container.connectionsStore.pairedConnectionsWithoutLatency.first?.backendUnavailable == true)
         fixture.satellite.ackBackendAvailableOverride = true
         let open = await fixture.waitUntil(timeout: 8) { connection.lastHeartbeatAck?.backendAvailable == true }
         XCTAssertTrue(open)
-        XCTAssertEqual(fixture.model.pairedConnectionsWithoutLatency.first?.backendUnavailable, false)
+        XCTAssertEqual(fixture.container.connectionsStore.pairedConnectionsWithoutLatency.first?.backendUnavailable, false)
         fixture.satellite.ackCountOverride = 0
         fixture.satellite.ackBackendAvailableOverride = false
         let idle = await fixture
             .waitUntil(timeout: 8) { connection.otherSlots == 0 && connection.lastHeartbeatAck?.backendAvailable == false }
         XCTAssertTrue(idle)
-        XCTAssertEqual(fixture.model.pairedConnectionsWithoutLatency.first?.backendUnavailable, false)
+        XCTAssertEqual(fixture.container.connectionsStore.pairedConnectionsWithoutLatency.first?.backendUnavailable, false)
     }
 }
 

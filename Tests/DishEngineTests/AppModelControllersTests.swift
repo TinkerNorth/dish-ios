@@ -36,31 +36,33 @@ final class AppModelControllersTests: XCTestCase {
 
     private let remote = ControllerSlot(id: "gc:Apple:Remote", name: "Siri Remote", readable: false)
 
-    private func model(_ slots: [ControllerSlot]) throws -> (AppModel, FakeControllerSource) {
+    private func makeContainer(_ slots: [ControllerSlot]) throws -> (AppContainer, FakeControllerSource) {
         let source = FakeControllerSource(slots: slots)
-        return try (AppModel(defaults: TestDefaults.fresh(self), controllerSource: source), source)
+        return try (AppContainer(defaults: TestDefaults.fresh(self), controllerSource: source), source)
     }
 
-    /// The scene reads the hardware's port and hands it in; a model told
+    /// The scene reads the hardware's port and hands it in; a container told
     /// nothing takes the port that needs no note.
     func testThePortTheSceneReadsRidesTheFacts() throws {
-        let (model, _) = try model([])
-        XCTAssertEqual(model.shellFacts.port, .usbC)
-        let lightning = try AppModel(defaults: TestDefaults.fresh(self), controllerSource: FakeControllerSource(), devicePort: .lightning)
+        let (container, _) = try makeContainer([])
+        XCTAssertEqual(container.shellFacts.port, .usbC)
+        var seams = AppContainerSeams()
+        seams.devicePort = .lightning
+        let lightning = try AppContainer(defaults: TestDefaults.fresh(self), controllerSource: FakeControllerSource(), seams: seams)
         XCTAssertEqual(lightning.shellFacts.port, .lightning)
     }
 
     /// With no pad, the on-screen controller is still listed, as Android's
     /// Virtual Controller always is; setup has no pad to offer.
     func testNoPadLeavesTheOnScreenControllerAloneAndNoAttachedPad() throws {
-        let (model, _) = try model([])
-        XCTAssertEqual(model.shellFacts.controllers.map(\.id), [onScreenSlotId])
-        XCTAssertEqual(model.shellFacts.attachedPads, [])
+        let (container, _) = try makeContainer([])
+        XCTAssertEqual(container.shellFacts.controllers.map(\.id), [onScreenSlotId])
+        XCTAssertEqual(container.shellFacts.attachedPads, [])
     }
 
     func testEveryListedPadIsAControllerWithTheSwitchesItsHardwareCarries() throws {
-        let (model, _) = try model([dualSense, xbox, remote])
-        let controllers = model.shellFacts.controllers
+        let (container, _) = try makeContainer([dualSense, xbox, remote])
+        let controllers = container.shellFacts.controllers
         XCTAssertEqual(controllers.map(\.id), [dualSense.id, xbox.id, remote.id, onScreenSlotId], "the pads, then the on-screen controller")
         let first = try XCTUnwrap(controllers.first)
         XCTAssertEqual(first.name, "DualSense Wireless Controller")
@@ -77,57 +79,57 @@ final class AppModelControllersTests: XCTestCase {
     }
 
     func testSetupIsOfferedTheReadablePadsWithTheirFamilies() throws {
-        let (model, _) = try model([dualSense, remote])
-        XCTAssertEqual(model.shellFacts.attachedPads, [
+        let (container, _) = try makeContainer([dualSense, remote])
+        XCTAssertEqual(container.shellFacts.attachedPads, [
             AttachedPadFact(id: dualSense.id, name: dualSense.name, family: .dualSense, link: .usbC, batteryPercent: 84)
         ])
     }
 
     func testTheFactsFollowTheSourcesSlots() throws {
-        let (model, source) = try model([])
+        let (container, source) = try makeContainer([])
         source.slots = [xbox]
-        XCTAssertEqual(model.shellFacts.controllers.map(\.id), [xbox.id, onScreenSlotId])
+        XCTAssertEqual(container.shellFacts.controllers.map(\.id), [xbox.id, onScreenSlotId])
     }
 
     func testAFlippedSwitchIsTheControllersFactAndItsFlags() throws {
-        let (model, _) = try model([dualSense])
-        model.setControllerFeature(slotId: dualSense.id, .rumble, enabled: false)
-        let rumble = model.shellFacts.controllers.first?.features.first { $0.feature == .rumble }
+        let (container, _) = try makeContainer([dualSense])
+        container.controllersStore.setControllerFeature(slotId: dualSense.id, .rumble, enabled: false)
+        let rumble = container.shellFacts.controllers.first?.features.first { $0.feature == .rumble }
         XCTAssertEqual(rumble?.enabled, false)
-        XCTAssertFalse(model.forwardingFlags(slotId: dualSense.id).rumble)
-        XCTAssertTrue(model.forwardingFlags(slotId: dualSense.id).motion)
+        XCTAssertFalse(container.forwardingFlags(slotId: dualSense.id).rumble)
+        XCTAssertTrue(container.forwardingFlags(slotId: dualSense.id).motion)
     }
 
     func testAnEmulatedTypeIsPickedAndTheFamilysOwnClearsThePick() throws {
-        let (model, _) = try model([dualSense])
-        model.setEmulatedType(slotId: dualSense.id, .xboxWireless)
-        XCTAssertEqual(model.shellFacts.controllers.first?.emulateAs, .xboxWireless)
-        XCTAssertEqual(model.pads.types.typeFor(dualSense.id), .xboxWireless)
-        model.setEmulatedType(slotId: dualSense.id, .dualSense)
-        XCTAssertEqual(model.shellFacts.controllers.first?.emulateAs, .dualSense)
-        XCTAssertNil(model.pads.types.typeFor(dualSense.id), "the family's own type is no pick")
+        let (container, _) = try makeContainer([dualSense])
+        container.controllersStore.setEmulatedType(slotId: dualSense.id, .xboxWireless)
+        XCTAssertEqual(container.shellFacts.controllers.first?.emulateAs, .xboxWireless)
+        XCTAssertEqual(container.pads.types.typeFor(dualSense.id), .xboxWireless)
+        container.controllersStore.setEmulatedType(slotId: dualSense.id, .dualSense)
+        XCTAssertEqual(container.shellFacts.controllers.first?.emulateAs, .dualSense)
+        XCTAssertNil(container.pads.types.typeFor(dualSense.id), "the family's own type is no pick")
     }
 
     func testTheDeadZonesReachThePadsFeedAsTheyChange() throws {
-        let (model, source) = try model([dualSense])
+        let (container, source) = try makeContainer([dualSense])
         let recorder = InputRecorder()
         source.processor.route(recorder.route)
         let feed = source.processor.feed(for: dualSense.id)
-        model.setStickDeadzone(percent: 30, slotId: dualSense.id)
+        container.controllersStore.setStickDeadzone(percent: 30, slotId: dualSense.id)
         feed.publish(GamepadReport(lx: 9000))
-        model.resetDeadzones(slotId: dualSense.id)
+        container.controllersStore.resetDeadzones(slotId: dualSense.id)
         feed.publish(GamepadReport(lx: 9000))
-        model.setTriggerDeadzone(percent: 30, slotId: dualSense.id)
+        container.controllersStore.setTriggerDeadzone(percent: 30, slotId: dualSense.id)
         feed.publish(GamepadReport(lt: 60))
         XCTAssertEqual(recorder.reports.map(\.report), [GamepadReport(), GamepadReport(lx: 9000), GamepadReport()])
-        XCTAssertEqual(model.pads.deadzones.zones(for: dualSense.id).triggerPercent, 30)
+        XCTAssertEqual(container.pads.deadzones.zones(for: dualSense.id).triggerPercent, 30)
     }
 
     func testStoredDeadZonesReachThePadFromItsFirstReport() throws {
         let defaults = try TestDefaults.fresh(self)
         DeadzonePreferenceStore(defaults: defaults).setZones(DeadzoneSetting(stickFlat: 20000, triggerFlat: 0), for: "pad")
         let source = FakeControllerSource()
-        _ = AppModel(defaults: defaults, controllerSource: source)
+        _ = AppContainer(defaults: defaults, controllerSource: source)
         let recorder = InputRecorder()
         source.processor.route(recorder.route)
         source.processor.feed(for: "pad").publish(GamepadReport(lx: 15000))
@@ -135,52 +137,54 @@ final class AppModelControllersTests: XCTestCase {
     }
 
     func testEachTunedPadsDeadZonesAreFactsAndAResetForgetsThem() throws {
-        let (model, _) = try model([dualSense])
-        XCTAssertEqual(model.shellFacts.deadzones, [:], "a pad never tuned has no entry, so it reads the defaults")
-        model.setStickDeadzone(percent: 20, slotId: dualSense.id)
-        model.setTriggerDeadzone(percent: 12, slotId: dualSense.id)
-        XCTAssertEqual(model.shellFacts.deadzones[dualSense.id]?.stickPercent, 20)
-        XCTAssertEqual(model.shellFacts.deadzones[dualSense.id]?.triggerPercent, 12)
-        model.resetDeadzones(slotId: dualSense.id)
-        XCTAssertEqual(model.shellFacts.deadzones, [:])
+        let (container, _) = try makeContainer([dualSense])
+        XCTAssertEqual(container.shellFacts.deadzones, [:], "a pad never tuned has no entry, so it reads the defaults")
+        container.controllersStore.setStickDeadzone(percent: 20, slotId: dualSense.id)
+        container.controllersStore.setTriggerDeadzone(percent: 12, slotId: dualSense.id)
+        XCTAssertEqual(container.shellFacts.deadzones[dualSense.id]?.stickPercent, 20)
+        XCTAssertEqual(container.shellFacts.deadzones[dualSense.id]?.triggerPercent, 12)
+        container.controllersStore.resetDeadzones(slotId: dualSense.id)
+        XCTAssertEqual(container.shellFacts.deadzones, [:])
     }
 
     func testTheGlobalSwitchesAreFactsAndOverrideEveryPadsOwn() throws {
-        let (model, _) = try model([dualSense])
-        XCTAssertEqual(model.shellFacts.forwarding, ForwardingFlags(), "a fresh install has everything on")
-        model.setRumbleForwarded(false)
-        model.setTouchpadForwarded(false)
-        model.setMotionForwarded(false)
-        model.setLightbarMode(.off)
+        let (container, _) = try makeContainer([dualSense])
+        XCTAssertEqual(container.shellFacts.forwarding, ForwardingFlags(), "a fresh install has everything on")
+        container.controllersStore.setRumbleForwarded(false)
+        container.controllersStore.setTouchpadForwarded(false)
+        container.controllersStore.setMotionForwarded(false)
+        container.controllersStore.setLightbarMode(.off)
         XCTAssertEqual(
-            model.shellFacts.forwarding,
+            container.shellFacts.forwarding,
             ForwardingFlags(motion: false, touchpad: false, rumble: false, lightbar: false, triggerEffects: true, playerLeds: true)
         )
-        let flags = model.forwardingFlags(slotId: dualSense.id)
+        let flags = container.forwardingFlags(slotId: dualSense.id)
         XCTAssertFalse(flags.rumble)
         XCTAssertFalse(flags.touchpad)
         XCTAssertFalse(flags.motion)
         XCTAssertFalse(flags.lightbar)
         XCTAssertTrue(flags.triggerEffects, "the pad's own switch still decides what has no global one")
-        model.setRumbleForwarded(true)
-        XCTAssertTrue(model.forwardingFlags(slotId: dualSense.id).rumble)
+        container.controllersStore.setRumbleForwarded(true)
+        XCTAssertTrue(container.forwardingFlags(slotId: dualSense.id).rumble)
     }
 
     func testTheGlobalSwitchesAreKeptUnderTheDesktopsKeys() throws {
         let defaults = try TestDefaults.fresh(self)
-        let model = AppModel(defaults: defaults, controllerSource: FakeControllerSource())
-        model.setRumbleForwarded(false)
-        model.setLightbarMode(.off)
+        let container = AppContainer(defaults: defaults, controllerSource: FakeControllerSource())
+        container.controllersStore.setRumbleForwarded(false)
+        container.controllersStore.setLightbarMode(.off)
         XCTAssertEqual(defaults.object(forKey: "feature_rumble_enabled") as? Bool, false)
         XCTAssertEqual(defaults.string(forKey: "feature_lightbar_mode"), "off")
     }
 
     /// The scene fills the seam with the device's own battery; the bridge
-    /// the model builds is the one that weighs it against each pad's.
+    /// the container builds is the one that weighs it against each pad's.
     func testTheModelHandsTheDevicesBatteryToTheBridgeItBuilds() throws {
         let battery = FakeDeviceBattery(BatteryReading(level: 30, state: .discharging))
-        let model = try AppModel(defaults: TestDefaults.fresh(self), deviceBattery: battery)
-        let bridge = try XCTUnwrap(model.pads.source as? GameControllerInput)
+        var seams = AppContainerSeams()
+        seams.deviceBattery = battery
+        let container = try AppContainer(defaults: TestDefaults.fresh(self), seams: seams)
+        let bridge = try XCTUnwrap(container.pads.source as? GameControllerInput)
         XCTAssertTrue(bridge.deviceBattery === battery)
     }
 }

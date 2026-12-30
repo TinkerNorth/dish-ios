@@ -9,7 +9,9 @@ import SwiftUI
 /// controller below, and the Lightning adapter note when applicable. Support
 /// Dish is NEVER on this toolbar (it sits LAST in Settings › About and Support Dish).
 struct ControllersPage: View {
-    @Environment(AppModel.self) private var model
+    @Environment(ControllersStore.self) private var controllersStore
+    @Environment(ConnectionsStore.self) private var connectionsStore
+    @Environment(PlaySessionStore.self) private var playStore
     @Environment(NavigationStore.self) private var navigation
     @Environment(\.windowFacts) private var window
 
@@ -17,10 +19,10 @@ struct ControllersPage: View {
         let layout = tabLayout(.controllers, window: window)
         ControllersPageBody(
             state: controllersPageState(
-                controllers: model.controllersFacts.controllers,
-                apply: model.controllersFacts.apply,
-                paired: model.pairedConnectionsWithoutLatency,
-                port: model.controllersFacts.port
+                controllers: controllersStore.controllersFacts.controllers,
+                apply: controllersStore.controllersFacts.apply,
+                paired: connectionsStore.pairedConnectionsWithoutLatency,
+                port: controllersStore.controllersFacts.port
             ),
             layout: layout,
             pageInset: tabPageInset(layout: layout, window: window),
@@ -43,7 +45,13 @@ struct ControllersPage: View {
     }
 
     private func act(_ action: ControllerAction) {
-        ControllerActionRouter(model: model, navigation: navigation, openRoot: open).perform(action)
+        ControllerActionRouter(
+            controllersStore: controllersStore,
+            connectionsStore: connectionsStore,
+            playStore: playStore,
+            navigation: navigation,
+            openRoot: open
+        ).perform(action)
     }
 
     private func addController() {

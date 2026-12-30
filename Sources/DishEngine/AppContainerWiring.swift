@@ -1,0 +1,284 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+// Copyright (C) 2026 Dish contributors.
+
+import DishCore
+import DishKernel
+import Foundation
+
+/// Bundled Layer-3 coordinators and shared leaf stores owned by `AppContainer`
+/// so `AppContainer` remains a slim non-`@Observable` composition root (`<= 16` props).
+@MainActor
+struct DomainCoordinators {
+    let reachability: any NetworkReachability
+    let lowPower: LowPowerWatch
+    let dimDrift: DimDriftWatch
+    let streamSettings: StreamSettingsCoordinator
+    let library: GameLibraryCoordinator
+    let wol: WakeOnLanCoordinator
+    let discovery: DiscoveryCoordinator
+    let connections: ConnectionsCoordinator
+    let pairing: PairingCoordinator
+    let custom: CustomConnectionCoordinator
+    let binding: BindingApplyCoordinator
+    let bindingMemory: BindingMemoryCoordinator
+    let inventory: ControllerInventoryCoordinator
+    let desktopInput: PlayDesktopInputCoordinator
+    let surface: PlaySurfaceCoordinator
+    let screenOrchestrator: PlayScreenOrchestrator
+    let setup: SetupWizardCoordinator
+    let diagnostics: DiagnosticsAndReportCoordinator
+    let supportTips: SupportTipsCoordinator
+    let lifecycle: AppLifecycleCoordinator
+}
+
+@MainActor
+struct CoreContainerInputs {
+    let onboarding: OnboardingPreferenceStore
+    let appearance: AppearancePreferenceStore
+    let device: DevicePreferenceStore
+    let streaming: StreamingPreferenceStore
+    let clock: ClockSource
+    let localNetwork: any LocalNetworkAccess
+    let pads: ControllerStack
+    let network: NetworkStack
+    let tips: any TipStore
+    let motionSensor: any MotionSensor
+    let resendTicker: any Ticker
+    let controllerDb: ControllerDbStore
+    let screen: ScreenSessionManager
+    let playOverlay: PlayOverlayController
+    let diagnosticsLog: DiagnosticsLogStore
+    let seams: AppContainerSeams
+}
+
+private struct CoreCoordinatorSet {
+    let streamSettings: StreamSettingsCoordinator
+    let library: GameLibraryCoordinator
+    let wol: WakeOnLanCoordinator
+    let discovery: DiscoveryCoordinator
+    let connections: ConnectionsCoordinator
+    let pairing: PairingCoordinator
+    let custom: CustomConnectionCoordinator
+    let binding: BindingApplyCoordinator
+    let desktopInput: PlayDesktopInputCoordinator
+    let surfaceDeps: PlaySurfaceDependencies
+}
+
+@MainActor
+private func makeCoreCoordinators(_ inputs: CoreContainerInputs) -> CoreCoordinatorSet {
+    let streamSettings = makeStreamSettingsCoordinator(inputs)
+    let library = GameLibraryCoordinator(screen: inputs.screen, network: inputs.network)
+    let discovery = DiscoveryCoordinator(onboarding: inputs.onboarding, localNetwork: inputs.localNetwork, network: inputs.network)
+    let connections = ConnectionsCoordinator(network: inputs.network, onboarding: inputs.onboarding, screen: inputs.screen)
+    let pairing = PairingCoordinator(network: inputs.network, screen: inputs.screen, device: inputs.device)
+    let binding = BindingApplyCoordinator(pads: inputs.pads, network: inputs.network, applyBudgetTicker: inputs.seams.applyBudgetTicker)
+    let desktopInput = makeDesktopInputCoordinator(inputs)
+    let surfaceDeps = makePlaySurfaceDependencies(
+        inputs: inputs,
+        streamSettings: streamSettings,
+        library: library,
+        desktopInput: desktopInput
+    )
+    let wol = WakeOnLanCoordinator(
+        network: inputs.network,
+        quickSettings: streamSettings.quickSettings,
+        wakeSender: inputs.seams.wakeSender
+    )
+    let custom = CustomConnectionCoordinator(
+        network: inputs.network,
+        pads: inputs.pads,
+        connections: connections,
+        pairing: pairing,
+        pasteboard: inputs.seams.pasteboard
+    )
+    return CoreCoordinatorSet(
+        streamSettings: streamSettings,
+        library: library,
+        wol: wol,
+        discovery: discovery,
+        connections: connections,
+        pairing: pairing,
+        custom: custom,
+        binding: binding,
+        desktopInput: desktopInput,
+        surfaceDeps: surfaceDeps
+    )
+}
+
+@MainActor
+func buildDomainCoordinators(_ inputs: CoreContainerInputs) -> DomainCoordinators {
+    let seams = inputs.seams
+    seams.reachability.start()
+    let core = makeCoreCoordinators(inputs)
+    let lowPower = LowPowerWatch(ticker: seams.lowPowerTicker)
+    let dimDrift = DimDriftWatch(ticker: seams.dimDriftTicker)
+    let tips = SupportTipsCoordinator(tips: inputs.tips)
+    let lifecycle = makeLifecycleCoordinator(
+        inputs: inputs,
+        lowPower: lowPower,
+        dimDrift: dimDrift,
+        discovery: core.discovery,
+        connections: core.connections,
+        supportTips: tips
+    )
+    return DomainCoordinators(
+        reachability: seams.reachability,
+        lowPower: lowPower,
+        dimDrift: dimDrift,
+        streamSettings: core.streamSettings,
+        library: core.library,
+        wol: core.wol,
+        discovery: core.discovery,
+        connections: core.connections,
+        pairing: core.pairing,
+        custom: core.custom,
+        binding: core.binding,
+        bindingMemory: BindingMemoryCoordinator(pads: inputs.pads, network: inputs.network, binding: core.binding),
+        inventory: makeInventoryCoordinator(inputs),
+        desktopInput: core.desktopInput,
+        surface: PlaySurfaceCoordinator(dependencies: core.surfaceDeps, playGraceTicker: seams.playGraceTicker),
+        screenOrchestrator: PlayScreenOrchestrator(dependencies: core.surfaceDeps),
+        setup: makeSetupCoordinator(inputs),
+        diagnostics: makeDiagnosticsCoordinator(inputs),
+        supportTips: tips,
+        lifecycle: lifecycle
+    )
+}
+
+@MainActor
+private func makeDesktopInputCoordinator(_ inputs: CoreContainerInputs) -> PlayDesktopInputCoordinator {
+    PlayDesktopInputCoordinator(
+        pads: inputs.pads,
+        network: inputs.network,
+        screen: inputs.screen,
+        playOverlay: inputs.playOverlay
+    )
+}
+
+@MainActor
+private func makeInventoryCoordinator(_ inputs: CoreContainerInputs) -> ControllerInventoryCoordinator {
+    ControllerInventoryCoordinator(
+        pads: inputs.pads,
+        network: inputs.network,
+        controllerDb: inputs.controllerDb,
+        identity: inputs.seams.identity,
+        devicePort: inputs.seams.devicePort
+    )
+}
+
+@MainActor
+private func makeSetupCoordinator(_ inputs: CoreContainerInputs) -> SetupWizardCoordinator {
+    SetupWizardCoordinator(
+        onboarding: inputs.onboarding,
+        localNetwork: inputs.localNetwork,
+        pads: inputs.pads,
+        network: inputs.network
+    )
+}
+
+@MainActor
+private func makeStreamSettingsCoordinator(_ inputs: CoreContainerInputs) -> StreamSettingsCoordinator {
+    let seams = inputs.seams
+    let ephemeral = UserDefaults.isolated(suite: "dish.streamsettings.ephemeral")
+    return StreamSettingsCoordinator(
+        globalStreamSettings: seams.globalStreamSettings ?? GlobalStreamSettingsStore(defaults: ephemeral),
+        quickSettings: seams.quickSettings ?? StreamQuickSettingsStore(defaults: ephemeral),
+        perGameStreamSettings: seams.perGameStreamSettings ?? PerGameStreamSettingsStore(defaults: ephemeral),
+        screen: inputs.screen,
+        network: inputs.network,
+        debounceTicker: seams.streamDebounceTicker
+    )
+}
+
+@MainActor
+private func makePlaySurfaceDependencies(
+    inputs: CoreContainerInputs,
+    streamSettings: StreamSettingsCoordinator,
+    library: GameLibraryCoordinator,
+    desktopInput: PlayDesktopInputCoordinator
+) -> PlaySurfaceDependencies {
+    let onScreen = OnScreenPad(
+        feed: inputs.pads.source.processor.feed(for: onScreenSlotId),
+        ticker: inputs.resendTicker,
+        sensor: inputs.motionSensor
+    )
+    let battery = DeviceBatteryCadence(
+        ticker: inputs.seams.batteryTicker,
+        device: inputs.seams.deviceBattery,
+        processor: inputs.pads.source.processor
+    )
+    return PlaySurfaceDependencies(
+        onScreen: onScreen,
+        onScreenBattery: battery,
+        padArrange: inputs.seams.padArrange ?? PadArrangeStore(),
+        pads: inputs.pads,
+        network: inputs.network,
+        screen: inputs.screen,
+        playOverlay: inputs.playOverlay,
+        streaming: inputs.streaming,
+        streamSettings: streamSettings,
+        library: library,
+        desktopInput: desktopInput
+    )
+}
+
+@MainActor
+private func makeDiagnosticsCoordinator(_ inputs: CoreContainerInputs) -> DiagnosticsAndReportCoordinator {
+    let seams = inputs.seams
+    let bench = BenchStore(
+        feedback: inputs.pads.source.feedback,
+        processor: inputs.pads.source.processor,
+        ticker: seams.benchTicker,
+        clock: seams.benchClock
+    )
+    return DiagnosticsAndReportCoordinator(
+        diagnostics: seams.diagnostics,
+        diagnosticsLog: inputs.diagnosticsLog,
+        bench: bench,
+        controllerDb: inputs.controllerDb,
+        pads: inputs.pads,
+        network: inputs.network,
+        localNetwork: inputs.localNetwork,
+        environment: DiagnosticsEnvironment(
+            pasteboard: seams.pasteboard,
+            mailer: seams.mailer,
+            diagnosticsFolder: seams.diagnosticsFolder,
+            identity: seams.identity,
+            deviceBattery: seams.deviceBattery,
+            deviceConditions: seams.deviceConditions,
+            devicePort: seams.devicePort,
+            phoneHaptics: seams.phoneHaptics,
+            now: seams.now
+        )
+    )
+}
+
+@MainActor
+private func makeLifecycleCoordinator(
+    inputs: CoreContainerInputs,
+    lowPower: LowPowerWatch,
+    dimDrift: DimDriftWatch,
+    discovery: DiscoveryCoordinator,
+    connections: ConnectionsCoordinator,
+    supportTips: SupportTipsCoordinator
+) -> AppLifecycleCoordinator {
+    AppLifecycleCoordinator(dependencies: AppLifecycleDependencies(
+        onboarding: inputs.onboarding,
+        appearance: inputs.appearance,
+        device: inputs.device,
+        streaming: inputs.streaming,
+        clock: inputs.clock,
+        localNetwork: inputs.localNetwork,
+        reachability: inputs.seams.reachability,
+        supportTips: supportTips,
+        lowPower: lowPower,
+        dimDrift: dimDrift,
+        diagnostics: inputs.seams.diagnostics,
+        controllerDb: inputs.controllerDb,
+        pads: inputs.pads,
+        network: inputs.network,
+        screen: inputs.screen,
+        discovery: discovery,
+        connections: connections
+    ))
+}

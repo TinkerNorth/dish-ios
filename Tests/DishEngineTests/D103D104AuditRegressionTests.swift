@@ -15,18 +15,18 @@ final class D103D104AuditRegressionTests: XCTestCase {
 
     func testSparseTierPromotionReDiffsAgainstParentAndClearsConflictingPerGameOverrides() throws {
         let fixture = try SatelliteModelFixture(self)
-        let model = fixture.model
+        let model = fixture.container
         let pcId = "pc-promo"
         let appId = "hades2"
 
-        model.updateGlobalStreamSettings {
+        model.settingsStore.updateGlobalStreamSettings {
             $0.frameRate = .fps60
             $0.hdr = .auto
         }
         model.updatePerPcSparseSettings(for: pcId) {
             $0.frameRate = .fps120
         }
-        model.updatePerGameSparseSettings(for: pcId, appId: appId) {
+        model.settingsStore.updatePerGameSparseSettings(for: pcId, appId: appId) {
             $0.hdr = .on
             $0.codec = .hevc
         }
@@ -37,34 +37,34 @@ final class D103D104AuditRegressionTests: XCTestCase {
         model.network.moonlight.activeVideoAppName = "Hades II"
 
         // Live edits: revert frameRate back to Global's 60 Hz, and flip hdr to .off.
-        model.updateActivePictureQuickSettings {
+        model.playStore.performQuickSettings(.update {
             $0.frameRate = .fps60
             $0.hdr = .off
-        }
+        })
         XCTAssertTrue(model.hasActiveLiveSessionOverrides(for: pcId))
 
         // Save for this PC:
         // 1) Tier 2 Per-PC must NOT store redundant frameRate == .fps60 (matches Global!).
         // 2) Tier 2 Per-PC MUST store hdr == .off.
         // 3) Tier 3 Per-Game MUST clear conflicting `hdr` override while keeping untouched `codec == .hevc`.
-        model.saveActiveSessionSettingsForCurrentPc()
+        model.playStore.performQuickSettings(.saveForCurrentPc)
         XCTAssertFalse(model.hasActiveLiveSessionOverrides(for: pcId))
         XCTAssertNil(model.perPcSparseSettings(for: pcId).frameRate, "Matching Global value must not pollute Tier 2 Per-PC")
         XCTAssertEqual(model.perPcSparseSettings(for: pcId).hdr, .off)
-        XCTAssertNil(model.perGameSparseSettings(for: pcId, appId: appId).hdr, "Conflicting Per-Game hdr must be cleared")
-        XCTAssertEqual(model.perGameSparseSettings(for: pcId, appId: appId).codec, .hevc)
+        XCTAssertNil(model.settingsStore.perGameSparseSettings(for: pcId, appId: appId).hdr, "Conflicting Per-Game hdr must be cleared")
+        XCTAssertEqual(model.settingsStore.perGameSparseSettings(for: pcId, appId: appId).codec, .hevc)
         XCTAssertEqual(
-            model.resolvedStreamSettings(for: pcId, appId: appId).hdr,
+            model.settingsStore.resolvedStreamSettings(for: pcId, appId: appId).hdr,
             .off,
             "Active stream must not snap back to stale Per-Game HDR"
         )
 
         // Now live-edit `codec` back to inherited `.auto` and Save for this game:
         // Tier 3 Per-Game must re-diff cleanly to empty instead of storing redundant `.auto`.
-        model.updateActivePictureQuickSettings { $0.codec = .auto }
-        model.saveActiveSessionSettingsForCurrentGame()
-        XCTAssertNil(model.perGameSparseSettings(for: pcId, appId: appId).codec)
-        XCTAssertTrue(model.perGameSparseSettings(for: pcId, appId: appId).isEmpty)
+        model.playStore.performQuickSettings(.update { $0.codec = .auto })
+        model.playStore.performQuickSettings(.saveForCurrentGame)
+        XCTAssertNil(model.settingsStore.perGameSparseSettings(for: pcId, appId: appId).codec)
+        XCTAssertTrue(model.settingsStore.perGameSparseSettings(for: pcId, appId: appId).isEmpty)
     }
 
     func testMoonlightVideoStreamUsesActivePictureStreamPcIdForModeToggleAndCloseApp() async throws {
@@ -74,22 +74,22 @@ final class D103D104AuditRegressionTests: XCTestCase {
         await moonlight.awaitQuiet()
         XCTAssertEqual(model.activePictureStreamPcId, hostId)
         XCTAssertNil(model.screen.activePicturePcId)
-        XCTAssertTrue(model.pictureHoldingScreenAwake)
+        XCTAssertTrue(model.playStore.pictureHoldingScreenAwake)
 
         XCTAssertEqual(model.sessionInputMode(for: hostId), .game)
-        model.toggleSessionInputMode()
+        model.playStore.performDesktopInput(.toggleSessionInputMode)
         XCTAssertEqual(model.sessionInputMode(for: hostId), .desktop)
-        model.toggleSessionInputMode()
+        model.playStore.performDesktopInput(.toggleSessionInputMode)
         XCTAssertEqual(model.sessionInputMode(for: hostId), .game)
 
-        model.closeActivePictureApp("42")
+        model.playStore.closeActivePictureApp("42")
         await moonlight.awaitQuiet()
         XCTAssertEqual(gateway.count(.secure, "/cancel"), 1)
         XCTAssertNil(moonlight.activeVideoHostId)
     }
 
     private func makeMoonlightVideoModel() throws -> (
-        model: AppModel,
+        model: AppContainer,
         moonlight: MoonlightConnectionManager,
         gateway: ScriptedMoonlightGateway,
         hostId: String
@@ -124,7 +124,7 @@ final class D103D104AuditRegressionTests: XCTestCase {
         )
         moonlight.enableVideoAudioHardware = false
         let network = TestNetwork.stack(defaults: defaults, moonlight: moonlight)
-        let model = AppModel(
+        let model = AppContainer(
             onboarding: OnboardingPreferenceStore(defaults: defaults),
             appearance: AppearancePreferenceStore(defaults: defaults),
             device: DevicePreferenceStore(defaults: defaults),
@@ -136,8 +136,8 @@ final class D103D104AuditRegressionTests: XCTestCase {
             tips: RecordedTipStore(shelf: .success([])),
             motionSensor: FakeMotionSensor(),
             resendTicker: ManualTicker(),
-            lowPowerTicker: ManualTicker(),
-            controllerDb: .offline(defaults: defaults)
+            controllerDb: .offline(defaults: defaults),
+            seams: AppContainerSeams(lowPowerTicker: ManualTicker())
         )
         return (model, moonlight, gateway, host.id)
     }

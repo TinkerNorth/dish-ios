@@ -74,8 +74,8 @@ final class TVPlayOverlayRegressionTests: XCTestCase {
     }
 
     func testConfirmDialogTitleAndMessageCoverDiscardPendingChanges() {
-        let facts = ScreenPlayFacts()
-        XCTAssertFalse(tvConfirmDialogTitle(.discardPendingChanges, screenPlay: facts).isEmpty)
-        XCTAssertFalse(tvConfirmDialogMessage(.discardPendingChanges, screenPlay: facts).isEmpty)
+        let overlay = PlayOverlayFacts()
+        XCTAssertFalse(tvConfirmDialogTitle(.discardPendingChanges, picture: ActivePictureFacts(), overlay: overlay).isEmpty)
+        XCTAssertFalse(tvConfirmDialogMessage(.discardPendingChanges, overlay: overlay).isEmpty)
     }
 }

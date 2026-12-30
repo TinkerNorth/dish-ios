@@ -12,13 +12,14 @@ import SwiftUI
 /// the model and lower the cover through the navigation, landing on
 /// Controllers.
 struct SetupCover: View {
-    @Environment(AppModel.self) private var model
+    @Environment(ControllersStore.self) private var controllersStore
+    @Environment(ConnectionsStore.self) private var connectionsStore
     @Environment(NavigationStore.self) private var navigation
     @Environment(\.windowFacts) private var window
 
     var body: some View {
-        let inputs = setupInputs(controllers: model.controllersFacts, connections: model.connectionsFacts)
-        let cover = setupCoverState(setup: model.setup, inputs: inputs, width: window.width, widthClass: window.widthClass)
+        let inputs = setupInputs(controllers: controllersStore.controllersFacts, connections: connectionsStore.connectionsFacts)
+        let cover = setupCoverState(setup: controllersStore.setup, inputs: inputs, width: window.width, widthClass: window.widthClass)
         if let cover {
             NavigationStack(path: pathBinding(current: cover.navigationPath)) {
                 stepChrome(
@@ -43,7 +44,7 @@ struct SetupCover: View {
             get: { current },
             set: { next in
                 if next.count < current.count {
-                    model.setupBack()
+                    controllersStore.setupBack()
                 }
             }
         )
@@ -79,12 +80,12 @@ struct SetupCover: View {
     }
 
     private func skip() {
-        model.setupSkip()
+        controllersStore.setupSkip()
         navigation.send(.setupEnded(.skipped))
     }
 
     private func bind() {
-        model.bindSetup()
+        controllersStore.bindSetup()
         navigation.send(.setupEnded(.bound))
     }
 }
@@ -108,44 +109,44 @@ private struct SetupTitles: ViewModifier {
 
 #Preview("Welcome") {
     SetupCover()
-        .environment(PreviewSetup.model(at: .welcome))
+        .dishStores(PreviewSetup.container(at: .welcome))
         .environment(PreviewSetup.navigation())
 }
 
 #Preview("Input") {
     SetupCover()
-        .environment(PreviewSetup.model(at: .input))
+        .dishStores(PreviewSetup.container(at: .input))
         .environment(PreviewSetup.navigation())
 }
 
 #Preview("Local Network") {
     SetupCover()
-        .environment(PreviewSetup.model(at: .localNetworkPrimer))
+        .dishStores(PreviewSetup.container(at: .localNetworkPrimer))
         .environment(PreviewSetup.navigation())
 }
 
 #Preview("Pick your PC") {
     SetupCover()
-        .environment(PreviewSetup.model(at: .pickPC))
+        .dishStores(PreviewSetup.container(at: .pickPC))
         .environment(PreviewSetup.navigation())
 }
 
 #Preview("Review") {
     SetupCover()
-        .environment(PreviewSetup.model(at: .review))
+        .dishStores(PreviewSetup.container(at: .review))
         .environment(PreviewSetup.navigation())
 }
 
 #Preview("Welcome, iPad on its side", traits: .landscapeLeft) {
     SetupCover()
-        .environment(PreviewSetup.model(at: .welcome))
+        .dishStores(PreviewSetup.container(at: .welcome))
         .environment(PreviewSetup.navigation())
         .environment(\.windowFacts, PreviewWindow.iPadOnItsSide)
 }
 
 #Preview("Input, iPad upright", traits: .portrait) {
     SetupCover()
-        .environment(PreviewSetup.model(at: .input))
+        .dishStores(PreviewSetup.container(at: .input))
         .environment(PreviewSetup.navigation())
         .environment(\.windowFacts, PreviewWindow.iPadUpright)
 }

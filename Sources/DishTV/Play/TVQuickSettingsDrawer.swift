@@ -9,7 +9,7 @@ import SwiftUI
 /// Trailing `380 pt` (`TVMetrics.drawerWidth`) slide-over Video Stream Quick
 /// Settings drawer over live video (`D-97`, `D-103`, `D-110`, `NAV-TVOS-8`):
 /// - Strictly Video knobs ONLY (zero audio controls; hides Session mode on Moonlight)
-/// - Staged `draft` with 350 ms Fast Path 1 debounce flushed cleanly on dismiss
+/// - Staged `draft` with 350 ms Fast Path 1 debounce owned by `StreamSettingsCoordinator`
 /// - Explicit `Apply changes` / `Discard` guard for Fast Path 2/3 & Moonlight
 /// - Bidirectional `.onMoveCommand` (`left` / `right`) stepping on every knob.
 package struct TVQuickSettingsDrawer: View {
@@ -19,7 +19,11 @@ package struct TVQuickSettingsDrawer: View {
     var isMoonlight = false
     var hasLiveOverrides = false
     var canSaveForGame = false
+    let isDebouncePending: Bool
     let onUpdate: @MainActor (@escaping (inout StreamQuickSettings) -> Void) -> Void
+    let onUpdateDebounced: @MainActor (@escaping (inout StreamQuickSettings) -> Void) -> Void
+    let onFlushDebounced: @MainActor () -> Void
+    let onCancelDebounced: @MainActor () -> Void
     let onReset: @MainActor () -> Void
     var onSaveForGame: (@MainActor () -> Void)?
     var onSaveForPc: (@MainActor () -> Void)?
@@ -27,8 +31,6 @@ package struct TVQuickSettingsDrawer: View {
     let onDismiss: @MainActor () -> Void
 
     @State private var draft: StreamQuickSettings
-    @State private var debouncer = TVDebounceController()
-    @State private var pendingFastPath1Flush = false
     @State private var showBitrateGuide = false
 
     private let words = L10n.app
@@ -40,7 +42,11 @@ package struct TVQuickSettingsDrawer: View {
         isMoonlight: Bool = false,
         hasLiveOverrides: Bool = false,
         canSaveForGame: Bool = false,
+        isDebouncePending: Bool,
         onUpdate: @escaping @MainActor (@escaping (inout StreamQuickSettings) -> Void) -> Void,
+        onUpdateDebounced: @escaping @MainActor (@escaping (inout StreamQuickSettings) -> Void) -> Void,
+        onFlushDebounced: @escaping @MainActor () -> Void,
+        onCancelDebounced: @escaping @MainActor () -> Void,
         onReset: @escaping @MainActor () -> Void,
         onSaveForGame: (@MainActor () -> Void)? = nil,
         onSaveForPc: (@MainActor () -> Void)? = nil,
@@ -53,7 +59,11 @@ package struct TVQuickSettingsDrawer: View {
         self.isMoonlight = isMoonlight
         self.hasLiveOverrides = hasLiveOverrides
         self.canSaveForGame = canSaveForGame
+        self.isDebouncePending = isDebouncePending
         self.onUpdate = onUpdate
+        self.onUpdateDebounced = onUpdateDebounced
+        self.onFlushDebounced = onFlushDebounced
+        self.onCancelDebounced = onCancelDebounced
         self.onReset = onReset
         self.onSaveForGame = onSaveForGame
         self.onSaveForPc = onSaveForPc
@@ -63,29 +73,32 @@ package struct TVQuickSettingsDrawer: View {
     }
 
     private var gate: StreamCapabilityGate {
-        capabilities ?? StreamCapabilityGate.resolve(display: display)
+        tvQuickSettingsCapabilityGate(capabilities: capabilities, display: display)
     }
 
-    private var hasPendingApply: Bool {
-        guard draft.videoSettings != current.videoSettings else { return false }
-        if isMoonlight {
-            return true
-        }
-        let fastPath = StreamReconfigureFastPath.classify(from: current, to: draft, isSatellite: true)
-        return fastPath == .fastPath2 || fastPath == .fastPath3
+    private var drawerState: TVQuickSettingsDrawerState {
+        tvQuickSettingsDrawerState(
+            current: current,
+            draft: draft,
+            display: display,
+            isMoonlight: isMoonlight,
+            isDebouncePending: isDebouncePending,
+            words: words
+        )
     }
 
     package var body: some View {
+        let state = drawerState
         VStack(alignment: .leading, spacing: DishSpace.s5) {
-            header
+            header(autoSummary: state.autoSummary)
             ScrollView {
                 VStack(alignment: .leading, spacing: DishSpace.s4) {
-                    knobRows
-                    bitrateExplanationBlock
-                    sessionActions
+                    knobRows(state)
+                    bitrateExplanationBlock(state)
+                    sessionActions(state)
                 }
             }
-            footerActions
+            footerActions(hasPendingApply: state.hasPendingApply)
         }
         .padding(DishSpace.s8)
         .frame(width: TVMetrics.drawerWidth)
@@ -99,11 +112,11 @@ package struct TVQuickSettingsDrawer: View {
                 .strokeBorder(DishTheme.outlineStrong, lineWidth: DishSize.contrastStroke)
         )
         .onChange(of: current) { _, updated in
-            if !hasPendingApply, !pendingFastPath1Flush {
+            if drawerState.draftFollowsCurrent {
                 draft = updated
             }
         }
-        .onDisappear(perform: flushFastPath1OnDismiss)
+        .onDisappear(perform: onFlushDebounced)
         .focusSection()
         #if os(tvOS)
         .onExitCommand(perform: requestDismiss)
@@ -112,101 +125,52 @@ package struct TVQuickSettingsDrawer: View {
         .accessibilityIdentifier("play.quickSettingsDrawer")
     }
 
-    private var header: some View {
+    private func header(autoSummary: String) -> some View {
         VStack(alignment: .leading, spacing: DishSpace.s1) {
             Text(words.videoStreamTitle)
                 .font(DishFont.headline)
                 .foregroundStyle(DishTheme.onSurface)
-            Text(StreamSettingsFormatting.resolvedAutoSummary(display: display, words: words))
+            Text(autoSummary)
                 .font(DishFont.caption)
                 .foregroundStyle(DishTheme.muted)
                 .lineLimit(2)
         }
     }
 
-    @ViewBuilder private var knobRows: some View {
-        cycleRow(
-            id: "tv.quickSettings.resolution",
-            label: words.resolutionLabel,
-            value: StreamSettingsFormatting.resolutionLabel(draft.resolution, words: words),
-            step: stepResolution
-        )
-        cycleRow(
-            id: "tv.quickSettings.frameRate",
-            label: words.frameRateLabel,
-            value: StreamSettingsFormatting.frameRateLabel(draft.frameRate, words: words),
-            step: stepFrameRate
-        )
-        cycleRow(
-            id: "tv.quickSettings.hdr",
-            label: words.hdrLabel,
-            value: StreamSettingsFormatting.hdrLabel(draft.hdr, words: words),
-            step: stepHdr
-        )
-        cycleRow(
-            id: "tv.quickSettings.bitrate",
-            label: words.bitrateLabel,
-            value: StreamSettingsFormatting.bitrateLabel(draft.bitrate, explicitMbps: draft.bitrateMbps, words: words),
-            step: stepBitrate
-        )
-        cycleRow(
-            id: "tv.quickSettings.pacing",
-            label: words.framePacingLabel,
-            value: StreamSettingsFormatting.pacingLabel(draft.pacingMode, words: words),
-            step: stepPacing
-        )
-        cycleRow(
-            id: "tv.quickSettings.codec",
-            label: words.codecLabel,
-            value: StreamSettingsFormatting.codecLabel(draft.codec, words: words),
-            step: stepCodec
-        )
-        cycleRow(
-            id: "tv.quickSettings.color",
-            label: words.colorLabel,
-            value: StreamSettingsFormatting.colorLabel(draft.color),
-            step: stepColor
-        )
+    @ViewBuilder
+    private func knobRows(_ state: TVQuickSettingsDrawerState) -> some View {
+        cycleRow(id: "tv.quickSettings.resolution", label: words.resolutionLabel, value: state.resolutionValue, step: stepResolution)
+        cycleRow(id: "tv.quickSettings.frameRate", label: words.frameRateLabel, value: state.frameRateValue, step: stepFrameRate)
+        cycleRow(id: "tv.quickSettings.hdr", label: words.hdrLabel, value: state.hdrValue, step: stepHdr)
+        cycleRow(id: "tv.quickSettings.bitrate", label: words.bitrateLabel, value: state.bitrateValue, step: stepBitrate)
+        cycleRow(id: "tv.quickSettings.pacing", label: words.framePacingLabel, value: state.pacingValue, step: stepPacing)
+        cycleRow(id: "tv.quickSettings.codec", label: words.codecLabel, value: state.codecValue, step: stepCodec)
+        cycleRow(id: "tv.quickSettings.color", label: words.colorLabel, value: state.colorValue, step: stepColor)
         cycleRow(
             id: "tv.quickSettings.displayStrategy",
             label: words.displayStrategyLabel,
-            value: StreamSettingsFormatting.displayStrategyLabel(draft.displayStrategy, words: words),
+            value: state.displayStrategyValue,
             step: stepDisplayStrategy
         )
         if !isMoonlight {
             cycleRow(
                 id: "tv.quickSettings.sessionMode",
                 label: words.sessionModeLabel,
-                value: StreamSettingsFormatting.sessionModeLabel(draft.sessionMode, words: words),
+                value: state.sessionModeValue,
                 step: stepSessionMode
             )
         }
     }
 
-    private var bitrateExplanationText: String {
-        let dim = draft.resolution.dimensions ?? (display.widthPx, display.heightPx)
-        let fps = draft.frameRate.fps ?? display.maxFps
-        let hdrOn = draft.hdr == .on || (draft.hdr == .auto && display.supportsHdr10Display)
-        let autoRange = SatelliteAutoBitrateRange.estimate(width: dim.0, height: dim.1, fps: fps, hdr10: hdrOn)
-        return StreamSettingsFormatting.bitrateExplanation(
-            preset: draft.bitrate,
-            explicitMbps: draft.bitrateMbps,
-            isSatellite: !isMoonlight,
-            autoRange: autoRange,
-            words: words
-        )
-    }
-
-    private var bitrateExplanationBlock: some View {
+    private func bitrateExplanationBlock(_ state: TVQuickSettingsDrawerState) -> some View {
         VStack(alignment: .leading, spacing: DishSpace.s2) {
-            Text(bitrateExplanationText)
+            Text(state.bitrateExplanation)
                 .font(DishFont.caption)
                 .foregroundStyle(DishTheme.muted)
             Button(words.bitrateGuideTitle) { showBitrateGuide.toggle() }
                 .buttonStyle(TVActionButtonStyle(emphasis: .subtle, compact: true))
             if showBitrateGuide {
-                ForEach(StreamSettingsFormatting.bitrateGuideTiers(words: words)) { row in
-                    let line = "\(row.label): \(row.detail)"
+                ForEach(state.guideLines, id: \.self) { line in
                     Text(line)
                         .font(DishFont.caption)
                         .foregroundStyle(DishTheme.muted)
@@ -216,7 +180,8 @@ package struct TVQuickSettingsDrawer: View {
         .padding(.top, DishSpace.s2)
     }
 
-    @ViewBuilder private var sessionActions: some View {
+    @ViewBuilder
+    private func sessionActions(_ state: TVQuickSettingsDrawerState) -> some View {
         if hasLiveOverrides {
             Text(words.thisSessionScope)
                 .font(DishFont.caption)
@@ -235,14 +200,15 @@ package struct TVQuickSettingsDrawer: View {
             Button(words.resetVideoToDefault, action: onReset)
                 .buttonStyle(TVActionButtonStyle(emphasis: .subtle, compact: true))
                 .accessibilityIdentifier("tv.quickSettings.reset")
-        } else if draft.videoSettings != StreamQuickSettings.defaults.videoSettings {
+        } else if state.canResetVideoToAuto {
             Button(words.resetToAuto, action: resetVideoToAuto)
                 .buttonStyle(TVActionButtonStyle(emphasis: .tonal, compact: true))
                 .accessibilityIdentifier("tv.quickSettings.reset")
         }
     }
 
-    @ViewBuilder private var footerActions: some View {
+    @ViewBuilder
+    private func footerActions(hasPendingApply: Bool) -> some View {
         if hasPendingApply {
             HStack(spacing: DishSpace.s4) {
                 Button(words.applyChangesAction, action: applyDraftNow)
@@ -297,30 +263,14 @@ package struct TVQuickSettingsDrawer: View {
 
 private extension TVQuickSettingsDrawer {
     func scheduleFastPath1DebounceIfEligible() {
-        debouncer.cancel()
-        pendingFastPath1Flush = false
-        guard !isMoonlight, draft.videoSettings != current.videoSettings else { return }
-        let fastPath = StreamReconfigureFastPath.classify(from: current, to: draft, isSatellite: true)
-        guard fastPath == .fastPath1 else { return }
+        onCancelDebounced()
+        guard drawerState.isFastPath1Eligible else { return }
         let pending = draft.videoSettings
-        pendingFastPath1Flush = true
-        debouncer.schedule(delayNs: 350_000_000) {
-            pendingFastPath1Flush = false
-            onUpdate { $0.videoSettings = pending }
-        }
-    }
-
-    func flushFastPath1OnDismiss() {
-        debouncer.cancel()
-        if pendingFastPath1Flush {
-            pendingFastPath1Flush = false
-            let pending = draft.videoSettings
-            onUpdate { $0.videoSettings = pending }
-        }
+        onUpdateDebounced { $0.videoSettings = pending }
     }
 
     func requestDismiss() {
-        if hasPendingApply {
+        if drawerState.hasPendingApply {
             if let onRequestDiscardConfirm {
                 onRequestDiscardConfirm(
                     {
@@ -335,75 +285,67 @@ private extension TVQuickSettingsDrawer {
             }
             return
         }
-        flushFastPath1OnDismiss()
+        onFlushDebounced()
         onDismiss()
     }
 
     func applyDraftNow() {
-        debouncer.cancel()
-        pendingFastPath1Flush = false
+        onCancelDebounced()
         let pending = draft.videoSettings
         onUpdate { $0.videoSettings = pending }
     }
 
     func discardDraft() {
-        debouncer.cancel()
-        pendingFastPath1Flush = false
+        onCancelDebounced()
         draft = current
     }
 
     func resetVideoToAuto() {
-        debouncer.cancel()
-        pendingFastPath1Flush = false
+        onCancelDebounced()
         draft.videoSettings = StreamQuickSettings.defaults.videoSettings
         let resetVideo = draft.videoSettings
         onUpdate { $0.videoSettings = resetVideo }
     }
 
     func stepResolution(_ delta: Int) {
-        mutateDraft { $0.resolution = shiftedCase($0.resolution, by: delta, in: StreamResolutionPreset.allCases) }
+        mutateDraft { $0.resolution = tvShiftedOption($0.resolution, by: delta, in: StreamResolutionPreset.allCases) }
     }
 
     func stepFrameRate(_ delta: Int) {
-        mutateDraft { $0.frameRate = shiftedCase($0.frameRate, by: delta, in: gate.allowedFrameRates) }
+        mutateDraft { $0.frameRate = tvShiftedOption($0.frameRate, by: delta, in: gate.allowedFrameRates) }
     }
 
     func stepHdr(_ delta: Int) {
-        mutateDraft { $0.hdr = shiftedCase($0.hdr, by: delta, in: gate.allowedHdrModes) }
+        mutateDraft { $0.hdr = tvShiftedOption($0.hdr, by: delta, in: gate.allowedHdrModes) }
     }
 
     func stepBitrate(_ delta: Int) {
         mutateDraft {
-            let next = shiftedCase($0.bitrate, by: delta, in: StreamBitratePreset.allCases)
+            let next = tvShiftedOption($0.bitrate, by: delta, in: StreamBitratePreset.allCases)
             $0.bitrate = next
             $0.bitrateMbps = next.mbps
         }
     }
 
     func stepPacing(_ delta: Int) {
-        mutateDraft { $0.pacingMode = shiftedCase($0.pacingMode, by: delta, in: StreamPacingMode.allCases) }
+        mutateDraft { $0.pacingMode = tvShiftedOption($0.pacingMode, by: delta, in: StreamPacingMode.allCases) }
     }
 
     func stepCodec(_ delta: Int) {
-        mutateDraft { $0.codec = shiftedCase($0.codec, by: delta, in: gate.allowedCodecs) }
+        mutateDraft { $0.codec = tvShiftedOption($0.codec, by: delta, in: gate.allowedCodecs) }
     }
 
     func stepColor(_ delta: Int) {
-        mutateDraft { $0.color = shiftedCase($0.color, by: delta, in: gate.allowedColorModes) }
+        mutateDraft { $0.color = tvShiftedOption($0.color, by: delta, in: gate.allowedColorModes) }
     }
 
     func stepDisplayStrategy(_ delta: Int) {
-        mutateDraft { $0.displayStrategy = shiftedCase($0.displayStrategy, by: delta, in: StreamDisplayStrategyPreset.allCases) }
+        mutateDraft {
+            $0.displayStrategy = tvShiftedOption($0.displayStrategy, by: delta, in: StreamDisplayStrategyPreset.allCases)
+        }
     }
 
     func stepSessionMode(_ delta: Int) {
-        mutateDraft { $0.sessionMode = shiftedCase($0.sessionMode, by: delta, in: StreamSessionModePreset.allCases) }
-    }
-
-    func shiftedCase<T: Equatable>(_ value: T, by delta: Int, in all: [T]) -> T {
-        guard !all.isEmpty else { return value }
-        let idx = all.firstIndex(of: value) ?? 0
-        let count = all.count
-        return all[((idx + delta) % count + count) % count]
+        mutateDraft { $0.sessionMode = tvShiftedOption($0.sessionMode, by: delta, in: StreamSessionModePreset.allCases) }
     }
 }

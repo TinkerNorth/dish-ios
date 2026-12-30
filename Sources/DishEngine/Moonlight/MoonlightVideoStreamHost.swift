@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // Copyright (C) 2026 Dish contributors.
 
-import CoreMedia
 import DishCore
 import Foundation
 import Observation
@@ -64,7 +63,7 @@ final class MoonlightVideoStreamHost {
         return MoonlightLaunchRequest(appId: attempt.appId, rikey: attempt.rikey, rikeyId: attempt.rikeyId)
     }
 
-    func activeVideoFormatDescription() -> CMVideoFormatDescription? {
+    func activeVideoFormatBox() -> VideoFormatDescriptionBox? {
         guard let receiver = activeMediaReceiver else {
             cachedVideoFormatDescription = nil
             return nil
@@ -72,7 +71,12 @@ final class MoonlightVideoStreamHost {
         if let fresh = receiver.formatDescriptionMailbox.takeLatest() {
             cachedVideoFormatDescription = fresh
         }
-        return cachedVideoFormatDescription?.formatDescription
+        return cachedVideoFormatDescription
+    }
+
+    func takeLatestDecodedVideoFrame() -> DecodedPictureFrame? {
+        activeMediaReceiver?.frameMailbox.takeLatestFrame()
+            .map { DecodedPictureFrame(buffer: $0.buffer, isHdr10: $0.isHdr10) }
     }
 
     func activeVideoDisplaySignal() -> (refreshHz: Int, isHdr10: Bool)? {

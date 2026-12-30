@@ -32,23 +32,24 @@ extension View {
 /// Halton(2, 3) drift every 2000 ms, 10 s wake-hint fade-out, plural multi-PC
 /// sessions, and compact landscape arrangement preventing 375–393 pt overflow.
 struct DimCover: View {
-    @Environment(AppModel.self) private var model
+    @Environment(ConnectionsStore.self) private var connectionsStore
+    @Environment(ControllersStore.self) private var controllersStore
     @Environment(NavigationStore.self) private var navigation
     @Environment(\.windowFacts) private var window
 
     var body: some View {
         DimCoverBody(
             state: dimCoverState(
-                sessions: model.sessionFacts.sessions,
-                controllers: model.controllersFacts.controllers,
-                now: model.clockNow,
-                drift: model.sessionFacts.dimDrift,
+                sessions: connectionsStore.sessionFacts.sessions,
+                controllers: controllersStore.controllersFacts.controllers,
+                now: connectionsStore.clockNow,
+                drift: connectionsStore.sessionFacts.dimDrift,
                 compactHeight: window.isCompactHeight
             ),
             wake: wake
         )
-        .onAppear { model.pageAppeared(.dim) }
-        .onDisappear { model.pageDisappeared(.dim) }
+        .onAppear { connectionsStore.pageAppeared(.dim) }
+        .onDisappear { connectionsStore.pageDisappeared(.dim) }
     }
 
     private func wake() {

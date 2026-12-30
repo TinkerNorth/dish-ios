@@ -58,7 +58,9 @@ struct EditBindingPage: View {
     let controllerId: String
     var preselectedPcId: String?
 
-    @Environment(AppModel.self) private var model
+    @Environment(ControllersStore.self) private var controllersStore
+    @Environment(ConnectionsStore.self) private var connectionsStore
+    @Environment(PlaySessionStore.self) private var playStore
     @Environment(NavigationStore.self) private var navigation
     @Environment(\.windowFacts) private var window
     @State private var activePreselectedPcId: String?
@@ -103,21 +105,21 @@ struct EditBindingPage: View {
 
     private var currentPageState: EditBindingPageState {
         editBindingPageState(
-            controllers: model.controllersFacts.controllers,
-            paired: model.pairedConnectionsWithoutLatency,
-            apply: model.controllersFacts.apply,
-            port: model.controllersFacts.port,
-            forwarding: model.forwardingFacts,
-            moonlight: model.moonlightFacts,
+            controllers: controllersStore.controllersFacts.controllers,
+            paired: connectionsStore.pairedConnectionsWithoutLatency,
+            apply: controllersStore.controllersFacts.apply,
+            port: controllersStore.controllersFacts.port,
+            forwarding: controllersStore.forwardingFacts,
+            moonlight: connectionsStore.moonlightFacts,
             controllerId: controllerId,
             draftDestinationId: draftDestinationId,
             draftEmulateAs: draftEmulateAs,
             draftHostEmulateType: draftHostEmulateType,
             hasDraftOverride: draftInitializedForKey == seedKey,
             userEditedDraft: userEditedDraft,
-            rememberedEmulations: model.rememberedEmulations(slotId: controllerId),
+            rememberedEmulations: controllersStore.rememberedEmulations(slotId: controllerId),
             isCompactHeight: window.isCompactHeight,
-            now: model.clockNow
+            now: connectionsStore.clockNow
         )
     }
 
@@ -145,13 +147,13 @@ struct EditBindingPage: View {
     }
 
     private func appeared() {
-        model.pageAppeared(.editBinding)
+        connectionsStore.pageAppeared(.editBinding)
         seedDraftIfNeeded()
         navigation.setBindingDirty(controllerId, isDirty: currentPageState.shouldGuardLeave)
     }
 
     private func disappeared() {
-        model.pageDisappeared(.editBinding)
+        connectionsStore.pageDisappeared(.editBinding)
         if !navigation.containsEditBinding(controllerId: controllerId) {
             navigation.setBindingDirty(controllerId, isDirty: false)
         }
@@ -170,7 +172,7 @@ struct EditBindingPage: View {
     }
 
     private func seedDraft() {
-        let seed = model.unifiedBindingDraftSeed(slotId: controllerId, preselectedPcId: activePreselectedPcId)
+        let seed = controllersStore.unifiedBindingDraftSeed(slotId: controllerId, preselectedPcId: activePreselectedPcId)
         draftInitializedForKey = seedKey
         draftDestinationId = seed.destinationId
         draftEmulateAs = seed.emulateAs
@@ -184,17 +186,17 @@ struct EditBindingPage: View {
 
     private func openPlay(_ screen: PlayScreen) {
         if screen == .touchpad {
-            model.aimPlay(at: controllerId)
+            playStore.aimPlay(at: controllerId)
         }
         navigation.send(.openPlay(screen))
     }
 
     private func selectDestination(_ pcId: String) {
-        let baseline = model.unifiedBindingDraftSeed(slotId: controllerId)
+        let baseline = controllersStore.unifiedBindingDraftSeed(slotId: controllerId)
         draftDestinationId = pcId
         userEditedDraft = true
         selectionPickCount += 1
-        if let remembered = model.rememberedEmulation(slotId: controllerId, connectionId: pcId) {
+        if let remembered = controllersStore.rememberedEmulation(slotId: controllerId, connectionId: pcId) {
             draftEmulateAs = remembered
         }
         draftHostEmulateType = pcId == baseline.destinationId ? baseline.hostEmulateType : nil
@@ -214,7 +216,7 @@ struct EditBindingPage: View {
 
     private func applyDraft() {
         guard let connectionId = draftDestinationId else { return }
-        model.applyBindingDraft(
+        controllersStore.applyBindingDraft(
             slotId: controllerId,
             connectionId: connectionId,
             emulateAs: draftEmulateAs,
@@ -235,13 +237,13 @@ struct EditBindingPage: View {
     }
 
     private func cancelApply() {
-        model.dismissApply()
+        controllersStore.dismissApply()
     }
 
     private func onApplyDone(_ toast: String) {
         activePreselectedPcId = nil
         seedDraft()
-        model.dismissApply()
+        controllersStore.dismissApply()
         navigation.showToast(ToastMessage(message: toast))
     }
 
@@ -254,31 +256,31 @@ struct EditBindingPage: View {
     }
 
     private func pickMoonlightApp(_ hostId: String, _ appId: String) {
-        model.pickMoonlightApp(hostId, appId: appId)
+        connectionsStore.pickMoonlightApp(hostId, appId: appId)
     }
 
     private func performMoonlight(_ action: MoonlightRowAction, _ hostId: String) {
-        model.performMoonlight(action, hostId: hostId)
+        connectionsStore.performMoonlight(action, hostId: hostId)
     }
 
     private func cancelMoonlightPairing(_ hostId: String) {
-        model.cancelMoonlightPairing(hostId)
+        connectionsStore.cancelMoonlightPairing(hostId)
     }
 
     private func newMoonlightCode(_ hostId: String) {
-        model.newMoonlightCode(hostId)
+        connectionsStore.newMoonlightCode(hostId)
     }
 
     private func unbindConfirmed() {
         activePreselectedPcId = nil
-        model.unbind(slotId: controllerId)
+        controllersStore.unbind(slotId: controllerId)
         navigation.setBindingDirty(controllerId, isDirty: false)
         seedDraft()
     }
 
     private func unbindIdle(_ control: UnbindControlState) {
         activePreselectedPcId = nil
-        model.unbind(slotId: controllerId)
+        controllersStore.unbind(slotId: controllerId)
         navigation.setBindingDirty(controllerId, isDirty: false)
         seedDraft()
         navigation.showToast(ToastMessage(

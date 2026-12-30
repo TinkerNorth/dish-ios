@@ -23,8 +23,8 @@ struct QueuedExternalPlan {
 
 /// A touch anywhere: the count starts over, and a dimmed screen wakes.
 @MainActor
-func touched(_ model: AppModel, _ navigation: NavigationStore) {
-    model.touched()
+func touched(_ settings: SettingsStore, _ navigation: NavigationStore) {
+    settings.touched()
     if navigation.state.dimmed {
         navigation.send(.wake)
     }
@@ -46,29 +46,33 @@ func liveControllerDbGateway() -> any ControllerDbGateway {
 }
 
 @MainActor
-func makeNavigationStore(model: AppModel) -> NavigationStore {
-    NavigationStore(
-        onboarding: model.onboarding,
-        startSetup: { model.startSetup(setupStart($0)) },
-        endSetup: model.endSetup,
-        startPlay: model.openPlay,
-        endPlay: model.closePlay,
-        beginPairing: { model.beginPairing(serverId: $0) },
-        cancelPairing: model.cancelPairing,
-        cancelCustomConnection: model.cancelCustomConnection,
-        connect: model.connect,
+func makeNavigationStore(container: AppContainer) -> NavigationStore {
+    let connections = container.connectionsStore
+    let controllers = container.controllersStore
+    let play = container.playStore
+    return NavigationStore(
+        onboarding: container.onboarding,
+        startSetup: { controllers.startSetup(setupStart($0)) },
+        endSetup: controllers.endSetup,
+        startPlay: play.openPlay,
+        endPlay: play.closePlay,
+        beginPairing: { connections.beginPairing(serverId: $0) },
+        cancelPairing: connections.cancelPairing,
+        cancelCustomConnection: connections.cancelCustomConnection,
+        connect: connections.connect,
         learned: TipKitTips.learned
     )
 }
 
 @MainActor
-func makeIntentRouter(model: AppModel, navigation: NavigationStore) -> IntentRouter {
-    IntentRouter(
+func makeIntentRouter(container: AppContainer, navigation: NavigationStore) -> IntentRouter {
+    let connections = container.connectionsStore
+    return IntentRouter(
         send: { navigation.send($0) },
-        paired: { model.pairedConnectionsWithoutLatency },
-        sessions: { model.sessionFacts.sessions },
+        paired: { connections.pairedConnectionsWithoutLatency },
+        sessions: { connections.sessionFacts.sessions },
         stopStreaming: {
-            let count = model.disconnectAllSessions()
+            let count = connections.disconnectAllSessions()
             navigation.send(.closePlay)
             return count
         }

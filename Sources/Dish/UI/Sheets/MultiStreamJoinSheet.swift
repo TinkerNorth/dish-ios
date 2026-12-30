@@ -11,14 +11,14 @@ struct MultiStreamJoinSheet: View {
     let pcId: String
     let appId: String?
 
-    @Environment(AppModel.self) private var model
+    @Environment(PlaySessionStore.self) private var playStore
     @Environment(NavigationStore.self) private var navigation
 
     var body: some View {
         let state = multiStreamJoinSheetState(
-            pcs: model.screenPlayFacts.pcs,
+            pcs: playStore.homePlayCardsFacts.pcs,
             pcId: pcId,
-            facts: model.multiStreamFacts(for: pcId)
+            facts: playStore.multiStreamFacts(for: pcId)
         )
         MultiStreamJoinSheetBody(
             state: state,
@@ -30,22 +30,22 @@ struct MultiStreamJoinSheet: View {
     }
 
     private func closeSheet() {
-        model.clearMultiStreamConflict(for: pcId)
+        playStore.performMultiStream(.clearMultiStreamConflict, on: pcId)
         navigation.send(.closeSheet)
     }
 
     private func clearConflict() {
-        model.clearMultiStreamConflict(for: pcId)
+        playStore.performMultiStream(.clearMultiStreamConflict, on: pcId)
     }
 
     private func refreshDisplays() {
-        model.refreshHostDisplays(for: pcId)
-        model.refreshStreamsRoster(for: pcId)
+        playStore.performMultiStream(.refreshHostDisplays, on: pcId)
+        playStore.performMultiStream(.refreshStreamsRoster, on: pcId)
     }
 
     private func chooseMode(_ mode: MultiStreamJoinMode) {
         navigation.send(.closeSheet)
-        model.joinMultiStream(mode: mode, appId: appId, on: pcId)
+        playStore.performMultiStream(.joinMultiStream(mode: mode, appId: appId), on: pcId)
     }
 }
 

@@ -22,7 +22,7 @@ final class AppModelReportMailTests: XCTestCase {
     private let toSatellite = ControllerSlot(id: "pad", name: "DualSense", capabilities: .none, family: .dualSense)
     private let toMoonlight = ControllerSlot(id: "pad-ml", name: "Xbox Wireless Controller", capabilities: .none, family: .xbox)
     private let mailer = RecordedDiagnosticsMailer()
-    private var model: AppModel!
+    private var container: AppContainer!
 
     override func setUp() async throws {
         let defaults = try TestDefaults.fresh(self)
@@ -33,7 +33,12 @@ final class AppModelReportMailTests: XCTestCase {
             hostId: moonlight.id,
             controllerType: Int(MoonlightControllerType.xbox)
         ))
-        model = AppModel(
+        var seams = AppContainerSeams()
+        seams.diagnostics = DiagnosticsSource(ticker: ManualTicker())
+        seams.identity = DeviceIdentity(appVersion: "1.1.0", appBuild: "7", model: "iPhone18,1", systemVersion: "26.1")
+        seams.mailer = mailer
+        seams.diagnosticsFolder = freshCacheFolder(self)
+        container = AppContainer(
             onboarding: OnboardingPreferenceStore(defaults: defaults),
             appearance: AppearancePreferenceStore(defaults: defaults),
             device: DevicePreferenceStore(defaults: defaults),
@@ -45,31 +50,28 @@ final class AppModelReportMailTests: XCTestCase {
             tips: RecordedTipStore(shelf: .success([])),
             motionSensor: FakeMotionSensor(),
             resendTicker: ManualTicker(),
-            diagnostics: DiagnosticsSource(ticker: ManualTicker()),
             controllerDb: .offline(defaults: defaults),
-            identity: DeviceIdentity(appVersion: "1.1.0", appBuild: "7", model: "iPhone18,1", systemVersion: "26.1"),
-            mailer: mailer,
-            diagnosticsFolder: freshCacheFolder(self)
+            seams: seams
         )
-        model.bind(slotId: toSatellite.id, to: satellite.id)
+        container.controllersStore.bind(slotId: toSatellite.id, to: satellite.id)
     }
 
     override func tearDown() async throws {
-        await model.network.moonlight.awaitQuiet()
-        model = nil
+        await container.network.moonlight.awaitQuiet()
+        container = nil
     }
 
     private func bound() async -> Bool {
-        for _ in 0 ..< 200 where model.network.hub.bindings.count < 2 {
+        for _ in 0 ..< 200 where container.network.hub.bindings.count < 2 {
             try? await Task.sleep(nanoseconds: 10_000_000)
         }
-        return model.network.hub.bindings.count == 2
+        return container.network.hub.bindings.count == 2
     }
 
     func testTheReportsFactsNameEachHostOnlyAsAPadsDestination() async {
         let both = await bound()
         XCTAssertTrue(both)
-        let destinations = model.reportFacts.controllers.compactMap(\.destination).map(\.name).sorted()
+        let destinations = container.diagnosticsStore.reportFacts.controllers.compactMap(\.destination).map(\.name).sorted()
         XCTAssertEqual(destinations, ["CANARY-PC-NAME", "CANARY-PC-NAME-ML"])
     }
 
@@ -77,7 +79,7 @@ final class AppModelReportMailTests: XCTestCase {
         let both = await bound()
         XCTAssertTrue(both)
         let draft = ReportDraft(category: .connection, text: "It drops.", controllerId: toSatellite.id)
-        await model.continueReport(draft, mail: ReportMail(category: "Connection or latency", body: "It drops.")).value
+        await container.diagnosticsStore.continueReport(draft, mail: ReportMail(category: "Connection or latency", body: "It drops.")).value
         let mail = try XCTUnwrap(mailer.mails.first)
         XCTAssertEqual(mail.subject, "Dish support: Connection or latency · Dish for iOS 1.1.0 on iPhone18,1")
         for canary in Self.canaries {
