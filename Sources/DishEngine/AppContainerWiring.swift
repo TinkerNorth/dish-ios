@@ -18,6 +18,7 @@ struct DomainCoordinators {
     let discovery: DiscoveryCoordinator
     let connections: ConnectionsCoordinator
     let pairing: PairingCoordinator
+    let moonlightHosts: MoonlightHostCoordinator
     let custom: CustomConnectionCoordinator
     let addresses: ConnectionAddressEditor
     let routes: PadRoutingCoordinator
@@ -63,6 +64,7 @@ private struct CoreCoordinatorSet {
     let discovery: DiscoveryCoordinator
     let connections: ConnectionsCoordinator
     let pairing: PairingCoordinator
+    let moonlightHosts: MoonlightHostCoordinator
     let custom: CustomConnectionCoordinator
     let addresses: ConnectionAddressEditor
     let routes: PadRoutingCoordinator
@@ -76,7 +78,7 @@ private func makeCoreCoordinators(_ inputs: CoreContainerInputs) -> CoreCoordina
     let library = GameLibraryCoordinator(screen: inputs.screen, network: inputs.network)
     let discovery = DiscoveryCoordinator(onboarding: inputs.onboarding, localNetwork: inputs.localNetwork, network: inputs.network)
     let connections = ConnectionsCoordinator(network: inputs.network, onboarding: inputs.onboarding, screen: inputs.screen)
-    let pairing = PairingCoordinator(network: inputs.network, screen: inputs.screen, device: inputs.device)
+    let pairing = PairingCoordinator(network: inputs.network, device: inputs.device)
     let routes = PadRoutingCoordinator(pads: inputs.pads, network: inputs.network)
     let binding = BindingApplyCoordinator(
         pads: inputs.pads,
@@ -91,6 +93,7 @@ private func makeCoreCoordinators(_ inputs: CoreContainerInputs) -> CoreCoordina
         discovery: discovery,
         connections: connections,
         pairing: pairing,
+        moonlightHosts: MoonlightHostCoordinator(network: inputs.network, screen: inputs.screen, pairing: pairing, routes: routes),
         custom: makeCustomConnectionCoordinator(inputs, connections: connections, pairing: pairing),
         addresses: makeAddressEditor(inputs, connections: connections, routes: routes),
         routes: routes,
@@ -126,6 +129,7 @@ func buildDomainCoordinators(_ inputs: CoreContainerInputs) -> DomainCoordinator
         discovery: core.discovery,
         connections: core.connections,
         pairing: core.pairing,
+        moonlightHosts: core.moonlightHosts,
         custom: core.custom,
         addresses: core.addresses,
         routes: core.routes,

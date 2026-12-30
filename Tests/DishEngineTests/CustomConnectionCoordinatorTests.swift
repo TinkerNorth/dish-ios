@@ -59,7 +59,7 @@ final class CustomConnectionCoordinatorTests: XCTestCase {
         let screen = ScreenSessionManager.quiet()
         let onboarding = OnboardingPreferenceStore(defaults: defaults)
         let connections = ConnectionsCoordinator(network: network, onboarding: onboarding, screen: screen)
-        let pairing = PairingCoordinator(network: network, screen: screen, device: DevicePreferenceStore(defaults: defaults))
+        let pairing = PairingCoordinator(network: network, device: DevicePreferenceStore(defaults: defaults))
         let probe = ScriptedProbe()
         return Rig(
             custom: CustomConnectionCoordinator(network: network, connections: connections, pairing: pairing, probe: probe.probe),

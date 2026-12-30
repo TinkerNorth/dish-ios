@@ -73,7 +73,7 @@ extension AppContainer {
     }
 
     var lastMoonlightEvent: MoonlightConnectionEvent? {
-        coordinators.pairing.lastMoonlightEvent
+        coordinators.moonlightHosts.lastEvent
     }
 
     var addingCustomMoonlight: Bool {
@@ -125,15 +125,15 @@ extension AppContainer {
     }
 
     func disconnectMoonlightHost(_ hostId: String) {
-        coordinators.pairing.disconnectMoonlightHost(hostId)
+        coordinators.moonlightHosts.disconnect(hostId)
     }
 
     func forgetMoonlightHost(_ hostId: String) {
-        coordinators.pairing.forgetMoonlightHost(hostId)
+        coordinators.moonlightHosts.forget(hostId)
     }
 
     func setMoonlightApp(_ hostId: String, appId: String, appName: String) {
-        coordinators.pairing.setMoonlightApp(hostId, appId: appId, appName: appName)
+        coordinators.moonlightHosts.setApp(hostId, appId: appId, appName: appName)
     }
 
     func hasActiveLiveSessionOverrides(for pcId: String) -> Bool {

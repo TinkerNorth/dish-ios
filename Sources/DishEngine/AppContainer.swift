@@ -125,6 +125,7 @@ package final class AppContainer {
                 connections: coords.connections,
                 discovery: coords.discovery,
                 pairing: coords.pairing,
+                moonlightHosts: coords.moonlightHosts,
                 custom: coords.custom,
                 addresses: coords.addresses,
                 wol: coords.wol,
@@ -161,7 +162,7 @@ package final class AppContainer {
             c.binding.followAttachedPads()
             c.connections.followReaching()
             c.diagnostics.wireDiagnostics()
-            c.pairing.wireMoonlight()
+            c.moonlightHosts.wireMoonlight()
             c.discovery.observeDiscoveryGate()
             c.bindingMemory.observeBindingMemory()
             c.bindingMemory.restoreStandingBindings()

@@ -68,31 +68,32 @@ private func wireConnectionsAndDiscovery(_ c: DomainCoordinators) {
             settings?.removeAllSettings(for: id)
             routes?.refresh()
         }
-        hooks.onDisconnectMoonlight = { [weak pairing = c.pairing] in pairing?.disconnectMoonlightHost($0) }
-        hooks.onForgetMoonlight = { [weak pairing = c.pairing] in pairing?.forgetMoonlightHost($0) }
+        hooks.onDisconnectMoonlight = { [weak hosts = c.moonlightHosts] in hosts?.disconnect($0) }
+        hooks.onForgetMoonlight = { [weak hosts = c.moonlightHosts] in hosts?.forget($0) }
     }
 }
 
 @MainActor
 private func wirePairingAndCustom(_ c: DomainCoordinators) {
     c.pairing.wire { hooks in
-        hooks.onMoonlightPoolChanged = { [weak routes = c.routes, weak discovery = c.discovery] in
+        hooks.onMoonlightPaired = { [weak custom = c.custom] in custom?.handleMoonlightPaired(hostId: $0) }
+        hooks.onSatellitePairingStarted = { [weak custom = c.custom] in custom?.handleSatellitePairingStarted(for: $0) }
+        hooks.onPairingCancelled = { [weak custom = c.custom] in custom?.handlePairingCancelled(for: $0) }
+    }
+    c.moonlightHosts.wire { hooks in
+        hooks.onPoolChanged = { [weak routes = c.routes, weak discovery = c.discovery] in
             routes?.wireMoonlightFeedback()
             routes?.refresh()
             discovery?.syncContinuousDiscovery()
         }
-        hooks.onResolveMoonlightLaunch = { [weak settings = c.streamSettings] hostId, appId in
+        hooks.onResolveLaunch = { [weak settings = c.streamSettings] hostId, appId in
             settings?.resolveMoonlightLaunchParameters(hostId: hostId, appId: appId) ?? (MoonlightStreamConfig(), false, false)
         }
         hooks.onClearLiveSessionOverrides = { [weak settings = c.streamSettings] in settings?.clearLiveSessionOverrides(for: $0) }
-        hooks.onMoonlightPaired = { [weak custom = c.custom] in custom?.handleMoonlightPaired(hostId: $0) }
-        hooks.onSatellitePairingStarted = { [weak custom = c.custom] in custom?.handleSatellitePairingStarted(for: $0) }
-        hooks.onPairingCancelled = { [weak custom = c.custom] in custom?.handlePairingCancelled(for: $0) }
-        hooks.onForgetMoonlightHost = { [weak binding = c.binding, weak settings = c.streamSettings] id in
+        hooks.onForgetHost = { [weak binding = c.binding, weak settings = c.streamSettings] id in
             binding?.forgetApply(on: id)
             settings?.removeAllSettings(for: id)
         }
-        hooks.onRefreshRouting = { [weak routes = c.routes] in routes?.refresh() }
     }
     c.custom.wire { hooks in
         hooks.isOnSetupDestinationStep = { [weak setup = c.setup] in setup?.isOnDestinationStep ?? false }

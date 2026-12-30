@@ -15,6 +15,7 @@ package final class ConnectionsStore {
     @ObservationIgnored private let connections: ConnectionsCoordinator
     @ObservationIgnored private let discovery: DiscoveryCoordinator
     @ObservationIgnored private let pairing: PairingCoordinator
+    @ObservationIgnored private let moonlightHosts: MoonlightHostCoordinator
     @ObservationIgnored private let custom: CustomConnectionCoordinator
     @ObservationIgnored private let addresses: ConnectionAddressEditor
     @ObservationIgnored private let wol: WakeOnLanCoordinator
@@ -26,6 +27,7 @@ package final class ConnectionsStore {
         connections: ConnectionsCoordinator,
         discovery: DiscoveryCoordinator,
         pairing: PairingCoordinator,
+        moonlightHosts: MoonlightHostCoordinator,
         custom: CustomConnectionCoordinator,
         addresses: ConnectionAddressEditor,
         wol: WakeOnLanCoordinator,
@@ -36,6 +38,7 @@ package final class ConnectionsStore {
         self.connections = connections
         self.discovery = discovery
         self.pairing = pairing
+        self.moonlightHosts = moonlightHosts
         self.custom = custom
         self.addresses = addresses
         self.wol = wol
@@ -109,7 +112,7 @@ package final class ConnectionsStore {
     }
 
     package var moonlightFacts: MoonlightFacts {
-        pairing.moonlightFacts
+        moonlightHosts.facts
     }
 
     package var wakingPcIds: Set<String> {
@@ -261,11 +264,11 @@ package extension ConnectionsStore {
     }
 
     func performMoonlight(_ action: MoonlightRowAction, hostId: String) {
-        pairing.performMoonlight(action, hostId: hostId)
+        moonlightHosts.perform(action, hostId: hostId)
     }
 
     func pickMoonlightApp(_ hostId: String, appId: String) {
-        pairing.pickMoonlightApp(hostId, appId: appId)
+        moonlightHosts.pickApp(hostId, appId: appId)
     }
 
     func cancelMoonlightPairing(_ hostId: String) {
