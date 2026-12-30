@@ -83,7 +83,7 @@ private func makeCoreCoordinators(_ inputs: CoreContainerInputs) -> CoreCoordina
     )
     let wol = WakeOnLanCoordinator(
         network: inputs.network,
-        quickSettings: streamSettings.quickSettings,
+        quickSettings: inputs.streamSettings.perPc,
         wakeSender: inputs.seams.wakeSender
     )
     let custom = CustomConnectionCoordinator(
@@ -181,9 +181,7 @@ private func makeSetupCoordinator(_ inputs: CoreContainerInputs) -> SetupWizardC
 @MainActor
 private func makeStreamSettingsCoordinator(_ inputs: CoreContainerInputs) -> StreamSettingsCoordinator {
     StreamSettingsCoordinator(
-        globalStreamSettings: inputs.streamSettings.global,
-        quickSettings: inputs.streamSettings.perPc,
-        perGameStreamSettings: inputs.streamSettings.perGame,
+        layers: StreamSettingsLayers(stores: inputs.streamSettings),
         screen: inputs.screen,
         network: inputs.network,
         hardwareCaps: inputs.seams.hardwareCaps,

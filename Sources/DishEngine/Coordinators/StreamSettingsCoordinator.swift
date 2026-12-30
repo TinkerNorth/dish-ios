@@ -5,19 +5,16 @@ import DishCore
 import DishKernel
 import Foundation
 
-/// Layer-3 non-`@Observable` coordinator owning the 3-tier stream settings cascade
-/// (`Global -> Per-PC -> Per-Game -> Live Session`), strict D-110 Video vs Audio
-/// live-session isolation, `Ticker`-backed 350 ms Fast Path 1 live debounce (replacing
-/// `TVDebounceController`), live Satellite/Moonlight reconfiguration dispatch, and
-/// D-102 actionable single-fix diagnostics.
+/// Layer-3 non-`@Observable` coordinator of the live stream's settings: the
+/// `Ticker`-backed 350 ms Fast Path 1 debounce, live Satellite/Moonlight
+/// reconfiguration dispatch, the D-110 video and audio reset and save of the
+/// session's layer (`StreamSettingsLayers` holds the cascade), and D-102
+/// actionable single-fix diagnostics.
 @MainActor
 package final class StreamSettingsCoordinator {
     package static let liveDebounceSeconds: TimeInterval = 0.35
 
-    package let globalStreamSettings: GlobalStreamSettingsStore
-    package let quickSettings: StreamQuickSettingsStore
-    package let perGameStreamSettings: PerGameStreamSettingsStore
-    let liveSessionStreamOverrides = StateSource<[String: SparseStreamSettings]>(initial: [:])
+    package let layers: StreamSettingsLayers
     let quickSettingsDebouncePending = StateSource<Bool>(initial: false)
 
     private let screen: ScreenSessionManager
@@ -36,18 +33,14 @@ package final class StreamSettingsCoordinator {
     var onReconnectRequested: (@MainActor (_ pcId: String) -> Void)?
 
     package init(
-        globalStreamSettings: GlobalStreamSettingsStore,
-        quickSettings: StreamQuickSettingsStore,
-        perGameStreamSettings: PerGameStreamSettingsStore,
+        layers: StreamSettingsLayers,
         screen: ScreenSessionManager,
         network: NetworkStack,
         hardwareCaps: any HardwareCapabilitiesProviding,
         audioOutput: any AudioOutputInfoProviding,
         debounceTicker: any Ticker
     ) {
-        self.globalStreamSettings = globalStreamSettings
-        self.quickSettings = quickSettings
-        self.perGameStreamSettings = perGameStreamSettings
+        self.layers = layers
         self.screen = screen
         self.network = network
         self.hardwareCaps = hardwareCaps
@@ -71,10 +64,6 @@ package final class StreamSettingsCoordinator {
         return screen.snapshot(for: pcId).state?.app?.id
     }
 
-    var globalStreamDefaults: StreamQuickSettings {
-        globalStreamSettings.settings
-    }
-
     func streamCapabilityGate(for pcId: String? = nil) -> StreamCapabilityGate {
         guard let pcId else {
             return StreamCapabilityGate.resolve(display: screen.displayMetrics, device: hardwareCaps)
@@ -95,94 +84,17 @@ package final class StreamSettingsCoordinator {
 
     func pcStreamSettingsFacts(for pcId: String) -> PcStreamSettingsFacts {
         PcStreamSettingsFacts(
-            current: quickSettings(for: pcId),
-            sparse: perPcSparseSettings(for: pcId),
-            inherited: globalStreamDefaults,
+            current: layers.settings(for: pcId),
+            sparse: layers.sparse(for: pcId),
+            inherited: layers.globalDefaults,
             display: displayMetrics,
             capabilityGate: streamCapabilityGate(for: pcId)
         )
     }
 
-    func updateGlobalStreamSettings(_ mutate: (inout StreamQuickSettings) -> Void) {
-        globalStreamSettings.update(mutate)
-    }
-
-    func resetGlobalStreamSettings() {
-        globalStreamSettings.reset()
-    }
-
-    func quickSettings(for pcId: String) -> StreamQuickSettings {
-        quickSettings.settings(for: pcId, inheriting: globalStreamSettings.settings)
-    }
-
-    func updateQuickSettings(for pcId: String, _ mutate: (inout StreamQuickSettings) -> Void) {
-        quickSettings.update(for: pcId, inheriting: globalStreamSettings.settings, mutate)
-    }
-
-    func resetQuickSettings(for pcId: String) {
-        quickSettings.reset(for: pcId)
-    }
-
-    func perPcSparseSettings(for pcId: String) -> SparseStreamSettings {
-        quickSettings.sparseSettings(for: pcId)
-    }
-
-    func perGameSparseSettings(for pcId: String, appId: String) -> SparseStreamSettings {
-        perGameStreamSettings.sparseSettings(for: pcId, appId: appId)
-    }
-
-    func customSettingsAppIds(for pcId: String) -> Set<String> {
-        perGameStreamSettings.customAppIds(for: pcId)
-    }
-
-    func updatePerGameSparseSettings(for pcId: String, appId: String, _ mutate: (inout SparseStreamSettings) -> Void) {
-        perGameStreamSettings.updateSparse(for: pcId, appId: appId, mutate)
-    }
-
-    func resetPerGameSettings(for pcId: String, appId: String) {
-        perGameStreamSettings.reset(for: pcId, appId: appId)
-    }
-
     func removeAllSettings(for pcId: String) {
-        quickSettings.remove(for: pcId)
-        perGameStreamSettings.removeAll(forPcId: pcId)
+        layers.removeStored(for: pcId)
         clearLiveSessionOverrides(for: pcId)
-    }
-
-    func inheritedStreamSettings(for pcId: String, appId: String?) -> StreamQuickSettings {
-        let perPc = quickSettings.sparseSettings(for: pcId)
-        if appId != nil {
-            return StreamSettingsCascade.resolve(global: globalStreamSettings.settings, perPc: perPc)
-        }
-        return globalStreamSettings.settings
-    }
-
-    func resolvedStreamSettings(
-        for pcId: String,
-        appId: String? = nil,
-        includeLiveSession: Bool = true
-    ) -> StreamQuickSettings {
-        let perPc = quickSettings.sparseSettings(for: pcId)
-        let perGame = appId.map { perGameStreamSettings.sparseSettings(for: pcId, appId: $0) } ?? .empty
-        let live = includeLiveSession ? (liveSessionStreamOverrides.state[pcId] ?? .empty) : .empty
-        return StreamSettingsCascade.resolve(
-            global: globalStreamSettings.settings,
-            perPc: perPc,
-            perGame: perGame,
-            liveSession: live
-        )
-    }
-
-    func hasActiveLiveSessionOverrides(for pcId: String) -> Bool {
-        !(liveSessionStreamOverrides.state[pcId]?.isEmpty ?? true)
-    }
-
-    func hasActiveLiveVideoOverrides(for pcId: String) -> Bool {
-        liveSessionStreamOverrides.state[pcId]?.hasVideoOverrides ?? false
-    }
-
-    func hasActiveLiveAudioOverrides(for pcId: String) -> Bool {
-        liveSessionStreamOverrides.state[pcId]?.hasAudioOverrides ?? false
     }
 
     func clearLiveSessionOverrides(for pcId: String) {
@@ -190,12 +102,7 @@ package final class StreamSettingsCoordinator {
         if active == nil || active == pcId {
             cancelDebouncedQuickSettings()
         }
-        guard liveSessionStreamOverrides.state[pcId] != nil else { return }
-        liveSessionStreamOverrides.updateState { current in
-            var copy = current
-            copy.removeValue(forKey: pcId)
-            return copy
-        }
+        layers.setLive(.empty, for: pcId)
     }
 
     func scheduleDebouncedQuickSettings(_ mutate: @escaping (inout StreamQuickSettings) -> Void) {
@@ -220,22 +127,12 @@ package final class StreamSettingsCoordinator {
     func updateActivePictureQuickSettings(_ mutate: @escaping (inout StreamQuickSettings) -> Void) {
         guard let pcId = activePictureStreamPcId else { return }
         let appId = activePictureStreamAppId
-        let base = resolvedStreamSettings(for: pcId, appId: appId, includeLiveSession: false)
-        let previous = resolvedStreamSettings(for: pcId, appId: appId, includeLiveSession: true)
+        let base = layers.resolved(for: pcId, appId: appId, includeLive: false)
+        let previous = layers.resolved(for: pcId, appId: appId)
         var next = previous
         mutate(&next)
         guard next != previous else { return }
-
-        let nextLive = SparseStreamSettings.diff(from: base, to: next)
-        liveSessionStreamOverrides.updateState { current in
-            var copy = current
-            if nextLive.isEmpty {
-                copy.removeValue(forKey: pcId)
-            } else {
-                copy[pcId] = nextLive
-            }
-            return copy
-        }
+        layers.setLive(SparseStreamSettings.diff(from: base, to: next), for: pcId)
         dispatchLiveStreamReconfigure(from: previous, to: next, pcId: pcId)
     }
 
@@ -258,101 +155,32 @@ package final class StreamSettingsCoordinator {
             network.moonlight.reconfigureLiveVideoStream(hostId: pcId)
         }
     }
-}
 
-extension StreamSettingsCoordinator {
     func resetActiveVideoQuickSettings() {
         cancelDebouncedQuickSettings()
-        resetActiveDomainOverrides(clearing: { $0.clearingVideo() })
+        resetActive(.video)
     }
 
     func resetActiveAudioQuickSettings() {
-        resetActiveDomainOverrides(clearing: { $0.clearingAudio() })
+        resetActive(.audio)
     }
 
-    private func resetActiveDomainOverrides(clearing: (SparseStreamSettings) -> SparseStreamSettings) {
+    private func resetActive(_ domain: StreamSettingsDomain) {
         guard let pcId = activePictureStreamPcId else { return }
         let appId = activePictureStreamAppId
-        let previous = resolvedStreamSettings(for: pcId, appId: appId, includeLiveSession: true)
-        liveSessionStreamOverrides.updateState { current in
-            var copy = current
-            let remaining = clearing(copy[pcId] ?? .empty)
-            if remaining.isEmpty {
-                copy.removeValue(forKey: pcId)
-            } else {
-                copy[pcId] = remaining
-            }
-            return copy
-        }
-        let next = resolvedStreamSettings(for: pcId, appId: appId, includeLiveSession: true)
-        dispatchLiveStreamReconfigure(from: previous, to: next, pcId: pcId)
+        let previous = layers.resolved(for: pcId, appId: appId)
+        layers.resetLive(domain, for: pcId)
+        dispatchLiveStreamReconfigure(from: previous, to: layers.resolved(for: pcId, appId: appId), pcId: pcId)
     }
 
-    func saveActiveVideoSettingsForCurrentGame() {
-        saveDomainOverridesForGame(
-            hasOverrides: { $0.hasVideoOverrides },
-            extract: { $0.videoOnly() },
-            clear: { $0.clearingVideo() }
-        )
+    func saveActiveSettingsForCurrentGame(_ domain: StreamSettingsDomain) {
+        guard let pcId = activePictureStreamPcId, let appId = activePictureStreamAppId else { return }
+        layers.saveLive(domain, toGame: appId, on: pcId)
     }
 
-    func saveActiveVideoSettingsForCurrentPc() {
-        guard let pcId = activePictureStreamPcId,
-              let live = liveSessionStreamOverrides.state[pcId],
-              live.hasVideoOverrides else { return }
-        let videoLive = live.videoOnly()
-        promoteOverridesToPc(videoLive, pcId: pcId, clearGameKnobs: { gameSparse in
-            for knob in StreamSettingKnob.allCases where !knob.isAudioKnob && videoLive.isCustomized(knob) {
-                gameSparse.resetKnob(knob)
-            }
-            if videoLive.doubleRefresh != nil {
-                gameSparse.doubleRefresh = nil
-            }
-        })
-        replaceLiveOverrides(for: pcId, remaining: live.clearingVideo())
-    }
-
-    func saveActiveAudioSettingsForCurrentGame() {
-        saveDomainOverridesForGame(
-            hasOverrides: { $0.hasAudioOverrides },
-            extract: { $0.audioOnly() },
-            clear: { $0.clearingAudio() }
-        )
-    }
-
-    private func saveDomainOverridesForGame(
-        hasOverrides: (SparseStreamSettings) -> Bool,
-        extract: (SparseStreamSettings) -> SparseStreamSettings,
-        clear: (SparseStreamSettings) -> SparseStreamSettings
-    ) {
-        guard let pcId = activePictureStreamPcId,
-              let appId = activePictureStreamAppId,
-              !appId.isEmpty,
-              let live = liveSessionStreamOverrides.state[pcId],
-              hasOverrides(live) else { return }
-        let inherited = inheritedStreamSettings(for: pcId, appId: appId)
-        let target = extract(live).applying(onto: resolvedStreamSettings(for: pcId, appId: appId, includeLiveSession: false))
-        let diff = extract(SparseStreamSettings.diff(from: inherited, to: target))
-        perGameStreamSettings.updateSparse(for: pcId, appId: appId) { existing in
-            existing = clear(existing).merging(diff)
-        }
-        replaceLiveOverrides(for: pcId, remaining: clear(live))
-    }
-
-    func saveActiveAudioSettingsForCurrentPc() {
-        guard let pcId = activePictureStreamPcId,
-              let live = liveSessionStreamOverrides.state[pcId],
-              live.hasAudioOverrides else { return }
-        let audioLive = live.audioOnly()
-        promoteOverridesToPc(audioLive, pcId: pcId, clearGameKnobs: { gameSparse in
-            if audioLive.audio != nil {
-                gameSparse.audio = nil
-            }
-            if audioLive.soundStrategy != nil {
-                gameSparse.soundStrategy = nil
-            }
-        })
-        replaceLiveOverrides(for: pcId, remaining: live.clearingAudio())
+    func saveActiveSettingsForCurrentPc(_ domain: StreamSettingsDomain) {
+        guard let pcId = activePictureStreamPcId else { return }
+        layers.saveLive(domain, toPc: pcId, playing: activePictureStreamAppId)
     }
 
     func setAudioStreamSource(_ source: ScreenAudioSourceV8, for pcId: String) {
@@ -369,7 +197,7 @@ extension StreamSettingsCoordinator {
         hostId: String,
         appId: String
     ) -> (config: MoonlightStreamConfig, virtualDisplay: Bool, doubleRefresh: Bool) {
-        let resolved = resolvedStreamSettings(for: hostId, appId: appId)
+        let resolved = layers.resolved(for: hostId, appId: appId)
         let display = screen.displayMetrics
         let hostInfo = network.moonlight.hostFacts[hostId]
         let codecSupport = hostInfo?.codecSupport ?? [.h264, .hevc]
@@ -408,38 +236,5 @@ extension StreamSettingsCoordinator {
     func applyActivePictureDiagnosticFix(_ fix: StreamDiagnosticFix) {
         guard let pcId = activePictureStreamPcId else { return }
         applyStreamDiagnosticFix(fix, for: pcId)
-    }
-
-    private func promoteOverridesToPc(
-        _ overrides: SparseStreamSettings,
-        pcId: String,
-        clearGameKnobs: (inout SparseStreamSettings) -> Void
-    ) {
-        let global = globalStreamSettings.settings
-        let currentPerPc = StreamSettingsCascade.resolve(global: global, perPc: quickSettings.sparseSettings(for: pcId))
-        let promoted = overrides.applying(onto: currentPerPc)
-        let sparsePerPc = SparseStreamSettings.diff(from: global, to: promoted)
-        quickSettings.updateSparse(for: pcId) { $0 = sparsePerPc }
-        if let appId = activePictureStreamAppId, !appId.isEmpty {
-            perGameStreamSettings.updateSparse(for: pcId, appId: appId, clearGameKnobs)
-        }
-    }
-
-    private func replaceLiveOverrides(for pcId: String, remaining: SparseStreamSettings) {
-        liveSessionStreamOverrides.updateState { current in
-            var copy = current
-            if remaining.isEmpty {
-                copy.removeValue(forKey: pcId)
-            } else {
-                copy[pcId] = remaining
-            }
-            return copy
-        }
-    }
-}
-
-private extension StreamSettingKnob {
-    var isAudioKnob: Bool {
-        self == .audio || self == .soundStrategy
     }
 }

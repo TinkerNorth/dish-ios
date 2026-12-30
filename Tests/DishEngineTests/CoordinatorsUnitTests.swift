@@ -59,15 +59,15 @@ final class CoordinatorsUnitTests: XCTestCase {
             $0.frameRate = .fps120
             $0.audio = .surround51
         })
-        XCTAssertTrue(container.coordinators.streamSettings.hasActiveLiveVideoOverrides(for: pcId))
-        XCTAssertTrue(container.coordinators.streamSettings.hasActiveLiveAudioOverrides(for: pcId))
+        XCTAssertTrue(container.coordinators.streamSettings.layers.hasLive(.video, for: pcId))
+        XCTAssertTrue(container.coordinators.streamSettings.layers.hasLive(.audio, for: pcId))
 
         // Saving video for PC promotes only video, leaving live audio override intact.
         container.playStore.performQuickSettings(.saveVideoForCurrentPc)
         XCTAssertEqual(container.perPcSparseSettings(for: pcId).frameRate, .fps120)
         XCTAssertNil(container.perPcSparseSettings(for: pcId).audio)
-        XCTAssertFalse(container.coordinators.streamSettings.hasActiveLiveVideoOverrides(for: pcId))
-        XCTAssertTrue(container.coordinators.streamSettings.hasActiveLiveAudioOverrides(for: pcId))
+        XCTAssertFalse(container.coordinators.streamSettings.layers.hasLive(.video, for: pcId))
+        XCTAssertTrue(container.coordinators.streamSettings.layers.hasLive(.audio, for: pcId))
 
         // Saving audio for Game promotes only audio and clears remaining live overrides.
         container.playStore.performQuickSettings(.saveAudioForCurrentGame)

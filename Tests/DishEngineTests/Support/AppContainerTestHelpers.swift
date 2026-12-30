@@ -137,7 +137,7 @@ extension AppContainer {
     }
 
     func hasActiveLiveSessionOverrides(for pcId: String) -> Bool {
-        coordinators.streamSettings.hasActiveLiveSessionOverrides(for: pcId)
+        coordinators.streamSettings.layers.hasLive(for: pcId)
     }
 
     var activePictureStreamPcId: String? {
@@ -145,7 +145,7 @@ extension AppContainer {
     }
 
     func perPcSparseSettings(for pcId: String) -> SparseStreamSettings {
-        coordinators.streamSettings.perPcSparseSettings(for: pcId)
+        coordinators.streamSettings.layers.sparse(for: pcId)
     }
 
     func sessionInputMode(for pcId: String) -> SessionInputMode {

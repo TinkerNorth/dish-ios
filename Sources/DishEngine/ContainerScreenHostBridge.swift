@@ -21,7 +21,7 @@ final class ContainerScreenHostBridge: ScreenHostBridge {
     }
 
     func resolvedSettings(for pcId: String, appId: String?) -> StreamQuickSettings {
-        owner?.coordinators.streamSettings.resolvedStreamSettings(for: pcId, appId: appId) ?? .defaults
+        owner?.coordinators.streamSettings.layers.resolved(for: pcId, appId: appId) ?? .defaults
     }
 
     func autoBindUnboundControllers(to pcId: String) -> [String] {

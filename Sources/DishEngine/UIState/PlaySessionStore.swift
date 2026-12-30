@@ -161,10 +161,10 @@ package extension PlaySessionStore {
         case .cancelDebounced: streamSettings.cancelDebouncedQuickSettings()
         case .resetVideo: streamSettings.resetActiveVideoQuickSettings()
         case .resetAudio: streamSettings.resetActiveAudioQuickSettings()
-        case .saveVideoForCurrentGame: streamSettings.saveActiveVideoSettingsForCurrentGame()
-        case .saveVideoForCurrentPc: streamSettings.saveActiveVideoSettingsForCurrentPc()
-        case .saveAudioForCurrentGame: streamSettings.saveActiveAudioSettingsForCurrentGame()
-        case .saveAudioForCurrentPc: streamSettings.saveActiveAudioSettingsForCurrentPc()
+        case .saveVideoForCurrentGame: streamSettings.saveActiveSettingsForCurrentGame(.video)
+        case .saveVideoForCurrentPc: streamSettings.saveActiveSettingsForCurrentPc(.video)
+        case .saveAudioForCurrentGame: streamSettings.saveActiveSettingsForCurrentGame(.audio)
+        case .saveAudioForCurrentPc: streamSettings.saveActiveSettingsForCurrentPc(.audio)
         }
     }
 
