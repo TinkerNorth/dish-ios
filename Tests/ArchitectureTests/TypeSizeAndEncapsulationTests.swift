@@ -12,6 +12,8 @@ import XCTest
 /// 4. Cross-extension non-private mutable stored `var` cap (`<= 4` on multi-file classes).
 /// 5. Domain-named files only (zero `+D<n>`, `+Round<n>`, `+Dish<n>`, `+Phase<n>`, `+StreamDomainSplit`).
 /// 6. The six `@Observable` UI stores hold `<= 12` flat stored properties each (`ERR-R4-17`).
+/// 7. A coordinator's file holds `<= 360` lines and a UI store's `<= 300`; the composition root
+///    holds `<= 14` stored properties in `<= 280` lines.
 final class TypeSizeAndEncapsulationTests: XCTestCase {
 
     /// SwiftLint-bounded (`file_length <= 500`) real-time hot-path classes (`ERR-R4-14`).
@@ -113,6 +115,35 @@ final class TypeSizeAndEncapsulationTests: XCTestCase {
         XCTAssertEqual(empty, [], "the scanner must see what each store holds")
         let offenders = stores.filter { $0.value.storedProps > 12 }.map { "\($0.key): \($0.value.storedProps) stored props" }.sorted()
         XCTAssertEqual(offenders, [], "a UI store holds at most 12 coordinators and seams; split its domain instead of widening it")
+    }
+
+    func testCoordinatorsStoresAndTheRootStayWithinTheirLineTargets() throws {
+        let budgets = [
+            ("Sources/DishEngine/Coordinators", 360),
+            ("Sources/DishEngine/UIState", 300)
+        ]
+        var offenders: [String] = []
+        for (directory, budget) in budgets {
+            let files = RepoFiles.swiftFiles(under: directory)
+            XCTAssertFalse(files.isEmpty, "the scan must read \(directory)")
+            for file in files {
+                let lines = try Self.lineCount(of: file)
+                if lines > budget {
+                    offenders.append("\(file): \(lines) lines > \(budget)")
+                }
+            }
+        }
+        XCTAssertEqual(offenders, [], "a file past its target holds a second concern: give that concern a type of its own")
+
+        let root = "Sources/DishEngine/AppContainer.swift"
+        XCTAssertLessThanOrEqual(try Self.lineCount(of: root), 280, "the root composes; what it builds belongs to the part it is built for")
+        let rootProps = try XCTUnwrap(TypeScanner.scan(under: "Sources/DishEngine")["AppContainer"]).storedProps
+        XCTAssertGreaterThan(rootProps, 0, "the scanner must see what the root holds")
+        XCTAssertLessThanOrEqual(rootProps, 14, "the root holds its parts and its six stores, nothing of a domain")
+    }
+
+    private static func lineCount(of file: String) throws -> Int {
+        try RepoFiles.read(file).split(separator: "\n", omittingEmptySubsequences: false).dropLast().count
     }
 
     func testMultiFileClassesRespectCrossExtensionMutableStateCap() throws {
