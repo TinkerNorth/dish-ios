@@ -101,7 +101,7 @@ extension AppContainer {
     }
 
     var onScreenCapabilities: ControllerCapabilities {
-        coordinators.surface.onScreenCapabilities
+        coordinators.surface.facts.onScreenCapabilities
     }
 
     func slotConfirmed(connectionId: String, slotId: String) {

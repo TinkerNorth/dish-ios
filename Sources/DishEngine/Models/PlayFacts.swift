@@ -98,3 +98,28 @@ package struct PlayFacts: Equatable {
         self.uprightArrangement = uprightArrangement
     }
 }
+
+/// Persisted on-screen gamepad appearance and layout state exposed directly on
+/// the On-screen controller's hardware detail page (`ControllerPage`, D-88).
+package struct OnScreenPadPreferencesFact: Equatable {
+    package let skin: PadSkin
+    package let landscapeArrangement: PadSkinArrangement
+    package let uprightArrangement: PadSkinArrangement
+
+    package init(
+        skin: PadSkin = .xbox,
+        landscapeArrangement: PadSkinArrangement = PadSkinArrangement(),
+        uprightArrangement: PadSkinArrangement = PadSkinArrangement()
+    ) {
+        self.skin = skin
+        self.landscapeArrangement = landscapeArrangement
+        self.uprightArrangement = uprightArrangement
+    }
+}
+
+/// Decision returned by unified `PlaySessionStore.requestPlay(appId:on:)` (`MS-IOS-05`).
+package enum PlayRequestOutcome: Equatable, Sendable {
+    case started
+    case returnedToStream
+    case openJoinChoice(pcId: String, appId: String?)
+}

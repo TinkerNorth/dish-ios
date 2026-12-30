@@ -5,54 +5,20 @@ import DishCore
 import DishKernel
 import Foundation
 
-/// How long a transient link drop waits before raising the play-screen
-/// link-loss guard overlay (5 s disconnect grace).
-let playDisconnectGraceSeconds: TimeInterval = 5.0
-
-/// Persisted on-screen gamepad appearance and layout state exposed directly on
-/// the On-screen controller's hardware detail page (`ControllerPage`, D-88).
-package struct OnScreenPadPreferencesFact: Equatable {
-    package let skin: PadSkin
-    package let landscapeArrangement: PadSkinArrangement
-    package let uprightArrangement: PadSkinArrangement
-
-    package init(
-        skin: PadSkin = .xbox,
-        landscapeArrangement: PadSkinArrangement = PadSkinArrangement(),
-        uprightArrangement: PadSkinArrangement = PadSkinArrangement()
-    ) {
-        self.skin = skin
-        self.landscapeArrangement = landscapeArrangement
-        self.uprightArrangement = uprightArrangement
-    }
-}
-
-/// Decision returned by unified `PlaySessionStore.requestPlay(appId:on:)` (`MS-IOS-05`).
-package enum PlayRequestOutcome: Equatable, Sendable {
-    case started
-    case returnedToStream
-    case openJoinChoice(pcId: String, appId: String?)
-}
-
-struct PlaySurfaceDependencies {
-    let onScreen: OnScreenPad
-    let onScreenBattery: DeviceBatteryCadence
-    let padArrange: PadArrangeStore
-    let pads: ControllerStack
-    let network: NetworkStack
-    let screen: ScreenSessionManager
-    let playOverlay: PlayOverlayController
-    let streaming: StreamingPreferenceStore
-    let streamSettings: StreamSettingsCoordinator
-    let library: GameLibraryCoordinator
-    let desktopInput: PlayDesktopInputCoordinator
-}
-
-/// Layer-3 non-`@Observable` coordinator owning the on-screen controller,
-/// PadArrange preferences, `aimPlay`/`aimMouse`/`openPlay`/`closePlay`,
-/// and `Ticker`-backed 5 s disconnect grace.
+/// Layer-3 non-`@Observable` coordinator owning the on-screen controller and
+/// the play surface's moves: `aimPlay`/`aimMouse`/`openPlay`/`closePlay`. What
+/// it publishes is `facts`'; a dropped link's 5 s grace is `linkGuard`'s.
 @MainActor
 package final class PlaySurfaceCoordinator {
+    struct Dependencies {
+        let onScreen: OnScreenPad
+        let onScreenBattery: DeviceBatteryCadence
+        let padArrange: PadArrangeStore
+        let pads: ControllerStack
+        let network: NetworkStack
+        let screen: ScreenSessionManager
+    }
+
     struct SurfaceRuntime {
         var platformFamily: DishPlatformFamily = {
             #if os(tvOS)
@@ -64,8 +30,6 @@ package final class PlaySurfaceCoordinator {
     }
 
     struct Hooks {
-        var readDestination: (@MainActor (String) -> DestinationFact?)?
-        var readMotionFact: (@MainActor (String) -> MotionFact)?
         var readForwardingFlags: (@MainActor (String) -> ForwardingFlags)?
         var onSetControllerFeature: (@MainActor (String, SlotSwitch, Bool) -> Void)?
         var onReconnect: (@MainActor (String) -> Void)?
@@ -74,34 +38,43 @@ package final class PlaySurfaceCoordinator {
         var onClosePicturePlay: (@MainActor () -> Void)?
     }
 
-    let playSource = StateSource<PlayScreen?>(initial: nil)
-    let playLinkLost = StateSource<Bool>(initial: false)
-    private let playTargetSource = StateSource<String>(initial: onScreenSlotId)
-    private let playPointerSource = StateSource<String?>(initial: nil)
+    let facts: PlaySurfaceFactsProjector
 
-    private let deps: PlaySurfaceDependencies
-    private let playGraceTicker: any Ticker
+    private let deps: Dependencies
+    private let state: PlaySurfaceState
+    private let linkGuard: PlayLinkGuard
     private var runtime = SurfaceRuntime()
-    private var graceArmed = false
     private var hooks = Hooks()
 
-    init(dependencies: PlaySurfaceDependencies, playGraceTicker: any Ticker) {
+    init(dependencies: Dependencies, playGraceTicker: any Ticker) {
         deps = dependencies
-        self.playGraceTicker = playGraceTicker
+        linkGuard = PlayLinkGuard(ticker: playGraceTicker)
+        state = PlaySurfaceState(linkLost: linkGuard.lost)
+        facts = PlaySurfaceFactsProjector(
+            pads: dependencies.pads,
+            network: dependencies.network,
+            padArrange: dependencies.padArrange,
+            onScreen: dependencies.onScreen,
+            state: state
+        )
     }
 
     func wire(_ configure: (inout Hooks) -> Void) {
         configure(&hooks)
     }
 
+    var isPlayOpen: Bool {
+        state.screen.state != nil
+    }
+
     private var playTarget: String {
-        get { playTargetSource.state }
-        set { playTargetSource.setState(newValue) }
+        get { state.target.state }
+        set { state.target.setState(newValue) }
     }
 
     private var playPointerConnectionId: String? {
-        get { playPointerSource.state }
-        set { playPointerSource.setState(newValue) }
+        get { state.pointerConnectionId.state }
+        set { state.pointerConnectionId.setState(newValue) }
     }
 
     var onScreen: OnScreenPad {
@@ -126,87 +99,14 @@ package final class PlaySurfaceCoordinator {
         #endif
     }
 
-    var onScreenPadPreferences: OnScreenPadPreferencesFact {
-        let skin = activePadSkin
-        return OnScreenPadPreferencesFact(
-            skin: skin,
-            landscapeArrangement: deps.padArrange.arrangement(skin: skin, orientation: .landscape),
-            uprightArrangement: deps.padArrange.arrangement(skin: skin, orientation: .upright)
-        )
-    }
-
-    var playFacts: PlayFacts? {
-        guard let currentScreen = playSource.state else { return nil }
-        let switches = deps.pads.switches.preferences(for: onScreenSlotId)
-        let skin = activePadSkin
-        let connId = activePlayConnectionId
-        let refused = connId.flatMap { deps.network.wifi.get($0)?.pointerRefused } ?? false
-        return PlayFacts(
-            screen: currentScreen,
-            target: playTargetFact,
-            destination: activePlayDestination,
-            emulateAs: onScreenEmulateAs,
-            rumble: switches.rumble,
-            motion: switches.motion,
-            motionAvailability: playMotion,
-            pointerRefused: currentScreen == .mouse && refused,
-            linkLost: playLinkLost.state,
-            targetConnectionId: connId,
-            skin: skin,
-            landscapeArrangement: deps.padArrange.arrangement(skin: skin, orientation: .landscape),
-            uprightArrangement: deps.padArrange.arrangement(skin: skin, orientation: .upright)
-        )
-    }
-
-    var onScreenFact: [ControllerFact] {
-        let switches = deps.pads.switches.preferences(for: onScreenSlotId)
-        let carried: [SlotSwitch] = deps.onScreen.hasMotionSensor ? [.motion, .rumble] : [.rumble]
-        return [ControllerFact(
-            id: onScreenSlotId,
-            name: deps.pads.names.name(for: onScreenSlotId) ?? "",
-            link: .onScreen,
-            batteryPercent: nil,
-            destination: hooks.readDestination?(onScreenSlotId),
-            emulateAs: onScreenEmulateAs,
-            features: carried.map { ControllerFeatureFact(feature: $0, enabled: switches.isOn($0)) },
-            motion: hooks.readMotionFact?(onScreenSlotId) ?? MotionFact(carries: false, status: nil),
-            hostEmulation: deps.network.hub.hostEmulation(slotId: onScreenSlotId),
-            surfaces: onScreenPhoneSurfaces
-        )]
-    }
-
-    var onScreenCapabilities: ControllerCapabilities {
-        ControllerCapabilities(hasMotion: deps.onScreen.hasMotionSensor, hasTouchpad: true, hasRumble: true, hasBattery: true)
-    }
-
-    func phoneSurfaces(slotId: String, capabilities: ControllerCapabilities) -> [PlayScreen] {
-        guard let connectionId = deps.network.hub.bindings[slotId],
-              let conn = deps.network.wifi.get(connectionId) else { return [] }
-        return lentScreens(
-            padHasTouchpad: capabilities.hasTouchpad,
-            sessionUp: sessionIsUp(deps.network.hub.summary(connectionId)?.live),
-            typeOffersDs4: conn.typeOffersDs4(for: slotId),
-            hostMouseControl: conn.hostMouseControl
-        )
-    }
-
-    func phoneSurface(on slotId: String) -> PhoneSurface? {
-        guard playPointerConnectionId == nil, slotId == playTarget else { return nil }
-        switch playSource.state {
-        case .touchpad: return .touchpad
-        case .mouse: return .mouse
-        case .gamepad, .picture, nil: return nil
-        }
-    }
-
     func aimPlay(at slotId: String) {
-        guard playSource.state == nil else { return }
+        guard state.screen.state == nil else { return }
         playPointerConnectionId = nil
         playTarget = slotId
     }
 
     func aimMouse(at connectionId: String) {
-        guard playSource.state == nil else { return }
+        guard state.screen.state == nil else { return }
         aimMouseTarget(at: connectionId)
     }
 
@@ -232,16 +132,16 @@ package final class PlaySurfaceCoordinator {
     }
 
     func closePlay() {
-        if playSource.state != nil {
+        if state.screen.state != nil {
             deps.onScreen.stop()
             deps.onScreen.aimSessionPointer(at: nil)
             if let pointerConnId = playPointerConnectionId {
                 deps.network.wifi.get(pointerConnId)?.setSessionPointerActive(false)
             }
             playPointerConnectionId = nil
-            playSource.setState(nil)
+            state.screen.setState(nil)
             playTarget = onScreenSlotId
-            cancelPlayGrace()
+            linkGuard.cancel()
             hooks.onPushSlotFlags?()
             syncOnScreenBattery()
             hooks.onSyncDiscovery?()
@@ -258,39 +158,25 @@ package final class PlaySurfaceCoordinator {
     }
 
     func syncPlaySessionPointer() {
-        guard playSource.state == .mouse, let connId = playPointerConnectionId else { return }
+        guard state.screen.state == .mouse, let connId = playPointerConnectionId else { return }
         let conn = deps.network.wifi.get(connId)
         let speaksV5 = conn.map { ProtocolConstants.settledSpeaksV5($0.settledProtocolVersion) } ?? false
         deps.onScreen.aimSessionPointer(at: speaksV5 ? conn?.client : nil)
     }
 
     func evaluatePlayLinkGuard() {
-        guard playSource.state != nil, let connId = activePlayConnectionId else {
-            cancelPlayGrace()
-            return
-        }
-        if deps.network.hub.summary(connId)?.live == .connected {
-            cancelPlayGrace()
-            return
-        }
-        guard !graceArmed, !playLinkLost.state else { return }
-        graceArmed = true
-        playGraceTicker.start(every: playDisconnectGraceSeconds) { [weak self] in
-            guard let self else { return }
-            playGraceTicker.stop()
-            graceArmed = false
-            if playSource.state != nil,
-               let currentId = activePlayConnectionId,
-               deps.network.hub.summary(currentId)?.live != .connected
-            {
-                playLinkLost.setState(true)
-            }
-        }
+        linkGuard.evaluate { [weak self] in self?.playLinkUp }
+    }
+
+    /// Whether the PC play is open on is connected; nil when play is open on none.
+    private var playLinkUp: Bool? {
+        guard isPlayOpen, let connId = facts.activePlayConnectionId else { return nil }
+        return deps.network.hub.summary(connId)?.live == .connected
     }
 
     func syncOnScreenBattery() {
         let boundLive = deps.network.hub.bindings[onScreenSlotId].flatMap { deps.network.hub.summary($0)?.live } == .connected
-        if boundLive || playSource.state != nil {
+        if boundLive || state.screen.state != nil {
             deps.onScreenBattery.start(onScreenSlotId)
         } else {
             deps.onScreenBattery.stop(onScreenSlotId)
@@ -298,62 +184,12 @@ package final class PlaySurfaceCoordinator {
     }
 
     func reconnectPlayTarget() {
-        guard let connId = activePlayConnectionId else { return }
+        guard let connId = facts.activePlayConnectionId else { return }
         hooks.onReconnect?(connId)
     }
 }
 
 private extension PlaySurfaceCoordinator {
-    var onScreenPhoneSurfaces: [PlayScreen] {
-        guard let connectionId = deps.network.hub.bindings[onScreenSlotId],
-              let conn = deps.network.wifi.get(connectionId) else { return [] }
-        return onScreenSurfaces(
-            sessionUp: sessionIsUp(deps.network.hub.summary(connectionId)?.live),
-            hostMouseControl: conn.hostMouseControl
-        )
-    }
-
-    var activePadSkin: PadSkin {
-        deps.padArrange.skinOverride ?? PadSkin(emulatedPad: onScreenEmulateAs)
-    }
-
-    var activePlayConnectionId: String? {
-        playPointerConnectionId ?? deps.network.hub.bindings[playTarget]
-    }
-
-    var activePlayDestination: DestinationFact? {
-        if let connId = playPointerConnectionId, let row = deps.network.hub.summary(connId) {
-            return DestinationFact(id: row.id, name: row.recordName, health: linkHealth(row.live))
-        }
-        return hooks.readDestination?(playTarget)
-    }
-
-    var playTargetFact: PlayTarget {
-        guard playTarget != onScreenSlotId else { return .onScreen }
-        let name = deps.pads.names.name(for: playTarget)
-            ?? deps.pads.slots.first { $0.id == playTarget }?.name
-            ?? playTarget
-        return .pad(id: playTarget, name: name)
-    }
-
-    var onScreenEmulateAs: EmulatedPad {
-        deps.pads.types.typeFor(onScreenSlotId) ?? InputKind.onScreen.defaultEmulation
-    }
-
-    var playMotion: PlayMotion {
-        guard onScreenEmulateAs.hasMotion else { return .padHasNone }
-        guard deps.onScreen.hasMotionSensor else { return .phoneHasNone }
-        return .available
-    }
-
-    func cancelPlayGrace() {
-        playGraceTicker.stop()
-        graceArmed = false
-        if playLinkLost.state {
-            playLinkLost.setState(false)
-        }
-    }
-
     func aimMouseTarget(at connectionId: String) {
         if let conn = deps.network.wifi.get(connectionId),
            ProtocolConstants.settledSpeaksV5(conn.settledProtocolVersion)
@@ -374,7 +210,7 @@ private extension PlaySurfaceCoordinator {
     }
 
     func show(_ target: PlayScreen) {
-        let previous = playSource.state
+        let previous = state.screen.state
         guard previous != target else { return }
         if previous != nil {
             deps.onScreen.stop()
@@ -395,9 +231,9 @@ private extension PlaySurfaceCoordinator {
             playTarget = onScreenSlotId
         }
         if target == .picture {
-            playSource.setState(.picture)
+            state.screen.setState(.picture)
             hooks.onPushSlotFlags?()
-            cancelPlayGrace()
+            linkGuard.cancel()
             syncOnScreenBattery()
             hooks.onSyncDiscovery?()
             return
@@ -410,8 +246,8 @@ private extension PlaySurfaceCoordinator {
         } else {
             deps.onScreen.aimTouch(at: deps.pads.source.processor.feed(for: playTarget))
         }
-        deps.onScreen.useAnalogTriggers(hasAnalogTriggers(onScreenEmulateAs))
-        playSource.setState(target)
+        deps.onScreen.useAnalogTriggers(hasAnalogTriggers(facts.onScreenEmulateAs))
+        state.screen.setState(target)
         deps.onScreen.start()
         syncPlayMotion()
         hooks.onPushSlotFlags?()
@@ -421,8 +257,8 @@ private extension PlaySurfaceCoordinator {
     }
 
     func syncPlayMotion() {
-        let onGamepad = playSource.state == .gamepad
+        let onGamepad = state.screen.state == .gamepad
         let switchedOn = (hooks.readForwardingFlags?(onScreenSlotId) ?? deps.pads.features.flags).motion
-        deps.onScreen.motion(onGamepad && switchedOn && playMotion == .available)
+        deps.onScreen.motion(onGamepad && switchedOn && facts.playMotion == .available)
     }
 }

@@ -17,6 +17,7 @@ package final class PlaySessionStore {
     @ObservationIgnored private let playOverlay: PlayOverlayController
     @ObservationIgnored private let surface: PlaySurfaceCoordinator
     @ObservationIgnored private let orchestrator: PlayScreenOrchestrator
+    @ObservationIgnored private let controlModes: PlayControlModeCoordinator
     @ObservationIgnored private let desktopInput: PlayDesktopInputCoordinator
     @ObservationIgnored private let streamSettings: StreamSettingsCoordinator
     @ObservationIgnored private let lifecycle: AppLifecycleCoordinator
@@ -26,6 +27,7 @@ package final class PlaySessionStore {
         playOverlay: PlayOverlayController,
         surface: PlaySurfaceCoordinator,
         orchestrator: PlayScreenOrchestrator,
+        controlModes: PlayControlModeCoordinator,
         desktopInput: PlayDesktopInputCoordinator,
         streamSettings: StreamSettingsCoordinator,
         lifecycle: AppLifecycleCoordinator
@@ -34,6 +36,7 @@ package final class PlaySessionStore {
         self.playOverlay = playOverlay
         self.surface = surface
         self.orchestrator = orchestrator
+        self.controlModes = controlModes
         self.desktopInput = desktopInput
         self.streamSettings = streamSettings
         self.lifecycle = lifecycle
@@ -58,7 +61,7 @@ package final class PlaySessionStore {
     }
 
     package var playFacts: PlayFacts? {
-        surface.playFacts
+        surface.facts.playFacts
     }
 
     package var pictureHoldingScreenAwake: Bool {
@@ -128,7 +131,7 @@ package final class PlaySessionStore {
     }
 
     package func activePlayControlMode(for picture: ActivePictureFacts) -> PlayControlMode? {
-        orchestrator.controlModes.active(for: picture)
+        controlModes.active(for: picture)
     }
 }
 
@@ -319,12 +322,12 @@ package extension PlaySessionStore {
     }
 
     func rememberPlayControlMode(_ mode: PlayControlMode, for pcId: String, appId: String?) {
-        orchestrator.controlModes.remember(mode, for: pcId, appId: appId)
+        controlModes.remember(mode, for: pcId, appId: appId)
     }
 
     @discardableResult
     func hideGamepadOverlayForPhysicalController(for pcId: String, appId: String?, isDesktop: Bool) -> Bool {
-        orchestrator.controlModes.hideGamepadForPhysicalController(for: pcId, appId: appId, isDesktop: isDesktop)
+        controlModes.hideGamepadForPhysicalController(for: pcId, appId: appId, isDesktop: isDesktop)
     }
 
     func updatePictureViewportTransform(zoom: Float, panX: Float, panY: Float) {

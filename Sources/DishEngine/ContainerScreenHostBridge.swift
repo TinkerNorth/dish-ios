@@ -30,7 +30,7 @@ final class ContainerScreenHostBridge: ScreenHostBridge {
 
     func pictureSessionEnded(for pcId: String) {
         owner?.coordinators.streamSettings.clearLiveSessionOverrides(for: pcId)
-        owner?.coordinators.screenOrchestrator.controlModes.endSession(on: pcId)
+        owner?.coordinators.controlModes.endSession(on: pcId)
     }
 
     func resetPlayOverlay() {

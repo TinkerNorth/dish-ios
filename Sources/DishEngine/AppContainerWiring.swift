@@ -26,6 +26,7 @@ struct DomainCoordinators {
     let inventory: ControllerInventoryCoordinator
     let desktopInput: PlayDesktopInputCoordinator
     let surface: PlaySurfaceCoordinator
+    let controlModes: PlayControlModeCoordinator
     let screenOrchestrator: PlayScreenOrchestrator
     let setup: SetupWizardCoordinator
     let diagnostics: DiagnosticsAndReportCoordinator
@@ -67,7 +68,6 @@ private struct CoreCoordinatorSet {
     let routes: PadRoutingCoordinator
     let binding: BindingApplyCoordinator
     let desktopInput: PlayDesktopInputCoordinator
-    let surfaceDeps: PlaySurfaceDependencies
 }
 
 @MainActor
@@ -84,13 +84,6 @@ private func makeCoreCoordinators(_ inputs: CoreContainerInputs) -> CoreCoordina
         routes: routes,
         applyBudgetTicker: inputs.seams.applyBudgetTicker
     )
-    let desktopInput = makeDesktopInputCoordinator(inputs)
-    let surfaceDeps = makePlaySurfaceDependencies(
-        inputs: inputs,
-        streamSettings: streamSettings,
-        library: library,
-        desktopInput: desktopInput
-    )
     return CoreCoordinatorSet(
         streamSettings: streamSettings,
         library: library,
@@ -102,8 +95,7 @@ private func makeCoreCoordinators(_ inputs: CoreContainerInputs) -> CoreCoordina
         addresses: makeAddressEditor(inputs, connections: connections, routes: routes),
         routes: routes,
         binding: binding,
-        desktopInput: desktopInput,
-        surfaceDeps: surfaceDeps
+        desktopInput: makeDesktopInputCoordinator(inputs)
     )
 }
 
@@ -112,6 +104,7 @@ func buildDomainCoordinators(_ inputs: CoreContainerInputs) -> DomainCoordinator
     let seams = inputs.seams
     seams.reachability.start()
     let core = makeCoreCoordinators(inputs)
+    let controlModes = PlayControlModeCoordinator(pads: inputs.pads, hub: inputs.network.hub, padArrange: inputs.padArrange)
     let lowPower = LowPowerWatch(ticker: seams.lowPowerTicker)
     let dimDrift = DimDriftWatch(ticker: seams.dimDriftTicker)
     let tips = SupportTipsCoordinator(tips: inputs.tips)
@@ -140,8 +133,9 @@ func buildDomainCoordinators(_ inputs: CoreContainerInputs) -> DomainCoordinator
         bindingMemory: BindingMemoryCoordinator(pads: inputs.pads, network: inputs.network, binding: core.binding),
         inventory: makeInventoryCoordinator(inputs),
         desktopInput: core.desktopInput,
-        surface: PlaySurfaceCoordinator(dependencies: core.surfaceDeps, playGraceTicker: seams.playGraceTicker),
-        screenOrchestrator: PlayScreenOrchestrator(dependencies: core.surfaceDeps),
+        surface: makePlaySurfaceCoordinator(inputs),
+        controlModes: controlModes,
+        screenOrchestrator: makePlayScreenOrchestrator(inputs, core: core, controlModes: controlModes),
         setup: makeSetupCoordinator(inputs),
         diagnostics: makeDiagnosticsCoordinator(inputs),
         supportTips: tips,
@@ -231,12 +225,7 @@ private func makeStreamSettingsCoordinator(_ inputs: CoreContainerInputs) -> Str
 }
 
 @MainActor
-private func makePlaySurfaceDependencies(
-    inputs: CoreContainerInputs,
-    streamSettings: StreamSettingsCoordinator,
-    library: GameLibraryCoordinator,
-    desktopInput: PlayDesktopInputCoordinator
-) -> PlaySurfaceDependencies {
+private func makePlaySurfaceCoordinator(_ inputs: CoreContainerInputs) -> PlaySurfaceCoordinator {
     let onScreen = OnScreenPad(
         feed: inputs.pads.source.processor.feed(for: onScreenSlotId),
         ticker: inputs.resendTicker,
@@ -247,19 +236,34 @@ private func makePlaySurfaceDependencies(
         device: inputs.seams.deviceBattery,
         processor: inputs.pads.source.processor
     )
-    return PlaySurfaceDependencies(
+    let dependencies = PlaySurfaceCoordinator.Dependencies(
         onScreen: onScreen,
         onScreenBattery: battery,
         padArrange: inputs.padArrange,
         pads: inputs.pads,
         network: inputs.network,
+        screen: inputs.screen
+    )
+    return PlaySurfaceCoordinator(dependencies: dependencies, playGraceTicker: inputs.seams.playGraceTicker)
+}
+
+@MainActor
+private func makePlayScreenOrchestrator(
+    _ inputs: CoreContainerInputs,
+    core: CoreCoordinatorSet,
+    controlModes: PlayControlModeCoordinator
+) -> PlayScreenOrchestrator {
+    let dependencies = PlayScreenOrchestrator.Dependencies(
+        network: inputs.network,
         screen: inputs.screen,
         playOverlay: inputs.playOverlay,
         streaming: inputs.streaming,
-        streamSettings: streamSettings,
-        library: library,
-        desktopInput: desktopInput
+        streamSettings: core.streamSettings,
+        library: core.library,
+        desktopInput: core.desktopInput
     )
+    let audio = PlayAudioCoordinator(network: inputs.network, screen: inputs.screen, playOverlay: inputs.playOverlay)
+    return PlayScreenOrchestrator(dependencies: dependencies, audio: audio, controlModes: controlModes)
 }
 
 @MainActor

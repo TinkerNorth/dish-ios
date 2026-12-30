@@ -107,7 +107,7 @@ final class PerformanceGuardTests: XCTestCase {
     func testAimingThePhoneAtAPadIsPublishedToWhatReadsTheAim() throws {
         let container = try makeCoordinatorTestContainer(defaults: TestDefaults.fresh(self))
         defer { container.shutdown() }
-        let surface = container.coordinators.surface
+        let surface = container.coordinators.surface.facts
         let pad = SatelliteModelFixture.pad.id
         let aimInvalidated = AtomicBool(false)
         withObservationTracking {

@@ -11,10 +11,19 @@ import Foundation
 /// touch controls are `controlModes`'.
 @MainActor
 package final class PlayScreenOrchestrator {
-    let audio: PlayAudioCoordinator
-    let controlModes: PlayControlModeCoordinator
+    struct Dependencies {
+        let network: NetworkStack
+        let screen: ScreenSessionManager
+        let playOverlay: PlayOverlayController
+        let streaming: StreamingPreferenceStore
+        let streamSettings: StreamSettingsCoordinator
+        let library: GameLibraryCoordinator
+        let desktopInput: PlayDesktopInputCoordinator
+    }
 
-    private let deps: PlaySurfaceDependencies
+    private let deps: Dependencies
+    private let audio: PlayAudioCoordinator
+    private let controlModes: PlayControlModeCoordinator
     private var readAttemptNotice: (@MainActor (String) -> ConnectionFailure?)?
     private var onClosePlay: (@MainActor () -> Void)?
     private lazy var projector = ScreenPlayFactsProjector(
@@ -29,14 +38,10 @@ package final class PlayScreenOrchestrator {
         readAttemptNotice: { [weak self] in self?.readAttemptNotice?($0) }
     )
 
-    init(dependencies: PlaySurfaceDependencies) {
+    init(dependencies: Dependencies, audio: PlayAudioCoordinator, controlModes: PlayControlModeCoordinator) {
         deps = dependencies
-        audio = PlayAudioCoordinator(network: dependencies.network, screen: dependencies.screen, playOverlay: dependencies.playOverlay)
-        controlModes = PlayControlModeCoordinator(
-            pads: dependencies.pads,
-            hub: dependencies.network.hub,
-            padArrange: dependencies.padArrange
-        )
+        self.audio = audio
+        self.controlModes = controlModes
     }
 
     func wire(

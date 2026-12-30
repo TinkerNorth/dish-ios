@@ -51,7 +51,7 @@ package final class ControllersStore {
     }
 
     package var onScreenPadPreferences: OnScreenPadPreferencesFact {
-        surface.onScreenPadPreferences
+        surface.facts.onScreenPadPreferences
     }
 
     package var hasPhysicalControllerConnected: Bool {

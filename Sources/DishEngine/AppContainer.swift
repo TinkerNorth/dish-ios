@@ -116,6 +116,7 @@ package final class AppContainer {
                 playOverlay: inputs.playOverlay,
                 surface: coords.surface,
                 orchestrator: coords.screenOrchestrator,
+                controlModes: coords.controlModes,
                 desktopInput: coords.desktopInput,
                 streamSettings: coords.streamSettings,
                 lifecycle: coords.lifecycle
