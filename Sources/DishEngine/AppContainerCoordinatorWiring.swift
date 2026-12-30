@@ -160,10 +160,10 @@ private func wireSurfaceAndSetup(_ c: DomainCoordinators) {
     }
     c.screenOrchestrator.wire(
         readAttemptNotice: { [weak connections = c.connections] in connections?.attemptNotices.state[$0] },
-        readPlatformFamily: { [weak surface = c.surface] in surface?.platformFamily ?? .iPhone },
-        onBind: { [weak binding = c.binding] in binding?.bind(slotId: $0, to: $1) },
         onClosePlay: { [weak surface = c.surface] in surface?.closePlay() }
     )
+    c.screenOrchestrator.controlModes.readPlatformFamily = { [weak surface = c.surface] in surface?.platformFamily ?? .iPhone }
+    c.screenOrchestrator.controlModes.onBind = { [weak binding = c.binding] in binding?.bind(slotId: $0, to: $1) }
     c.setup.wire { hooks in
         hooks.onSyncDiscovery = { [weak discovery = c.discovery] in discovery?.syncContinuousDiscovery() }
         hooks.onAdoptOnScreen = { [weak surface = c.surface] in surface?.adoptOnScreen($0) }

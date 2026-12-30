@@ -1,0 +1,114 @@
+// SPDX-License-Identifier: LGPL-3.0-or-later
+// Copyright (C) 2026 Dish contributors.
+
+import DishCore
+import Foundation
+import XCTest
+@testable import DishEngine
+
+/// The touch controls of a play session, over a pad source, the hub of a
+/// pool with no socket behind it and the test's own defaults.
+@MainActor
+final class PlayControlModeCoordinatorTests: XCTestCase {
+
+    @MainActor
+    private struct Rig {
+        let modes: PlayControlModeCoordinator
+        let network: NetworkStack
+        let arrange: PadArrangeStore
+    }
+
+    private func makeRig(pads slots: [ControllerSlot] = []) throws -> Rig {
+        let defaults = try TestDefaults.fresh(self)
+        let pads = ControllerStack(source: FakeControllerSource(slots: slots), defaults: defaults)
+        let network = TestNetwork.stack(defaults: defaults)
+        let arrange = PadArrangeStore(defaults: defaults)
+        return Rig(
+            modes: PlayControlModeCoordinator(pads: pads, hub: network.hub, padArrange: arrange),
+            network: network,
+            arrange: arrange
+        )
+    }
+
+    private func bindOnScreenPad(to pcId: String, in network: NetworkStack) {
+        XCTAssertTrue(network.hub.bind(slotId: onScreenSlotId, connectionId: pcId, capabilities: .none, emulateAs: .xboxWireless))
+    }
+
+    func testWithNothingPickedASessionShowsWhatTheDeviceSuggests() throws {
+        let rig = try makeRig()
+        let den = rig.network.poolSatellite("den").id
+
+        XCTAssertEqual(rig.modes.resolved(for: den, appId: "elden", isDesktop: false), .none)
+        XCTAssertEqual(rig.modes.resolved(for: den, appId: nil, isDesktop: true), .trackpad, "a phone points at a desktop with a trackpad")
+        rig.modes.readPlatformFamily = { .iPad }
+        XCTAssertEqual(rig.modes.resolved(for: den, appId: nil, isDesktop: true), .directTouch)
+
+        bindOnScreenPad(to: den, in: rig.network)
+        XCTAssertEqual(rig.modes.resolved(for: den, appId: "elden", isDesktop: false), .gamepad, "the bound on-screen pad is shown")
+        XCTAssertEqual(rig.modes.resolved(for: "office", appId: "elden", isDesktop: false), .none, "it is bound to the other PC")
+    }
+
+    func testAPhysicalPadMeansNoOnScreenPad() throws {
+        let rig = try makeRig(pads: [SatelliteModelFixture.pad])
+        let den = rig.network.poolSatellite("den").id
+        bindOnScreenPad(to: den, in: rig.network)
+
+        XCTAssertEqual(rig.modes.resolved(for: den, appId: "elden", isDesktop: false), .none)
+    }
+
+    func testAPickHoldsForItsGameIsRememberedAndBindsTheOnScreenPadItShows() throws {
+        let rig = try makeRig()
+        let den = rig.network.poolSatellite("den").id
+        var bound: [String] = []
+        rig.modes.onBind = { bound.append("\($0) to \($1)") }
+
+        rig.modes.remember(.hybrid, for: den, appId: "elden")
+
+        XCTAssertEqual(rig.modes.resolved(for: den, appId: "elden", isDesktop: false), .hybrid)
+        XCTAssertEqual(rig.modes.resolved(for: den, appId: "hades", isDesktop: false), .none, "a pick belongs to its game")
+        XCTAssertEqual(rig.arrange.rememberedControlMode(forAppKey: "\(den)::elden"), .hybrid)
+        XCTAssertEqual(bound, ["\(onScreenSlotId) to \(den)"])
+
+        rig.modes.remember(.trackpad, for: den, appId: nil)
+        XCTAssertEqual(rig.arrange.rememberedControlMode(forAppKey: "\(den)::default"), .trackpad)
+        XCTAssertEqual(bound.count, 1, "a mode without a pad binds none")
+
+        bindOnScreenPad(to: den, in: rig.network)
+        rig.modes.remember(.gamepad, for: den, appId: "hades")
+        XCTAssertEqual(bound.count, 1, "a pad that is bound is not bound again")
+    }
+
+    func testAnArrivingPhysicalPadTakesTheOnScreenPadAwayForThisSessionOnly() throws {
+        let rig = try makeRig()
+        let den = rig.network.poolSatellite("den").id
+        rig.modes.remember(.gamepad, for: den, appId: "elden")
+
+        XCTAssertTrue(rig.modes.hideGamepadForPhysicalController(for: den, appId: "elden", isDesktop: false))
+        XCTAssertEqual(rig.modes.resolved(for: den, appId: "elden", isDesktop: false), .none)
+        XCTAssertFalse(rig.modes.hideGamepadForPhysicalController(for: den, appId: "elden", isDesktop: false), "nothing left to take")
+        XCTAssertEqual(rig.arrange.rememberedControlMode(forAppKey: "\(den)::elden"), .gamepad, "what was picked for the game stays")
+
+        rig.modes.endSession(on: den)
+        XCTAssertEqual(rig.modes.resolved(for: den, appId: "elden", isDesktop: false), .gamepad, "the next session starts from the pick")
+    }
+
+    func testEndingAPCsSessionForgetsItsPicksAndNoOtherPCs() throws {
+        let rig = try makeRig()
+        rig.modes.remember(.gamepad, for: "den", appId: "elden")
+        rig.modes.remember(.gamepad, for: "office", appId: "elden")
+        rig.modes.hideGamepadForPhysicalController(for: "den", appId: "elden", isDesktop: false)
+        rig.modes.hideGamepadForPhysicalController(for: "office", appId: "elden", isDesktop: false)
+
+        rig.modes.endSession(on: "den")
+
+        XCTAssertEqual(rig.modes.resolved(for: "den", appId: "elden", isDesktop: false), .gamepad)
+        XCTAssertEqual(rig.modes.resolved(for: "office", appId: "elden", isDesktop: false), .none)
+    }
+
+    func testThereIsNoModeWithoutAPicture() throws {
+        let rig = try makeRig()
+
+        XCTAssertNil(rig.modes.active(for: ActivePictureFacts()))
+        XCTAssertEqual(rig.modes.active(for: ActivePictureFacts(pcId: "den", appId: "desk", appIsDesktop: true)), .trackpad)
+    }
+}

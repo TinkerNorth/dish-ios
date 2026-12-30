@@ -6,18 +6,16 @@ import DishKernel
 import Foundation
 
 /// Layer-3 non-`@Observable` coordinator owning live Satellite/Moonlight
-/// picture & audio stream orchestration, unified `requestPlay` (`MS-IOS-05`),
-/// independent local audio mute (`D-105`), per-session touch control modes,
-/// and lock-free media/telemetry readouts.
+/// picture stream orchestration, unified `requestPlay` (`MS-IOS-05`), and
+/// lock-free media/telemetry readouts. A stream's sound is `audio`'s and its
+/// touch controls are `controlModes`'.
 @MainActor
 package final class PlayScreenOrchestrator {
-    let sessionControlModes = StateSource<[String: PlayControlMode]>(initial: [:])
-    let localAudioMutedByPc = StateSource<[String: Bool]>(initial: [:])
+    let audio: PlayAudioCoordinator
+    let controlModes: PlayControlModeCoordinator
 
     private let deps: PlaySurfaceDependencies
     private var readAttemptNotice: (@MainActor (String) -> ConnectionFailure?)?
-    private var readPlatformFamily: (@MainActor () -> DishPlatformFamily)?
-    private var onBind: (@MainActor (String, String) -> Void)?
     private var onClosePlay: (@MainActor () -> Void)?
     private lazy var projector = ScreenPlayFactsProjector(
         network: deps.network,
@@ -27,23 +25,25 @@ package final class PlayScreenOrchestrator {
         streamSettings: deps.streamSettings,
         library: deps.library,
         desktopInput: deps.desktopInput,
-        isLocalAudioMuted: { [weak self] in self?.isLocalAudioMuted(for: $0) ?? false },
+        isLocalAudioMuted: { [weak audio] in audio?.isMuted(for: $0) ?? false },
         readAttemptNotice: { [weak self] in self?.readAttemptNotice?($0) }
     )
 
     init(dependencies: PlaySurfaceDependencies) {
         deps = dependencies
+        audio = PlayAudioCoordinator(network: dependencies.network, screen: dependencies.screen, playOverlay: dependencies.playOverlay)
+        controlModes = PlayControlModeCoordinator(
+            pads: dependencies.pads,
+            hub: dependencies.network.hub,
+            padArrange: dependencies.padArrange
+        )
     }
 
     func wire(
         readAttemptNotice: @escaping @MainActor (String) -> ConnectionFailure?,
-        readPlatformFamily: @escaping @MainActor () -> DishPlatformFamily,
-        onBind: @escaping @MainActor (String, String) -> Void,
         onClosePlay: @escaping @MainActor () -> Void
     ) {
         self.readAttemptNotice = readAttemptNotice
-        self.readPlatformFamily = readPlatformFamily
-        self.onBind = onBind
         self.onClosePlay = onClosePlay
     }
 
@@ -188,7 +188,7 @@ package final class PlayScreenOrchestrator {
         deps.desktopInput.teardownForLeavePlayCover()
         if let mlHostId = deps.network.moonlight.activeVideoHostId {
             deps.streamSettings.clearLiveSessionOverrides(for: mlHostId)
-            clearSessionControlModes(for: mlHostId)
+            controlModes.endSession(on: mlHostId)
             deps.playOverlay.resetForSessionEnd()
             deps.network.moonlight.stopVideoStream(hostId: mlHostId)
             return
@@ -259,65 +259,12 @@ package final class PlayScreenOrchestrator {
 }
 
 extension PlayScreenOrchestrator {
-    func isLocalAudioMuted(for pcId: String) -> Bool {
-        if deps.network.moonlight.activeVideoHostId == pcId {
-            return deps.network.moonlight.isLocalAudioMuted || (localAudioMutedByPc.state[pcId] ?? false)
-        }
-        return localAudioMutedByPc.state[pcId] ?? false
-    }
-
-    func setLocalAudioMuted(_ muted: Bool, for pcId: String) {
-        localAudioMutedByPc.updateState { current in
-            var copy = current
-            copy[pcId] = muted
-            return copy
-        }
-        if deps.network.moonlight.activeVideoHostId == pcId {
-            deps.network.moonlight.setLocalAudioMuted(muted)
-        } else {
-            deps.screen.setLocalAudioMuted(muted, for: pcId)
-        }
-        deps.playOverlay.noteInteraction()
-    }
-
     func audioStreamHealth(for pcId: String) -> AudioHealthMetrics {
         _ = livePictureTelemetry(for: pcId)
         if deps.network.moonlight.activeVideoHostId == pcId {
             return deps.network.moonlight.audioHealthSnapshot()
         }
         return deps.screen.audioPlayerHealth(for: pcId)
-    }
-
-    func setAudioStreamRoute(_ choice: PlayAudioRouteChoice, for pcId: String) {
-        deps.playOverlay.noteInteraction()
-        guard !ConnectionHub.isMoonlight(pcId) else {
-            setLocalAudioMuted(choice == .off, for: pcId)
-            return
-        }
-        let isV8Active = deps.network.wifi.speaksProtocol8(for: pcId) && deps.screen.activeV8StreamId(for: pcId) != nil
-        switch choice {
-        case .withScreen, .bringHere:
-            setLocalAudioMuted(false, for: pcId)
-            if isV8Active {
-                Task { [weak self] in _ = await self?.deps.screen.patchV8AudioRoute(.withStream, on: pcId) }
-            } else {
-                Task { [weak self] in await self?.deps.screen.setSoundWithPicture(on: pcId) }
-            }
-        case .both:
-            setLocalAudioMuted(false, for: pcId)
-            if isV8Active {
-                Task { [weak self] in _ = await self?.deps.screen.patchV8AudioRoute(.both, on: pcId) }
-            } else {
-                Task { [weak self] in await self?.deps.screen.setSoundWithPicture(on: pcId) }
-            }
-        case .pcOnly, .off:
-            let route: StreamAudioRouteV8 = choice == .pcOnly ? .pcOnly : .off
-            if isV8Active {
-                Task { [weak self] in _ = await self?.deps.screen.patchV8AudioRoute(route, on: pcId) }
-            } else {
-                Task { [weak self] in await self?.deps.screen.setSoundOff(on: pcId) }
-            }
-        }
     }
 
     func perform(_ intent: PlayScreenIntent, on pcId: String) {
@@ -342,9 +289,9 @@ extension PlayScreenOrchestrator {
         case .stopTargetsPolling:
             screen.cancelTargetPolling(for: pcId)
         case let .setLocalAudioMuted(muted):
-            setLocalAudioMuted(muted, for: pcId)
+            audio.setMuted(muted, for: pcId)
         case let .setAudioRoute(choice):
-            setAudioStreamRoute(choice, for: pcId)
+            audio.setRoute(choice, for: pcId)
         case let .setAudioSource(source):
             deps.streamSettings.setAudioStreamSource(source, for: pcId)
         case let .setCastOverlayMode(mode):
@@ -389,57 +336,6 @@ extension PlayScreenOrchestrator {
 
     func refreshStreamsRoster(for pcId: String) {
         Task { [weak self] in _ = await self?.deps.screen.refreshStreamsRoster(for: pcId) }
-    }
-
-    func resolvedPlayControlMode(for pcId: String, appId: String?, isDesktop: Bool) -> PlayControlMode {
-        let appKey = "\(pcId)::\(appId ?? "default")"
-        if let override = sessionControlModes.state[appKey] {
-            return override
-        }
-        let plan = resolveInputOwnership(InputOwnershipFacts(
-            platform: readPlatformFamily?() ?? .iPhone,
-            isPlaySurfaceActive: true,
-            isSceneActive: true,
-            sessionMode: isDesktop ? .desktop : .game,
-            hasPhysicalController: deps.pads.slots.contains(where: \.readable),
-            hasOnScreenPadBound: deps.network.hub.bindings[onScreenSlotId] == pcId,
-            rememberedTouchMode: deps.padArrange.rememberedControlMode(forAppKey: appKey)
-        ))
-        return plan.resolvedTouchControlMode
-    }
-
-    func rememberPlayControlMode(_ mode: PlayControlMode, for pcId: String, appId: String?) {
-        let appKey = "\(pcId)::\(appId ?? "default")"
-        var next = sessionControlModes.state
-        next[appKey] = mode
-        sessionControlModes.setState(next)
-        deps.padArrange.setRememberedControlMode(mode, forAppKey: appKey)
-        if mode.showsGamepad, deps.network.hub.bindings[onScreenSlotId] == nil {
-            onBind?(onScreenSlotId, pcId)
-        }
-    }
-
-    func activePlayControlMode(for picture: ActivePictureFacts) -> PlayControlMode? {
-        guard let pcId = picture.pcId else { return nil }
-        return resolvedPlayControlMode(for: pcId, appId: picture.appId, isDesktop: picture.appIsDesktop)
-    }
-
-    @discardableResult
-    func hideGamepadOverlayForPhysicalController(for pcId: String, appId: String?, isDesktop: Bool) -> Bool {
-        guard resolvedPlayControlMode(for: pcId, appId: appId, isDesktop: isDesktop).showsGamepad else { return false }
-        let appKey = "\(pcId)::\(appId ?? "default")"
-        var next = sessionControlModes.state
-        next[appKey] = PlayControlMode.none
-        sessionControlModes.setState(next)
-        return true
-    }
-
-    func clearSessionControlModes(for pcId: String) {
-        let prefix = "\(pcId)::"
-        let filtered = sessionControlModes.state.filter { !$0.key.hasPrefix(prefix) }
-        if filtered.count != sessionControlModes.state.count {
-            sessionControlModes.setState(filtered)
-        }
     }
 
     func updatePictureViewportTransform(zoom: Float, panX: Float, panY: Float) {

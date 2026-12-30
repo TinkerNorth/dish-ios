@@ -128,7 +128,7 @@ package final class PlaySessionStore {
     }
 
     package func activePlayControlMode(for picture: ActivePictureFacts) -> PlayControlMode? {
-        orchestrator.activePlayControlMode(for: picture)
+        orchestrator.controlModes.active(for: picture)
     }
 }
 
@@ -319,12 +319,12 @@ package extension PlaySessionStore {
     }
 
     func rememberPlayControlMode(_ mode: PlayControlMode, for pcId: String, appId: String?) {
-        orchestrator.rememberPlayControlMode(mode, for: pcId, appId: appId)
+        orchestrator.controlModes.remember(mode, for: pcId, appId: appId)
     }
 
     @discardableResult
     func hideGamepadOverlayForPhysicalController(for pcId: String, appId: String?, isDesktop: Bool) -> Bool {
-        orchestrator.hideGamepadOverlayForPhysicalController(for: pcId, appId: appId, isDesktop: isDesktop)
+        orchestrator.controlModes.hideGamepadForPhysicalController(for: pcId, appId: appId, isDesktop: isDesktop)
     }
 
     func updatePictureViewportTransform(zoom: Float, panX: Float, panY: Float) {
