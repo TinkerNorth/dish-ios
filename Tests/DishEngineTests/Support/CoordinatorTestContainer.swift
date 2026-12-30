@@ -48,6 +48,8 @@ func makeCoordinatorTestContainer(
         appearance: AppearancePreferenceStore(defaults: defaults),
         device: DevicePreferenceStore(defaults: defaults),
         streaming: StreamingPreferenceStore(defaults: defaults),
+        streamSettings: StreamSettingsStores(defaults: defaults),
+        padArrange: PadArrangeStore(defaults: defaults),
         clock: ClockSource(ticker: ManualTicker(), now: Date.init),
         localNetwork: RecordedLocalNetworkAccess(),
         pads: ControllerStack(source: FakeControllerSource(slots: [SatelliteModelFixture.pad]), defaults: defaults),
@@ -63,9 +65,6 @@ func makeCoordinatorTestContainer(
             applyBudgetTicker: applyBudgetTicker,
             playGraceTicker: playGraceTicker,
             streamDebounceTicker: streamDebounceTicker,
-            globalStreamSettings: GlobalStreamSettingsStore(defaults: defaults),
-            quickSettings: StreamQuickSettingsStore(defaults: defaults),
-            perGameStreamSettings: PerGameStreamSettingsStore(defaults: defaults),
             wakeSender: wakeSender
         )
     )

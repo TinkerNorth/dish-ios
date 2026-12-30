@@ -39,6 +39,7 @@ final class AppModelControllerDbTests: XCTestCase {
     private let mailer = RecordedDiagnosticsMailer()
     private var folder: URL!
     private var diagnosticsFolder: URL!
+    private var controllerDb: ControllerDbStore?
 
     override func setUp() async throws {
         folder = freshCacheFolder(self)
@@ -58,6 +59,7 @@ final class AppModelControllerDbTests: XCTestCase {
             preferences: ControllerDbPreferenceStore(defaults: defaults),
             ticker: ticker
         )
+        controllerDb = store
         var seams = AppContainerSeams()
         seams.diagnostics = DiagnosticsSource(ticker: ManualTicker())
         seams.identity = DeviceIdentity(appVersion: "1.1.0", appBuild: "7", model: "iPhone18,1", systemVersion: "26.1")
@@ -68,6 +70,8 @@ final class AppModelControllerDbTests: XCTestCase {
             appearance: AppearancePreferenceStore(defaults: defaults),
             device: DevicePreferenceStore(defaults: defaults),
             streaming: StreamingPreferenceStore(defaults: defaults),
+            streamSettings: StreamSettingsStores(defaults: defaults),
+            padArrange: PadArrangeStore(defaults: defaults),
             clock: ClockSource(ticker: ManualTicker(), now: Date.init),
             localNetwork: RecordedLocalNetworkAccess(),
             pads: ControllerStack(source: FakeControllerSource(slots: pads), defaults: defaults),
@@ -138,7 +142,7 @@ final class AppModelControllerDbTests: XCTestCase {
     func testCheckNowIsSettingsIntent() async throws {
         let container = try makeContainer([])
         container.settingsStore.checkControllerDbNow()
-        await container.controllerDb.settle()
+        await controllerDb?.settle()
         XCTAssertEqual(gateway.requests, [.manifest(etag: nil)])
         XCTAssertEqual(container.settingsStore.controllerDbFacts.status.lastCheckResult, .offline)
     }

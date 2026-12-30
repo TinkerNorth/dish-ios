@@ -37,6 +37,8 @@ struct CoreContainerInputs {
     let appearance: AppearancePreferenceStore
     let device: DevicePreferenceStore
     let streaming: StreamingPreferenceStore
+    let streamSettings: StreamSettingsStores
+    let padArrange: PadArrangeStore
     let clock: ClockSource
     let localNetwork: any LocalNetworkAccess
     let pads: ControllerStack
@@ -178,15 +180,13 @@ private func makeSetupCoordinator(_ inputs: CoreContainerInputs) -> SetupWizardC
 
 @MainActor
 private func makeStreamSettingsCoordinator(_ inputs: CoreContainerInputs) -> StreamSettingsCoordinator {
-    let seams = inputs.seams
-    let ephemeral = UserDefaults.isolated(suite: "dish.streamsettings.ephemeral")
-    return StreamSettingsCoordinator(
-        globalStreamSettings: seams.globalStreamSettings ?? GlobalStreamSettingsStore(defaults: ephemeral),
-        quickSettings: seams.quickSettings ?? StreamQuickSettingsStore(defaults: ephemeral),
-        perGameStreamSettings: seams.perGameStreamSettings ?? PerGameStreamSettingsStore(defaults: ephemeral),
+    StreamSettingsCoordinator(
+        globalStreamSettings: inputs.streamSettings.global,
+        quickSettings: inputs.streamSettings.perPc,
+        perGameStreamSettings: inputs.streamSettings.perGame,
         screen: inputs.screen,
         network: inputs.network,
-        debounceTicker: seams.streamDebounceTicker
+        debounceTicker: inputs.seams.streamDebounceTicker
     )
 }
 
@@ -210,7 +210,7 @@ private func makePlaySurfaceDependencies(
     return PlaySurfaceDependencies(
         onScreen: onScreen,
         onScreenBattery: battery,
-        padArrange: inputs.seams.padArrange ?? PadArrangeStore(),
+        padArrange: inputs.padArrange,
         pads: inputs.pads,
         network: inputs.network,
         screen: inputs.screen,

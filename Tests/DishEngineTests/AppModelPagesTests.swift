@@ -10,6 +10,7 @@ private struct ClockedModel {
     let container: AppContainer
     let ticker = ManualTicker()
     let now = ManualNow()
+    let localNetwork = RecordedLocalNetworkAccess()
 
     init(_ test: XCTestCase) throws {
         let defaults = try TestDefaults.fresh(test)
@@ -18,8 +19,10 @@ private struct ClockedModel {
             appearance: AppearancePreferenceStore(defaults: defaults),
             device: DevicePreferenceStore(defaults: defaults),
             streaming: StreamingPreferenceStore(defaults: defaults),
+            streamSettings: StreamSettingsStores(defaults: defaults),
+            padArrange: PadArrangeStore(defaults: defaults),
             clock: ClockSource(ticker: ticker, now: now.read),
-            localNetwork: RecordedLocalNetworkAccess(),
+            localNetwork: localNetwork,
             pads: ControllerStack(source: FakeControllerSource(), defaults: defaults),
             network: TestNetwork.stack(defaults: defaults),
             tips: RecordedTipStore(shelf: .success([])),
@@ -68,9 +71,9 @@ final class AppModelPagesTests: XCTestCase {
         let clocked = try ClockedModel(self)
         clocked.container.onboarding.markLocalNetworkPrimed()
         clocked.container.connectionsStore.pageAppeared(.connections)
-        XCTAssertEqual((clocked.container.localNetwork as? RecordedLocalNetworkAccess)?.scans, 1)
+        XCTAssertEqual(clocked.localNetwork.scans, 1)
         clocked.container.connectionsStore.pageDisappeared(.connections)
-        XCTAssertEqual((clocked.container.localNetwork as? RecordedLocalNetworkAccess)?.scans, 1, "one scan per appearance")
+        XCTAssertEqual(clocked.localNetwork.scans, 1, "one scan per appearance")
     }
 
     /// Before the primer iOS has not been asked, and the tab opening is not
@@ -78,7 +81,7 @@ final class AppModelPagesTests: XCTestCase {
     func testConnectionsAppearingBeforeThePrimerRunsNoScan() throws {
         let clocked = try ClockedModel(self)
         clocked.container.connectionsStore.pageAppeared(.connections)
-        XCTAssertEqual((clocked.container.localNetwork as? RecordedLocalNetworkAccess)?.scans, 0)
+        XCTAssertEqual(clocked.localNetwork.scans, 0)
         XCTAssertTrue(clocked.ticker.running, "the page still words its times")
     }
 
@@ -89,7 +92,7 @@ final class AppModelPagesTests: XCTestCase {
         clocked.container.connectionsStore.startScan()
         XCTAssertTrue(clocked.container.onboarding.state.localNetworkPrimed)
         clocked.container.connectionsStore.pageAppeared(.connections)
-        XCTAssertEqual((clocked.container.localNetwork as? RecordedLocalNetworkAccess)?.scans, 2)
+        XCTAssertEqual(clocked.localNetwork.scans, 2)
     }
 
     /// The address sheet words only what happens to its own attempt: the
@@ -106,7 +109,7 @@ final class AppModelPagesTests: XCTestCase {
         )
         clocked.container.connectionsStore.pageAppeared(.addByAddress)
         XCTAssertNil(clocked.container.connectionsStore.connectionsFacts.addedByAddress?.failure)
-        XCTAssertEqual((clocked.container.localNetwork as? RecordedLocalNetworkAccess)?.scans, 0, "the sheet runs no scan")
+        XCTAssertEqual(clocked.localNetwork.scans, 0, "the sheet runs no scan")
     }
 
     /// Pull to refresh is the person's own scan, through the seam; with no
@@ -114,6 +117,6 @@ final class AppModelPagesTests: XCTestCase {
     func testPullToRefreshLooksForPCsThroughTheSeam() async throws {
         let clocked = try ClockedModel(self)
         await clocked.container.connectionsStore.refreshConnections()
-        XCTAssertEqual((clocked.container.localNetwork as? RecordedLocalNetworkAccess)?.scans, 1)
+        XCTAssertEqual(clocked.localNetwork.scans, 1)
     }
 }

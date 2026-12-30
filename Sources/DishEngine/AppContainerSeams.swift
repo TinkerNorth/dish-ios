@@ -18,10 +18,6 @@ package struct AppContainerSeams {
     package var playGraceTicker: any Ticker
     package var streamDebounceTicker: any Ticker
     package var reachability: any NetworkReachability
-    package var padArrange: PadArrangeStore?
-    package var globalStreamSettings: GlobalStreamSettingsStore?
-    package var quickSettings: StreamQuickSettingsStore?
-    package var perGameStreamSettings: PerGameStreamSettingsStore?
     package var deviceBattery: any DeviceBattery
     package var batteryTicker: any Ticker
     package var identity: DeviceIdentity
@@ -45,10 +41,6 @@ package struct AppContainerSeams {
         playGraceTicker: any Ticker = TimerTicker(mode: .common),
         streamDebounceTicker: any Ticker = TimerTicker(mode: .common),
         reachability: any NetworkReachability = InertNetworkReachability(),
-        padArrange: PadArrangeStore? = nil,
-        globalStreamSettings: GlobalStreamSettingsStore? = nil,
-        quickSettings: StreamQuickSettingsStore? = nil,
-        perGameStreamSettings: PerGameStreamSettingsStore? = nil,
         deviceBattery: any DeviceBattery = InertDeviceBattery(),
         batteryTicker: any Ticker = TimerTicker(),
         identity: DeviceIdentity = .unknown,
@@ -71,10 +63,6 @@ package struct AppContainerSeams {
         self.playGraceTicker = playGraceTicker
         self.streamDebounceTicker = streamDebounceTicker
         self.reachability = reachability
-        self.padArrange = padArrange
-        self.globalStreamSettings = globalStreamSettings
-        self.quickSettings = quickSettings
-        self.perGameStreamSettings = perGameStreamSettings
         self.deviceBattery = deviceBattery
         self.batteryTicker = batteryTicker
         self.identity = identity

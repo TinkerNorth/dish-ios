@@ -103,14 +103,7 @@ final class D103D104AuditRegressionTests: XCTestCase {
         remembered.lastAppName = "Hades II"
         store.put(remembered)
 
-        let gateway = ScriptedMoonlightGateway()
-        let appXml = "<root status_code=\"200\"><App><AppTitle>Hades II</AppTitle><ID>42</ID></App></root>"
-        gateway.answerPlain("/serverinfo", .init(status: 200, body: MoonlightManagerTestCase.pairedInfo))
-        gateway.answerSecure("/serverinfo", .init(status: 200, body: MoonlightManagerTestCase.pairedInfo))
-        gateway.answerSecure("/applist", .init(status: 200, body: appXml))
-        gateway.answerSecure("/launch", .init(status: 200, body: MoonlightManagerTestCase.launchOk))
-        gateway.answerSecure("/cancel", .init(status: 200, body: MoonlightManagerTestCase.cancelled))
-
+        let gateway = Self.gatewayOfAHostRunningHades()
         let edges = FakeMoonlightEdges()
         edges.ports = MoonlightStreamPorts(controlPort: 47999, videoPort: 47998, audioPort: 48000, connectData: 1, pingPayload: "")
         let moonlight = MoonlightConnectionManager(
@@ -129,6 +122,8 @@ final class D103D104AuditRegressionTests: XCTestCase {
             appearance: AppearancePreferenceStore(defaults: defaults),
             device: DevicePreferenceStore(defaults: defaults),
             streaming: StreamingPreferenceStore(defaults: defaults),
+            streamSettings: StreamSettingsStores(defaults: defaults),
+            padArrange: PadArrangeStore(defaults: defaults),
             clock: ClockSource(ticker: ManualTicker(), now: Date.init),
             localNetwork: RecordedLocalNetworkAccess(),
             pads: ControllerStack(source: FakeControllerSource(slots: []), defaults: defaults),
@@ -140,6 +135,17 @@ final class D103D104AuditRegressionTests: XCTestCase {
             seams: AppContainerSeams(lowPowerTicker: ManualTicker())
         )
         return (model, moonlight, gateway, host.id)
+    }
+
+    private static func gatewayOfAHostRunningHades() -> ScriptedMoonlightGateway {
+        let gateway = ScriptedMoonlightGateway()
+        let appXml = "<root status_code=\"200\"><App><AppTitle>Hades II</AppTitle><ID>42</ID></App></root>"
+        gateway.answerPlain("/serverinfo", .init(status: 200, body: MoonlightManagerTestCase.pairedInfo))
+        gateway.answerSecure("/serverinfo", .init(status: 200, body: MoonlightManagerTestCase.pairedInfo))
+        gateway.answerSecure("/applist", .init(status: 200, body: appXml))
+        gateway.answerSecure("/launch", .init(status: 200, body: MoonlightManagerTestCase.launchOk))
+        gateway.answerSecure("/cancel", .init(status: 200, body: MoonlightManagerTestCase.cancelled))
+        return gateway
     }
 
     func testScreenGrantStoreNeverPersistsHiddenApps() throws {

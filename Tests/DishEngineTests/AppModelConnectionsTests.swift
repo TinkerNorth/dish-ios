@@ -165,7 +165,7 @@ final class AppModelConnectionsTests: XCTestCase {
         let recorded = try SatelliteModelFixture(self, localNetwork: .recorded)
         defer { recorded.tearDown() }
         recorded.container.connectionsStore.startScan()
-        XCTAssertEqual((recorded.container.localNetwork as? RecordedLocalNetworkAccess)?.scans, 1)
+        XCTAssertEqual(recorded.recordedLocalNetwork?.scans, 1)
     }
 
     /// A paired satellite's row carries what its page shows: the pads it

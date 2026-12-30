@@ -43,6 +43,8 @@ final class AppModelReportMailTests: XCTestCase {
             appearance: AppearancePreferenceStore(defaults: defaults),
             device: DevicePreferenceStore(defaults: defaults),
             streaming: StreamingPreferenceStore(defaults: defaults),
+            streamSettings: StreamSettingsStores(defaults: defaults),
+            padArrange: PadArrangeStore(defaults: defaults),
             clock: ClockSource(ticker: ManualTicker(), now: Date.init),
             localNetwork: RecordedLocalNetworkAccess(),
             pads: ControllerStack(source: FakeControllerSource(slots: [toSatellite, toMoonlight]), defaults: defaults),
