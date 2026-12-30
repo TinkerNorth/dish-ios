@@ -41,7 +41,7 @@ extension AppContainer {
     }
 
     var routing: InputRouting {
-        coordinators.binding.routing
+        coordinators.routes.routing
     }
 
     var attemptNotices: StateSource<[String: ConnectionFailure]> {

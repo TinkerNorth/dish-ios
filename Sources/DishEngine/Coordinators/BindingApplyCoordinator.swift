@@ -14,23 +14,9 @@ struct ApplyTarget: Equatable {
     let connectionId: String
 }
 
-struct ApplyRollback {
-    let slotId: String
-    let targetConnectionId: String
-    let priorConnectionId: String?
-    let priorPickedType: EmulatedPad?
-    let priorTargetRememberedEmulation: EmulatedPad?
-    let priorMoonlightType: Int?
-}
-
-private struct BindablePad {
-    let capabilities: ControllerCapabilities
-    let family: EmulatedPad
-}
-
-/// Layer-3 non-`@Observable` coordinator owning pad-to-PC bindings, atomic apply
-/// state machine & rollback, `Ticker`-backed 15 s apply budget, `InputRouting` /
-/// `ReturnPathRouter` / `MoonlightFeedbackRouter` publishing, and standing binding recall.
+/// Layer-3 non-`@Observable` coordinator owning pad-to-PC bindings: the atomic
+/// apply state machine with its rollback and its `Ticker`-backed 15 s budget.
+/// Every change it makes to the bindings is published through `PadRoutingCoordinator`.
 @MainActor
 package final class BindingApplyCoordinator {
     struct ApplyWatchState {
@@ -38,7 +24,6 @@ package final class BindingApplyCoordinator {
         var watchConnectionId: String?
         var rollback: ApplyRollback?
         var pendingRollback: ApplyRollback?
-        var lastDesired: [String: [MoonlightPadRequest]] = [:]
     }
 
     struct ApplyRun: Equatable {
@@ -50,21 +35,14 @@ package final class BindingApplyCoordinator {
 
     private let pads: ControllerStack
     private let network: NetworkStack
-    let routing = InputRouting()
-    private let returnPaths: ReturnPathRouter
-    private let moonlightFeedback: MoonlightFeedbackRouter
+    private let routes: PadRoutingCoordinator
     private let applyBudgetTicker: any Ticker
     private var state = ApplyWatchState()
     private var hooks = Hooks()
 
     struct Hooks {
-        var readOnScreenCapabilities: (@MainActor () -> ControllerCapabilities)?
-        var readForwardingFlags: (@MainActor (String) -> ForwardingFlags)?
         var readPairedFacts: (@MainActor () -> [ConnectionFact])?
         var onRememberPhysical: (@MainActor (String) -> Void)?
-        var onPushTrackpadPicks: (@MainActor () -> Void)?
-        var onSyncOnScreenBattery: (@MainActor () -> Void)?
-        var onSyncDiscovery: (@MainActor () -> Void)?
         var onConnect: (@MainActor (String) -> Void)?
         var onStopReaching: (@MainActor (String) -> Void)?
         var onClientChangedSync: (@MainActor () -> Void)?
@@ -74,13 +52,13 @@ package final class BindingApplyCoordinator {
     package init(
         pads: ControllerStack,
         network: NetworkStack,
+        routes: PadRoutingCoordinator,
         applyBudgetTicker: any Ticker
     ) {
         self.pads = pads
         self.network = network
+        self.routes = routes
         self.applyBudgetTicker = applyBudgetTicker
-        returnPaths = ReturnPathRouter(feedback: pads.source.feedback)
-        moonlightFeedback = MoonlightFeedbackRouter(feedback: pads.source.feedback)
     }
 
     func wire(_ configure: (inout Hooks) -> Void) {
@@ -117,16 +95,8 @@ package final class BindingApplyCoordinator {
         Set(pads.slots.filter(\.readable).map(\.id)).union([onScreenSlotId])
     }
 
-    func clearLastDesired() {
-        state.lastDesired = [:]
-    }
-
-    func wireMoonlightFeedback() {
-        moonlightFeedback.wire(network.moonlight.connections)
-    }
-
     func bind(slotId: String, to connectionId: String) {
-        let rollback = state.pendingRollback ?? captureApplyRollback(slotId: slotId, targetConnectionId: connectionId)
+        let rollback = state.pendingRollback ?? captureRollback(slotId: slotId, targetConnectionId: connectionId)
         state.pendingRollback = nil
         setApplyTarget(ApplyTarget(slotId: slotId, connectionId: connectionId))
         guard let pad = bindablePad(slotId) else {
@@ -155,7 +125,7 @@ package final class BindingApplyCoordinator {
         if ConnectionHub.isMoonlight(connectionId) {
             network.moonlight.retrySessions(hostId: connectionId)
         }
-        refreshRouting()
+        routes.refresh()
         follow(path, slotId: slotId, connectionId: connectionId)
     }
 
@@ -171,7 +141,7 @@ package final class BindingApplyCoordinator {
             advanceApply(.padGone)
             return
         }
-        state.pendingRollback = captureApplyRollback(slotId: slotId, targetConnectionId: connectionId)
+        state.pendingRollback = captureRollback(slotId: slotId, targetConnectionId: connectionId)
         if emulateAs == pad.family {
             pads.types.clear(slotId)
         } else {
@@ -181,7 +151,7 @@ package final class BindingApplyCoordinator {
         bind(slotId: slotId, to: connectionId)
         if ConnectionHub.isMoonlight(connectionId), network.hub.bindings[slotId] == connectionId {
             network.hub.setMoonlightEmulatedType(slotId: slotId, hostEmulateType)
-            refreshRouting()
+            routes.refresh()
         }
     }
 
@@ -190,7 +160,7 @@ package final class BindingApplyCoordinator {
             clearRemovedBindingApply()
         }
         network.hub.unbind(slotId: slotId)
-        refreshRouting()
+        routes.refresh()
     }
 
     func undoAutoBoundControllers(_ slotIds: [String]) {
@@ -238,7 +208,8 @@ package final class BindingApplyCoordinator {
                 }
             }
             if let rollback {
-                restoreApplyRollback(rollback)
+                rollback.restore(pads: pads, hub: network.hub, pad: bindablePad(rollback.slotId))
+                routes.refresh()
             }
             return
         }
@@ -256,28 +227,6 @@ package final class BindingApplyCoordinator {
         return DestinationFact(id: row.id, name: row.name, health: linkHealth(row.live), updating: false)
     }
 
-    func refreshRouting() {
-        let snapshot = currentRoutingSnapshot()
-        routing.publish(snapshot, to: pads.source.processor)
-        returnPaths.wire(network.wifi.connections.mapValues { $0 as any FeedbackRouteTarget })
-        returnPaths.route(snapshot, global: pads.features.flags)
-        moonlightFeedback.route(snapshot, global: pads.features.flags)
-        pushSlotFlags()
-        hooks.onPushTrackpadPicks?()
-        refreshMoonlightDesire()
-        hooks.onSyncOnScreenBattery?()
-        hooks.onSyncDiscovery?()
-    }
-
-    func pushSlotFlags() {
-        for conn in network.wifi.connections.values {
-            let flags = Dictionary(uniqueKeysWithValues: conn.boundSlotIds.map {
-                ($0, hooks.readForwardingFlags?($0) ?? pads.features.flags)
-            })
-            conn.setSlotFlags(flags)
-        }
-    }
-
     func followAttachedPads() {
         withObservationTracking {
             _ = pads.slots
@@ -288,7 +237,7 @@ package final class BindingApplyCoordinator {
 
     func clientChanged() {
         hooks.onClientChangedSync?()
-        refreshRouting()
+        routes.refresh()
         guard let watchConnId = state.watchConnectionId,
               sessionIsUp(network.hub.summary(watchConnId)?.live) else { return }
         advanceApply(.putSent)
@@ -310,7 +259,7 @@ package final class BindingApplyCoordinator {
 
     func slotRefused(_ slotId: String) {
         network.hub.release(slotId: slotId)
-        refreshRouting()
+        routes.refresh()
         guard state.watchSlotId == slotId else { return }
         advanceApply(.hostRejected)
     }
@@ -332,55 +281,13 @@ private extension BindingApplyCoordinator {
         if let watchSlot = state.watchSlotId, !present.contains(watchSlot) {
             advanceApply(.padGone)
         }
-        refreshRouting()
+        routes.refresh()
         hooks.onCheckSetupBluetooth?()
         followAttachedPads()
     }
 
-    func captureApplyRollback(slotId: String, targetConnectionId: String) -> ApplyRollback {
-        ApplyRollback(
-            slotId: slotId,
-            targetConnectionId: targetConnectionId,
-            priorConnectionId: network.hub.bindings[slotId],
-            priorPickedType: pads.types.typeFor(slotId),
-            priorTargetRememberedEmulation: pads.perPcEmulation.remembered(slotId: slotId, connectionId: targetConnectionId),
-            priorMoonlightType: network.hub.hostEmulation(slotId: slotId)?.type
-        )
-    }
-
-    func restoreApplyRollback(_ rollback: ApplyRollback) {
-        if let priorType = rollback.priorPickedType {
-            pads.types.setType(priorType, for: rollback.slotId)
-        } else {
-            pads.types.clear(rollback.slotId)
-        }
-        if let priorRemembered = rollback.priorTargetRememberedEmulation {
-            pads.perPcEmulation.remember(priorRemembered, slotId: rollback.slotId, connectionId: rollback.targetConnectionId)
-        } else {
-            pads.perPcEmulation.forget(slotId: rollback.slotId, connectionId: rollback.targetConnectionId)
-        }
-        guard let priorId = rollback.priorConnectionId else {
-            network.hub.unbind(slotId: rollback.slotId)
-            refreshRouting()
-            return
-        }
-        if priorId != rollback.targetConnectionId {
-            network.hub.unbind(slotId: rollback.slotId)
-        }
-        if let pad = bindablePad(rollback.slotId) {
-            let resolved = rollback.priorPickedType ?? pad.family
-            let restored = network.hub.bind(
-                slotId: rollback.slotId,
-                connectionId: priorId,
-                capabilities: pad.capabilities,
-                emulateAs: resolved,
-                pick: rollback.priorPickedType
-            )
-            if restored, ConnectionHub.isMoonlight(priorId) {
-                network.hub.setMoonlightEmulatedType(slotId: rollback.slotId, rollback.priorMoonlightType)
-            }
-        }
-        refreshRouting()
+    func captureRollback(slotId: String, targetConnectionId: String) -> ApplyRollback {
+        ApplyRollback.capture(slotId: slotId, targetConnectionId: targetConnectionId, pads: pads, hub: network.hub)
     }
 
     func bindablePad(_ slotId: String) -> BindablePad? {
@@ -389,9 +296,7 @@ private extension BindingApplyCoordinator {
             return BindablePad(capabilities: slot.capabilities, family: slot.family.emulatedPad)
         }
         guard slotId == onScreenSlotId else { return nil }
-        let caps = hooks.readOnScreenCapabilities?()
-            ?? ControllerCapabilities(hasMotion: false, hasTouchpad: true, hasRumble: true, hasBattery: true)
-        return BindablePad(capabilities: caps, family: InputKind.onScreen.defaultEmulation)
+        return BindablePad(capabilities: routes.onScreenCapabilities, family: InputKind.onScreen.defaultEmulation)
     }
 
     func applyPath(_ connectionId: String) -> ApplyPath {
@@ -448,52 +353,5 @@ private extension BindingApplyCoordinator {
                 state.rollback = nil
             }
         }
-    }
-
-    func currentRoutingSnapshot() -> RoutingSnapshot {
-        var snapshot = RoutingSnapshot()
-        for (slotId, connectionId) in network.hub.bindings {
-            let flags = hooks.readForwardingFlags?(slotId) ?? pads.features.flags
-            if let conn = network.wifi.get(connectionId) {
-                addSatelliteRoute(&snapshot, slotId: slotId, conn: conn, flags: flags)
-            } else if let host = network.moonlight.connections[connectionId] {
-                let number = host.link.pad(for: slotId)?.number ?? 0
-                snapshot.bySlot[slotId] = Route(
-                    sink: MoonlightPadSink(link: host.link, slotId: slotId),
-                    slot: SlotIndex(Int(number)),
-                    flags: flags
-                )
-            }
-        }
-        return snapshot
-    }
-
-    func addSatelliteRoute(_ snapshot: inout RoutingSnapshot, slotId: String, conn: WifiConnection, flags: ForwardingFlags) {
-        guard let index = conn.controllerIndex(of: slotId) else { return }
-        if let client = conn.client {
-            snapshot.bySlot[slotId] = Route(sink: client, slot: SlotIndex(index), flags: flags)
-        }
-        let pad = SatellitePadKey(connectionId: conn.id, controllerIndex: index)
-        snapshot.bySatellitePad[pad] = BoundSlotRoute(slotId: slotId, flags: flags)
-    }
-
-    func refreshMoonlightDesire() {
-        let moonlight = network.moonlight
-        let caps = hooks.readOnScreenCapabilities?()
-            ?? ControllerCapabilities(hasMotion: false, hasTouchpad: true, hasRumble: true, hasBattery: true)
-        let carriable = pads.slots + [ControllerSlot(id: onScreenSlotId, name: "", capabilities: caps)]
-        let types = Dictionary(uniqueKeysWithValues: moonlight.rememberedHosts.map { ($0.id, $0.emulatedType) })
-        let desired = MoonlightDesire.desiredPads(
-            bindings: network.hub.bindings,
-            hostIds: Set(types.keys).union(moonlight.connections.keys),
-            slots: carriable,
-            bindingTypes: Dictionary(moonlight.rememberedBindings.map { ($0.slotId, $0.controllerType) }) { _, last in last },
-            hostTypes: { types[$0] ?? Int(MoonlightControllerType.auto) },
-            preferences: pads.switches.state,
-            global: pads.features.flags
-        )
-        guard desired != state.lastDesired else { return }
-        state.lastDesired = desired
-        moonlight.applyDesired(desired)
     }
 }

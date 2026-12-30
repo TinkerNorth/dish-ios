@@ -72,13 +72,19 @@ func makeCoordinatorTestContainer(
     )
 }
 
-extension AppContainer {
+extension NetworkStack {
     /// A satellite in the pool whose session state the test sets by hand
     /// (`setSessionState`), with no client behind it.
     func poolSatellite(_ machineId: String) -> WifiConnection {
         let server = TestNetwork.satellite(machineId)
-        network.wifi.store.remember(server)
-        network.wifi.refreshRemembered()
-        return network.wifi.pooledConnection(for: server)
+        wifi.store.remember(server)
+        wifi.refreshRemembered()
+        return wifi.pooledConnection(for: server)
+    }
+}
+
+extension AppContainer {
+    func poolSatellite(_ machineId: String) -> WifiConnection {
+        network.poolSatellite(machineId)
     }
 }

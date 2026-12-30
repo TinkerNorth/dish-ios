@@ -19,6 +19,7 @@ struct DomainCoordinators {
     let connections: ConnectionsCoordinator
     let pairing: PairingCoordinator
     let custom: CustomConnectionCoordinator
+    let routes: PadRoutingCoordinator
     let binding: BindingApplyCoordinator
     let bindingMemory: BindingMemoryCoordinator
     let inventory: ControllerInventoryCoordinator
@@ -61,6 +62,7 @@ private struct CoreCoordinatorSet {
     let connections: ConnectionsCoordinator
     let pairing: PairingCoordinator
     let custom: CustomConnectionCoordinator
+    let routes: PadRoutingCoordinator
     let binding: BindingApplyCoordinator
     let desktopInput: PlayDesktopInputCoordinator
     let surfaceDeps: PlaySurfaceDependencies
@@ -73,7 +75,13 @@ private func makeCoreCoordinators(_ inputs: CoreContainerInputs) -> CoreCoordina
     let discovery = DiscoveryCoordinator(onboarding: inputs.onboarding, localNetwork: inputs.localNetwork, network: inputs.network)
     let connections = ConnectionsCoordinator(network: inputs.network, onboarding: inputs.onboarding, screen: inputs.screen)
     let pairing = PairingCoordinator(network: inputs.network, screen: inputs.screen, device: inputs.device)
-    let binding = BindingApplyCoordinator(pads: inputs.pads, network: inputs.network, applyBudgetTicker: inputs.seams.applyBudgetTicker)
+    let routes = PadRoutingCoordinator(pads: inputs.pads, network: inputs.network)
+    let binding = BindingApplyCoordinator(
+        pads: inputs.pads,
+        network: inputs.network,
+        routes: routes,
+        applyBudgetTicker: inputs.seams.applyBudgetTicker
+    )
     let desktopInput = makeDesktopInputCoordinator(inputs)
     let surfaceDeps = makePlaySurfaceDependencies(
         inputs: inputs,
@@ -101,6 +109,7 @@ private func makeCoreCoordinators(_ inputs: CoreContainerInputs) -> CoreCoordina
         connections: connections,
         pairing: pairing,
         custom: custom,
+        routes: routes,
         binding: binding,
         desktopInput: desktopInput,
         surfaceDeps: surfaceDeps
@@ -134,6 +143,7 @@ func buildDomainCoordinators(_ inputs: CoreContainerInputs) -> DomainCoordinator
         connections: core.connections,
         pairing: core.pairing,
         custom: core.custom,
+        routes: core.routes,
         binding: core.binding,
         bindingMemory: BindingMemoryCoordinator(pads: inputs.pads, network: inputs.network, binding: core.binding),
         inventory: makeInventoryCoordinator(inputs),
