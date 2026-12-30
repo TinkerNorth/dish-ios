@@ -97,8 +97,6 @@ private func wirePairingAndCustom(_ c: DomainCoordinators) {
     c.custom.wire { hooks in
         hooks.isOnSetupDestinationStep = { [weak setup = c.setup] in setup?.isOnDestinationStep ?? false }
         hooks.onAdvanceSetup = { [weak setup = c.setup] in setup?.advanceFromCustomConnection(id: $0, kind: $1) }
-        hooks.onClearLastDesired = { [weak routes = c.routes] in routes?.forgetMoonlightDesire() }
-        hooks.onRefreshRouting = { [weak routes = c.routes] in routes?.refresh() }
     }
 }
 

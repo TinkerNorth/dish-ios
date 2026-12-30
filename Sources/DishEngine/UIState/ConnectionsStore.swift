@@ -16,6 +16,7 @@ package final class ConnectionsStore {
     @ObservationIgnored private let discovery: DiscoveryCoordinator
     @ObservationIgnored private let pairing: PairingCoordinator
     @ObservationIgnored private let custom: CustomConnectionCoordinator
+    @ObservationIgnored private let addresses: ConnectionAddressEditor
     @ObservationIgnored private let wol: WakeOnLanCoordinator
     @ObservationIgnored private let lifecycle: AppLifecycleCoordinator
     @ObservationIgnored private let onboarding: OnboardingPreferenceStore
@@ -26,6 +27,7 @@ package final class ConnectionsStore {
         discovery: DiscoveryCoordinator,
         pairing: PairingCoordinator,
         custom: CustomConnectionCoordinator,
+        addresses: ConnectionAddressEditor,
         wol: WakeOnLanCoordinator,
         lifecycle: AppLifecycleCoordinator,
         onboarding: OnboardingPreferenceStore,
@@ -35,6 +37,7 @@ package final class ConnectionsStore {
         self.discovery = discovery
         self.pairing = pairing
         self.custom = custom
+        self.addresses = addresses
         self.wol = wol
         self.lifecycle = lifecycle
         self.onboarding = onboarding
@@ -124,7 +127,7 @@ package final class ConnectionsStore {
     }
 
     package func connectionAddressInfo(id: String) -> ConnectionAddressInfo? {
-        custom.connectionAddressInfo(id: id)
+        addresses.info(id: id)
     }
 
     package func pcPowerFacts(for pcId: String) -> PcPowerFacts {
@@ -235,12 +238,12 @@ package extension ConnectionsStore {
     }
 
     func copyConnectionAddress(_ id: String) {
-        custom.copyAddress(of: id)
+        addresses.copyAddress(of: id)
     }
 
     @discardableResult
     func updateConnectionAddress(id: String, address: String, udpPort: String = "") -> String? {
-        custom.updateConnectionAddress(id: id, address: address, udpPort: udpPort)
+        addresses.update(id: id, address: address, udpPort: udpPort)
     }
 
     // MARK: - Wake-on-LAN & Moonlight Intents

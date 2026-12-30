@@ -74,6 +74,17 @@ extension ScreenSessionManager {
     convenience init(wifi: WifiConnectionManager, nowPlaying: any NowPlayingControlling) {
         self.init(restGateway: wifi.screenRestGateway, nowPlaying: nowPlaying)
     }
+
+    /// A session manager no PC answers: a fake gateway, a stereo device that
+    /// decodes H.264 alone and timers nothing fires.
+    static func quiet(gateway: FakeScreenRestGateway = FakeScreenRestGateway()) -> ScreenSessionManager {
+        ScreenSessionManager(
+            restGateway: gateway,
+            audioOutput: FakeAudioOutput(channels: 2, deviceName: ""),
+            hardwareCaps: FakeHardwareCaps(codecs: ["h264"], chroma444: false),
+            makeTicker: ManualTickers().make
+        )
+    }
 }
 
 extension ControllerStack {

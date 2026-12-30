@@ -131,3 +131,29 @@ package struct HostAutoProbe: Sendable {
         }
     }
 }
+
+@MainActor
+extension NetworkStack {
+    /// The probe over this stack: its HTTPS client asks for a satellite's
+    /// capabilities, its Moonlight manager asks a host who it is.
+    var hostAutoProbe: HostAutoProbe {
+        let http = wifi.http
+        let moonlight = moonlight
+        return HostAutoProbe(
+            satelliteProbe: { host, port in
+                let caps = await http.getCapabilities(ip: host, port: Int(port))
+                guard caps.reachable else { return nil }
+                return AutoProbeHit(
+                    protocolKind: .satellite,
+                    softwareKind: .satellite,
+                    address: host,
+                    port: port,
+                    hostname: host
+                )
+            },
+            moonlightProbe: { host, port in
+                await moonlight.probeEndpoint(host: host, port: port)
+            }
+        )
+    }
+}

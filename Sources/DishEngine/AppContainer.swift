@@ -125,6 +125,7 @@ package final class AppContainer {
                 discovery: coords.discovery,
                 pairing: coords.pairing,
                 custom: coords.custom,
+                addresses: coords.addresses,
                 wol: coords.wol,
                 lifecycle: coords.lifecycle,
                 onboarding: inputs.onboarding,

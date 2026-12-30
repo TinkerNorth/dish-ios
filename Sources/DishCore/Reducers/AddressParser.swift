@@ -138,3 +138,17 @@ private func isValidIPv6Literal(_ host: String) -> Bool {
     guard host.allSatisfy({ allowed.contains($0) }) else { return false }
     return !host.contains(":::")
 }
+
+/// A host and port as the single address field shows them for editing: an
+/// IPv6 literal in brackets, and no port when it is the default one.
+package func formatEditableAddress(host: String, port: Int, defaultPort: Int) -> String {
+    let displayHost = (host.contains(":") && !host.hasPrefix("[")) ? "[\(host)]" : host
+    guard port != defaultPort else { return displayHost }
+    return "\(displayHost):\(port)"
+}
+
+/// A typed Moonlight address, trimmed; nil when nothing is left.
+package func moonlightAddress(from text: String) -> String? {
+    let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    return trimmed.isEmpty ? nil : trimmed
+}

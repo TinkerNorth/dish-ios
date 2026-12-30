@@ -400,9 +400,3 @@ extension PairingCoordinator {
         }
     }
 }
-
-/// A typed Moonlight address, trimmed; nil when nothing is left.
-package func moonlightAddress(from text: String) -> String? {
-    let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-    return trimmed.isEmpty ? nil : trimmed
-}

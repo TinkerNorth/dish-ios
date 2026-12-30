@@ -19,6 +19,7 @@ struct DomainCoordinators {
     let connections: ConnectionsCoordinator
     let pairing: PairingCoordinator
     let custom: CustomConnectionCoordinator
+    let addresses: ConnectionAddressEditor
     let routes: PadRoutingCoordinator
     let binding: BindingApplyCoordinator
     let bindingMemory: BindingMemoryCoordinator
@@ -62,6 +63,7 @@ private struct CoreCoordinatorSet {
     let connections: ConnectionsCoordinator
     let pairing: PairingCoordinator
     let custom: CustomConnectionCoordinator
+    let addresses: ConnectionAddressEditor
     let routes: PadRoutingCoordinator
     let binding: BindingApplyCoordinator
     let desktopInput: PlayDesktopInputCoordinator
@@ -89,26 +91,15 @@ private func makeCoreCoordinators(_ inputs: CoreContainerInputs) -> CoreCoordina
         library: library,
         desktopInput: desktopInput
     )
-    let wol = WakeOnLanCoordinator(
-        network: inputs.network,
-        quickSettings: inputs.streamSettings.perPc,
-        wakeSender: inputs.seams.wakeSender
-    )
-    let custom = CustomConnectionCoordinator(
-        network: inputs.network,
-        pads: inputs.pads,
-        connections: connections,
-        pairing: pairing,
-        pasteboard: inputs.seams.pasteboard
-    )
     return CoreCoordinatorSet(
         streamSettings: streamSettings,
         library: library,
-        wol: wol,
+        wol: makeWakeCoordinator(inputs),
         discovery: discovery,
         connections: connections,
         pairing: pairing,
-        custom: custom,
+        custom: makeCustomConnectionCoordinator(inputs, connections: connections, pairing: pairing),
+        addresses: makeAddressEditor(inputs, connections: connections, routes: routes),
         routes: routes,
         binding: binding,
         desktopInput: desktopInput,
@@ -143,6 +134,7 @@ func buildDomainCoordinators(_ inputs: CoreContainerInputs) -> DomainCoordinator
         connections: core.connections,
         pairing: core.pairing,
         custom: core.custom,
+        addresses: core.addresses,
         routes: core.routes,
         binding: core.binding,
         bindingMemory: BindingMemoryCoordinator(pads: inputs.pads, network: inputs.network, binding: core.binding),
@@ -154,6 +146,44 @@ func buildDomainCoordinators(_ inputs: CoreContainerInputs) -> DomainCoordinator
         diagnostics: makeDiagnosticsCoordinator(inputs),
         supportTips: tips,
         lifecycle: lifecycle
+    )
+}
+
+@MainActor
+private func makeWakeCoordinator(_ inputs: CoreContainerInputs) -> WakeOnLanCoordinator {
+    WakeOnLanCoordinator(
+        network: inputs.network,
+        quickSettings: inputs.streamSettings.perPc,
+        wakeSender: inputs.seams.wakeSender
+    )
+}
+
+@MainActor
+private func makeCustomConnectionCoordinator(
+    _ inputs: CoreContainerInputs,
+    connections: ConnectionsCoordinator,
+    pairing: PairingCoordinator
+) -> CustomConnectionCoordinator {
+    CustomConnectionCoordinator(
+        network: inputs.network,
+        connections: connections,
+        pairing: pairing,
+        probe: inputs.network.hostAutoProbe
+    )
+}
+
+@MainActor
+private func makeAddressEditor(
+    _ inputs: CoreContainerInputs,
+    connections: ConnectionsCoordinator,
+    routes: PadRoutingCoordinator
+) -> ConnectionAddressEditor {
+    ConnectionAddressEditor(
+        network: inputs.network,
+        pads: inputs.pads,
+        connections: connections,
+        routes: routes,
+        pasteboard: inputs.seams.pasteboard
     )
 }
 

@@ -23,14 +23,8 @@ final class PlayAudioCoordinatorTests: XCTestCase {
         let overlayTicker = ManualTicker()
         let overlay = PlayOverlayController(ticker: overlayTicker, isActivePicture: { true })
         overlay.summon()
-        let screen = ScreenSessionManager(
-            restGateway: FakeScreenRestGateway(),
-            audioOutput: FakeAudioOutput(channels: 2, deviceName: ""),
-            hardwareCaps: FakeHardwareCaps(codecs: ["h264"], chroma444: false),
-            makeTicker: ManualTickers().make
-        )
         return Rig(
-            audio: PlayAudioCoordinator(network: network, screen: screen, playOverlay: overlay),
+            audio: PlayAudioCoordinator(network: network, screen: .quiet(), playOverlay: overlay),
             network: network,
             overlayTicker: overlayTicker
         )
