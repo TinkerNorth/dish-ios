@@ -26,7 +26,10 @@
 #                           build-for-testing step; skips building and runs
 #                           xcodebuild test-without-building directly.
 #    DISH_ONLY_TESTING      optional whitespace-separated list of test
-#                           identifiers passed as -only-testing:<id>.
+#                           identifiers passed as -only-testing:<id>. On the
+#                           ipad suite it stands in for the UI bundle as a
+#                           whole: xcodebuild runs the union of its
+#                           -only-testing filters.
 #    DISH_SKIP_TESTING      optional whitespace-separated list of test
 #                           identifiers passed as -skip-testing:<id>.
 # ============================================================================
@@ -35,7 +38,7 @@ set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 
-[ $# -eq 1 ] || { sed -n '4,32p' "$0" >&2; exit 2; }
+[ $# -eq 1 ] || { sed -n '4,35p' "$0" >&2; exit 2; }
 suite="$1"
 
 quiet=()
@@ -53,7 +56,8 @@ case "$suite" in
         ;;
     ipad)
         name="CI iPad"; prefix="iPad Pro 11-inch"; override="${DISH_IPAD_DESTINATION:-}"
-        extra=(-only-testing:DishUITests -enableCodeCoverage YES)
+        extra=(-enableCodeCoverage YES)
+        [ -n "${DISH_ONLY_TESTING:-}" ] || extra+=(-only-testing:DishUITests)
         ;;
     lock-stats)
         name="CI iPhone"; prefix="iPhone 17 Pro"; override="${DISH_SIM_DESTINATION:-}"
@@ -80,7 +84,7 @@ case "$suite" in
             -only-testing:DishEngineTests/TrackedLockTests
         )
         ;;
-    *) sed -n '4,32p' "$0" >&2; exit 2 ;;
+    *) sed -n '4,35p' "$0" >&2; exit 2 ;;
 esac
 
 export DISH_SIM_PLATFORM="$sim_platform"
