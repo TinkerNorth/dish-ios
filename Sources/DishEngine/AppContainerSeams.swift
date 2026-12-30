@@ -17,6 +17,8 @@ package struct AppContainerSeams {
     package var applyBudgetTicker: any Ticker
     package var playGraceTicker: any Ticker
     package var streamDebounceTicker: any Ticker
+    package var overlayTicker: any Ticker
+    package var makeTicker: TickerFactory
     package var reachability: any NetworkReachability
     package var deviceBattery: any DeviceBattery
     package var batteryTicker: any Ticker
@@ -40,6 +42,8 @@ package struct AppContainerSeams {
         applyBudgetTicker: any Ticker = TimerTicker(mode: .common),
         playGraceTicker: any Ticker = TimerTicker(mode: .common),
         streamDebounceTicker: any Ticker = TimerTicker(mode: .common),
+        overlayTicker: any Ticker = TimerTicker(),
+        makeTicker: @escaping TickerFactory = { TimerTicker(mode: .common) },
         reachability: any NetworkReachability = InertNetworkReachability(),
         deviceBattery: any DeviceBattery = InertDeviceBattery(),
         batteryTicker: any Ticker = TimerTicker(),
@@ -62,6 +66,8 @@ package struct AppContainerSeams {
         self.applyBudgetTicker = applyBudgetTicker
         self.playGraceTicker = playGraceTicker
         self.streamDebounceTicker = streamDebounceTicker
+        self.overlayTicker = overlayTicker
+        self.makeTicker = makeTicker
         self.reachability = reachability
         self.deviceBattery = deviceBattery
         self.batteryTicker = batteryTicker

@@ -61,11 +61,6 @@ package protocol ScreenRestGateway: AnyObject {
         acceptLanguage: String?
     ) async -> ScreenStateResponse
     func fetchScreenTargets(for pcId: String) async -> ScreenTargetsResponse
-    func startScreenTargetsPolling(
-        for pcId: String,
-        intervalNs: UInt64,
-        onUpdate: @escaping @MainActor (ScreenTargetsResponse) -> Void
-    ) -> Task<Void, Never>
     func fetchScreenLibrary(
         for pcId: String,
         ifNoneMatch: String?,
@@ -118,12 +113,5 @@ package extension ScreenRestGateway {
 
     func closeScreenApp(_ appId: String, on pcId: String, force: Bool = false) async -> ScreenStateResponse {
         await closeScreenApp(appId, on: pcId, force: force, acceptLanguage: nil)
-    }
-
-    func startScreenTargetsPolling(
-        for pcId: String,
-        onUpdate: @escaping @MainActor (ScreenTargetsResponse) -> Void
-    ) -> Task<Void, Never> {
-        startScreenTargetsPolling(for: pcId, intervalNs: 2_000_000_000, onUpdate: onUpdate)
     }
 }

@@ -12,8 +12,10 @@ import Observation
 @Observable
 package final class ScreenAppCloseAndWatchCoordinator {
     package static let stillPictureLapseSeconds: TimeInterval = 600
+    package static let stillPictureCheckSeconds: TimeInterval = 15
     package static let closeAppWatchSeconds: TimeInterval = 8
     package static let transientNoticeSeconds: TimeInterval = 3
+    package static let bannerClearSeconds: TimeInterval = transientNoticeSeconds + 0.1
     package static let telemetryPublishIntervalSeconds: TimeInterval = 0.5
 
     package private(set) var pictureHoldingScreenAwake = false
@@ -22,33 +24,30 @@ package final class ScreenAppCloseAndWatchCoordinator {
     @ObservationIgnored package var closeAppWatchDuration: TimeInterval = ScreenAppCloseAndWatchCoordinator.closeAppWatchSeconds
     @ObservationIgnored package var lastTelemetryPublishAt: [String: Date] = [:]
     @ObservationIgnored private let now: @MainActor () -> Date
+    @ObservationIgnored private let makeTicker: TickerFactory
+    @ObservationIgnored private let stillPictureTicker: any Ticker
+    @ObservationIgnored private let bannerTicker: any Ticker
+    @ObservationIgnored private let telemetryTicker: any Ticker
+    @ObservationIgnored private var closeWatchTickers: [String: any Ticker] = [:]
     @ObservationIgnored private var rawTelemetry: [String: ScreenStreamStats] = [:]
-    @ObservationIgnored private var closeWatchTasks: [String: Task<Void, Never>] = [:]
-    @ObservationIgnored private var stillPictureTask: Task<Void, Never>?
-    @ObservationIgnored private var bannerNoticeTask: Task<Void, Never>?
-    @ObservationIgnored private var telemetryTimerTask: Task<Void, Never>?
+    @ObservationIgnored private var telemetryTimerRunning = false
     @ObservationIgnored private var lastPictureFrameCount: Int64 = 0
     @ObservationIgnored private var lastPictureFrameTime: Date
     @ObservationIgnored private var streamStartedAtByPc: [String: Date] = [:]
     @ObservationIgnored private var highLossSinceByPc: [String: Date] = [:]
     @ObservationIgnored private var decodeFailureCountByPc: [String: Int] = [:]
 
-    package init(now: @escaping @MainActor () -> Date = Date.init) {
+    package init(now: @escaping @MainActor () -> Date = Date.init, makeTicker: @escaping TickerFactory) {
         self.now = now
+        self.makeTicker = makeTicker
+        stillPictureTicker = makeTicker()
+        bannerTicker = makeTicker()
+        telemetryTicker = makeTicker()
         lastPictureFrameTime = now()
     }
 
-    isolated deinit {
-        stillPictureTask?.cancel()
-        bannerNoticeTask?.cancel()
-        telemetryTimerTask?.cancel()
-        for task in closeWatchTasks.values {
-            task.cancel()
-        }
-    }
-
     var isTelemetryTimerRunning: Bool {
-        telemetryTimerTask != nil
+        telemetryTimerRunning
     }
 
     package func rawTelemetrySnapshot(for pcId: String) -> ScreenStreamStats {
@@ -69,39 +68,35 @@ package final class ScreenAppCloseAndWatchCoordinator {
         isStillActive: @escaping @MainActor () -> Bool,
         telemetrySnapshotProvider: @escaping @MainActor () -> ScreenTelemetrySnapshot
     ) {
-        stillPictureTask?.cancel()
         lastPictureFrameTime = now()
         pictureHoldingScreenAwake = true
         startTelemetryTimerIfNeeded(isActive: isStillActive, snapshotProvider: telemetrySnapshotProvider)
-        stillPictureTask = Task { [weak self] in
-            while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 15_000_000_000)
-                guard !Task.isCancelled, let self else { return }
-                guard let posted = activePictureFrames() else {
-                    pictureHoldingScreenAwake = false
-                    return
-                }
-                if posted != lastPictureFrameCount {
-                    lastPictureFrameCount = posted
-                    lastPictureFrameTime = now()
-                    if !pictureHoldingScreenAwake {
-                        pictureHoldingScreenAwake = true
-                    }
-                } else if now().timeIntervalSince(lastPictureFrameTime) >= Self.stillPictureLapseSeconds {
-                    if pictureHoldingScreenAwake {
-                        pictureHoldingScreenAwake = false
-                    }
-                }
+        stillPictureTicker.start(every: Self.stillPictureCheckSeconds) { [weak self] in
+            self?.checkStillPicture(posted: activePictureFrames())
+        }
+    }
+
+    private func checkStillPicture(posted: Int64?) {
+        guard let posted else {
+            stillPictureTicker.stop()
+            pictureHoldingScreenAwake = false
+            return
+        }
+        if posted != lastPictureFrameCount {
+            lastPictureFrameCount = posted
+            lastPictureFrameTime = now()
+            if !pictureHoldingScreenAwake {
+                pictureHoldingScreenAwake = true
             }
+        } else if now().timeIntervalSince(lastPictureFrameTime) >= Self.stillPictureLapseSeconds, pictureHoldingScreenAwake {
+            pictureHoldingScreenAwake = false
         }
     }
 
     package func stopStillPictureWatch(isAnyStreamActive: Bool) {
-        stillPictureTask?.cancel()
-        stillPictureTask = nil
+        stillPictureTicker.stop()
         pictureHoldingScreenAwake = false
-        bannerNoticeTask?.cancel()
-        bannerNoticeTask = nil
+        bannerTicker.stop()
         stopTelemetryTimerIfIdle(isAnyStreamActive: isAnyStreamActive)
     }
 
@@ -109,26 +104,27 @@ package final class ScreenAppCloseAndWatchCoordinator {
         isActive: @escaping @MainActor () -> Bool,
         snapshotProvider: @escaping @MainActor () -> ScreenTelemetrySnapshot
     ) {
-        guard telemetryTimerTask == nil else { return }
+        guard !telemetryTimerRunning else { return }
+        telemetryTimerRunning = true
         telemetry.update(snapshotProvider())
-        telemetryTimerTask = Task { [weak self] in
-            while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 500_000_000)
-                guard !Task.isCancelled, let self else { return }
-                guard isActive() else {
-                    telemetry.reset()
-                    telemetryTimerTask = nil
-                    return
-                }
-                telemetry.update(snapshotProvider())
+        telemetryTicker.start(every: Self.telemetryPublishIntervalSeconds) { [weak self] in
+            guard let self else { return }
+            guard isActive() else {
+                stopTelemetryTimer()
+                return
             }
+            telemetry.update(snapshotProvider())
         }
     }
 
     package func stopTelemetryTimerIfIdle(isAnyStreamActive: Bool) {
         guard !isAnyStreamActive else { return }
-        telemetryTimerTask?.cancel()
-        telemetryTimerTask = nil
+        stopTelemetryTimer()
+    }
+
+    private func stopTelemetryTimer() {
+        telemetryTicker.stop()
+        telemetryTimerRunning = false
         telemetry.reset()
     }
 
@@ -170,31 +166,29 @@ package final class ScreenAppCloseAndWatchCoordinator {
         onExpired: @escaping @MainActor (_ appId: String, _ appName: String, _ noticeUntil: Date) -> Void
     ) {
         cancelCloseWatch(for: pcId)
-        let delayNs = UInt64(max(closeAppWatchDuration, 0.05) * 1_000_000_000)
-        closeWatchTasks[pcId] = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: delayNs)
-            guard !Task.isCancelled, let self else { return }
-            let noticeUntil = now().addingTimeInterval(Self.transientNoticeSeconds)
-            onExpired(appId, appName, noticeUntil)
+        let ticker = makeTicker()
+        closeWatchTickers[pcId] = ticker
+        ticker.start(every: max(closeAppWatchDuration, 0.05)) { [weak self] in
+            guard let self else { return }
+            cancelCloseWatch(for: pcId)
+            onExpired(appId, appName, now().addingTimeInterval(Self.transientNoticeSeconds))
         }
     }
 
     package func cancelCloseWatch(for pcId: String) {
-        closeWatchTasks.removeValue(forKey: pcId)?.cancel()
+        closeWatchTickers.removeValue(forKey: pcId)?.stop()
     }
 
     package func scheduleTransientBannerClear(onClear: @escaping @MainActor (_ currentTime: Date) -> Void) {
-        bannerNoticeTask?.cancel()
-        bannerNoticeTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: UInt64((Self.transientNoticeSeconds + 0.1) * 1_000_000_000))
-            guard !Task.isCancelled, let self else { return }
+        bannerTicker.start(every: Self.bannerClearSeconds) { [weak self] in
+            guard let self else { return }
+            bannerTicker.stop()
             onClear(now())
         }
     }
 
     package func cancelBannerNoticeTask() {
-        bannerNoticeTask?.cancel()
-        bannerNoticeTask = nil
+        bannerTicker.stop()
     }
 
     package func diagnosticTrackers(

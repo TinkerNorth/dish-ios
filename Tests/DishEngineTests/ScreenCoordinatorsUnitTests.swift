@@ -180,7 +180,7 @@ final class ScreenCoordinatorsUnitTests: XCTestCase {
     func testCloseAndWatchCoordinatorThrottlesTelemetryAndTracksDiagnostics() {
         let clock = ManualNow()
         clock.date = Date(timeIntervalSince1970: 1000)
-        let watch = ScreenAppCloseAndWatchCoordinator(now: clock.read)
+        let watch = ScreenAppCloseAndWatchCoordinator(now: clock.read, makeTicker: ManualTickers().make)
 
         var structuralCalls = 0
         let snap = PcScreenSnapshot(hasPicture: true)
@@ -220,7 +220,7 @@ final class ScreenCoordinatorsUnitTests: XCTestCase {
         libReply.reachable = true
         libReply.etag = "\"v1\""
         gw.libraryResponse = libReply
-        let cast = ScreenCastController(restGateway: gw)
+        let cast = ScreenCastController(restGateway: gw, makeTicker: ManualTickers().make)
         cast.setPreferredDestination("cast:tv1", on: "pc-1")
         let setOk = await cast.setCastOverlayMode(.pinned, on: "pc-1")
         XCTAssertTrue(setOk)

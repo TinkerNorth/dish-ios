@@ -46,4 +46,12 @@ final class TimerTickerTests: XCTestCase {
             XCTAssertEqual(try XCTUnwrap(ticker as? TimerTicker).mode, .common)
         }
     }
+
+    /// The screen's watches, the cast poll, the reconnect backoff and the
+    /// approval poll waited in tasks too, so the tickers made for them do the same.
+    func testTheControlPlanesWaitsRunWhileAScrollViewTracks() throws {
+        let seams = AppContainerSeams()
+        XCTAssertEqual(try XCTUnwrap(seams.makeTicker() as? TimerTicker).mode, .common)
+        XCTAssertFalse(seams.makeTicker() === seams.makeTicker(), "each wait keeps its own time")
+    }
 }

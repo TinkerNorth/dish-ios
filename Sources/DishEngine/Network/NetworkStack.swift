@@ -51,6 +51,7 @@ package struct NetworkStack {
         keyStore: any KeyStore,
         pins: CertPins,
         options: Options = .live,
+        makeTicker: @escaping TickerFactory,
         deviceName: @escaping @MainActor () -> String
     ) {
         let store = ConnectionStore(defaults: defaults, keyStore: keyStore, pins: pins)
@@ -73,7 +74,8 @@ package struct NetworkStack {
                 store: store,
                 deviceName: deviceName,
                 approvalPolling: options.approvalPolling,
-                discovery: options.discovery
+                discovery: options.discovery,
+                makeTicker: makeTicker
             ),
             moonlight: moonlight,
             moonlightGateway: gateway

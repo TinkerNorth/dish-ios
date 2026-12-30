@@ -51,12 +51,11 @@ package struct ControllerStack {
         self.remembered = remembered
     }
 
-    /// Every store over the same defaults; the Steam Controllers share the
-    /// source's processor and feedback unless a test hands in its own.
-    package init(source: any ControllerSource, defaults: UserDefaults, steam: SteamBluetoothPads? = nil) {
+    /// Every store over the same defaults.
+    package init(source: any ControllerSource, defaults: UserDefaults, steam: SteamBluetoothPads) {
         self.init(
             source: source,
-            steam: steam ?? SteamBluetoothPads(processor: source.processor, feedback: source.feedback),
+            steam: steam,
             steamSetting: SteamBluetoothPreferenceStore(defaults: defaults),
             switches: SlotPreferenceStore(defaults: defaults),
             features: FeatureSettings(defaults: defaults),

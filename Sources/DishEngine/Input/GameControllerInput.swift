@@ -32,7 +32,7 @@ package final class GameControllerInput: ControllerSource {
     package init(
         connected: [GCController] = GCController.controllers(),
         center: NotificationCenter = .default,
-        batteryTicker: any Ticker = TimerTicker(),
+        batteryTicker: any Ticker,
         deviceBattery: any DeviceBattery = InertDeviceBattery()
     ) {
         let actuators = PadActuators(queue: ThreadRole.feedback.queue(label: "dish.feedback", qos: .userInteractive))

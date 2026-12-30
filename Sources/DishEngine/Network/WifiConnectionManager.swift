@@ -65,7 +65,8 @@ package final class WifiConnectionManager: SatellitePairingHost, SatelliteSessio
         approvalPolling: ApprovalPolling = .standard,
         discovery: DiscoveryPaths = .live,
         now: @escaping @MainActor () -> Date = Date.init,
-        tickIntervalNs: UInt64 = 1_000_000_000
+        tickIntervalNs: UInt64 = 1_000_000_000,
+        makeTicker: @escaping TickerFactory
     ) {
         let authCtx = SatelliteAuthContext(store: store, deviceName: deviceName)
         let grants = store.makeScreenGrantStore()
@@ -74,9 +75,9 @@ package final class WifiConnectionManager: SatellitePairingHost, SatelliteSessio
         screenGrants = grants
         slotSync = sync
         discoveryCoordinator = SatelliteDiscoveryCoordinator(discovery: discovery, store: store)
-        pairingCoordinator = SatellitePairingCoordinator(auth: authCtx, approvalPolling: approvalPolling)
+        pairingCoordinator = SatellitePairingCoordinator(auth: authCtx, approvalPolling: approvalPolling, makeTicker: makeTicker)
         sessionCoordinator = SatelliteSessionCoordinator(auth: authCtx, screenGrants: grants, slotSync: sync, now: now)
-        reconnectScheduler = SatelliteReconnectScheduler(store: store, now: now)
+        reconnectScheduler = SatelliteReconnectScheduler(store: store, now: now, makeTicker: makeTicker)
         self.now = now
         self.tickIntervalNs = tickIntervalNs
         rememberedServers = store.remembered()
@@ -278,8 +279,8 @@ extension WifiConnectionManager {
         set { reconnectScheduler.retry = newValue }
     }
 
-    var retryTasks: [String: Task<Void, Never>] {
-        reconnectScheduler.retryTasks
+    var armedRetryIdsForTesting: Set<String> {
+        reconnectScheduler.armedRetryIdsForTesting
     }
 
     var pendingBackgroundStops: [String: Task<Void, Never>] {

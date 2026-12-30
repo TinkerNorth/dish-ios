@@ -9,15 +9,21 @@ import Foundation
 @MainActor
 final class SatelliteReconnectScheduler {
     var retry: [String: WifiConnectionManager.RetryState] = [:]
-    var retryTasks: [String: Task<Void, Never>] = [:]
     var pendingBackgroundStops: [String: Task<Void, Never>] = [:]
 
     private let now: @MainActor () -> Date
     private let store: ConnectionStore
+    private let makeTicker: TickerFactory
+    private var retryTickers: [String: any Ticker] = [:]
 
-    init(store: ConnectionStore, now: @escaping @MainActor () -> Date) {
+    init(store: ConnectionStore, now: @escaping @MainActor () -> Date, makeTicker: @escaping TickerFactory) {
         self.store = store
         self.now = now
+        self.makeTicker = makeTicker
+    }
+
+    var armedRetryIdsForTesting: Set<String> {
+        Set(retryTickers.keys)
     }
 
     func nowMs() -> Int64 {
@@ -33,25 +39,28 @@ final class SatelliteReconnectScheduler {
         let delayMs = backoffDelayMs(attempt: state.attempt)
         state.nextRetryAtMs = nowMs() + Int64(delayMs)
         retry[id] = state
-        retryTasks[id]?.cancel()
-        retryTasks[id] = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: UInt64(delayMs) * 1_000_000)
-            guard !Task.isCancelled, let self else { return }
-            retryTasks[id] = nil
+        disarmRetry(id)
+        let ticker = makeTicker()
+        retryTickers[id] = ticker
+        ticker.start(every: TimeInterval(delayMs) / 1000) { [weak self] in
+            guard let self else { return }
+            disarmRetry(id)
             guard retry[id]?.suppressed != true else { return }
             onFire(id)
         }
     }
 
+    private func disarmRetry(_ id: String) {
+        retryTickers.removeValue(forKey: id)?.stop()
+    }
+
     func suppressRetry(_ id: String) {
-        retryTasks[id]?.cancel()
-        retryTasks[id] = nil
+        disarmRetry(id)
         retry[id] = WifiConnectionManager.RetryState(attempt: 0, nextRetryAtMs: 0, suppressed: true)
     }
 
     func clearRetry(_ id: String) {
-        retryTasks[id]?.cancel()
-        retryTasks[id] = nil
+        disarmRetry(id)
         retry[id] = nil
     }
 

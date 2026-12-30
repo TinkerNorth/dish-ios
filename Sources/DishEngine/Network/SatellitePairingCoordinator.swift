@@ -31,6 +31,7 @@ final class SatellitePairingCoordinator {
     private(set) var pairingInFlight: Set<String> = []
     @ObservationIgnored let pairingAttempts = PairingAttempts()
     @ObservationIgnored let approvalPolling: WifiConnectionManager.ApprovalPolling
+    @ObservationIgnored private let makeTicker: TickerFactory
     @ObservationIgnored var approvalPolls: [String: Task<Void, Never>] = [:]
     @ObservationIgnored var pinSubmissions: [String: Task<Void, Never>] = [:]
     @ObservationIgnored var connectTasks: [String: Task<Void, Never>] = [:]
@@ -44,9 +45,15 @@ final class SatellitePairingCoordinator {
         case finished
     }
 
-    init(auth: SatelliteAuthContext, approvalPolling: WifiConnectionManager.ApprovalPolling) {
+    init(auth: SatelliteAuthContext, approvalPolling: WifiConnectionManager.ApprovalPolling, makeTicker: @escaping TickerFactory) {
         self.auth = auth
         self.approvalPolling = approvalPolling
+        self.makeTicker = makeTicker
+    }
+
+    /// One interval of the approval poll; false when the poll was cancelled.
+    func waitOneInterval(on ticker: any Ticker) async -> Bool {
+        await ticker.wait(seconds: TimeInterval(approvalPolling.intervalMs) / 1000)
     }
 
     func beginPairing(_ id: String) {
@@ -295,8 +302,9 @@ private extension SatellitePairingCoordinator {
 
     func pollApproval(conn: WifiConnection, server: DiscoveredServer) async {
         let startingRevision = conn.sessionRevision
+        let ticker = makeTicker()
         var elapsedMs = 0
-        while await waitOneInterval() {
+        while await waitOneInterval(on: ticker) {
             elapsedMs += approvalPolling.intervalMs
             pairingAttempts.advance(conn.id, elapsedMs: elapsedMs)
             let status = await auth.pairing.pairStatus(ip: server.ip, port: server.httpPort, deviceId: auth.deviceId)
@@ -308,11 +316,6 @@ private extension SatellitePairingCoordinator {
                 return
             }
         }
-    }
-
-    func waitOneInterval() async -> Bool {
-        try? await Task.sleep(nanoseconds: UInt64(approvalPolling.intervalMs) * 1_000_000)
-        return !Task.isCancelled
     }
 
     private func applyApprovalReply(

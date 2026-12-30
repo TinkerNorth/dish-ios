@@ -177,15 +177,6 @@ final class FakeScreenRestGateway: ScreenRestGateway {
         AppArtworkFetchResult(data: nil, etag: nil, notModified: false, variant: nil, aspect: nil)
     }
 
-    func startScreenTargetsPolling(
-        for _: String,
-        intervalNs _: UInt64,
-        onUpdate: @escaping @MainActor (ScreenTargetsResponse) -> Void
-    ) -> Task<Void, Never> {
-        let reply = targetsResponse
-        return Task { @MainActor in onUpdate(reply) }
-    }
-
     @discardableResult
     func sendScreenStopBeforeClose(
         for _: String,

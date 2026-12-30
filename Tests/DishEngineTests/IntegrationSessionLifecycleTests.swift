@@ -373,7 +373,7 @@ final class IntegrationSessionLifecycleTests: XCTestCase {
         XCTAssertTrue(parked, "the silent attempt must abort back to idle")
         XCTAssertEqual(failures.count, messagesBefore, "silent intents stay silent")
         XCTAssertNil(manager.retry[id], "an identity mismatch must not enter the backoff curve")
-        XCTAssertNil(manager.retryTasks[id], "no one-shot retry may be armed against an imposter")
+        XCTAssertFalse(manager.armedRetryIdsForTesting.contains(id), "no one-shot retry may be armed against an imposter")
         XCTAssertFalse(manager.staleSatelliteIds.contains(id), "no 'Needs pairing' for an imposter")
     }
 

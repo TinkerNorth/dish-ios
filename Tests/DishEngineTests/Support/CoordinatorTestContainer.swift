@@ -65,6 +65,8 @@ func makeCoordinatorTestContainer(
             applyBudgetTicker: applyBudgetTicker,
             playGraceTicker: playGraceTicker,
             streamDebounceTicker: streamDebounceTicker,
+            overlayTicker: ManualTicker(),
+            makeTicker: ManualTickers().make,
             wakeSender: wakeSender
         )
     )

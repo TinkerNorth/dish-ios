@@ -23,7 +23,7 @@ package final class PlayOverlayController {
     @ObservationIgnored private var voiceOverActive = false
 
     package init(
-        ticker: any Ticker = TimerTicker(),
+        ticker: any Ticker,
         autoHideDuration: TimeInterval = PlayOverlayController.defaultAutoHideSeconds,
         isActivePicture: @escaping @MainActor () -> Bool = { false }
     ) {

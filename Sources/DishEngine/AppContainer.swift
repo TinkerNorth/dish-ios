@@ -46,8 +46,13 @@ package final class AppContainer {
         self.pads = pads
         self.network = network
         let hostBridge = ContainerScreenHostBridge()
-        let screenMgr = ScreenSessionManager(wifi: network.wifi, hostBridge: hostBridge, nowPlaying: seams.nowPlaying)
-        let overlay = PlayOverlayController()
+        let screenMgr = ScreenSessionManager(
+            wifi: network.wifi,
+            hostBridge: hostBridge,
+            nowPlaying: seams.nowPlaying,
+            makeTicker: seams.makeTicker
+        )
+        let overlay = PlayOverlayController(ticker: seams.overlayTicker)
         screen = screenMgr
         playOverlay = overlay
 
@@ -182,15 +187,22 @@ package extension AppContainer {
         seams: AppContainerSeams = AppContainerSeams()
     ) {
         let device = DevicePreferenceStore(defaults: defaults)
-        let network = NetworkStack(defaults: defaults, keyStore: keyStore, pins: pins, options: networkOptions) {
-            wireDeviceName(device.state, on: deviceKind)
-        }
-        let source = controllerSource ?? GameControllerInput(deviceBattery: seams.deviceBattery)
+        let deviceName = { @MainActor in wireDeviceName(device.state, on: deviceKind) }
+        let network = NetworkStack(
+            defaults: defaults,
+            keyStore: keyStore,
+            pins: pins,
+            options: networkOptions,
+            makeTicker: seams.makeTicker,
+            deviceName: deviceName
+        )
+        let source = controllerSource ?? GameControllerInput(batteryTicker: TimerTicker(), deviceBattery: seams.deviceBattery)
         let steam = SteamBluetoothPads(
             processor: source.processor,
             feedback: source.feedback,
             makeRadio: steamRadio,
             clock: steamClock,
+            batteryTicker: TimerTicker(),
             deviceBattery: seams.deviceBattery
         )
         let db = ControllerDbStore(
