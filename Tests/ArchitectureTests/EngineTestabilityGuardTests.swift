@@ -6,12 +6,14 @@ import XCTest
 
 /// Mechanically guards headless coordinator testability and sub-layer purity:
 /// 1. Zero discarded `ScreenSessionReducer` effect arrays (`_ = applySessionEvent` / `reduceScreenSession`).
-/// 2. Zero uninjected `Date()` calls in `Coordinators/` & `UIState/`.
-/// 3. Zero raw `Task.sleep` in `Coordinators/` & `UIState/` (use `Ticker`).
-/// 4. Strict sub-layer import boundaries for `Coordinators/` & `UIState/`.
-/// 5. The `UIState/` stores forward: no `default:` arm and no `Task` of their own.
-/// 6. A coordinator builds its projector once, not on every fact read.
-/// 7. Neither the root nor a coordinator is `@Observable`, the overlay controller excepted (`ERR-R4-17`).
+/// 2. Zero uninjected dates in `Coordinators/`, `UIState/` & `Screen/`.
+/// 3. Zero static hardware probes in `Coordinators/`, `UIState/` & `Screen/` outside the adapters:
+///    an owner asks the port the root's seams handed it.
+/// 4. Zero raw `Task.sleep` in `Coordinators/`, `UIState/` & `Screen/` (use `Ticker`).
+/// 5. Strict sub-layer import boundaries for `Coordinators/` & `UIState/`.
+/// 6. The `UIState/` stores forward: no `default:` arm and no `Task` of their own.
+/// 7. A coordinator builds its projector once, not on every fact read.
+/// 8. Neither the root nor a coordinator is `@Observable`, the overlay controller excepted (`ERR-R4-17`).
 final class EngineTestabilityGuardTests: XCTestCase {
 
     /// Zero discarded reducer effects (`Wave 2` invariant locked).
@@ -21,6 +23,20 @@ final class EngineTestabilityGuardTests: XCTestCase {
         "Sources/DishEngine/Coordinators",
         "Sources/DishEngine/UIState"
     ]
+
+    private static let controlPlaneDirs = pureEngineSubdirs + ["Sources/DishEngine/Screen"]
+
+    /// The files in those folders that are the hardware's side of a port: the
+    /// probes, the ports' system answers, and the media and sound paths that
+    /// describe this device to a PC.
+    private static let hardwareAdapters: Set = [
+        "Sources/DishEngine/Screen/ScreenAudioPlayer+Output.swift",
+        "Sources/DishEngine/Screen/ScreenCollaboratorPorts.swift",
+        "Sources/DishEngine/Screen/ScreenHardwareCaps.swift",
+        "Sources/DishEngine/Screen/ScreenMediaClient.swift"
+    ]
+
+    private static let systemAnswersHome = "Sources/DishEngine/AppContainerSeams.swift"
 
     private static let pureEngineAllowedImports: Set = [
         "Foundation",
@@ -49,14 +65,17 @@ final class EngineTestabilityGuardTests: XCTestCase {
         XCTAssertEqual(stale, [], "remove cleaned files from discardedEffectRatchet")
     }
 
-    func testCoordinatorsAndUIStateAvoidUninjectedDateAndRawTaskSleep() throws {
-        let defaultDate = try NSRegularExpression(pattern: #"=\s*Date(\(\)|\.init)"#)
+    func testTheControlPlaneAvoidsUninjectedDatesAndRawTaskSleep() throws {
+        let date = try NSRegularExpression(
+            pattern: #"\bDate\s*\(\s*\)|\bDate\s*\.\s*(?:now|init)\b|\bDate\s*\(\s*timeIntervalSinceNow|\bCFAbsoluteTimeGetCurrent\b"#
+        )
+        let defaultParameter = try NSRegularExpression(pattern: #"^(?!.*\b(?:let|var)\b).*\w\s*:[^=]*=\s*Date\s*(?:\(\s*\)|\.\s*init\b)"#)
         var dateOffenders: [String] = []
         var sleepOffenders: [String] = []
-        for dir in Self.pureEngineSubdirs {
+        for dir in Self.controlPlaneDirs {
             for file in RepoFiles.swiftFiles(under: dir) {
                 let badDates = try RepoFiles.offendingLines(in: file) { line in
-                    Self.isCode(line) && line.contains("Date()") && !Self.matches(defaultDate, line)
+                    Self.isCode(line) && Self.matches(date, line) && !Self.matches(defaultParameter, line)
                 }
                 dateOffenders.append(contentsOf: badDates)
                 let badSleeps = try RepoFiles.offendingLines(in: file) { line in
@@ -65,8 +84,80 @@ final class EngineTestabilityGuardTests: XCTestCase {
                 sleepOffenders.append(contentsOf: badSleeps)
             }
         }
-        XCTAssertEqual(dateOffenders, [], "inject ClockPort or now closure into Coordinators/ and UIState/")
-        XCTAssertEqual(sleepOffenders, [], "inject Ticker instead of calling Task.sleep directly in Coordinators/ and UIState/")
+        XCTAssertEqual(dateOffenders, [], "inject ClockPort or a now closure into Coordinators/, UIState/ and Screen/")
+        XCTAssertEqual(sleepOffenders, [], "inject Ticker instead of calling Task.sleep in Coordinators/, UIState/ and Screen/")
+    }
+
+    func testOnlyTheAdaptersProbeTheHardware() throws {
+        let probe = try NSRegularExpression(
+            pattern: #"\bScreenHardwareCaps\s*\.|\bVTIsHardwareDecodeSupported\b|\bAVAudioSession\s*\.\s*sharedInstance\b"#
+        )
+        let probing = try Set(Self.controlPlaneDirs.flatMap(RepoFiles.swiftFiles(under:)).filter { file in
+            try !RepoFiles.offendingLines(in: file) { Self.isCode($0) && Self.matches(probe, $0) }.isEmpty
+        })
+        XCTAssertEqual(
+            probing.subtracting(Self.hardwareAdapters).sorted(),
+            [],
+            "a coordinator asks AudioOutputInfoProviding or HardwareCapabilitiesProviding, which a test can answer for"
+        )
+        XCTAssertEqual(Self.hardwareAdapters.subtracting(probing).sorted(), [], "remove a file that no longer probes from the adapters")
+    }
+
+    func testOnlyTheSeamsMakeTheSystemsHardwareAnswers() throws {
+        let systemAnswer = try NSRegularExpression(pattern: #"\bSystem(?:HardwareCapabilities|AudioOutputInfo)Provider\s*\("#)
+        var makers: [String] = []
+        for file in RepoFiles.swiftFiles(under: "Sources") {
+            makers += try RepoFiles.offendingLines(in: file) { Self.isCode($0) && Self.matches(systemAnswer, $0) }
+        }
+        XCTAssertEqual(makers.count, 2, "the scan must read the two answers the seams default to")
+        XCTAssertEqual(
+            makers.filter { !$0.hasPrefix(Self.systemAnswersHome + ":") },
+            [],
+            "an owner is handed its hardware port: a default of its own lets a caller forget it and ask the real device"
+        )
+    }
+
+    func testACoordinatorResolvesTheCapabilityGateThroughItsPort() throws {
+        var offenders: [String] = []
+        for dir in Self.controlPlaneDirs {
+            for file in RepoFiles.swiftFiles(under: dir) {
+                offenders += try Self.gateCalls(in: RepoFiles.read(file))
+                    .filter { !$0.arguments.contains("device:") }
+                    .map { "\(file):\($0.line)" }
+            }
+        }
+        XCTAssertEqual(offenders, [], "StreamCapabilityGate.resolve probes the device itself unless it is handed `device:`")
+        let sample = "let gate = StreamCapabilityGate.resolve(\n    display: metrics,\n    hostScreen: host(for: id)\n)\n"
+        XCTAssertEqual(Self.gateCalls(in: sample).map(\.line), [1], "the rule must see a call that spans lines")
+        XCTAssertFalse(Self.gateCalls(in: sample).contains { $0.arguments.contains("device:") })
+    }
+
+    /// Every `StreamCapabilityGate.resolve(...)` call in `source`: its line and
+    /// the text between its parentheses.
+    private static func gateCalls(in source: String) -> [(line: Int, arguments: String)] {
+        let opener = "StreamCapabilityGate.resolve("
+        var calls: [(line: Int, arguments: String)] = []
+        var searchFrom = source.startIndex
+        while let found = source.range(of: opener, range: searchFrom ..< source.endIndex) {
+            var depth = 1
+            var cursor = found.upperBound
+            while cursor < source.endIndex, depth > 0 {
+                if source[cursor] == "(" {
+                    depth += 1
+                } else if source[cursor] == ")" {
+                    depth -= 1
+                }
+                cursor = source.index(after: cursor)
+            }
+            let line = source[..<found.lowerBound].reduce(into: 1) { count, character in
+                if character == "\n" {
+                    count += 1
+                }
+            }
+            calls.append((line, String(source[found.upperBound ..< cursor])))
+            searchFrom = cursor
+        }
+        return calls
     }
 
     func testCoordinatorsAndUIStateRespectPureImportBoundaries() throws {
