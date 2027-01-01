@@ -13,9 +13,8 @@ final class AppContainerTickerTests: XCTestCase {
 
     func testTheOverlayHidesOnTheTickerOfItsSeam() throws {
         let overlayTicker = ManualTicker()
-        let container = try AppContainer(
+        let container = try makeIsolatedContainer(
             defaults: TestDefaults.fresh(self),
-            controllerSource: FakeControllerSource(),
             seams: AppContainerSeams(overlayTicker: overlayTicker)
         )
         container.playOverlay.bindActivePicture { true }
@@ -51,9 +50,8 @@ final class AppContainerTickerTests: XCTestCase {
 
     func testTheScreenAndThePoolWaitOnTickersTheSeamsFactoryMade() throws {
         let tickers = ManualTickers()
-        let container = try AppContainer(
+        let container = try makeIsolatedContainer(
             defaults: TestDefaults.fresh(self),
-            controllerSource: FakeControllerSource(),
             seams: AppContainerSeams(makeTicker: tickers.make)
         )
 

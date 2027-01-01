@@ -12,7 +12,7 @@ final class AppLifecycleCoordinatorPreferencesTests: XCTestCase {
     /// runs on, once GameController has looked, which an empty source holds
     /// out of the facts.
     private func makeContainer() throws -> AppContainer {
-        try AppContainer(defaults: TestDefaults.fresh(self), controllerSource: FakeControllerSource())
+        try makeIsolatedContainer(defaults: TestDefaults.fresh(self))
     }
 
     func testAFreshModelPublishesRealEmptyFactsAndTheDefaults() throws {
@@ -45,17 +45,17 @@ final class AppLifecycleCoordinatorPreferencesTests: XCTestCase {
 
     func testTheModelNamesTheSatelliteTheDeviceItWasBuiltFor() throws {
         let defaults = try TestDefaults.fresh(self)
-        let pad = AppContainer(defaults: defaults, deviceKind: .pad)
+        let pad = makeIsolatedContainer(defaults: defaults, deviceKind: .pad)
         XCTAssertEqual(pad.network.wifi.deviceName(), "iPad")
         pad.settingsStore.setDeviceName("Den iPad")
         XCTAssertEqual(pad.network.wifi.deviceName(), "Den iPad")
-        let phone = try AppContainer(defaults: TestDefaults.fresh(self))
+        let phone = try makeIsolatedContainer(defaults: TestDefaults.fresh(self))
         XCTAssertEqual(phone.network.wifi.deviceName(), "iPhone", "an iPhone is the default")
     }
 
     func testTheOnScreenPadsFeelIsKeptInTheContainersDefaults() throws {
         let defaults = try TestDefaults.fresh(self)
-        let container = AppContainer(defaults: defaults, controllerSource: FakeControllerSource())
+        let container = makeIsolatedContainer(defaults: defaults)
         container.playStore.setPadHapticsEnabled(false)
         XCTAssertFalse(container.playStore.padHapticsEnabled)
         XCTAssertFalse(PadArrangeStore(defaults: defaults).hapticsEnabled, "kept in the defaults the container was given")
@@ -81,7 +81,7 @@ final class AppLifecycleCoordinatorPreferencesTests: XCTestCase {
 
     func testTheModelSharesItsDefaultsWithTheOnboardingStore() throws {
         let defaults = try TestDefaults.fresh(self)
-        AppContainer(defaults: defaults).onboarding.markWelcomeComplete()
+        makeIsolatedContainer(defaults: defaults).onboarding.markWelcomeComplete()
         XCTAssertTrue(OnboardingPreferenceStore(defaults: defaults).state.welcomeCompleted)
     }
 }

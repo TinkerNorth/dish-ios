@@ -38,7 +38,7 @@ final class ControllerInventoryCoordinatorTests: XCTestCase {
 
     private func makeContainer(_ slots: [ControllerSlot]) throws -> (AppContainer, FakeControllerSource) {
         let source = FakeControllerSource(slots: slots)
-        return try (AppContainer(defaults: TestDefaults.fresh(self), controllerSource: source), source)
+        return try (makeIsolatedContainer(defaults: TestDefaults.fresh(self), controllerSource: source), source)
     }
 
     /// The scene reads the hardware's port and hands it in; a container told
@@ -48,7 +48,7 @@ final class ControllerInventoryCoordinatorTests: XCTestCase {
         XCTAssertEqual(container.shellFacts.port, .usbC)
         var seams = AppContainerSeams()
         seams.devicePort = .lightning
-        let lightning = try AppContainer(defaults: TestDefaults.fresh(self), controllerSource: FakeControllerSource(), seams: seams)
+        let lightning = try makeIsolatedContainer(defaults: TestDefaults.fresh(self), seams: seams)
         XCTAssertEqual(lightning.shellFacts.port, .lightning)
     }
 
@@ -129,7 +129,7 @@ final class ControllerInventoryCoordinatorTests: XCTestCase {
         let defaults = try TestDefaults.fresh(self)
         DeadzonePreferenceStore(defaults: defaults).setZones(DeadzoneSetting(stickFlat: 20000, triggerFlat: 0), for: "pad")
         let source = FakeControllerSource()
-        _ = AppContainer(defaults: defaults, controllerSource: source)
+        _ = makeIsolatedContainer(defaults: defaults, controllerSource: source)
         let recorder = InputRecorder()
         source.processor.route(recorder.route)
         source.processor.feed(for: "pad").publish(GamepadReport(lx: 15000))
@@ -170,7 +170,7 @@ final class ControllerInventoryCoordinatorTests: XCTestCase {
 
     func testTheGlobalSwitchesAreKeptUnderTheDesktopsKeys() throws {
         let defaults = try TestDefaults.fresh(self)
-        let container = AppContainer(defaults: defaults, controllerSource: FakeControllerSource())
+        let container = makeIsolatedContainer(defaults: defaults)
         container.controllersStore.setRumbleForwarded(false)
         container.controllersStore.setLightbarMode(.off)
         XCTAssertEqual(defaults.object(forKey: "feature_rumble_enabled") as? Bool, false)
@@ -183,7 +183,7 @@ final class ControllerInventoryCoordinatorTests: XCTestCase {
         let battery = FakeDeviceBattery(BatteryReading(level: 30, state: .discharging))
         var seams = AppContainerSeams()
         seams.deviceBattery = battery
-        let container = try AppContainer(defaults: TestDefaults.fresh(self), seams: seams)
+        let container = try makeIsolatedContainer(defaults: TestDefaults.fresh(self), controllerSource: nil, seams: seams)
         let bridge = try XCTUnwrap(container.pads.source as? GameControllerInput)
         XCTAssertTrue(bridge.deviceBattery === battery)
     }

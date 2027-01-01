@@ -63,7 +63,7 @@ package final class WifiConnectionManager: SatellitePairingHost, SatelliteSessio
         store: ConnectionStore,
         deviceName: @escaping @MainActor () -> String,
         approvalPolling: ApprovalPolling = .standard,
-        discovery: DiscoveryPaths = .live,
+        discovery: DiscoveryPaths,
         now: @escaping @MainActor () -> Date = Date.init,
         tickIntervalNs: UInt64 = 1_000_000_000,
         makeTicker: @escaping TickerFactory

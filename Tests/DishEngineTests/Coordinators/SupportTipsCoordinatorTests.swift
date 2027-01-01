@@ -22,7 +22,7 @@ final class SupportTipsCoordinatorTests: XCTestCase {
     ]
 
     private func makeContainer(_ tips: RecordedTipStore) throws -> AppContainer {
-        try AppContainer(defaults: TestDefaults.fresh(self), tips: tips, controllerSource: FakeControllerSource())
+        try makeIsolatedContainer(defaults: TestDefaults.fresh(self), tips: tips)
     }
 
     private func loaded(_ tips: RecordedTipStore) async throws -> AppContainer {

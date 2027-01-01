@@ -326,6 +326,7 @@ private struct TVSceneRoot {
             keyStore: harness?.keyStore ?? KeychainKeyStore(),
             pins: harness?.pins ?? CertPins.defaultPins(),
             networkOptions: harness?.networkOptions ?? .live,
+            tips: StoreKitTipStore(),
             motionSensor: InertMotionSensor(),
             deviceKind: .tv,
             controllerDbGateway: gateway,

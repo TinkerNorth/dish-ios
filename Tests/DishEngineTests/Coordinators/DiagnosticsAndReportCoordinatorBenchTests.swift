@@ -57,7 +57,7 @@ final class DiagnosticsAndReportCoordinatorBenchTests: XCTestCase {
         seams.benchTicker = ticker
         seams.benchClock = clock
         seams.phoneHaptics = phoneHaptics
-        let container = try AppContainer(
+        let container = try makeIsolatedContainer(
             defaults: TestDefaults.fresh(self),
             controllerSource: source,
             seams: seams
@@ -78,7 +78,7 @@ final class DiagnosticsAndReportCoordinatorBenchTests: XCTestCase {
         let clock = ManualBenchClock()
         var seams = AppContainerSeams()
         seams.benchClock = clock
-        let container = try AppContainer(defaults: TestDefaults.fresh(self), controllerSource: source, seams: seams)
+        let container = try makeIsolatedContainer(defaults: TestDefaults.fresh(self), controllerSource: source, seams: seams)
         return ScrollingRig(container: container, source: source, clock: clock)
     }
 

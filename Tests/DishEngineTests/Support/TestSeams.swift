@@ -35,7 +35,7 @@ extension WifiConnectionManager {
         store: ConnectionStore,
         deviceName: @escaping @MainActor () -> String,
         approvalPolling: ApprovalPolling = .standard,
-        discovery: DiscoveryPaths = .live,
+        discovery: DiscoveryPaths = .scripted([]),
         now: @escaping @MainActor () -> Date = Date.init,
         tickIntervalNs: UInt64 = 1_000_000_000
     ) {

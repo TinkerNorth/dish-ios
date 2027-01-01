@@ -35,7 +35,7 @@ final class SetupWizardCoordinatorTests: XCTestCase {
     }
 
     private func freshContainer() throws -> AppContainer {
-        try AppContainer(defaults: TestDefaults.fresh(self))
+        try makeIsolatedContainer(defaults: TestDefaults.fresh(self))
     }
 
     func testAFreshModelHasNoWalk() throws {

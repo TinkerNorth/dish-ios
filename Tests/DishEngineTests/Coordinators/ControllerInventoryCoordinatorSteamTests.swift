@@ -21,9 +21,8 @@ final class ControllerInventoryCoordinatorSteamTests: XCTestCase {
 
     private func makeContainer(_ defaults: UserDefaults) -> AppContainer {
         let radios = radios
-        return AppContainer(
+        return makeIsolatedContainer(
             defaults: defaults,
-            controllerSource: FakeControllerSource(),
             steamRadio: { radios.make($0, $1) },
             steamClock: ManualSteamClock()
         )

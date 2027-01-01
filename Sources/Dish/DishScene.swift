@@ -362,6 +362,7 @@ private struct SceneRoot {
             keyStore: harness?.keyStore ?? KeychainKeyStore(),
             pins: harness?.pins ?? CertPins(file: CertPins.defaultFile()),
             networkOptions: harness?.networkOptions ?? .live,
+            tips: StoreKitTipStore(),
             deviceKind: deviceKind(idiom),
             controllerDbGateway: liveControllerDbGateway(),
             controllerDbCache: ControllerDbCache(directory: ControllerDbCache.defaultDirectory()),

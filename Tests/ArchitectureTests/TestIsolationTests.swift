@@ -6,12 +6,35 @@ import XCTest
 
 /// A test keeps to itself: its `UserDefaults` is a suite of its own, made by
 /// `TestDefaults` and removed when the test ends, never the defaults of the
-/// process that runs it. A suite a test opens by hand and forgets is a file
-/// left on the machine of whoever ran the tests.
+/// process that runs it; and no test or production parameter default reaches
+/// the real Keychain, the user's persisted pins, StoreKit, or live LAN
+/// discovery by omission.
 final class TestIsolationTests: XCTestCase {
     private static let helperSuffix = "/Support/TestDefaults.swift"
     private static let opensASuite = #"\bUserDefaults\s*\(\s*suiteName\b"#
     private static let standardDefaults = #"\bUserDefaults\s*\.\s*standard\b|\bUserDefaults\s*\(\s*\)"#
+    private static let liveDefaultParameter = [
+        #"\bUserDefaults\s*=\s*\.standard\b"#,
+        #"\bKeyStore\s*=\s*KeychainKeyStore\s*\(\s*\)"#,
+        #"\bCertPins\s*=\s*CertPins\s*\.\s*defaultPins\s*\(\s*\)"#,
+        #"\b(?:NetworkStack\s*\.\s*Options|Options|DiscoveryPaths|WifiConnectionManager\s*\.\s*DiscoveryPaths)\s*=\s*\.live\b"#,
+        #"\bTipStore\s*=\s*StoreKitTipStore\s*\(\s*\)"#
+    ].joined(separator: "|")
+    private static let testLiveKeychain = #"\bKeychainKeyStore\s*\(|\bMoonlightIdentityStore\s*\.\s*loadOrCreate\s*\("#
+    private static let testLiveResources = [
+        #"\bCertPins\s*\.\s*defaultPins\s*\("#,
+        #"\bStoreKitTipStore\s*\("#,
+        #"\bNetworkStack\s*\.\s*Options\s*\.\s*live\b"#,
+        #"\bnetworkOptions\s*:\s*\.live\b"#,
+        #"\bDiscoveryPaths\s*\.\s*live\b"#,
+        #"\bdiscovery\s*:\s*\.live\b"#
+    ].joined(separator: "|")
+    /// Dedicated edge suites that intentionally exercise real Keychain APIs
+    /// (and `XCTSkip` when the environment refuses Keychain writes).
+    private static let keychainEdgeSuites: Set = [
+        "Tests/DishEngineTests/KeyStoreTests.swift",
+        "Tests/DishEngineTests/Moonlight/MoonlightIdentityStoreTests.swift"
+    ]
 
     private static func places(of pattern: String, in sources: [(path: String, text: String)]) throws -> [String] {
         let regex = try NSRegularExpression(pattern: pattern)
@@ -31,6 +54,10 @@ final class TestIsolationTests: XCTestCase {
             .map { try ($0, RepoFiles.read($0)) }
     }
 
+    private static func nonArchTestSources() throws -> [(path: String, text: String)] {
+        try testSources().filter { !$0.path.hasPrefix("Tests/ArchitectureTests/") }
+    }
+
     func testATestOpensASuiteOnlyThroughTestDefaults() throws {
         let sources = try Self.testSources()
         XCTAssertGreaterThan(sources.count, 100, "the scan must read the test targets")
@@ -44,6 +71,42 @@ final class TestIsolationTests: XCTestCase {
             [],
             "the standard defaults belong to the process that runs the tests, and what a test writes there stays"
         )
+    }
+
+    func testNoProductionOrTestSignatureDefaultsToLiveKeychainPinsStoreKitOrDiscovery() throws {
+        let allSources = try (RepoFiles.swiftFiles(under: "Sources") + RepoFiles.swiftFiles(under: "Tests"))
+            .filter { !$0.hasPrefix("Tests/ArchitectureTests/") }
+            .map { try ($0, RepoFiles.read($0)) }
+        XCTAssertEqual(
+            try Self.places(of: Self.liveDefaultParameter, in: allSources),
+            [],
+            "never default a parameter to real Keychain, persisted CertPins, StoreKit, UserDefaults.standard, or .live discovery"
+        )
+    }
+
+    func testNoTestReachesTheRealKeychainPinsStoreKitOrLiveDiscovery() throws {
+        let tests = try Self.nonArchTestSources()
+        let keychainOffenders = try Self.places(
+            of: Self.testLiveKeychain,
+            in: tests.filter { !Self.keychainEdgeSuites.contains($0.path) }
+        )
+        XCTAssertEqual(
+            keychainOffenders,
+            [],
+            "tests must use InMemoryKeyStore and isolated containers; only KeyStoreTests and MoonlightIdentityStoreTests hit Keychain"
+        )
+        let resourceOffenders = try Self.places(of: Self.testLiveResources, in: tests)
+        XCTAssertEqual(
+            resourceOffenders,
+            [],
+            "tests must pass CertPins(file: nil), RecordedTipStore, and .isolated / .scripted discovery"
+        )
+        for edge in Self.keychainEdgeSuites.sorted() {
+            XCTAssertFalse(
+                try Self.places(of: Self.testLiveKeychain, in: [(edge, RepoFiles.read(edge))]).isEmpty,
+                "\(edge) no longer exercises the real Keychain; remove it from keychainEdgeSuites"
+            )
+        }
     }
 
     func testEveryTestTargetCarriesTheSameHelperAndItRemovesWhatItMakes() throws {
@@ -67,18 +130,29 @@ final class TestIsolationTests: XCTestCase {
             (Self.opensASuite, "UserDefaults( suiteName: \"x\")?.set(1, forKey: \"k\")"),
             (Self.standardDefaults, "UserDefaults.standard.set(1, forKey: \"k\")"),
             (Self.standardDefaults, "let plain = UserDefaults()"),
-            (Self.standardDefaults, "Store(defaults: UserDefaults .standard)")
+            (Self.standardDefaults, "Store(defaults: UserDefaults .standard)"),
+            (Self.liveDefaultParameter, "keyStore: any KeyStore = KeychainKeyStore(),"),
+            (Self.liveDefaultParameter, "pins: CertPins = CertPins.defaultPins(),"),
+            (Self.liveDefaultParameter, "networkOptions: NetworkStack.Options = .live,"),
+            (Self.liveDefaultParameter, "discovery: DiscoveryPaths = .live,"),
+            (Self.liveDefaultParameter, "tips: any TipStore = StoreKitTipStore(),"),
+            (Self.testLiveKeychain, "let ks = KeychainKeyStore()"),
+            (Self.testLiveKeychain, "let id = MoonlightIdentityStore.loadOrCreate()"),
+            (Self.testLiveResources, "let opts = NetworkStack.Options.live"),
+            (Self.testLiveResources, "AppContainer(defaults: d, networkOptions: .live)"),
+            (Self.testLiveResources, "CertPins.defaultPins()")
         ]
         for (pattern, spelling) in spellings {
             XCTAssertEqual(try Self.places(of: pattern, in: [("Spelling.swift", spelling)]).count, 1, spelling)
         }
         let quiet = """
-        // UserDefaults(suiteName: "x") and UserDefaults.standard in a comment open nothing
-        let text = "UserDefaults()"
+        // UserDefaults(suiteName: "x"), KeychainKeyStore() and .live in a comment open nothing
+        let text = "UserDefaults() KeychainKeyStore()"
         let defaults = try TestDefaults.fresh(self)
-        func make(defaults: UserDefaults) {}
+        let container = makeIsolatedContainer(defaults: defaults)
+        func make(defaults: UserDefaults, keyStore: any KeyStore, options: NetworkStack.Options) {}
         """
-        for pattern in [Self.opensASuite, Self.standardDefaults] {
+        for pattern in [Self.opensASuite, Self.standardDefaults, Self.liveDefaultParameter, Self.testLiveKeychain, Self.testLiveResources] {
             XCTAssertEqual(try Self.places(of: pattern, in: [("Quiet.swift", quiet)]), [], "a mention opens nothing")
         }
     }

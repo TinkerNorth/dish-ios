@@ -27,9 +27,8 @@ private struct PlayModel {
         var seams = AppContainerSeams()
         seams.deviceBattery = deviceBattery
         seams.batteryTicker = batteryTicker
-        container = try AppContainer(
+        container = try makeIsolatedContainer(
             defaults: TestDefaults.fresh(test),
-            localNetwork: RecordedLocalNetworkAccess(),
             controllerSource: source,
             motionSensor: sensor,
             resendTicker: ticker,

@@ -80,6 +80,41 @@ func makeCoordinatorTestContainer(
     )
 }
 
+/// A convenience-init container over in-memory keys, pins, scripted discovery,
+/// fake tips and fake sensors, so tests exercising `AppContainer`'s wiring
+/// never touch the keychain, disk pins, StoreKit or the LAN.
+@MainActor
+func makeIsolatedContainer(
+    defaults: UserDefaults,
+    localNetwork: (any LocalNetworkAccess)? = RecordedLocalNetworkAccess(),
+    tips: any TipStore = RecordedTipStore(shelf: .success([])),
+    controllerSource: (any ControllerSource)? = FakeControllerSource(),
+    motionSensor: any MotionSensor = FakeMotionSensor(),
+    resendTicker: any Ticker = ManualTicker(),
+    deviceKind: DeviceKind = .phone,
+    steamRadio: @escaping SteamRadioFactory = { FakeSteamRadios().make($0, $1) },
+    steamClock: (any SteamClock)? = ManualSteamClock(),
+    seams: AppContainerSeams = AppContainerSeams()
+) -> AppContainer {
+    AppContainer(
+        defaults: defaults,
+        clock: ClockSource(ticker: ManualTicker(), now: Date.init),
+        localNetwork: localNetwork,
+        keyStore: InMemoryKeyStore(),
+        pins: CertPins(file: nil),
+        networkOptions: .isolated,
+        tips: tips,
+        controllerSource: controllerSource,
+        motionSensor: motionSensor,
+        resendTicker: resendTicker,
+        deviceKind: deviceKind,
+        steamRadio: steamRadio,
+        steamClock: steamClock,
+        controllerDbTicker: ManualTicker(),
+        seams: seams
+    )
+}
+
 extension NetworkStack {
     /// A satellite in the pool whose session state the test sets by hand
     /// (`setSessionState`), with no client behind it.

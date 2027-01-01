@@ -15,9 +15,8 @@ final class AppContainerHardwarePortTests: XCTestCase {
         hardware: FakeHardwareCaps,
         audio: FakeAudioOutput = FakeAudioOutput(channels: 2, deviceName: "")
     ) throws -> AppContainer {
-        try AppContainer(
+        try makeIsolatedContainer(
             defaults: TestDefaults.fresh(self),
-            controllerSource: FakeControllerSource(),
             seams: AppContainerSeams(hardwareCaps: hardware, audioOutput: audio)
         )
     }
