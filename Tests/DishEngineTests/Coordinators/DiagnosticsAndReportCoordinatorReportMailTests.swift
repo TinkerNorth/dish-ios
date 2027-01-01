@@ -59,7 +59,7 @@ final class DiagnosticsAndReportCoordinatorReportMailTests: XCTestCase {
     }
 
     override func tearDown() async throws {
-        await container.network.moonlight.awaitQuiet()
+        await container?.network.moonlight.awaitQuiet()
         container = nil
     }
 

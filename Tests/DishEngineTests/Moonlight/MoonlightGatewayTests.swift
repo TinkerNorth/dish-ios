@@ -31,7 +31,7 @@ final class MoonlightGatewayTests: XCTestCase {
     }
 
     override func tearDown() async throws {
-        server.stop()
+        server?.stop()
         try await super.tearDown()
     }
 

@@ -29,7 +29,7 @@ final class TofuPinningDelegateTests: XCTestCase {
     }
 
     override func tearDown() {
-        satellite.stop()
+        satellite?.stop()
         TestDefaults.remove(defaultsName)
         super.tearDown()
     }
