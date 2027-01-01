@@ -24,7 +24,28 @@ enum PreviewSetup {
 
     /// A container with no walk and the stores' defaults.
     static func emptyContainer() -> AppContainer {
-        AppContainer(defaults: defaults)
+        AppContainer(
+            defaults: defaults,
+            keyStore: InMemoryKeyStore(),
+            pins: CertPins(file: nil),
+            networkOptions: .isolated,
+            tips: PreviewTipStore()
+        )
+    }
+
+    @MainActor
+    private final class PreviewTipStore: TipStore {
+        func products() async throws -> [TipProduct] {
+            []
+        }
+
+        func purchase(_: TipTier) async throws -> TipPurchase {
+            .cancelled
+        }
+
+        func restore() async throws -> Bool {
+            false
+        }
     }
 
     static let padsAndPCs = SetupInputs(
