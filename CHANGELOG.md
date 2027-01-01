@@ -87,6 +87,9 @@ lockstep across the repos share a version number.
 - Explicitly disconnecting a Satellite PC or Moonlight host now suppresses
   automatic foreground reconnect until the user reconnects or restarts Dish,
   matching D-91 parity across the fleet.
+- The on-screen controller's Arrange sheet opened from the Controllers tab now
+  reads and saves overlay opacity, stick behavior, and haptics alongside
+  cluster layout.
 
 ## [1.1.0] - 2026-12-01
 
