@@ -355,4 +355,28 @@ final class PlaySurfaceCoordinatorTests: XCTestCase {
         let played = try PlayModel(self)
         XCTAssertTrue(played.container.onScreenCapabilities.hasBattery)
     }
+
+    func testDirectSurfaceCoordinatorStateFormFactorAndSyncHelpersWork() throws {
+        let played = try PlayModel(self)
+        let surface = played.container.coordinators.surface
+        let pc = played.container.poolSatellite("surf").id
+
+        XCTAssertFalse(surface.isPlayOpen)
+        XCTAssertGreaterThan(surface.padArrange.overlayOpacity, 0)
+        surface.updateClientFormFactor(isTablet: true)
+        XCTAssertEqual(surface.platformFamily, .iPad)
+        XCTAssertNil(surface.facts.playFacts)
+
+        surface.adoptOnScreen(SetupDraft(input: .onScreen, destination: .satellite(id: pc), emulateAs: .dualSense, motion: true))
+        surface.aimMouse(at: pc)
+        surface.openMouse(for: pc)
+        XCTAssertTrue(surface.isPlayOpen)
+
+        surface.syncPlaySessionPointer()
+        surface.evaluatePlayLinkGuard()
+        surface.syncOnScreenBattery()
+        surface.reconnectPlayTarget()
+        surface.closePlay()
+        XCTAssertFalse(surface.isPlayOpen)
+    }
 }

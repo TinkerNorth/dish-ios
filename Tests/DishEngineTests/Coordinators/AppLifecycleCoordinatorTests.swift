@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // Copyright (C) 2026 Dish contributors.
 
+import DishCore
 import XCTest
 @testable import DishEngine
 
@@ -118,5 +119,39 @@ final class AppLifecycleCoordinatorTests: XCTestCase {
         let clocked = try ClockedModel(self)
         await clocked.container.connectionsStore.refreshConnections()
         XCTAssertEqual(clocked.localNetwork.scans, 1)
+    }
+
+    func testDirectLifecycleFactsPreferencesSessionsAndSceneTransitions() throws {
+        let clocked = try ClockedModel(self)
+        let lifecycle = clocked.container.coordinators.lifecycle
+        let pc = clocked.container.poolSatellite("life").id
+
+        XCTAssertEqual(lifecycle.clockNow, clocked.now.date)
+        XCTAssertEqual(lifecycle.reachabilityStatus, .wifi)
+        XCTAssertEqual(lifecycle.reachabilityLinkKind, .wifi)
+        XCTAssertFalse(lifecycle.dimAllowed.state)
+        XCTAssertFalse(lifecycle.lowPowerDue)
+        XCTAssertFalse(lifecycle.hasLiveBoundController)
+        XCTAssertFalse(lifecycle.hasLiveSession)
+        XCTAssertEqual(lifecycle.connectionsBadgeCount, 0)
+        XCTAssertFalse(lifecycle.hasTroubledSession)
+        XCTAssertEqual(lifecycle.sessionFacts.sessions, lifecycle.liveSessionsWithoutLatency)
+
+        lifecycle.setCrashReportingEnabled(false)
+        XCTAssertFalse(lifecycle.preferencesFacts.crashReportingEnabled)
+        lifecycle.setTelemetryHudMode(.compact)
+        XCTAssertEqual(lifecycle.telemetryHudMode, .compact)
+        lifecycle.cyclePictureTelemetryHudMode()
+        XCTAssertEqual(lifecycle.telemetryHudMode, .full)
+
+        lifecycle.observeLowPower()
+        lifecycle.syncDiagnosticsRunning()
+        lifecycle.reconnectSession(pc)
+        lifecycle.reconnectAllFailed()
+        XCTAssertEqual(lifecycle.disconnectAllSessions(), 1)
+
+        lifecycle.enteredForeground()
+        lifecycle.enteredInactive()
+        lifecycle.enteredBackground()
     }
 }

@@ -270,4 +270,18 @@ final class SetupWizardCoordinatorTests: XCTestCase {
         XCTAssertEqual(container.controllersStore.setup?.step, .pickPC)
         XCTAssertEqual(container.controllersStore.setup?.draft.input, .detectedPad(id: "bt-new", family: .dualSense))
     }
+
+    func testDirectCoordinatorDestinationAndBluetoothHelpersWorkCleanly() throws {
+        let container = try makeContainer(AnsweredLocalNetworkAccess(status: .allowed))
+        let setup = container.coordinators.setup
+        XCTAssertNil(setup.setupSource.state)
+        XCTAssertFalse(setup.isOnDestinationStep)
+
+        setup.startSetup(.input)
+        setup.pickSetupInput(pad)
+        XCTAssertTrue(setup.isOnDestinationStep)
+        setup.advanceFromCustomConnection(id: "mid:den", kind: .satellite)
+        XCTAssertEqual(setup.setup?.step, .review)
+        setup.checkBluetoothControllerAttached()
+    }
 }

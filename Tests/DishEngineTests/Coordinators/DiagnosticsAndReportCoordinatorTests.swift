@@ -165,4 +165,22 @@ final class DiagnosticsAndReportCoordinatorTests: XCTestCase {
         let quiet = await settled { diagnosed.events.isEmpty }
         XCTAssertTrue(quiet, "\(diagnosed.events)")
     }
+
+    func testDirectCoordinatorFactsReadoutsControllerDbAndBenchReaches() throws {
+        let diagnosed = try DiagnosedModel(self, pads: [Self.dualSense])
+        let coordinator = diagnosed.container.coordinators.diagnostics
+
+        coordinator.wireDiagnostics()
+        XCTAssertEqual(coordinator.reportSource.state, .idle)
+        XCTAssertEqual(coordinator.hardwarePort, .usbC)
+        XCTAssertEqual(coordinator.localNetworkStatus, .unknown)
+        XCTAssertEqual(coordinator.diagnosticsFacts.events.map(\.kind), [.padAttached])
+        XCTAssertTrue(coordinator.benchReaches.keys.contains(onScreenSlotId))
+        XCTAssertNil(coordinator.livePadRates(for: "missing"))
+        XCTAssertNil(coordinator.liveHostDiagnostics(for: "missing"))
+
+        coordinator.setControllerDbChecks(false)
+        XCTAssertFalse(coordinator.controllerDbFacts.status.checksEnabled)
+        coordinator.checkControllerDbNow()
+    }
 }

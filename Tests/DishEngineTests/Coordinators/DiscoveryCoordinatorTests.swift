@@ -328,12 +328,8 @@ final class DiscoveryCoordinatorTests: XCTestCase {
         )
         XCTAssertTrue(harness.model.connectionsStore.connectCustomMoonlight("192.168.1.88:47989"))
 
-        for _ in 0 ..< 40 {
-            if !harness.model.addingCustomMoonlight {
-                break
-            }
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        let foundCustom = await waitUntil { !harness.model.addingCustomMoonlight }
+        XCTAssertTrue(foundCustom)
         XCTAssertEqual(harness.model.network.moonlight.discoveredHosts.map(\.address), ["192.168.1.88"])
         XCTAssertEqual(harness.model.connectionsStore.activePairingSheetId, "moonlight:192.168.1.88")
         harness.model.connectionsStore.cancelPairing("moonlight:192.168.1.88")
@@ -341,15 +337,41 @@ final class DiscoveryCoordinatorTests: XCTestCase {
         // Unreachable custom Moonlight host sets error fact cleanly.
         harness.gateway.answerPlain("/serverinfo", .unreachable)
         XCTAssertTrue(harness.model.connectionsStore.connectCustomMoonlight("192.0.2.99"))
-        for _ in 0 ..< 40 {
-            if !harness.model.addingCustomMoonlight {
-                break
-            }
-            try await Task.sleep(for: .milliseconds(10))
-        }
+        let failedCustom = await waitUntil { !harness.model.addingCustomMoonlight }
+        XCTAssertTrue(failedCustom)
         XCTAssertEqual(
             harness.model.connectionsStore.connectionsFacts.addedMoonlightByAddress,
             AddedMoonlightByAddressFact(address: "192.0.2.99", connecting: false, notAnswered: true)
         )
+    }
+
+    func testDirectDiscoveryCoordinatorStateSourcesAndScanControls() async throws {
+        let harness = try Harness(self, localNetworkStatus: .allowed)
+        let discovery = harness.model.coordinators.discovery
+
+        XCTAssertFalse(discovery.isSceneActiveSource.state)
+        XCTAssertFalse(discovery.isPlayCoverActiveSource.state)
+        XCTAssertFalse(discovery.isDimCoverActiveSource.state)
+        XCTAssertEqual(discovery.visiblePagesSource.state, [])
+        XCTAssertFalse(discovery.canScanLocalNetwork)
+        XCTAssertFalse(discovery.hasActiveStreamingSession)
+
+        discovery.isSceneActive = true
+        discovery.markPageAppeared(.connections)
+        XCTAssertEqual(discovery.visiblePages, [.connections])
+        discovery.setDimCoverActive(true)
+        XCTAssertTrue(discovery.isDimCoverActive)
+        discovery.setDimCoverActive(false)
+        discovery.setPlayCoverActive(true)
+        XCTAssertTrue(discovery.isPlayCoverActive)
+        discovery.setPlayCoverActive(false)
+
+        discovery.observeDiscoveryGate()
+        discovery.startScan()
+        XCTAssertTrue(discovery.canScanLocalNetwork)
+        discovery.scanIfPrimed()
+        await discovery.refreshConnections()
+        discovery.markPageDisappeared(.connections)
+        XCTAssertEqual(discovery.visiblePages, [])
     }
 }

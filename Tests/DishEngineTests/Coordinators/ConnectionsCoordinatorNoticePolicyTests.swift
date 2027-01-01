@@ -47,4 +47,35 @@ final class ConnectionsCoordinatorNoticePolicyTests: XCTestCase {
         XCTAssertEqual(attemptNotice(failure, live: .unstable), failure, "a faltering session shows what explains it")
         XCTAssertNil(attemptNotice(nil, live: .saved))
     }
+
+    func testDirectCoordinatorNoticesReachingFactsAndPureHelpers() throws {
+        let defaults = try TestDefaults.fresh(self)
+        let network = TestNetwork.stack(defaults: defaults)
+        let onboarding = OnboardingPreferenceStore(defaults: defaults)
+        let coordinator = ConnectionsCoordinator(network: network, onboarding: onboarding, screen: ScreenSessionManager.quiet())
+        coordinator.wireNetwork()
+        coordinator.followReaching()
+
+        let pc = network.poolSatellite("direct")
+        XCTAssertEqual(coordinator.poolLive(pc.id), .saved)
+        XCTAssertEqual(coordinator.pairedFacts.map(\.id), [pc.id])
+        XCTAssertEqual(coordinator.foundFacts, [])
+        XCTAssertNil(coordinator.liveLatencyMs(for: pc.id))
+
+        coordinator.recordNotice(.unreachable(detail: "off"), for: pc.id)
+        XCTAssertNotNil(coordinator.attemptNotices.state[pc.id])
+        coordinator.clearNotice(pc.id)
+        XCTAssertNil(coordinator.attemptNotices.state[pc.id])
+        coordinator.clearNoticesOfLiveRows()
+
+        coordinator.startReaching(pc.id)
+        XCTAssertTrue(coordinator.reaching.state.contains(pc.id))
+        coordinator.stopReaching(pc.id)
+        XCTAssertFalse(coordinator.reaching.state.contains(pc.id))
+
+        XCTAssertTrue(needsThePerson(.repairNeeded))
+        XCTAssertFalse(needsThePerson(.unreachable(detail: "")))
+        XCTAssertEqual(wholeMilliseconds(4.6), 5)
+        XCTAssertEqual(wholeMilliseconds(nil), 0)
+    }
 }

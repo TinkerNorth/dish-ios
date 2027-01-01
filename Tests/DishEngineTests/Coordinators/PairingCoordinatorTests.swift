@@ -130,4 +130,21 @@ final class PairingCoordinatorTests: XCTestCase {
         XCTAssertEqual(rig.device.state, "Living room iPad")
         XCTAssertNil(rig.pairing.moonlightPairingTargetId, "a rename opens no card")
     }
+
+    func testDirectMoonlightPairingAndRelayPinHelpersManageTargetsCleanly() throws {
+        let rig = try makeRig()
+        rig.pairing.setPendingRelayPin("654321")
+        rig.pairing.clearPendingRelayPin()
+
+        rig.pairing.pairMoonlight(rig.den.id)
+        rig.pairing.handleMoonlight(.pairingPinReady(host: rig.den, pin: "1234"))
+        XCTAssertEqual(rig.pairing.moonlightPin?.pin, "1234")
+
+        rig.pairing.newMoonlightCode(rig.den.id)
+        XCTAssertNil(rig.pairing.moonlightPin, "newMoonlightCode clears the prior PIN before re-pairing")
+
+        rig.pairing.handleMoonlight(.pairingPinReady(host: rig.den, pin: "5678"))
+        rig.pairing.cancelMoonlightPairing(rig.den.id)
+        XCTAssertNil(rig.pairing.moonlightPin)
+    }
 }

@@ -120,4 +120,71 @@ final class PlaySessionStoreTests: XCTestCase {
         container.diagnosticsStore.pageDisappeared(.diagnostics)
         XCTAssertEqual(discovery.visiblePages, [])
     }
+
+    func testStoreForwardsScreenTelemetryArrangeAndGroupedIntents() throws {
+        let container = try makeCoordinatorTestContainer(defaults: TestDefaults.fresh(self))
+        let store = container.playStore
+        let pc = container.poolSatellite("play").id
+
+        XCTAssertFalse(store.hasActivePictureStream)
+        XCTAssertFalse(store.pictureHoldingScreenAwake)
+        XCTAssertNil(store.pendingScreenEvent)
+        XCTAssertFalse(store.quickSettingsDebouncePending)
+        XCTAssertNil(store.activePictureFrameSource())
+        XCTAssertNil(store.takeLatestDecodedPictureFrame())
+        XCTAssertNil(store.activePictureDisplayFormat())
+        XCTAssertEqual(store.screenTelemetrySnapshot(for: pc).fps, 0)
+        XCTAssertFalse(store.audioStreamHealth(for: pc).isRunning)
+        XCTAssertFalse(store.multiStreamFacts(for: pc).enabled)
+        XCTAssertEqual(store.defaultPlayScreenForPicture(on: pc), .picture)
+        XCTAssertNil(store.activePlayControlMode(for: store.activePictureFacts))
+
+        store.setPlayOverlayOpacity(0.6)
+        XCTAssertEqual(store.playOverlayOpacity, 0.6, accuracy: 0.001)
+        store.setPadStickBehavior(.floatingTethered)
+        XCTAssertEqual(store.padStickBehavior, .floatingTethered)
+        store.setPadHapticsEnabled(false)
+        XCTAssertFalse(store.padHapticsEnabled)
+
+        store.performQuickSettings(.resetVideo)
+        store.performDesktopInput(.toggleSessionInputMode)
+        store.performScreen(.stopStreaming, on: pc)
+        store.performMultiStream(.clearMultiStreamConflict, on: pc)
+        store.cyclePictureTelemetryHudMode()
+        store.consumeScreenEvent(UUID())
+        store.clearPendingPlayTiles()
+        store.dismissActiveStillRunningNotice()
+        store.updatePictureViewportTransform(zoom: 1, panX: 0, panY: 0)
+    }
+
+    func testStoreForwardsPlayActionsDiagnosticFixesAndOnScreenSurfaces() throws {
+        let container = try makeCoordinatorTestContainer(defaults: TestDefaults.fresh(self))
+        let store = container.playStore
+        let pc = container.poolSatellite("play2").id
+        let blocked = PcScreenFact(id: pc, pcName: "Den", stats: ScreenStreamStats(videoBlocked: true, hasPicture: false))
+
+        XCTAssertNotNil(store.activeStreamDiagnosticFix(for: blocked))
+        store.applyStreamDiagnosticFix(.headlessDisplayOff, for: pc)
+        store.applyActivePictureDiagnosticFix(.headlessDisplayOff)
+
+        _ = store.requestPlay(appId: "elden", on: pc)
+        store.pressPlayAppTile(appId: "elden", on: pc, cardStaysInView: false)
+        store.showScreenHere(on: pc)
+        store.closeActivePictureApp("elden")
+        store.forceCloseActivePictureApp("elden")
+        store.switchActivePictureApp("hades")
+        store.rememberPlayControlMode(.trackpad, for: store.activePictureFacts)
+        _ = store.hideGamepadOverlayForPhysicalController(for: store.activePictureFacts)
+
+        store.aimMouse(at: pc)
+        store.openMouse(for: pc)
+        XCTAssertEqual(store.playFacts?.screen, .mouse)
+        store.reconnectPlayTarget()
+        store.onScreenPad(.press(.faceA))
+        store.tapOnScreenTouchpad()
+        store.onScreenTouch(.leftButton(held: false))
+        store.leavePlayCover()
+        store.closePlay()
+        XCTAssertNil(store.playFacts)
+    }
 }

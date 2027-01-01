@@ -209,4 +209,16 @@ final class BindingApplyCoordinatorTests: XCTestCase {
         binding.undoAutoBoundControllers(bound)
         XCTAssertEqual(network.hub.bindings, [:])
     }
+
+    func testPresentSlotsStandingDestinationAndLifecycleCallbacksWorkCleanly() throws {
+        let rig = try makeRig()
+        let den = rig.network.poolSatellite("den").id
+        XCTAssertTrue(rig.binding.presentSlotIds.contains(rig.pad))
+        XCTAssertNil(rig.binding.standingDestination(slotId: rig.pad))
+
+        rig.binding.bind(slotId: rig.pad, to: den)
+        XCTAssertEqual(rig.binding.standingDestination(slotId: rig.pad)?.id, den)
+        rig.binding.followAttachedPads()
+        rig.binding.clientChanged()
+    }
 }

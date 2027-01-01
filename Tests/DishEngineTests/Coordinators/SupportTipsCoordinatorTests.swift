@@ -122,4 +122,14 @@ final class SupportTipsCoordinatorTests: XCTestCase {
         await container.settingsStore.restoreTips().value
         XCTAssertEqual(container.shellFacts.support.moment, .failed)
     }
+
+    func testDirectCoordinatorShelfAndMomentHelpersMatchStoreProjection() async {
+        let coordinator = SupportTipsCoordinator(tips: RecordedTipStore(shelf: .success(Self.shelf)))
+        XCTAssertEqual(coordinator.supportFacts, coordinator.supportSource.state)
+        await coordinator.loadTips().value
+        XCTAssertEqual(coordinator.supportFacts.shelf, tipShelf(Self.shelf))
+        XCTAssertEqual(tipMoment(after: .completed), .thanked)
+        XCTAssertEqual(tipMoment(after: .cancelled), .idle)
+        XCTAssertEqual(tipMoment(after: .pending), .pending)
+    }
 }

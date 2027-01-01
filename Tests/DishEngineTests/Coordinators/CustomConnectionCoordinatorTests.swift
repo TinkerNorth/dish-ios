@@ -164,4 +164,24 @@ final class CustomConnectionCoordinatorTests: XCTestCase {
 
         XCTAssertEqual(rig.custom.addedByAddressFact, AddedByAddressFact(id: den.id, reaching: false, failure: nil, completed: false))
     }
+
+    func testSetupTrackingAndPairingCallbacksClearOrAdvancePendingHost() throws {
+        let rig = try makeRig()
+        let den = rig.network.poolSatellite("den")
+        var advanced: [String] = []
+        rig.custom.wire { hooks in
+            hooks.isOnSetupDestinationStep = { true }
+            hooks.onAdvanceSetup = { id, kind in advanced.append("\(id) \(kind)") }
+        }
+
+        XCTAssertTrue(rig.custom.addByAddress(den.server.ip))
+        rig.custom.handleSatellitePairingStarted(for: den.id)
+        rig.custom.handleAttemptFailed(for: den.id)
+        rig.custom.handlePairingCancelled(for: den.id)
+        rig.custom.resolvePendingCustomSatellites()
+        rig.custom.handleMoonlightPaired(hostId: "moonlight:10.0.0.9")
+        rig.custom.clearPendingSetupTracking()
+        XCTAssertEqual(rig.custom.resolvedCustomHostId, den.id)
+        XCTAssertTrue(advanced.isEmpty)
+    }
 }

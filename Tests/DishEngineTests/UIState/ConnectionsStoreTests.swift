@@ -117,4 +117,64 @@ final class ConnectionsStoreTests: XCTestCase {
         container.connectionsStore.copyConnectionAddress(pc.id)
         XCTAssertEqual(pasteboard.copies, [address])
     }
+
+    func testStoreForwardsConnectionDiscoveryPairingAndCustomIntents() async throws {
+        let container = try makeCoordinatorTestContainer(defaults: TestDefaults.fresh(self))
+        let store = container.connectionsStore
+        let pc = container.poolSatellite("fwd")
+
+        XCTAssertEqual(store.pairedConnectionsWithoutLatency.map(\.id), [pc.id])
+        XCTAssertEqual(store.sessionFacts.sessions.count, store.liveSessionsWithoutLatency.count)
+        XCTAssertFalse(store.canScanLocalNetwork)
+        XCTAssertNotNil(store.clockNow as Date?)
+        XCTAssertNil(store.openMoonlightPairing)
+        XCTAssertNil(store.activePairing(for: pc.id))
+        XCTAssertEqual(store.wakingPcIds, [])
+        XCTAssertFalse(store.pcHasLearnedMac(for: pc.id))
+        XCTAssertEqual(store.pcPowerFacts(for: pc.id).hasLearnedMac, false)
+        XCTAssertEqual(store.deduplicatedDiscoveredHosts(), [])
+
+        store.connect(pc.id)
+        store.reconnect(pc.id)
+        store.reconnectSession(pc.id)
+        store.reconnectAllFailed()
+        store.disconnect(pc.id)
+        XCTAssertEqual(store.disconnectAllSessions(), 0)
+        store.primeLocalNetwork()
+        store.startScan()
+        await store.refreshConnections()
+        store.setDimCoverActive(true)
+        store.setPlayCoverActive(true)
+        store.pageAppeared(.connections)
+        store.pageDisappeared(.connections)
+        store.wakePc(pc.id)
+        store.wakeAndPlay(pcId: pc.id, appId: "elden")
+        store.sleepPc(pc.id)
+    }
+
+    func testStoreForwardsPairingCustomAddressAndMoonlightIntents() async throws {
+        let container = try makeCoordinatorTestContainer(defaults: TestDefaults.fresh(self))
+        let store = container.connectionsStore
+        let pc = container.poolSatellite("addr")
+
+        store.beginPairing(serverId: pc.id)
+        store.submitPin(pc.id, pin: "123456")
+        store.newCode(pc.id)
+        store.renameThisIPhone(pc.id, to: "Phone")
+        store.cancelPairing(pc.id)
+
+        XCTAssertFalse(store.addByAddress("bad host"))
+        XCTAssertFalse(store.connectCustomMoonlight("bad host"))
+        XCTAssertFalse(store.probeAndConnectHost(address: "bad host"))
+        _ = await store.probeAndConnectHost("bad host", udpPort: "", forcedProtocol: nil)
+        store.cancelCustomConnection()
+        _ = store.updateConnectionAddress(id: pc.id, address: "192.0.2.50")
+
+        store.performMoonlight(.retry, hostId: "moonlight:missing")
+        store.pickMoonlightApp("moonlight:missing", appId: "1")
+        store.cancelMoonlightPairing("moonlight:missing")
+        store.newMoonlightCode("moonlight:missing")
+        store.forget(pc.id)
+        XCTAssertEqual(store.pairedConnectionsWithoutLatency, [])
+    }
 }

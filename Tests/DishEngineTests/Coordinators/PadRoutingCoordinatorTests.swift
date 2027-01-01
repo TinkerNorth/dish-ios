@@ -71,4 +71,12 @@ final class PadRoutingCoordinatorTests: XCTestCase {
 
         XCTAssertNil(routes.routing.table.get(pad.id), "input has nowhere to go until the session is up")
     }
+
+    func testMoonlightFeedbackWiringAndForgettingDesireRunCleanly() throws {
+        let (routes, _) = try makeRoutes()
+        routes.wireMoonlightFeedback()
+        routes.forgetMoonlightDesire()
+        routes.refresh()
+        XCTAssertNil(routes.routing.table.get(SatelliteModelFixture.pad.id))
+    }
 }

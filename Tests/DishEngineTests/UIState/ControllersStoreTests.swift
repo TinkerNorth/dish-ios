@@ -38,4 +38,71 @@ final class ControllersStoreTests: XCTestCase {
         )
         XCTAssertTrue(applyInvalidated.get(), "the card must learn that the failure it shows is another pad's")
     }
+
+    func testStoreForwardsInventoryPreferencesDeadzonesAndPadArrange() throws {
+        let container = try makeCoordinatorTestContainer(defaults: TestDefaults.fresh(self))
+        let store = container.controllersStore
+        let pad = SatelliteModelFixture.pad.id
+        let pc = container.poolSatellite("ctrl").id
+
+        XCTAssertTrue(store.hasPhysicalControllerConnected)
+        XCTAssertEqual(store.controllerNames(for: [pad]).count, 1)
+        XCTAssertEqual(store.rememberedEmulations(slotId: pad), [:])
+        XCTAssertEqual(store.unifiedBindingDraftSeed(slotId: pad, preselectedPcId: pc).destinationId, pc)
+        XCTAssertEqual(store.bindingDraft(slotId: pad, picking: pc, keeping: .dualSense).emulateAs, .dualSense)
+
+        store.setControllerName("Couch Pad", for: pad)
+        store.setEmulatedType(slotId: pad, .switchPro)
+        store.setTrackpadPick(slotId: pad, .mouse)
+        store.setControllerFeature(slotId: pad, .rumble, enabled: false)
+        store.setRumbleForwarded(false)
+        store.setTouchpadForwarded(false)
+        store.setMotionForwarded(false)
+        store.setLightbarMode(.off)
+        XCTAssertFalse(store.forwardingFacts.rumble)
+        store.setSteamControllersOverBluetooth(true)
+        XCTAssertNotEqual(store.steamBluetoothFacts, .off)
+        store.setStickDeadzone(percent: 12, slotId: pad)
+        store.setTriggerDeadzone(percent: 8, slotId: pad)
+        store.resetDeadzones(slotId: pad)
+
+        store.setPadSkin(.dualSense)
+        store.updatePadCluster(
+            skin: .dualSense,
+            orientation: .landscape,
+            cluster: .dpad,
+            offsetX: 4,
+            offsetY: -4,
+            scale: 1.1,
+            visible: true
+        )
+        XCTAssertEqual(store.onScreenPadPreferences.skin, .dualSense)
+        store.resetPadArrange(skin: .dualSense, orientation: .landscape)
+
+        store.applyBindingDraft(slotId: pad, connectionId: pc, emulateAs: .xboxWireless)
+        store.dismissApply()
+        store.undoAutoBoundControllers([pad])
+        store.unbind(slotId: pad)
+        store.forgetController(slotId: pad)
+    }
+
+    func testStoreForwardsSetupWizardIntents() throws {
+        let container = try makeCoordinatorTestContainer(defaults: TestDefaults.fresh(self))
+        let store = container.controllersStore
+        let pc = container.poolSatellite("setup").id
+
+        store.startSetup(.input)
+        XCTAssertNotNil(store.setup)
+        store.pickSetupInput(.onScreen)
+        store.setupNext()
+        store.answerLocalNetwork(allowed: true)
+        store.pickSetupDestination(.satellite(id: pc))
+        store.setSetupEmulateAs(.dualSense)
+        store.setSetupMotion(true)
+        store.setupBack()
+        store.setupSkip()
+        store.bindSetup()
+        store.endSetup()
+        XCTAssertNil(store.setup)
+    }
 }

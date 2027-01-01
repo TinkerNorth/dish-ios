@@ -187,4 +187,27 @@ final class ControllerInventoryCoordinatorTests: XCTestCase {
         let bridge = try XCTUnwrap(container.pads.source as? GameControllerInput)
         XCTAssertTrue(bridge.deviceBattery === battery)
     }
+
+    func testDirectInventoryCoordinatorQueriesDeadzonesTrackpadsAndHelpers() throws {
+        let (container, _) = try makeContainer([dualSense])
+        let inventory = container.coordinators.inventory
+
+        XCTAssertTrue(inventory.hasPhysicalControllerConnected)
+        XCTAssertEqual(inventory.forwardingFacts, ForwardingFlags())
+        XCTAssertEqual(inventory.steamBluetoothFacts, .off)
+        XCTAssertEqual(inventory.attachedPadFacts.map(\.id), [dualSense.id])
+        XCTAssertTrue(inventory.controllerFacts.contains { $0.id == dualSense.id })
+        XCTAssertEqual(inventory.controllerNames(for: [dualSense.id]), [dualSense.name])
+
+        inventory.rememberPhysicalControllerIfPresent(dualSense.id)
+        XCTAssertNil(inventory.trackpadPick(slotId: dualSense.id))
+        inventory.pushTrackpadPicks()
+        inventory.resumeSteamControllers()
+        inventory.applyStoredDeadzones()
+
+        XCTAssertFalse(inventory.motionFact(slotId: dualSense.id).carries)
+        XCTAssertNil(inventory.controllerRecordFact(.gameController(category: "DualSense")))
+        XCTAssertEqual(controllerLink(.usbC), .usbC)
+        XCTAssertEqual(controllerLink(.bluetooth), .bluetooth)
+    }
 }

@@ -109,4 +109,34 @@ final class PlayOverlayControllerTests: XCTestCase {
         controller.setHold(.modeSwitch, active: false)
         XCTAssertFalse(controller.isOverlayVisible)
     }
+
+    func testToggleDismissPopBackAndPerformCoverAllOverlayIntents() {
+        let controller = PlayOverlayController(ticker: ManualTicker(), isActivePicture: { true })
+        XCTAssertEqual(PlayOverlayController.defaultAutoHideSeconds, 4)
+
+        controller.toggle()
+        XCTAssertTrue(controller.isOverlayVisible)
+        controller.toggle()
+        XCTAssertFalse(controller.isOverlayVisible)
+
+        controller.perform(.summon(initialFocus: .quickSettings))
+        controller.perform(.openSubmenu(.quickSettings, from: .quickSettings))
+        controller.perform(.popBack(summonWhenEmpty: false))
+        XCTAssertNil(controller.stack.activeSubmenu)
+        XCTAssertTrue(controller.isOverlayVisible)
+
+        controller.popBack(summonWhenEmpty: false)
+        XCTAssertFalse(controller.isOverlayVisible)
+
+        controller.perform(.toggle)
+        controller.perform(.openConfirmation(.closeApp(appId: "a", appName: "A")))
+        controller.perform(.dismissConfirmation)
+        controller.perform(.closeSubmenu(.quickSettings))
+        controller.perform(.setHold(.modeSwitch, active: false))
+        controller.perform(.noteInteraction)
+        controller.perform(.setVoiceOverActive(false))
+        controller.perform(.dismiss)
+        controller.dismiss()
+        XCTAssertFalse(controller.isOverlayVisible)
+    }
 }

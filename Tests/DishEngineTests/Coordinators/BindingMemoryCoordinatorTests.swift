@@ -152,4 +152,13 @@ final class BindingMemoryCoordinatorTests: XCTestCase {
         XCTAssertEqual(container.network.moonlight.desired[host.id]?.first?.announced.type, MoonlightControllerType.nintendo)
         await container.network.moonlight.awaitQuiet()
     }
+
+    func testDirectRestoreStandingBindingsAndObservationStartCleanly() {
+        rememberDenBinding()
+        source.slots = [pad]
+        launch(known: [den])
+        container.coordinators.bindingMemory.observeBindingMemory()
+        container.coordinators.bindingMemory.restoreStandingBindings()
+        XCTAssertEqual(bindings["pad"], den.id)
+    }
 }
