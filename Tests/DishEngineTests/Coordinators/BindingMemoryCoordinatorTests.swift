@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Dish contributors.
 
 import DishCore
+import DishTestSupport
 import XCTest
 @testable import DishEngine
 
@@ -55,13 +56,6 @@ final class BindingMemoryCoordinatorTests: XCTestCase {
 
     private func rememberDenBinding(slotId: String = "pad") {
         BindingMemoryStore(defaults: defaults).remember(RememberedSatelliteBinding(slotId: slotId, satelliteId: den.id))
-    }
-
-    private func waitUntil(_ predicate: @escaping @MainActor () -> Bool) async -> Bool {
-        for _ in 0 ..< 200 where !predicate() {
-            try? await Task.sleep(nanoseconds: 10_000_000)
-        }
-        return predicate()
     }
 
     /// Long enough for every settled observation to have run.

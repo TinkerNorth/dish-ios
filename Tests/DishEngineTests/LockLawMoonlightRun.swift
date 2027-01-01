@@ -3,6 +3,7 @@
 
 #if LOCK_STATS
 import DishCore
+import DishTestSupport
 import Foundation
 import XCTest
 @testable import DishEngine
@@ -163,10 +164,7 @@ struct LockLawMoonlightRun {
     }
 
     private static func eventually(_ predicate: @escaping @MainActor () -> Bool) async -> Bool {
-        for _ in 0 ..< 500 where !predicate() {
-            try? await Task.sleep(nanoseconds: 20_000_000)
-        }
-        return predicate()
+        await waitUntil(timeout: 10, predicate)
     }
 
     /// One input-queue event as GameController delivers them: a report, and

@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Dish contributors.
 
 import DishCore
+import DishTestSupport
 import Foundation
 import Observation
 import Synchronization
@@ -263,7 +264,8 @@ final class DiscoveryCoordinatorTests: XCTestCase {
         harness.model.onboarding.markLocalNetworkPrimed()
         harness.model.connectionsStore.pageAppeared(.home)
         harness.model.enteredForeground()
-        await Task.yield()
+        let started = await waitUntil { harness.wifiPush != nil && harness.moonlightPush != nil }
+        XCTAssertTrue(started)
 
         let server = DiscoveredServer(name: "Den PC", ip: "192.168.1.20", machineId: "den")
         let host = MoonlightHost(name: "Stream Rig", address: "192.168.1.30")
@@ -294,7 +296,8 @@ final class DiscoveryCoordinatorTests: XCTestCase {
         harness.model.onboarding.markLocalNetworkPrimed()
         harness.model.connectionsStore.pageAppeared(.home)
         harness.model.enteredForeground()
-        await Task.yield()
+        let started = await waitUntil { harness.wifiPush != nil && harness.moonlightPush != nil }
+        XCTAssertTrue(started)
 
         let satellite = DiscoveredServer(name: "Living Room PC", ip: "192.168.1.10", machineId: "lr")
         let moonlight = MoonlightHost(name: "Couch Rig", address: "192.168.1.40")

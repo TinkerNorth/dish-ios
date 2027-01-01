@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Dish contributors.
 
 import DishCore
+import DishTestSupport
 import XCTest
 @testable import DishEngine
 
@@ -224,9 +225,8 @@ final class SetupWizardCoordinatorTests: XCTestCase {
         XCTAssertEqual(container.controllersStore.setup?.canGoBack, true)
 
         source.slots = [ControllerSlot(id: "bt-1", name: "DualSense", link: .bluetooth, family: .dualSense)]
-        for _ in 0 ..< 50 where container.controllersStore.setup?.step == .bluetoothPairing {
-            try await Task.sleep(nanoseconds: 10_000_000)
-        }
+        let advanced = await waitUntil { container.controllersStore.setup?.step != .bluetoothPairing }
+        XCTAssertTrue(advanced)
         XCTAssertEqual(
             container.controllersStore.setup?.step,
             .pickPC,
@@ -265,9 +265,8 @@ final class SetupWizardCoordinatorTests: XCTestCase {
         XCTAssertEqual(container.controllersStore.setup?.step, .bluetoothPairing)
 
         source.slots = [existing, ControllerSlot(id: "bt-new", name: "DualSense", link: .bluetooth, family: .dualSense)]
-        for _ in 0 ..< 50 where container.controllersStore.setup?.step == .bluetoothPairing {
-            try await Task.sleep(nanoseconds: 10_000_000)
-        }
+        let advanced = await waitUntil { container.controllersStore.setup?.step != .bluetoothPairing }
+        XCTAssertTrue(advanced)
         XCTAssertEqual(container.controllersStore.setup?.step, .pickPC)
         XCTAssertEqual(container.controllersStore.setup?.draft.input, .detectedPad(id: "bt-new", family: .dualSense))
     }

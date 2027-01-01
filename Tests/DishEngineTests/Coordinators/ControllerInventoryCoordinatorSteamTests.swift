@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Dish contributors.
 
 import DishCore
+import DishTestSupport
 import XCTest
 @testable import DishEngine
 
@@ -29,11 +30,7 @@ final class ControllerInventoryCoordinatorSteamTests: XCTestCase {
     }
 
     private func spinUntil(_ predicate: () -> Bool, _ message: String) {
-        let deadline = Date().addingTimeInterval(2)
-        while Date() < deadline, !predicate() {
-            RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.01))
-        }
-        XCTAssertTrue(predicate(), message)
+        XCTAssertTrue(waitUntilOnRunLoop(timeout: 2, predicate), message)
     }
 
     private func drain(_ container: AppContainer) {

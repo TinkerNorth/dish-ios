@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Dish contributors.
 
 import DishCore
+import DishTestSupport
 import Foundation
 import XCTest
 @testable import DishEngine
@@ -78,10 +79,7 @@ final class PadFeedTests: XCTestCase {
             stopped.signal()
         }.start()
         processor.route(recorder.route)
-        let deadline = Date().addingTimeInterval(5)
-        while recorder.reports.isEmpty, Date() < deadline {
-            RunLoop.current.run(until: Date().addingTimeInterval(0.001))
-        }
+        _ = waitUntilOnRunLoop(timeout: 5) { !recorder.reports.isEmpty }
         stop.set(true)
         XCTAssertEqual(stopped.wait(timeout: .now() + 5), .success)
         XCTAssertFalse(recorder.reports.isEmpty, "the sending thread took the route")

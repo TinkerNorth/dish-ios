@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Dish contributors.
 
 import DishCore
+import DishTestSupport
 import XCTest
 @testable import DishEngine
 
@@ -64,10 +65,7 @@ final class DiagnosticsAndReportCoordinatorReportMailTests: XCTestCase {
     }
 
     private func bound() async -> Bool {
-        for _ in 0 ..< 200 where container.network.hub.bindings.count < 2 {
-            try? await Task.sleep(nanoseconds: 10_000_000)
-        }
-        return container.network.hub.bindings.count == 2
+        await waitUntil(timeout: 2) { self.container.network.hub.bindings.count >= 2 }
     }
 
     func testTheReportsFactsNameEachHostOnlyAsAPadsDestination() async {

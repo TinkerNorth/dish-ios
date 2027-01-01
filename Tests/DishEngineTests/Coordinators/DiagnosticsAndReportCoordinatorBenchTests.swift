@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Dish contributors.
 
 import DishCore
+import DishTestSupport
 import Foundation
 import XCTest
 @testable import DishEngine
@@ -89,10 +90,7 @@ final class DiagnosticsAndReportCoordinatorBenchTests: XCTestCase {
     private func scroll(until predicate: () -> Bool) {
         let tracking = CFRunLoopMode(RunLoop.Mode.tracking.rawValue as CFString)
         CFRunLoopAddCommonMode(CFRunLoopGetMain(), tracking)
-        let deadline = Date().addingTimeInterval(1)
-        while Date() < deadline, !predicate() {
-            RunLoop.main.run(mode: .tracking, before: Date().addingTimeInterval(0.01))
-        }
+        _ = waitUntilOnRunLoop(timeout: 1, mode: .tracking, predicate)
     }
 
     // MARK: - What each controller's path reaches

@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Dish contributors.
 
 import DishCore
+import DishTestSupport
 import Foundation
 import Synchronization
 import XCTest
@@ -165,9 +166,8 @@ final class DiscoveryCoordinatorLifecycleTests: XCTestCase {
         model.enteredForeground()
         XCTAssertEqual(starts.count, 1)
 
-        for _ in 0 ..< 100 where model.network.wifi.get(serverId)?.state != .live {
-            try await Task.sleep(for: .milliseconds(20))
-        }
+        let becameLive = await waitUntil { model.network.wifi.get(serverId)?.state == .live }
+        XCTAssertTrue(becameLive)
         XCTAssertEqual(model.network.wifi.get(serverId)?.state, .live)
         XCTAssertEqual(cancels.count, 0, "idle connected Satellite with 0 bound controllers must NOT pause discovery")
         XCTAssertTrue(model.network.wifi.isContinuousDiscoveryActive)

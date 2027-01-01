@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Dish contributors.
 
 import DishCore
+import DishTestSupport
 import XCTest
 @testable import DishEngine
 
@@ -72,14 +73,7 @@ final class DiagnosticsAndReportCoordinatorTests: XCTestCase {
     )
 
     private func settled(_ predicate: @MainActor () -> Bool) async -> Bool {
-        let deadline = Date().addingTimeInterval(5)
-        while Date() < deadline {
-            if predicate() {
-                return true
-            }
-            try? await Task.sleep(nanoseconds: 20_000_000)
-        }
-        return predicate()
+        await waitUntil(timeout: 5, predicate)
     }
 
     func testTheSourceIsIdleAndEmptyUntilThePageShows() throws {

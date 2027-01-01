@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Dish contributors.
 
 import DishCore
+import DishTestSupport
 import XCTest
 @testable import DishEngine
 
@@ -71,14 +72,13 @@ final class SetupWizardCoordinatorCustomConnectionTests: XCTestCase {
 
         XCTAssertTrue(mlContainer.connectionsStore.connectCustomMoonlight("10.0.0.88"))
         XCTAssertEqual(mlContainer.controllersStore.setup?.step, .pickPC)
-        for _ in 0 ..< 50 where !hold.asked {
-            try await Task.sleep(nanoseconds: 10_000_000)
-        }
-        XCTAssertTrue(hold.asked)
+        let asked = await waitUntil { hold.asked }
+        XCTAssertTrue(asked)
 
         mlContainer.connectionsStore.cancelCustomConnection()
         hold.answer(.init(status: 200, body: MoonlightManagerTestCase.pairedInfo))
-        await Task.yield()
+        let lateAdvance = await waitUntil(timeout: 0.05) { mlContainer.controllersStore.setup?.step != .pickPC }
+        XCTAssertFalse(lateAdvance)
         XCTAssertEqual(mlContainer.controllersStore.setup?.step, .pickPC)
         XCTAssertNil(mlContainer.controllersStore.setup?.draft.destination)
     }
@@ -114,9 +114,8 @@ final class SetupWizardCoordinatorCustomConnectionTests: XCTestCase {
         XCTAssertEqual(mlContainer.controllersStore.setup?.step, .pickPC)
 
         XCTAssertTrue(mlContainer.connectionsStore.connectCustomMoonlight("10.0.0.5"))
-        for _ in 0 ..< 50 where mlContainer.controllersStore.setup?.step == .pickPC {
-            try await Task.sleep(nanoseconds: 10_000_000)
-        }
+        let reviewed = await waitUntil { mlContainer.controllersStore.setup?.step != .pickPC }
+        XCTAssertTrue(reviewed)
         XCTAssertEqual(mlContainer.controllersStore.setup?.step, .review)
         XCTAssertEqual(mlContainer.controllersStore.setup?.draft.destination, .moonlightHost(id: host.id))
         XCTAssertEqual(mlContainer.connectionsStore.connectionsFacts.addedMoonlightByAddress?.hostId, host.id)
@@ -137,9 +136,8 @@ final class SetupWizardCoordinatorCustomConnectionTests: XCTestCase {
         mlContainer.controllersStore.startSetup(.input)
         mlContainer.controllersStore.pickSetupInput(.detectedPad(id: "pad", family: .dualSense))
         XCTAssertTrue(mlContainer.connectionsStore.connectCustomMoonlight("10.0.0.9"))
-        for _ in 0 ..< 50 where mlContainer.moonlightPairingTargetId == nil {
-            try await Task.sleep(nanoseconds: 10_000_000)
-        }
+        let openedPair = await waitUntil { mlContainer.moonlightPairingTargetId != nil }
+        XCTAssertTrue(openedPair)
         XCTAssertEqual(mlContainer.moonlightPairingTargetId, host.id)
         XCTAssertEqual(mlContainer.controllersStore.setup?.step, .pickPC, "PairSheet opening keeps Setup on Step 2")
 
@@ -148,9 +146,8 @@ final class SetupWizardCoordinatorCustomConnectionTests: XCTestCase {
         XCTAssertNil(mlContainer.controllersStore.setup?.draft.destination)
 
         XCTAssertTrue(mlContainer.connectionsStore.connectCustomMoonlight("10.0.0.9"))
-        for _ in 0 ..< 50 where mlContainer.moonlightPairingTargetId == nil {
-            try await Task.sleep(nanoseconds: 10_000_000)
-        }
+        let reopenedPair = await waitUntil { mlContainer.moonlightPairingTargetId != nil }
+        XCTAssertTrue(reopenedPair)
         moonlight.store.put(RememberedMoonlightHost(host: host, paired: true))
         moonlight.publishRemembered()
         moonlight.emit(.paired(host))

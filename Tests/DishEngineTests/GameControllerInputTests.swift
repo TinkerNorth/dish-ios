@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Dish contributors.
 
 import DishCore
+import DishTestSupport
 import GameController
 import XCTest
 @testable import DishEngine
@@ -27,11 +28,7 @@ final class GameControllerInputTests: XCTestCase {
     }
 
     private func spinUntil(_ predicate: () -> Bool, message: String) {
-        let deadline = Date().addingTimeInterval(2)
-        while Date() < deadline, !predicate() {
-            RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.01))
-        }
-        XCTAssertTrue(predicate(), message)
+        XCTAssertTrue(waitUntilOnRunLoop(timeout: 2, predicate), message)
     }
 
     func testAStickPushedUpIsSampledUpAndTheHomeButtonIsGuide() throws {

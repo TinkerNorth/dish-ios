@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Dish contributors.
 
 import DishCore
+import DishTestSupport
 import XCTest
 @testable import DishEngine
 
@@ -75,13 +76,6 @@ final class MoonlightHostCoordinatorFlowTests: XCTestCase {
         await moonlight?.awaitQuiet()
         model = nil
         try await super.tearDown()
-    }
-
-    private func waitUntil(_ predicate: @escaping @MainActor () -> Bool) async -> Bool {
-        for _ in 0 ..< 200 where !predicate() {
-            try? await Task.sleep(nanoseconds: 10_000_000)
-        }
-        return predicate()
     }
 
     func testABindingBecomesThePadTheHostIsAskedToCarryAndTheSlotRoutesToItsLink() async throws {
@@ -319,7 +313,10 @@ extension MoonlightHostCoordinatorFlowTests {
 
         hold.answer(.init(status: 200, body: MoonlightManagerTestCase.unpairedInfo.replacingOccurrences(of: "abc", with: "late-host")))
         await moonlight.awaitQuiet()
-        await Task.yield()
+        let lateSheet = await waitUntil(timeout: 0.05) {
+            self.model.addingCustomMoonlight || self.model.connectionsStore.activePairingSheetId != nil
+        }
+        XCTAssertFalse(lateSheet, "cancelled probe must never pop PairSheet late")
 
         XCTAssertFalse(model.addingCustomMoonlight)
         XCTAssertNil(model.connectionsStore.activePairingSheetId, "cancelled probe must never pop PairSheet late")

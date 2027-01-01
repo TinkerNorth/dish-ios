@@ -8,6 +8,7 @@
 // answers as Sunshine and Wolf do and opens every sealed packet, so the
 // assertions read what a host would have read. Every wait is bounded.
 
+import DishTestSupport
 import Security
 import XCTest
 @testable import DishCore
@@ -192,13 +193,8 @@ final class IntegrationMoonlightFakeHostTests: XCTestCase {
         return writer.data
     }
 
-    /// Polls on the main actor until `predicate` holds or ten seconds pass:
-    /// loopback TLS handshakes and the RTSP's seven connections take real
-    /// time, and nothing here sleeps for a fixed span.
+    /// Polls on the main actor until `predicate` holds or ten seconds pass.
     private func eventually(_ predicate: @escaping @MainActor () -> Bool) async -> Bool {
-        for _ in 0 ..< 500 where !predicate() {
-            try? await Task.sleep(nanoseconds: 20_000_000)
-        }
-        return predicate()
+        await waitUntil(timeout: 10, predicate)
     }
 }

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // Copyright (C) 2026 Dish contributors.
 
+import DishTestSupport
 import XCTest
 @testable import DishCore
 @testable import DishEngine
@@ -120,9 +121,6 @@ class MoonlightManagerTestCase: XCTestCase {
     }
 
     func waitUntil(_ predicate: @escaping @MainActor () -> Bool) async -> Bool {
-        for _ in 0 ..< 200 where !predicate() {
-            try? await Task.sleep(nanoseconds: 10_000_000)
-        }
-        return predicate()
+        await DishTestSupport.waitUntil(timeout: 2, predicate)
     }
 }
