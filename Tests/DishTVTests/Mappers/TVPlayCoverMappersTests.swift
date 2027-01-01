@@ -42,6 +42,15 @@ final class TVPlayCoverMappersTests: XCTestCase {
         XCTAssertEqual(tvPlayCoverChromeState(picture: ActivePictureFacts(), overlay: PlayOverlayFacts(), words: words).pcId, "")
     }
 
+    func testTheTelemetryOverlayShowsForThePCOfAStreamThatHasItOn() {
+        func hudPcId(_ picture: ActivePictureFacts) -> String? {
+            tvPlayCoverChromeState(picture: picture, overlay: PlayOverlayFacts(), words: words).telemetryHudPcId
+        }
+        XCTAssertEqual(hudPcId(ActivePictureFacts(pcId: "pc-1", telemetryHudEnabled: true)), "pc-1")
+        XCTAssertNil(hudPcId(ActivePictureFacts(pcId: "pc-1", telemetryHudEnabled: false)), "the overlay is off")
+        XCTAssertNil(hudPcId(ActivePictureFacts(telemetryHudEnabled: true)), "no stream to measure")
+    }
+
     func testTheSwitchAppStripIsNotABlockingSubmenuAndEveryOtherSubmenuIs() {
         let strip = PlayOverlayFacts(isOverlayVisible: true, stack: stack(.openSubmenu(.switchApp, from: .switchApp)))
         let withStrip = tvPlayCoverChromeState(picture: hades, overlay: strip, words: words)

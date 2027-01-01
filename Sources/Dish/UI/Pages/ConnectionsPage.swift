@@ -43,12 +43,11 @@ struct ConnectionsPage: View {
 
     var body: some View {
         let layout = tabLayout(.connections, window: window)
-        let dedupIds = Set(connectionsStore.deduplicatedDiscoveredHosts().map(\.id))
         ConnectionsPageBody(
             state: connectionsPageState(
                 facts: connectionsStore.connectionsFacts,
                 settingsURL: settingsURL,
-                deduplicatedFoundIds: dedupIds
+                deduplicated: connectionsStore.deduplicatedDiscoveredHosts()
             ),
             layout: layout,
             pageInset: tabPageInset(layout: layout, window: window),

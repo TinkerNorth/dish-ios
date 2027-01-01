@@ -109,7 +109,8 @@ private struct ShellSessionControlsSheet: View {
 
     var body: some View {
         let session = connectionsStore.sessionFacts
-        if let state = sessionBarState(sessions: session.sessions, lowPower: session.lowPower) {
+        let state = sessionBarState(sessions: session.sessions, lowPower: session.lowPower)
+        if let state {
             SessionControlsSheet(
                 state: state,
                 dim: {

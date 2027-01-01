@@ -172,12 +172,15 @@ struct EditBindingPage: View {
     }
 
     private func seedDraft() {
-        let seed = controllersStore.unifiedBindingDraftSeed(slotId: controllerId, preselectedPcId: activePreselectedPcId)
+        show(controllersStore.unifiedBindingDraftSeed(slotId: controllerId, preselectedPcId: activePreselectedPcId))
         draftInitializedForKey = seedKey
-        draftDestinationId = seed.destinationId
-        draftEmulateAs = seed.emulateAs
-        draftHostEmulateType = seed.hostEmulateType
         userEditedDraft = false
+    }
+
+    private func show(_ draft: BindingDraftSeed) {
+        draftDestinationId = draft.destinationId
+        draftEmulateAs = draft.emulateAs
+        draftHostEmulateType = draft.hostEmulateType
     }
 
     private func openControllerSettings() {
@@ -192,14 +195,9 @@ struct EditBindingPage: View {
     }
 
     private func selectDestination(_ pcId: String) {
-        let baseline = controllersStore.unifiedBindingDraftSeed(slotId: controllerId)
-        draftDestinationId = pcId
+        show(controllersStore.bindingDraft(slotId: controllerId, picking: pcId, keeping: draftEmulateAs))
         userEditedDraft = true
         selectionPickCount += 1
-        if let remembered = controllersStore.rememberedEmulation(slotId: controllerId, connectionId: pcId) {
-            draftEmulateAs = remembered
-        }
-        draftHostEmulateType = pcId == baseline.destinationId ? baseline.hostEmulateType : nil
     }
 
     private func selectEmulateAs(_ pad: EmulatedPad) {

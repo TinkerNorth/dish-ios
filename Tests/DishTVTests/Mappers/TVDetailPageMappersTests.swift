@@ -223,6 +223,24 @@ final class TVDetailPageMappersTests: XCTestCase {
         XCTAssertEqual(unknown.hostPipeline, words.notAvailable)
     }
 
+    func testOnlyASatelliteCanBeSentToSleepAndOnlyAPCThatAsksForItIsPaired() {
+        let satellite = detail(paired: [pc()])
+        XCTAssertTrue(satellite.canSleep)
+        XCTAssertFalse(satellite.isMoonlight)
+        XCTAssertFalse(satellite.needsPairing)
+
+        let moonlight = detail(paired: [pc(kind: .moonlight)])
+        XCTAssertFalse(moonlight.canSleep)
+        XCTAssertTrue(moonlight.isMoonlight)
+
+        XCTAssertTrue(detail(found: [pc(state: .needsPairing)]).needsPairing)
+
+        let unknown = detail()
+        XCTAssertFalse(unknown.canSleep)
+        XCTAssertFalse(unknown.isMoonlight)
+        XCTAssertFalse(unknown.needsPairing)
+    }
+
     func testThePrimaryButtonShowsTheScreenHereUnlessTheStreamHasItsOwnWord() {
         XCTAssertEqual(detail(paired: [pc()]).showHereTitle, words.showHere)
         let here = screen(placement: ScreenVideoLocationDto(on: "self"), appId: "hades")

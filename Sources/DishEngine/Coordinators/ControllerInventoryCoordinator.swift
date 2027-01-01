@@ -168,10 +168,6 @@ package final class ControllerInventoryCoordinator {
         pads.names.setName(name, for: slotId)
     }
 
-    func rememberedEmulation(slotId: String, connectionId: String) -> EmulatedPad? {
-        pads.perPcEmulation.remembered(slotId: slotId, connectionId: connectionId)
-    }
-
     func setEmulatedType(slotId: String, _ pad: EmulatedPad) {
         rememberPhysicalControllerIfPresent(slotId)
         network.hub.setEmulatedType(slotId: slotId, pad)

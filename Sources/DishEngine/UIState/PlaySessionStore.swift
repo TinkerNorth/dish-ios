@@ -114,16 +114,12 @@ package final class PlaySessionStore {
         orchestrator.activePictureFrameSource()
     }
 
-    package func activeVideoFormatBox(for pcId: String? = nil) -> VideoFormatDescriptionBox? {
-        orchestrator.activeVideoFormatBox(for: pcId)
-    }
-
     package func takeLatestDecodedPictureFrame() -> DecodedPictureFrame? {
         orchestrator.takeLatestDecodedPictureFrame()
     }
 
-    package func activePictureDisplaySignal(for pcId: String? = nil) -> (refreshHz: Int, isHdr10: Bool)? {
-        orchestrator.activePictureDisplaySignal(for: pcId)
+    package func activePictureDisplayFormat() -> PictureDisplayFormat? {
+        orchestrator.activePictureDisplayFormat()
     }
 
     package func defaultPlayScreenForPicture(on pcId: String) -> PlayScreen {
@@ -272,13 +268,13 @@ package extension PlaySessionStore {
         surface.padArrange.setHapticsEnabled(enabled)
     }
 
-    func rememberPlayControlMode(_ mode: PlayControlMode, for pcId: String, appId: String?) {
-        controlModes.remember(mode, for: pcId, appId: appId)
+    func rememberPlayControlMode(_ mode: PlayControlMode, for picture: ActivePictureFacts) {
+        controlModes.remember(mode, for: picture)
     }
 
     @discardableResult
-    func hideGamepadOverlayForPhysicalController(for pcId: String, appId: String?, isDesktop: Bool) -> Bool {
-        controlModes.hideGamepadForPhysicalController(for: pcId, appId: appId, isDesktop: isDesktop)
+    func hideGamepadOverlayForPhysicalController(for picture: ActivePictureFacts) -> Bool {
+        controlModes.hideGamepadForPhysicalController(for: picture)
     }
 
     func updatePictureViewportTransform(zoom: Float, panX: Float, panY: Float) {

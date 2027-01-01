@@ -269,6 +269,22 @@ private func tvSeparateScreenDisabledNote(
     return words.startNewScreenDriverMissing
 }
 
+/// What the join drawer can focus.
+package enum TVMultiStreamJoinFocus: Hashable {
+    case fallbackJoin
+    case join
+    case physical(String)
+    case startNew
+    case takeOver
+    case cancel
+}
+
+/// Where focus lands when the join drawer opens: on the screen a refused
+/// join can fall back to, else on Join stream.
+package func tvMultiStreamJoinInitialFocus(facts: MultiStreamFacts) -> TVMultiStreamJoinFocus {
+    facts.joinConflict?.fallbackAttachDisplayId != nil ? .fallbackJoin : .join
+}
+
 /// Locale-aware one-decimal millisecond formatter keeping `String(format:)` out of tvOS views (`V5`).
 package func tvFormatTenths(_ value: Double, locale: Locale = .current) -> String {
     String(format: "%.1f", locale: locale, value)

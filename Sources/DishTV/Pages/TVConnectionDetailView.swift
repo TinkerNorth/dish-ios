@@ -38,14 +38,14 @@ package struct TVConnectionDetailView: View {
         let stream = settingsStore.pcStreamSettingsFacts(for: pcId)
 
         ScrollView {
-            if let pc = state.pc {
+            if state.pc != nil {
                 VStack(alignment: .leading, spacing: DishSpace.s12) {
-                    statusAndActions(pc: pc, state: state)
+                    statusAndActions(state)
                     hostPipelineSection(summary: state.hostPipeline)
                     appsSection(shortcuts: state.appShortcuts)
-                    streamDefaultsSection(pc: pc, stream: stream)
+                    streamDefaultsSection(isMoonlight: state.isMoonlight, stream: stream)
                     advancedSection(quick: stream.current)
-                    forgetSection(pc: pc)
+                    forgetSection(needsPairing: state.needsPairing)
                 }
                 .tvOverscanSafeArea()
             } else {
@@ -72,7 +72,7 @@ package struct TVConnectionDetailView: View {
         .accessibilityIdentifier("tv.connectionDetail")
     }
 
-    private func statusAndActions(pc: ConnectionFact, state: TVConnectionDetailPageState) -> some View {
+    private func statusAndActions(_ state: TVConnectionDetailPageState) -> some View {
         VStack(alignment: .leading, spacing: DishSpace.s6) {
             HStack(spacing: DishSpace.s4) {
                 StatusDot(color: state.statusColor)
@@ -83,11 +83,11 @@ package struct TVConnectionDetailView: View {
                     .font(DishFont.monoDetail)
                     .foregroundStyle(DishTheme.muted)
             }
-            connectionActionButtons(pc: pc, state: state)
+            connectionActionButtons(state)
         }
     }
 
-    private func connectionActionButtons(pc: ConnectionFact, state: TVConnectionDetailPageState) -> some View {
+    private func connectionActionButtons(_ state: TVConnectionDetailPageState) -> some View {
         HStack(spacing: DishSpace.s5) {
             if state.online {
                 Button { requestPlay(appId: nil) } label: {
@@ -100,7 +100,7 @@ package struct TVConnectionDetailView: View {
                     .buttonStyle(TVActionButtonStyle(emphasis: .subtle))
                     .accessibilityIdentifier("tv.pcDetail.disconnect")
 
-                if pc.kind == .satellite {
+                if state.canSleep {
                     Button { connectionsStore.sleepPc(pcId) } label: {
                         Label(words.sleepPcAction, systemImage: DishSymbol.sleep)
                     }
@@ -172,7 +172,7 @@ package struct TVConnectionDetailView: View {
         }
     }
 
-    private func streamDefaultsSection(pc: ConnectionFact, stream: PcStreamSettingsFacts) -> some View {
+    private func streamDefaultsSection(isMoonlight: Bool, stream: PcStreamSettingsFacts) -> some View {
         VStack(alignment: .leading, spacing: DishSpace.s5) {
             TVSectionHeader(title: words.tvStreamDefaults)
             TVStreamSettingsGrid(
@@ -181,7 +181,7 @@ package struct TVConnectionDetailView: View {
                 capabilities: stream.capabilityGate,
                 sparseOverrides: stream.sparse,
                 inherited: stream.inherited,
-                isMoonlight: pc.kind == .moonlight,
+                isMoonlight: isMoonlight,
                 onUpdate: { mutate in settingsStore.updateQuickSettings(for: pcId, mutate) },
                 onReset: { settingsStore.resetQuickSettings(for: pcId) }
             )
@@ -232,9 +232,9 @@ package struct TVConnectionDetailView: View {
         .buttonStyle(TVActionButtonStyle(emphasis: current == value ? .tonal : .subtle, compact: true))
     }
 
-    private func forgetSection(pc: ConnectionFact) -> some View {
+    private func forgetSection(needsPairing: Bool) -> some View {
         HStack(spacing: DishSpace.s5) {
-            if pc.state == .needsPairing {
+            if needsPairing {
                 Button(words.pair) {
                     connectionsStore.beginPairing(serverId: pcId)
                     shell.openPair(serverId: pcId)

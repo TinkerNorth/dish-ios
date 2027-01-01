@@ -215,6 +215,14 @@ final class TVMultiStreamMappersTests: XCTestCase {
 
     // MARK: - Join drawer
 
+    func testFocusLandsOnJoinStreamUnlessARefusedJoinOffersAScreenToFallBackTo() {
+        XCTAssertEqual(tvMultiStreamJoinInitialFocus(facts: MultiStreamFacts(enabled: true)), .join)
+        let refused = MultiStreamConflictNotice(code: "STREAM_LIMIT_REACHED", message: "")
+        XCTAssertEqual(tvMultiStreamJoinInitialFocus(facts: MultiStreamFacts(enabled: true, joinConflict: refused)), .join)
+        let withFallback = MultiStreamConflictNotice(code: "STREAM_LIMIT_REACHED", message: "", fallbackAttachDisplayId: "main")
+        XCTAssertEqual(tvMultiStreamJoinInitialFocus(facts: MultiStreamFacts(enabled: true, joinConflict: withFallback)), .fallbackJoin)
+    }
+
     func testTheJoinDrawerIsTitledForItsPCAndAttachesToTheFirstJoinableScreen() {
         let facts = MultiStreamFacts(
             enabled: true,

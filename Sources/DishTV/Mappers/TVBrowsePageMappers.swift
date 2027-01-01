@@ -9,9 +9,18 @@ import SwiftUI
 
 /// Pure derived view state for `TVHomeView`.
 package struct TVHomePageState {
+    /// A physical controller and what it plays on.
+    package struct ControllerRow: Identifiable {
+        package let id: String
+        package let name: String
+        package let detail: String
+        /// Nil for a pad that reports no level, and for one bound to no PC.
+        package let battery: String?
+    }
+
     package let lanes: [TVPlayLaneItem]
-    package let boundControllers: [ControllerFact]
-    package let availableControllers: [ControllerFact]
+    package let boundControllers: [ControllerRow]
+    package let availableControllers: [ControllerRow]
     package let showNoControllersFooter: Bool
 }
 
@@ -32,8 +41,19 @@ package func tvHomePageState(
         words: words
     )
     let physical = controllers.filter { $0.id != onScreenSlotId }
-    let bound = physical.filter { $0.destination != nil }
-    let available = physical.filter { $0.destination == nil && $0.connected }
+    let bound = physical.compactMap { pad in
+        pad.destination.map { destination in
+            TVHomePageState.ControllerRow(
+                id: pad.id,
+                name: pad.name,
+                detail: words.streamingTo(destination.name),
+                battery: pad.batteryPercent.map(words.batteryPercent)
+            )
+        }
+    }
+    let available = physical.filter { $0.destination == nil && $0.connected }.map { pad in
+        TVHomePageState.ControllerRow(id: pad.id, name: pad.name, detail: words.notBound, battery: nil)
+    }
     return TVHomePageState(
         lanes: lanes,
         boundControllers: bound,
@@ -244,6 +264,10 @@ package struct TVConnectionDetailPageState {
     package let appShortcuts: [TVPlayTileItem]
     package let hasLearnedMac: Bool
     package let waking: Bool
+    /// Only a Satellite can be put to sleep from here.
+    package let canSleep: Bool
+    package let needsPairing: Bool
+    package let isMoonlight: Bool
 }
 
 package func tvConnectionDetailPageState(
@@ -280,36 +304,11 @@ package func tvConnectionDetailPageState(
         hostPipeline: tvHostPipelineSummary(screen: screen, words: words),
         appShortcuts: apps,
         hasLearnedMac: power.hasLearnedMac,
-        waking: power.isWaking
+        waking: power.isWaking,
+        canSleep: pc?.kind == .satellite,
+        needsPairing: pc?.state == .needsPairing,
+        isMoonlight: pc?.kind == .moonlight
     )
-}
-
-/// Pure helpers for `TVConnectionsView` and `TVAddPcSheet`.
-package func tvDeduplicatedFoundConnections(
-    found: [ConnectionFact],
-    deduplicated: [DeduplicatedHost]
-) -> [ConnectionFact] {
-    let allowedIds = Set(deduplicated.map(\.id))
-    let coveredIps = Set(deduplicated.map(\.ip))
-    return found.filter { allowedIds.contains($0.id) || !coveredIps.contains($0.address) }
-}
-
-package func tvConnectionRowName(_ pc: ConnectionFact) -> String {
-    pc.name.isEmpty ? pc.address : pc.name
-}
-
-package func tvAddPcValidationError(_ raw: String, words: L10n = .app) -> String? {
-    let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard case let .invalid(reason) = parseHostAddress(trimmed) else { return nil }
-    switch reason {
-    case .unbracketedIPv6: return words.ipv6BracketsRequired
-    case .invalidPort, .invalidUdpPort: return words.invalidPort
-    case .empty, .invalidHost: return words.invalidAddress
-    }
-}
-
-package func tvCanSubmitAddPc(probing: Bool, address: String) -> Bool {
-    !probing && !address.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
 }
 
 private func tvResolvedPcName(pc: ConnectionFact?, screen: PcScreenFact?, fallback: String) -> String {

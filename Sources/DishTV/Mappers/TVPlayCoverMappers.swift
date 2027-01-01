@@ -33,6 +33,8 @@ package struct TVChromeOwnershipKey: Equatable, Sendable {
 /// Derived PlayCover chrome state so `TVPlayCover` contains zero boolean rules or fallbacks.
 package struct TVPlayCoverChromeState {
     package let pcId: String
+    /// The PC whose telemetry the overlay draws; nil while the overlay is off.
+    package let telemetryHudPcId: String?
     package let overlayVisible: Bool
     package let activeSubmenu: PlayOverlaySubmenu?
     package let activeConfirm: PlayOverlayConfirmation?
@@ -62,6 +64,7 @@ package func tvPlayCoverChromeState(
     let interactiveChrome = drawerOrDialogOpen || bannerActionable
     return TVPlayCoverChromeState(
         pcId: picture.pcId ?? "",
+        telemetryHudPcId: picture.telemetryHudEnabled ? picture.pcId : nil,
         overlayVisible: overlay.isOverlayVisible,
         activeSubmenu: activeSubmenu,
         activeConfirm: activeConfirm,

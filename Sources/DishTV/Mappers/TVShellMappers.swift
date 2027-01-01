@@ -12,6 +12,33 @@ package func tvShellOwnsFocus(isStreaming: Bool, hasActiveModal: Bool) -> Bool {
     !isStreaming || hasActiveModal
 }
 
+/// What the shell draws: its tabs, or the stream in front of them. Under a
+/// stream the tabs stay where they were, unseen and out of reach, and a toast
+/// waits.
+package struct TVShellLayers {
+    package let tabsOpacity: Double
+    package let tabsEnabled: Bool
+    package let showsPlayCover: Bool
+    package let toast: TVToastMessage?
+}
+
+package func tvShellLayers(isStreaming: Bool, toast: TVToastMessage?) -> TVShellLayers {
+    TVShellLayers(
+        tabsOpacity: isStreaming ? 0 : 1,
+        tabsEnabled: !isStreaming,
+        showsPlayCover: isStreaming,
+        toast: isStreaming ? nil : toast
+    )
+}
+
+/// The toast for controllers a PC bound on its own: one is named, several are counted.
+package func tvControllersAutoBoundMessage(names: [String], pcName: String, words: L10n = .app) -> String {
+    if names.count == 1, let name = names.first {
+        return words.controllerBoundToPC(name, pcName)
+    }
+    return words.controllersBoundToPC(names.count, pcName)
+}
+
 package func tvMultiStreamErrorMessage(code: String, words: L10n = .app) -> String {
     switch code.uppercased() {
     case ProtocolConstants.v8ErrorVirtualDisplayLimitReached,

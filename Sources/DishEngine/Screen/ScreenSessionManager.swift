@@ -221,8 +221,8 @@ package extension ScreenSessionManager {
         mediaHost.audioPlayerHealth(for: pcId)
     }
 
-    func activeVideoFormatBox(for pcId: String? = nil) -> VideoFormatDescriptionBox? {
-        mediaHost.activeVideoFormatBox(for: pcId ?? activePicturePcId)
+    func activeVideoFormatBox() -> VideoFormatDescriptionBox? {
+        mediaHost.activeVideoFormatBox(for: activePicturePcId)
     }
 
     func takeLatestDecodedPictureFrame() -> DecodedPictureFrame? {

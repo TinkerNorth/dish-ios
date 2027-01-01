@@ -84,9 +84,7 @@ struct PlayActionRouter {
     }
 
     private func selectControlMode(_ mode: PlayControlMode, picture: ActivePictureFacts) {
-        if let pcId = picture.pcId {
-            playStore.rememberPlayControlMode(mode, for: pcId, appId: picture.appId)
-        }
+        playStore.rememberPlayControlMode(mode, for: picture)
         navigation.send(.openPlay(mode.showsGamepad ? .gamepad : .picture))
     }
 }

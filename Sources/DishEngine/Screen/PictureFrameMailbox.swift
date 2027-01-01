@@ -45,6 +45,20 @@ package final class VideoFormatDescriptionBox: Sendable {
     }
 }
 
+/// What a display is matched to while a picture is up: the format its decoder
+/// named, and the refresh rate and the range its stream has.
+package struct PictureDisplayFormat {
+    package let format: VideoFormatDescriptionBox
+    package let refreshHz: Int
+    package let isHdr10: Bool
+
+    package init(format: VideoFormatDescriptionBox, refreshHz: Int, isHdr10: Bool) {
+        self.format = format
+        self.refreshHz = refreshHz
+        self.isHdr10 = isHdr10
+    }
+}
+
 /// Lock-free single-slot exchange holding the newest `CMVideoFormatDescription`
 /// emitted by VideoToolbox so `ThreadRole.mediaReceive` publishes SPS/VUI updates
 /// with ZERO locks and tvOS `TVDisplayModeController` consumes them safely.

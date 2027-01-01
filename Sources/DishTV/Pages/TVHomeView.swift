@@ -40,10 +40,20 @@ package struct TVHomeView: View {
                     playLanesSection(state.lanes)
                 }
                 if !state.boundControllers.isEmpty {
-                    activeBindingsSection(state.boundControllers)
+                    controllersSection(
+                        title: words.activeBindings,
+                        rows: state.boundControllers,
+                        glyphColor: DishTheme.primary,
+                        detailColor: DishTheme.success
+                    )
                 }
                 if !state.availableControllers.isEmpty {
-                    availableControllersSection(state.availableControllers)
+                    controllersSection(
+                        title: words.availableControllers,
+                        rows: state.availableControllers,
+                        glyphColor: DishTheme.muted,
+                        detailColor: DishTheme.muted
+                    )
                 }
                 if state.showNoControllersFooter {
                     Text(words.tvConnectControllerOrPhone)
@@ -201,57 +211,34 @@ package struct TVHomeView: View {
         .accessibilityIdentifier(id)
     }
 
-    private func activeBindingsSection(_ controllers: [ControllerFact]) -> some View {
+    private func controllersSection(
+        title: String,
+        rows: [TVHomePageState.ControllerRow],
+        glyphColor: Color,
+        detailColor: Color
+    ) -> some View {
         VStack(alignment: .leading, spacing: DishSpace.s5) {
-            TVSectionHeader(title: words.activeBindings)
-            ForEach(controllers) { controller in
-                Button { shell.homePath.append(.controllerDetail(id: controller.id)) } label: {
+            TVSectionHeader(title: title)
+            ForEach(rows) { row in
+                Button { shell.homePath.append(.controllerDetail(id: row.id)) } label: {
                     HStack(spacing: DishSpace.s5) {
                         Image(systemName: DishSymbol.controls)
                             .font(DishFont.headline)
-                            .foregroundStyle(DishTheme.primary)
+                            .foregroundStyle(glyphColor)
                         VStack(alignment: .leading, spacing: DishSpace.s1) {
-                            Text(controller.name)
+                            Text(row.name)
                                 .font(DishFont.headline)
                                 .foregroundStyle(DishTheme.onSurface)
-                            if let dest = controller.destination {
-                                Text(words.streamingTo(dest.name))
-                                    .font(DishFont.detail)
-                                    .foregroundStyle(DishTheme.success)
-                            }
+                            Text(row.detail)
+                                .font(DishFont.detail)
+                                .foregroundStyle(detailColor)
                         }
                         Spacer(minLength: 0)
-                        if let battery = controller.batteryPercent {
-                            Text(words.batteryPercent(battery))
+                        if let battery = row.battery {
+                            Text(battery)
                                 .font(DishFont.monoDetail)
                                 .foregroundStyle(DishTheme.muted)
                         }
-                    }
-                }
-                .buttonStyle(TVRowButtonStyle())
-            }
-        }
-        .focusSection()
-    }
-
-    private func availableControllersSection(_ controllers: [ControllerFact]) -> some View {
-        VStack(alignment: .leading, spacing: DishSpace.s5) {
-            TVSectionHeader(title: words.availableControllers)
-            ForEach(controllers) { controller in
-                Button { shell.homePath.append(.controllerDetail(id: controller.id)) } label: {
-                    HStack(spacing: DishSpace.s5) {
-                        Image(systemName: DishSymbol.controls)
-                            .font(DishFont.headline)
-                            .foregroundStyle(DishTheme.muted)
-                        VStack(alignment: .leading, spacing: DishSpace.s1) {
-                            Text(controller.name)
-                                .font(DishFont.headline)
-                                .foregroundStyle(DishTheme.onSurface)
-                            Text(words.notBound)
-                                .font(DishFont.detail)
-                                .foregroundStyle(DishTheme.muted)
-                        }
-                        Spacer(minLength: 0)
                     }
                 }
                 .buttonStyle(TVRowButtonStyle())

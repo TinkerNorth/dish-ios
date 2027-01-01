@@ -9,8 +9,8 @@ import Foundation
 import SwiftUI
 import XCTest
 
-/// The Apple TV Home, All apps and Connections pages: the lanes' footer, the
-/// tiles' colours, the library's filters and sort, and the Add PC form.
+/// The Apple TV Home and All apps pages: the lanes' footer, the tiles'
+/// colours, and the library's filters and sort.
 final class TVBrowsePageMappersTests: XCTestCase {
 
     private let words = L10n.app
@@ -24,12 +24,12 @@ final class TVBrowsePageMappersTests: XCTestCase {
         ConnectionFact(id: id, name: name, address: "192.168.1.50", kind: kind, state: state)
     }
 
-    private func pad(_ id: String, connected: Bool = true, boundTo destination: String? = nil) -> ControllerFact {
+    private func pad(_ id: String, connected: Bool = true, boundTo destination: String? = nil, battery: Int? = nil) -> ControllerFact {
         ControllerFact(
             id: id,
             name: id,
             link: .bluetooth,
-            batteryPercent: nil,
+            batteryPercent: battery,
             connected: connected,
             destination: destination.map { DestinationFact(id: $0, name: $0, health: .online) }
         )
@@ -64,6 +64,23 @@ final class TVBrowsePageMappersTests: XCTestCase {
         XCTAssertEqual(state.availableControllers.map(\.id), ["free"], "a controller that is neither bound nor connected is not offered")
         XCTAssertEqual(state.lanes.map(\.id), ["pc-1"])
         XCTAssertFalse(state.showNoControllersFooter)
+    }
+
+    func testAControllersRowSaysWhatItPlaysOnAndItsBatteryWhileItIsBound() throws {
+        let state = home(paired: [pc()], controllers: [
+            pad("bound", boundTo: "Den PC", battery: 80),
+            pad("quiet", boundTo: "Den PC"),
+            pad("free", battery: 40)
+        ])
+        let bound = try XCTUnwrap(state.boundControllers.first)
+        XCTAssertEqual(bound.name, "bound")
+        XCTAssertEqual(bound.detail, words.streamingTo("Den PC"))
+        XCTAssertEqual(bound.battery, words.batteryPercent(80))
+        XCTAssertNil(state.boundControllers.last?.battery, "a pad that reports no level has none to show")
+        let free = try XCTUnwrap(state.availableControllers.first)
+        XCTAssertEqual(free.name, "free")
+        XCTAssertEqual(free.detail, words.notBound)
+        XCTAssertNil(free.battery)
     }
 
     func testTheNoControllersFooterNeedsALaneAndNoControllerToShow() {
@@ -238,58 +255,5 @@ final class TVBrowsePageMappersTests: XCTestCase {
     func testTheCloseDialogNamesTheAppOrSaysOneIsStillRunning() {
         XCTAssertEqual(tvCloseAppFallbackTitle("Hades", words: words), "Hades")
         XCTAssertEqual(tvCloseAppFallbackTitle(nil, words: words), words.appStillRunning)
-    }
-
-    // MARK: - Connections and Add PC
-
-    private func host(_ id: String, ip: String) -> DeduplicatedHost {
-        DeduplicatedHost(
-            id: id,
-            name: id,
-            ip: ip,
-            normalizedMac: nil,
-            activeProtocol: .satellite,
-            activeSoftware: .satellite,
-            activeId: id,
-            availableProtocols: [.satellite],
-            candidates: [],
-            isPaired: false
-        )
-    }
-
-    private func found(_ id: String, address: String) -> ConnectionFact {
-        ConnectionFact(id: id, name: id, address: address, kind: .satellite, state: .needsPairing)
-    }
-
-    func testAPCFoundTwiceIsListedOnceUnderTheEntryDeduplicationKept() {
-        let all = [found("sat", address: "10.0.0.5"), found("ml", address: "10.0.0.5"), found("other", address: "10.0.0.9")]
-        XCTAssertEqual(
-            tvDeduplicatedFoundConnections(found: all, deduplicated: [host("sat", ip: "10.0.0.5")]).map(\.id),
-            ["sat", "other"],
-            "the second protocol of a covered address goes; an address nothing covers stays"
-        )
-        XCTAssertEqual(tvDeduplicatedFoundConnections(found: all, deduplicated: []).map(\.id), ["sat", "ml", "other"])
-    }
-
-    func testAConnectionRowGoesByItsNameAndByItsAddressWhenItHasNone() {
-        XCTAssertEqual(tvConnectionRowName(pc(name: "Den PC")), "Den PC")
-        XCTAssertEqual(tvConnectionRowName(pc(name: "")), "192.168.1.50")
-    }
-
-    func testAnAddressIsRefusedInTheWordsOfWhatIsWrongWithIt() {
-        XCTAssertNil(tvAddPcValidationError("192.168.1.50", words: words))
-        XCTAssertNil(tvAddPcValidationError("  den-pc.local:9877  ", words: words), "surrounding space is not part of the address")
-        XCTAssertNil(tvAddPcValidationError("[fe80::1]", words: words))
-        XCTAssertEqual(tvAddPcValidationError("fe80::1", words: words), words.ipv6BracketsRequired)
-        XCTAssertEqual(tvAddPcValidationError("192.168.1.50:99999", words: words), words.invalidPort)
-        XCTAssertEqual(tvAddPcValidationError("den pc", words: words), words.invalidAddress)
-        XCTAssertEqual(tvAddPcValidationError("   ", words: words), words.invalidAddress)
-    }
-
-    func testAddPCCanBeSubmittedOnceSomethingIsTypedAndNoProbeRuns() {
-        XCTAssertTrue(tvCanSubmitAddPc(probing: false, address: "192.168.1.50"))
-        XCTAssertFalse(tvCanSubmitAddPc(probing: true, address: "192.168.1.50"))
-        XCTAssertFalse(tvCanSubmitAddPc(probing: false, address: ""))
-        XCTAssertFalse(tvCanSubmitAddPc(probing: false, address: " \n "))
     }
 }

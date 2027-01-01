@@ -169,11 +169,12 @@ private struct ControllerLiveTelemetryObserver: View {
     @Environment(DiagnosticsStore.self) private var diagnosticsStore
 
     var body: some View {
-        if let telemetry = telemetryState(
+        let telemetry = telemetryState(
             forId: slotId,
             controllers: controllersStore.controllersFacts.controllers,
             readings: diagnosticsStore.diagnosticsFacts.snapshot.pads
-        ) {
+        )
+        if let telemetry {
             ControllerTelemetrySection(state: telemetry)
         }
     }

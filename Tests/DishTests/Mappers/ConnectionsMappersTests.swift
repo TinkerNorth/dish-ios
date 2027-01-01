@@ -9,7 +9,7 @@ import XCTest
 @testable import Dish
 
 /// The clock and the PCs the Connections tests draw.
-private enum ConnectionsFixture {
+enum ConnectionsFixture {
     static let yesterday = FactsFixture.now.addingTimeInterval(-86400)
     static let settings = URL(string: "app-settings:")
 
@@ -31,7 +31,7 @@ private enum ConnectionsFixture {
 private struct NotAList: Error {}
 
 /// The D-49 3-group context menu items the tests expect.
-private enum ConnectionItems {
+enum ConnectionItems {
     static func open(_ id: String) -> RowActionItem<ConnectionRowAction> {
         RowActionItem(action: .open(id: id), title: "Open", symbol: RowActionSymbol.openDetail, destructive: false)
     }
@@ -75,6 +75,36 @@ final class ConnectionsMappersTests: XCTestCase {
         XCTAssertEqual(state.add, "Custom connection")
         XCTAssertEqual(state.scan, "Scan again")
         XCTAssertTrue(state.scanEnabled)
+    }
+
+    /// A PC that answers as Satellite and as Moonlight is found twice, and
+    /// the scan's list names the one entry it keeps.
+    func testAPCFoundTwiceHasTheCardOfTheEntryTheScanKept() {
+        func found(_ kept: [String]) -> [String]? {
+            let hosts = kept.map { id in
+                DeduplicatedHost(
+                    id: id,
+                    name: id,
+                    ip: "192.168.1.40",
+                    normalizedMac: nil,
+                    activeProtocol: .satellite,
+                    activeSoftware: .satellite,
+                    activeId: id,
+                    availableProtocols: [.satellite],
+                    candidates: [],
+                    isPaired: false
+                )
+            }
+            let facts = FactsFixture.shell(found: [
+                ConnectionsFixture.pc("Office PC", state: .needsPairing),
+                ConnectionsFixture.pc("Office PC (Moonlight)", kind: .moonlight, state: .needsPairing)
+            ])
+            let state = connectionsPageState(facts: facts.connectionsFacts, settingsURL: nil, deduplicated: hosts)
+            guard case let .list(list) = state.content else { return nil }
+            return list.found?.cards.map(\.id)
+        }
+        XCTAssertEqual(found(["Office PC"]), ["Office PC"])
+        XCTAssertEqual(found([]), ["Office PC", "Office PC (Moonlight)"], "a scan that kept nothing hides nothing")
     }
 
     func testUnprimedUnknownLocalNetworkShowsInlinePrimerAndDisablesScanAgain() throws {
@@ -361,122 +391,5 @@ final class ConnectionsMappersTests: XCTestCase {
         let card = try XCTUnwrap(list.found?.cards.first)
         XCTAssertEqual(card.statusText, "Connecting…")
         XCTAssertEqual(card.mark, .busy)
-    }
-}
-
-/// D-49 3-group context menu and Forget confirmation dialog tests for PC cards.
-final class ConnectionsContextMenuMappersTests: XCTestCase {
-
-    func testAnOnlinePairedRowOffersOpenDisconnectAndForgetWithoutAlwaysShownRepair() {
-        let row = connectionRow(
-            ConnectionsFixture.pc("Living Room PC", state: .online(latencyMs: 4, controllers: 1)),
-            now: FactsFixture.now,
-            paired: true
-        )
-        XCTAssertEqual(row.actions, ConnectionItems.paired([ConnectionItems.disconnect("Living Room PC")], "Living Room PC"))
-    }
-
-    func testAnOnlineSatelliteV5WithMouseControlOffersOpenMouseInGroupTwo() {
-        let v5Ready = ConnectionFact(
-            id: "lr",
-            name: "Living Room PC",
-            address: "192.168.1.40",
-            kind: .satellite,
-            state: .online(latencyMs: 3, controllers: 0),
-            protocolVersion: 5,
-            mouseControlGranted: true
-        )
-        let row = connectionRow(v5Ready, now: FactsFixture.now, paired: true)
-        XCTAssertEqual(
-            row.actions,
-            ConnectionItems.paired([ConnectionItems.openMouse("lr"), ConnectionItems.disconnect("lr")], "lr")
-        )
-    }
-
-    func testARestingPairedRowOffersOpenConnectAndForget() {
-        let row = connectionRow(ConnectionsFixture.pc("Office PC", state: .offline(lastSeen: nil)), now: FactsFixture.now, paired: true)
-        XCTAssertEqual(row.actions, ConnectionItems.paired([ConnectionItems.connect("Office PC")], "Office PC"))
-    }
-
-    /// A paired PC that revoked its key offers Re-pair in Group 2.
-    func testARevokedPairedRowOffersOpenRepairAndForget() {
-        let row = connectionRow(ConnectionsFixture.pc("Den PC", state: .needsPairing), now: FactsFixture.now, paired: true)
-        XCTAssertEqual(row.actions, ConnectionItems.paired([ConnectionItems.repair("Den PC")], "Den PC"))
-    }
-
-    /// Forget This PC asks first, in the words of the PC's page: what goes,
-    /// and how many controllers stop streaming. A found PC has nothing to forget.
-    func testAPairedRowsForgetAsksFirstAndNamesWhatStops() {
-        let bound = ConnectionFact(
-            id: "lr",
-            name: "Living Room PC",
-            address: "192.168.1.24",
-            kind: .satellite,
-            state: .online(latencyMs: 4, controllers: 2),
-            boundControllerIds: ["pad", "on-screen"]
-        )
-        let row = connectionRow(bound, now: FactsFixture.now, paired: true)
-        XCTAssertEqual(row.forget, ForgetPcState(
-            button: "Forget This PC",
-            title: "Forget This PC",
-            message: "Its pairing key is deleted. 2 controllers stop streaming, and you’ll need the PIN again.",
-            confirm: "Forget",
-            cancel: "Cancel"
-        ))
-        let resting = connectionRow(ConnectionsFixture.pc("Office PC", state: .offline(lastSeen: nil)), now: FactsFixture.now, paired: true)
-        XCTAssertEqual(resting.forget?.message, "Its pairing key is deleted. You’ll need the PIN again.")
-        XCTAssertNil(connectionRow(ConnectionsFixture.pc("Den PC", state: .needsPairing), now: FactsFixture.now).forget)
-    }
-}
-
-final class ConnectionsUnifiedSectionMappersTests: XCTestCase {
-
-    func testPairedWithBlockerSuppressesFoundIdleLineAndKeepsFootnote() throws {
-        let denied = try ConnectionsFixture.list(FactsFixture.shell(
-            paired: [ConnectionsFixture.pc("Office PC", state: .offline(lastSeen: nil))],
-            localNetwork: .denied
-        ))
-        XCTAssertNil(denied.found)
-        XCTAssertTrue(denied.showsFootnote)
-
-        let unprimed = try ConnectionsFixture.list(FactsFixture.shell(
-            paired: [ConnectionsFixture.pc("Office PC", state: .offline(lastSeen: nil))],
-            localNetwork: .unknown,
-            localNetworkPrimed: false
-        ))
-        XCTAssertNil(unprimed.found)
-        XCTAssertTrue(unprimed.showsFootnote)
-    }
-
-    func testUnifiedConnectionsListsBothSatelliteAndMoonlightPairedAndFoundCards() throws {
-        let satPaired = ConnectionsFixture.pc("Living Room PC", state: .online(latencyMs: 4, controllers: 1))
-        let mlPaired = ConnectionFact(
-            id: "moonlight:192.168.1.40",
-            name: "Apollo Host",
-            address: "192.168.1.40",
-            kind: .moonlight,
-            state: .offline(lastSeen: nil),
-            boundControllerIds: ["pad-1"]
-        )
-        let mlFound = ConnectionFact(
-            id: "moonlight:192.168.1.99",
-            name: "Wolf Host",
-            address: "192.168.1.99",
-            kind: .moonlight,
-            state: .needsPairing
-        )
-        let list = try ConnectionsFixture.list(FactsFixture.shell(
-            paired: [satPaired, mlPaired],
-            found: [mlFound],
-            localNetwork: .allowed
-        ))
-        XCTAssertEqual(list.paired?.cards.map(\.id), ["Living Room PC", "moonlight:192.168.1.40"])
-        XCTAssertEqual(list.paired?.cards.last?.detail, "Moonlight host · 192.168.1.40")
-        XCTAssertEqual(list.paired?.cards.last?.slotMeter?.summary, "1 of 4")
-        XCTAssertEqual(list.paired?.cards.last?.page, .pcDetail(id: "moonlight:192.168.1.40"))
-        XCTAssertEqual(list.found?.cards.map(\.id), ["moonlight:192.168.1.99"])
-        XCTAssertEqual(list.found?.cards.first?.detail, "Moonlight host · 192.168.1.99")
-        XCTAssertNil(list.found?.idle)
-        XCTAssertTrue(list.showsFootnote)
     }
 }

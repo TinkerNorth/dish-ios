@@ -95,13 +95,6 @@ package final class PlayScreenOrchestrator {
         deps.network.moonlight.activeVideoFrameSource ?? deps.screen.activePictureFrameSource
     }
 
-    func activeVideoFormatBox(for pcId: String? = nil) -> VideoFormatDescriptionBox? {
-        if deps.network.moonlight.activeVideoHostId != nil, pcId == nil || pcId == deps.network.moonlight.activeVideoHostId {
-            return deps.network.moonlight.activeVideoFormatBox()
-        }
-        return deps.screen.activeVideoFormatBox(for: pcId)
-    }
-
     func takeLatestDecodedPictureFrame() -> DecodedPictureFrame? {
         if deps.network.moonlight.activeVideoHostId != nil {
             return deps.network.moonlight.takeLatestDecodedVideoFrame()
@@ -109,11 +102,16 @@ package final class PlayScreenOrchestrator {
         return deps.screen.takeLatestDecodedPictureFrame()
     }
 
-    func activePictureDisplaySignal(for pcId: String? = nil) -> (refreshHz: Int, isHdr10: Bool)? {
-        if let mlHostId = deps.network.moonlight.activeVideoHostId, pcId == nil || pcId == mlHostId {
-            return deps.network.moonlight.activeVideoDisplaySignal()
-        }
-        guard let targetId = pcId ?? deps.screen.activePicturePcId else { return nil }
+    func activePictureDisplayFormat() -> PictureDisplayFormat? {
+        let moonlight = deps.network.moonlight
+        let onMoonlight = moonlight.activeVideoHostId != nil
+        guard let format = onMoonlight ? moonlight.activeVideoFormatBox() : deps.screen.activeVideoFormatBox(),
+              let signal = onMoonlight ? moonlight.activeVideoDisplaySignal() : satelliteDisplaySignal else { return nil }
+        return PictureDisplayFormat(format: format, refreshHz: signal.refreshHz, isHdr10: signal.isHdr10)
+    }
+
+    private var satelliteDisplaySignal: (refreshHz: Int, isHdr10: Bool)? {
+        guard let targetId = deps.screen.activePicturePcId else { return nil }
         let snap = deps.screen.snapshot(for: targetId)
         let stats = deps.screen.telemetry.rawStats(for: targetId)
         let video = snap.state?.stream?.video

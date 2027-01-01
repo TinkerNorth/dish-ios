@@ -266,13 +266,8 @@ extension BindingApplyCoordinatorSatelliteTests {
         XCTAssertTrue(live)
         container.pads.perPcEmulation.remember(.dualShock4, slotId: "pad", connectionId: fixture.serverId)
 
-        let seed = container.controllersStore.unifiedBindingDraftSeed(slotId: "pad")
-        XCTAssertEqual(seed, BindingDraftSeed(
-            destinationId: fixture.serverId,
-            emulateAs: .dualShock4,
-            hostEmulateType: nil,
-            autoPreselected: true
-        ))
+        let seed = container.controllersStore.unifiedBindingDraftSeed(slotId: "pad", preselectedPcId: nil)
+        XCTAssertEqual(seed, BindingDraftSeed(destinationId: fixture.serverId, emulateAs: .dualShock4, hostEmulateType: nil))
         XCTAssertEqual(container.controllersStore.rememberedEmulations(slotId: "pad")[fixture.serverId], .dualShock4)
         XCTAssertTrue(container.connectionsStore.hasLiveSession)
         XCTAssertEqual(container.connectionsStore.connectionsBadgeCount, 0)
@@ -280,10 +275,9 @@ extension BindingApplyCoordinatorSatelliteTests {
         container.controllersStore.applyBindingDraft(slotId: "pad", connectionId: fixture.serverId, emulateAs: .switchPro)
         let applied = await fixture.waitUntil { self.container.bindingProgress == .done }
         XCTAssertTrue(applied)
-        let boundSeed = container.controllersStore.unifiedBindingDraftSeed(slotId: "pad")
+        let boundSeed = container.controllersStore.unifiedBindingDraftSeed(slotId: "pad", preselectedPcId: nil)
         XCTAssertEqual(boundSeed.destinationId, fixture.serverId)
         XCTAssertEqual(boundSeed.emulateAs, .switchPro)
-        XCTAssertFalse(boundSeed.autoPreselected)
     }
 
     func testDismissApplyWhileWaitingForLinkCancelsPendingBindAndDisconnects() {

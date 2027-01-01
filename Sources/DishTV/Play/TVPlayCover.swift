@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // Copyright (C) 2026 Dish contributors.
 
-import CoreMedia
 import DishCore
 import DishEngine
 import DishSharedUI
@@ -44,7 +43,7 @@ package struct TVPlayCover: View {
             if chrome.showFocusSentinel {
                 focusSentinel
             }
-            if let pcId = picture.pcId, picture.telemetryHudEnabled {
+            if let pcId = chrome.telemetryHudPcId {
                 telemetryOverlay(pcId: pcId, picture: picture, overlayVisible: chrome.overlayVisible)
             }
             if let banner = chrome.banner {
@@ -118,7 +117,7 @@ package struct TVPlayCover: View {
                 onSummonOverlay: summonOverlay,
                 onModeSwitchChanged: { modeSwitchActive = $0 },
                 onPointerRel: sendPointerRel,
-                takeFormatDescription: currentFormatDescription
+                displayFormat: playStore.activePictureDisplayFormat
             )
         )
         .ignoresSafeArea()
@@ -437,11 +436,5 @@ private extension TVPlayCover {
             keyboardDraft = ""
         }
         popTopOverlayLayer()
-    }
-
-    func currentFormatDescription() -> (format: CMVideoFormatDescription, refreshHz: Int, isHdr10: Bool)? {
-        guard let format = playStore.activeVideoFormatBox()?.formatDescription,
-              let signal = playStore.activePictureDisplaySignal() else { return nil }
-        return (format: format, refreshHz: signal.refreshHz, isHdr10: signal.isHdr10)
     }
 }

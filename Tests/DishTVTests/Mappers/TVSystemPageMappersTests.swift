@@ -8,8 +8,8 @@ import DishTV
 import SwiftUI
 import XCTest
 
-/// The Apple TV Controllers, Settings, Diagnostics and Licenses pages: the
-/// rows, labels and colours their mappers hand them.
+/// The Apple TV Controllers, Settings, Diagnostics, Support and Licenses
+/// pages: the rows, labels and colours their mappers hand them.
 final class TVSystemPageMappersTests: XCTestCase {
 
     private let words = L10n.app
@@ -20,7 +20,8 @@ final class TVSystemPageMappersTests: XCTestCase {
         supported: Bool = true,
         boundTo destination: String? = nil,
         battery: Int? = nil,
-        emulateAs: EmulatedPad = .xboxWireless
+        emulateAs: EmulatedPad = .xboxWireless,
+        features: [ControllerFeatureFact] = []
     ) -> ControllerFact {
         ControllerFact(
             id: id,
@@ -30,8 +31,17 @@ final class TVSystemPageMappersTests: XCTestCase {
             connected: connected,
             destination: destination.map { DestinationFact(id: "pc-1", name: $0, health: .online) },
             emulateAs: emulateAs,
+            features: features,
             supported: supported
         )
+    }
+
+    private func pc(_ id: String, name: String) -> ConnectionFact {
+        ConnectionFact(id: id, name: name, address: "192.168.1.50", kind: .satellite, state: .offline(lastSeen: nil))
+    }
+
+    private func detail(_ fact: ControllerFact, pcs: [ConnectionFact] = []) -> TVControllerDetailState {
+        tvControllerDetailState(slotId: fact.id, facts: ControllersFacts(controllers: [fact]), pcs: pcs, words: words)
     }
 
     // MARK: - Controllers
@@ -78,7 +88,7 @@ final class TVSystemPageMappersTests: XCTestCase {
     func testTheDetailPageTitlesThePadAndLabelsItsDeadZones() {
         let custom = DeadzoneSetting(stickPercent: 15, triggerPercent: 20)
         let facts = ControllersFacts(controllers: [pad("pad-1"), pad("pad-2")], deadzones: ["pad-2": custom])
-        let withDefaults = tvControllerDetailState(slotId: "pad-1", facts: facts, words: words)
+        let withDefaults = tvControllerDetailState(slotId: "pad-1", facts: facts, pcs: [], words: words)
         XCTAssertEqual(withDefaults.controller?.id, "pad-1")
         XCTAssertEqual(withDefaults.title, "Pad pad-1")
         XCTAssertEqual(withDefaults.zones, .defaults)
@@ -91,15 +101,64 @@ final class TVSystemPageMappersTests: XCTestCase {
             [words.triggerDeadZone, words.percent(DeadzoneSetting.defaults.triggerPercent)].joined(separator: lineSeparator)
         )
 
-        let tuned = tvControllerDetailState(slotId: "pad-2", facts: facts, words: words)
+        let tuned = tvControllerDetailState(slotId: "pad-2", facts: facts, pcs: [], words: words)
         XCTAssertEqual(tuned.zones, custom)
         XCTAssertEqual(tuned.stickButtonLabel, [words.stickDeadZone, words.percent(15)].joined(separator: lineSeparator))
         XCTAssertEqual(tuned.triggerButtonLabel, [words.triggerDeadZone, words.percent(20)].joined(separator: lineSeparator))
 
-        let gone = tvControllerDetailState(slotId: "pad-9", facts: facts, words: words)
+        let gone = tvControllerDetailState(slotId: "pad-9", facts: facts, pcs: [], words: words)
         XCTAssertNil(gone.controller)
         XCTAssertEqual(gone.title, words.controller)
         XCTAssertEqual(gone.zones, .defaults)
+    }
+
+    func testTheDetailPageListsThePairedPCsAndMarksTheOneThePadIsBoundTo() {
+        let pcs = [pc("pc-1", name: "Den PC"), pc("pc-2", name: "")]
+        let bound = detail(pad(boundTo: "Den PC"), pcs: pcs)
+        XCTAssertEqual(bound.destinations.map(\.id), ["pc-1", "pc-2"])
+        XCTAssertEqual(bound.destinations.map(\.name), ["Den PC", "192.168.1.50"])
+        XCTAssertEqual(bound.destinations.map(\.isBound), [true, false])
+        XCTAssertNil(bound.noDestinationsText)
+        XCTAssertTrue(bound.canUnbind)
+
+        let free = detail(pad(), pcs: pcs)
+        XCTAssertEqual(free.destinations.map(\.isBound), [false, false])
+        XCTAssertFalse(free.canUnbind, "nothing to unbind from")
+    }
+
+    func testWithNoPairedPCTheDetailPageSaysToPairOneAndOffersNoUnbind() {
+        let none = detail(pad(boundTo: "Den PC"))
+        XCTAssertEqual(none.destinations.map(\.id), [])
+        XCTAssertEqual(none.noDestinationsText, words.pairAPCToBind)
+        XCTAssertFalse(none.canUnbind, "the Unbind button stands under the list of PCs")
+    }
+
+    func testTheDetailPageOffersEveryEmulationAndMarksThePadsOwn() {
+        let state = detail(pad(emulateAs: .dualSense))
+        XCTAssertEqual(state.emulations.map(\.pad), EmulatedPad.allCases)
+        XCTAssertEqual(state.emulations.filter(\.selected).map(\.pad), [.dualSense])
+        XCTAssertEqual(state.emulations.map(\.label), EmulatedPad.allCases.map { tvEmulatedPadLabel($0, words: words) })
+    }
+
+    func testAFeatureRowSaysWhetherItIsOnInWordsAndColour() throws {
+        let features = [ControllerFeatureFact(feature: .rumble, enabled: true), ControllerFeatureFact(feature: .motion, enabled: false)]
+        let state = detail(pad(features: features))
+        XCTAssertEqual(state.features.map(\.feature), [.rumble, .motion])
+        let on = try XCTUnwrap(state.features.first)
+        XCTAssertEqual(on.label, words.rumbleSectionTitle)
+        XCTAssertTrue(on.enabled)
+        XCTAssertEqual(on.statusText, words.capabilityActive)
+        XCTAssertEqual(on.statusColor, DishTheme.primary)
+        let off = try XCTUnwrap(state.features.last)
+        XCTAssertFalse(off.enabled)
+        XCTAssertEqual(off.statusText, words.off)
+        XCTAssertEqual(off.statusColor, DishTheme.muted)
+        XCTAssertEqual(detail(pad()).features.map(\.feature), [], "a pad without switches has no section to draw")
+    }
+
+    func testEveryPadCanBeForgottenButTheOnScreenOne() {
+        XCTAssertTrue(detail(pad()).canForget)
+        XCTAssertFalse(detail(pad(onScreenSlotId)).canForget)
     }
 
     func testTheDeadZoneStepsUpInFivesAndWrapsToZero() {
@@ -127,6 +186,27 @@ final class TVSystemPageMappersTests: XCTestCase {
     }
 
     // MARK: - Settings, Diagnostics and Licenses
+
+    func testSelectOnTheLightBarRowSwitchesItOffAndBackToFollowingTheGame() {
+        XCTAssertEqual(tvToggledLightbarMode(ForwardingFlags(lightbar: true)), .off)
+        XCTAssertEqual(tvToggledLightbarMode(ForwardingFlags(lightbar: false)), .followGame)
+    }
+
+    func testSteamBluetoothIsOffOnlyWhenTheStatusIsOff() {
+        XCTAssertFalse(tvSteamBluetoothEnabled(.off))
+        for active: SteamBluetoothStatus in [.waiting, .on, .bluetoothOff, .unsupported, .refused, .restricted] {
+            XCTAssertTrue(tvSteamBluetoothEnabled(active), "\(active) means the user opted in")
+        }
+    }
+
+    func testTelemetryModeOptionsMarkOnlyTheCurrentModeSelected() {
+        for current: TelemetryHudMode in [.off, .compact, .full] {
+            let options = tvTelemetryModeOptions(current: current, words: words)
+            XCTAssertEqual(options.map(\.mode), [.off, .compact, .full])
+            XCTAssertEqual(options.map(\.title), [words.off, words.telemetryCompact, words.telemetryFull])
+            XCTAssertEqual(options.filter(\.selected).map(\.mode), [current])
+        }
+    }
 
     func testAnUnnamedAppleTVIsShownAsAppleTV() {
         XCTAssertEqual(tvDisplayedAppleTVName("", words: words), words.appleTV)
@@ -163,6 +243,75 @@ final class TVSystemPageMappersTests: XCTestCase {
             words.eventPadBound(words.onScreenController, "Den PC"),
             "the on-screen controller is named in the person's language"
         )
+    }
+
+    func testTheDiagnosticsPageListsEachPCWithItsPipelineOrSaysThereIsNone() throws {
+        let none = tvDiagnosticsPcsState(pcs: [], words: words)
+        XCTAssertEqual(none.rows.map(\.id), [])
+        XCTAssertEqual(none.emptyText, words.noPCsForDiagnostics)
+
+        let den = PcScreenFact(id: "pc-1", pcName: "Den PC")
+        let listed = tvDiagnosticsPcsState(pcs: [den, PcScreenFact(id: "pc-2", pcName: "Office PC")], words: words)
+        XCTAssertNil(listed.emptyText)
+        XCTAssertEqual(listed.rows.map(\.id), ["pc-1", "pc-2"])
+        let row = try XCTUnwrap(listed.rows.first)
+        XCTAssertEqual(row.name, "Den PC")
+        XCTAssertEqual(row.pipeline, tvHostPipelineSummary(screen: den, words: words))
+        XCTAssertEqual(row.screen, den, "the fix of a row is asked for with its own PC")
+    }
+
+    // MARK: - Support
+
+    private func support(_ shelf: TipShelf = .loading, _ moment: TipMoment = .idle) -> TVSupportPageState {
+        tvSupportPageState(support: SupportFacts(shelf: shelf, moment: moment), words: words)
+    }
+
+    func testTheShelfIsLoadingUnavailableOrTheTipsWithTheStoresPrices() {
+        guard case .loading = support().shelf else {
+            return XCTFail("a shelf not yet answered is loading")
+        }
+        guard case let .unavailable(message, retry) = support(.unavailable).shelf else {
+            return XCTFail("a shelf the App Store could not fill is unavailable")
+        }
+        XCTAssertEqual(message, words.tipsUnavailable)
+        XCTAssertEqual(retry, words.tryAgain)
+
+        let products = [TipProduct(tier: .small, displayPrice: "$0.99"), TipProduct(tier: .large, displayPrice: "$9.99")]
+        guard case let .tips(tips) = support(.ready(products)).shelf else {
+            return XCTFail("a filled shelf lists its tips")
+        }
+        XCTAssertEqual(tips.map(\.tier), [.small, .large])
+        XCTAssertEqual(tips.map(\.title), [words.smallTip, words.largeTip])
+        XCTAssertEqual(tips.map(\.price), ["$0.99", "$9.99"])
+        guard case let .tips(medium) = support(.ready([TipProduct(tier: .medium, displayPrice: "$4.99")])).shelf else {
+            return XCTFail("a filled shelf lists its tips")
+        }
+        XCTAssertEqual(medium.map(\.title), [words.mediumTip])
+    }
+
+    func testEveryOutcomeOfATipHasItsNoticeAndAWaitHasNone() {
+        for quiet in [TipMoment.idle, .buying(.small), .restoring] {
+            XCTAssertNil(support(.loading, quiet).notice)
+        }
+        let notes: [(TipMoment, String, Font, Color)] = [
+            (.thanked, paragraph(words.thankYou, words.thankYouBody), DishFont.headline, DishTheme.success),
+            (.pending, words.tipPending, DishFont.detail, DishTheme.muted),
+            (.failed, words.tipFailed, DishFont.detail, DishTheme.error),
+            (.nothingToRestore, words.nothingToRestore, DishFont.detail, DishTheme.muted)
+        ]
+        for (moment, text, font, color) in notes {
+            let notice = support(.loading, moment).notice
+            XCTAssertEqual(notice?.text, text)
+            XCTAssertEqual(notice?.font, font)
+            XCTAssertEqual(notice?.color, color)
+        }
+    }
+
+    func testThePageIsBusyWhileTheAppStoreIsAsked() {
+        XCTAssertFalse(support().busy)
+        XCTAssertTrue(support(.loading, .buying(.medium)).busy)
+        XCTAssertTrue(support(.loading, .restoring).busy)
+        XCTAssertFalse(support(.loading, .thanked).busy)
     }
 
     func testTheLicenseNoticeFallsBackWhenTheManifestCannotBeRead() {

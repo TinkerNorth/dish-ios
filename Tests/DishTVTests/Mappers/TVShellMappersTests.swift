@@ -8,7 +8,8 @@ import DishTV
 import XCTest
 
 /// What the Apple TV shell decides and says: who owns focus while a stream
-/// plays, and the words of a multi-stream refusal and of sound that ended.
+/// plays, and the words of controllers a PC bound, of a multi-stream refusal
+/// and of sound that ended.
 final class TVShellMappersTests: XCTestCase {
 
     private let words = L10n.app
@@ -18,6 +19,34 @@ final class TVShellMappersTests: XCTestCase {
         XCTAssertTrue(tvShellOwnsFocus(isStreaming: false, hasActiveModal: true))
         XCTAssertFalse(tvShellOwnsFocus(isStreaming: true, hasActiveModal: false))
         XCTAssertTrue(tvShellOwnsFocus(isStreaming: true, hasActiveModal: true))
+    }
+
+    func testAStreamStandsInFrontOfTheTabsAndKeepsAToastWaiting() {
+        let toast = TVToastMessage(message: "Bound")
+        let tabs = tvShellLayers(isStreaming: false, toast: toast)
+        XCTAssertEqual(tabs.tabsOpacity, 1)
+        XCTAssertTrue(tabs.tabsEnabled)
+        XCTAssertFalse(tabs.showsPlayCover)
+        XCTAssertEqual(tabs.toast?.message, "Bound")
+        XCTAssertNil(tvShellLayers(isStreaming: false, toast: nil).toast)
+
+        let stream = tvShellLayers(isStreaming: true, toast: toast)
+        XCTAssertEqual(stream.tabsOpacity, 0)
+        XCTAssertFalse(stream.tabsEnabled)
+        XCTAssertTrue(stream.showsPlayCover)
+        XCTAssertNil(stream.toast)
+    }
+
+    func testOneControllerBoundByItsPCIsNamedAndSeveralAreCounted() {
+        XCTAssertEqual(
+            tvControllersAutoBoundMessage(names: ["DualSense"], pcName: "Den PC", words: words),
+            words.controllerBoundToPC("DualSense", "Den PC")
+        )
+        XCTAssertEqual(
+            tvControllersAutoBoundMessage(names: ["DualSense", "Xbox"], pcName: "Den PC", words: words),
+            words.controllersBoundToPC(2, "Den PC")
+        )
+        XCTAssertEqual(tvControllersAutoBoundMessage(names: [], pcName: "Den PC", words: words), words.controllersBoundToPC(0, "Den PC"))
     }
 
     func testEveryLimitCodeSaysTheLimitWasReached() {

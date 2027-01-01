@@ -46,8 +46,9 @@ final class PlayControlModeCoordinator {
         return resolved(for: pcId, appId: picture.appId, isDesktop: picture.appIsDesktop)
     }
 
-    func remember(_ mode: PlayControlMode, for pcId: String, appId: String?) {
-        let appKey = Self.appKey(pcId, appId)
+    func remember(_ mode: PlayControlMode, for picture: ActivePictureFacts) {
+        guard let pcId = picture.pcId else { return }
+        let appKey = Self.appKey(pcId, picture.appId)
         setSessionMode(mode, forAppKey: appKey)
         padArrange.setRememberedControlMode(mode, forAppKey: appKey)
         if mode.showsGamepad, hub.bindings[onScreenSlotId] == nil {
@@ -58,9 +59,9 @@ final class PlayControlModeCoordinator {
     /// Takes the on-screen pad away for this session when a physical pad
     /// arrives; true when there was one to take.
     @discardableResult
-    func hideGamepadForPhysicalController(for pcId: String, appId: String?, isDesktop: Bool) -> Bool {
-        guard resolved(for: pcId, appId: appId, isDesktop: isDesktop).showsGamepad else { return false }
-        setSessionMode(.none, forAppKey: Self.appKey(pcId, appId))
+    func hideGamepadForPhysicalController(for picture: ActivePictureFacts) -> Bool {
+        guard let pcId = picture.pcId, active(for: picture)?.showsGamepad == true else { return false }
+        setSessionMode(.none, forAppKey: Self.appKey(pcId, picture.appId))
         return true
     }
 

@@ -5,39 +5,48 @@ import DishCore
 import XCTest
 @testable import DishEngine
 
-/// The draft a binding page opens with.
+/// The draft the coordinator hands a binding page (`BindingDraftSeedTests`
+/// has how it is decided): over the pad's row and the paired PCs as they are
+/// when it is asked for, and the pad types remembered per PC.
 @MainActor
 final class BindingMemoryCoordinatorSeedTests: XCTestCase {
 
-    private let dualSense = ControllerSlot(
-        id: "pad-ds",
-        name: "DualSense Wireless Controller",
-        link: .bluetooth,
-        capabilities: ControllerCapabilities(hasMotion: true, hasTouchpad: true, hasRumble: true, hasLightbar: true, hasBattery: true),
-        battery: BatteryReading(level: 80, state: .discharging),
-        family: .dualSense
-    )
-
-    private func makeContainer(pads: [ControllerSlot] = []) throws -> (AppContainer, FakeControllerSource, UserDefaults, ManualTicker) {
+    func testADraftIsMadeOfTheFactsOfThatMomentAndTheTypesRememberedPerPC() throws {
         let defaults = try TestDefaults.fresh(self)
-        let source = FakeControllerSource(slots: pads)
-        let diagTicker = ManualTicker()
-        let container = makeCoordinatorTestContainer(defaults: defaults, diagnosticsTicker: diagTicker, source: source)
-        return (container, source, defaults, diagTicker)
-    }
+        let pads = ControllerStack(source: FakeControllerSource(slots: []), defaults: defaults)
+        let network = TestNetwork.stack(defaults: defaults)
+        let routes = PadRoutingCoordinator(pads: pads, network: network)
+        let binding = BindingApplyCoordinator(pads: pads, network: network, routes: routes, applyBudgetTicker: ManualTicker())
+        let memory = BindingMemoryCoordinator(pads: pads, network: network, binding: binding)
+        XCTAssertNil(memory.unifiedBindingDraftSeed(slotId: "pad", preselectedPcId: "office").destinationId, "no PC is known yet")
 
-    func testPreselectedPcIdOverridesDefaultSeedAndRestoresD5Emulation() throws {
-        let (container, _, _, _) = try makeContainer(pads: [dualSense])
-        let den = DiscoveredServer(name: "Den PC", ip: "192.168.1.24", machineId: "den-1")
-        let office = DiscoveredServer(name: "Office PC", ip: "192.168.1.30", machineId: "office-1")
-        container.network.wifi.store.remember(den)
-        container.network.wifi.store.remember(office)
-        container.network.wifi.refreshRemembered()
-        container.pads.perPcEmulation.remember(.switchPro, slotId: "pad-ds", connectionId: office.id)
+        memory.readControllerFacts = {
+            ["other", "pad"].map {
+                ControllerFact(
+                    id: $0,
+                    name: $0,
+                    link: .bluetooth,
+                    batteryPercent: nil,
+                    destination: DestinationFact(id: "den", name: "Den PC", health: .online),
+                    emulateAs: $0 == "pad" ? .dualSense : .xboxWireless
+                )
+            }
+        }
+        memory.readPairedFacts = {
+            ["den", "office"].map {
+                ConnectionFact(id: $0, name: $0, address: "", kind: .satellite, state: .online(latencyMs: 3, controllers: 1))
+            }
+        }
+        pads.perPcEmulation.remember(.switchPro, slotId: "pad", connectionId: "office")
+        pads.perPcEmulation.remember(.dualShock4, slotId: "other", connectionId: "office")
 
-        let seed = container.controllersStore.unifiedBindingDraftSeed(slotId: "pad-ds", preselectedPcId: office.id)
-        XCTAssertEqual(seed.destinationId, office.id)
-        XCTAssertEqual(seed.emulateAs, .switchPro)
-        XCTAssertTrue(seed.autoPreselected)
+        XCTAssertEqual(
+            memory.unifiedBindingDraftSeed(slotId: "pad", preselectedPcId: nil),
+            BindingDraftSeed(destinationId: "den", emulateAs: .dualSense, hostEmulateType: nil)
+        )
+        let onOffice = BindingDraftSeed(destinationId: "office", emulateAs: .switchPro, hostEmulateType: nil)
+        XCTAssertEqual(memory.unifiedBindingDraftSeed(slotId: "pad", preselectedPcId: "office"), onOffice)
+        XCTAssertEqual(memory.bindingDraft(slotId: "pad", picking: "office", keeping: .dualSense), onOffice)
+        XCTAssertEqual(memory.rememberedEmulations(slotId: "pad"), ["office": .switchPro])
     }
 }

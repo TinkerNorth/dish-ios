@@ -12,15 +12,14 @@ import XCTest
 /// - V8 store facts & intents only: every `<store>.<member>` is a `var` or
 ///   `func` its `Sources/DishEngine/UIState/*Store.swift` declares, and a
 ///   store keeps the name it was bound to. Every file that holds a store.
-/// - V9 no decision on stores: no `if`/`guard`/`switch`, ternary, or collection
-///   lookup (`.first`/`.filter`/`.contains`/`.isEmpty`/`.count`/`.map`) on a
-///   store fact. Every file that holds a store.
+/// - V9 no decision on a store fact, under the store's name or under another:
+///   `FactUseSweep` says what a decision is and which names it follows. Every
+///   file that holds a store, and every view, which may be handed a fact.
 /// - V11 no boolean rules and V12 no fallback words reach the routers too.
 /// - V15 store-member budget: at most 20 distinct `<store>.<member>` per file
 ///   that holds a store, a router counted on its own like a view.
 final class StoreUsePurityTests: XCTestCase {
 
-    private static let lookups = "first|filter|contains|isEmpty|count|map"
     private static let maxStoreMembersPerFile = 20
 
     /// The files above the budget, each at the count it stands at. A count
@@ -105,21 +104,22 @@ final class StoreUsePurityTests: XCTestCase {
         XCTAssertEqual(offenders, [], "V8: use a store by the name it was bound to; capture it as `[libraryStore]`, not under another name")
     }
 
-    func testStoreHoldersMakeNoDecisionOnAStoreFact() throws {
+    func testNoViewAndNoStoreHolderDecidesOnAStoreFact() throws {
+        let models = try FactUseSweep.readModels()
+        XCTAssertGreaterThan(models.structs.count, 40, "the sweep must find the engine's read-model structs")
+        XCTAssertGreaterThan(models.enums.count, 3, "the sweep must find the engine's read-model enums")
         var offenders: [String] = []
-        for holder in try holders() {
-            for name in holder.bindings.keys {
-                let decision = try NSRegularExpression(
-                    pattern: #"\b(if|guard|switch)\b.*\b"# + name + #"\.\w+\b(?!\()|\b"#
-                        + name + #"\.[\w.]+\s+\?\s|\b"#
-                        + name + #"\.\w+(\.\w+)*\.("# + Self.lookups + #")\b"#
-                )
-                for line in holder.codeLines where ViewSweep.matches(decision, line.text) {
-                    offenders.append("\(holder.file):\(line.number): \(line.text.trimmingCharacters(in: .whitespaces))")
-                }
-            }
+        for file in try Set(ViewSweep.storeHolderFiles() + ViewSweep.allViewFiles()).sorted() {
+            let source = try RepoFiles.read(file)
+            let stores = try Set(ViewSweep.storeBindings(in: source).keys)
+            offenders += try FactUseSweep.decisions(
+                in: source,
+                stores: stores,
+                factTypes: models.structs,
+                enumFactTypes: models.enums
+            ).map { "\(file):\($0)" }
         }
-        XCTAssertEqual(offenders, [], "V9: no domain decision on a store fact; the mapper decides, or the engine does")
+        XCTAssertEqual(offenders, [], "V9: no decision on a store fact, whatever it is called; the mapper or engine decides")
     }
 
     func testTheRoutersKeepNoBooleanRuleAndNoFallbackWord() throws {

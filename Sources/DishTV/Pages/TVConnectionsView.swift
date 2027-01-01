@@ -18,24 +18,24 @@ package struct TVConnectionsView: View {
     private let words = L10n.app
 
     package var body: some View {
-        let facts = connectionsStore.connectionsFacts
-        let deduplicatedFound = tvDeduplicatedFoundConnections(
-            found: facts.found,
-            deduplicated: connectionsStore.deduplicatedDiscoveredHosts()
+        let state = tvConnectionsPageState(
+            facts: connectionsStore.connectionsFacts,
+            deduplicated: connectionsStore.deduplicatedDiscoveredHosts(),
+            words: words
         )
 
         ScrollView {
             VStack(alignment: .leading, spacing: DishSpace.s12) {
-                headerActions(scanning: facts.scanning)
-                if !facts.localNetworkPrimed {
+                headerActions(state)
+                if state.networkCard == .primer {
                     localNetworkPrimer
-                } else if facts.localNetwork == .denied {
+                } else if state.networkCard == .denied {
                     localNetworkDeniedCard
                 }
-                if !facts.paired.isEmpty {
-                    pairedSection(facts.paired)
+                if state.showsPaired {
+                    pairedSection(state.paired)
                 }
-                foundSection(deduplicatedFound, scanning: facts.scanning)
+                foundSection(state)
             }
             .tvOverscanSafeArea()
         }
@@ -46,7 +46,7 @@ package struct TVConnectionsView: View {
         .accessibilityIdentifier("tv.connections")
     }
 
-    private func headerActions(scanning: Bool) -> some View {
+    private func headerActions(_ state: TVConnectionsPageState) -> some View {
         HStack(spacing: DishSpace.s5) {
             Button { shell.openAddPc() } label: {
                 Label(words.tvAddPc, systemImage: DishSymbol.add)
@@ -55,10 +55,10 @@ package struct TVConnectionsView: View {
             .accessibilityIdentifier("tv.connections.addPc")
 
             Button { connectionsStore.startScan() } label: {
-                Label(scanning ? words.searching : words.scanAgain, systemImage: DishSymbol.rescan)
+                Label(state.scanTitle, systemImage: DishSymbol.rescan)
             }
             .buttonStyle(TVActionButtonStyle(emphasis: .tonal))
-            .disabled(scanning)
+            .disabled(state.scanning)
             .accessibilityIdentifier("tv.connections.scanAgain")
 
             Spacer(minLength: 0)
@@ -89,28 +89,26 @@ package struct TVConnectionsView: View {
         )
     }
 
-    private func pairedSection(_ paired: [ConnectionFact]) -> some View {
+    private func pairedSection(_ paired: [TVConnectionsPageState.PairedRow]) -> some View {
         VStack(alignment: .leading, spacing: DishSpace.s5) {
             TVSectionHeader(title: words.paired)
-            ForEach(paired) { pc in
-                pairedRow(pc)
+            ForEach(paired) { row in
+                pairedRow(row)
             }
         }
         .focusSection()
     }
 
-    private func pairedRow(_ pc: ConnectionFact) -> some View {
-        let status = tvConnectionStatus(pc, words: words)
-        let pcName = tvConnectionRowName(pc)
-        return HStack(spacing: DishSpace.s5) {
-            Button { shell.connectionsPath.append(.pcDetail(id: pc.id)) } label: {
+    private func pairedRow(_ row: TVConnectionsPageState.PairedRow) -> some View {
+        HStack(spacing: DishSpace.s5) {
+            Button { shell.connectionsPath.append(.pcDetail(id: row.id)) } label: {
                 HStack(spacing: DishSpace.s5) {
-                    StatusDot(color: status.color)
+                    StatusDot(color: row.statusColor)
                     VStack(alignment: .leading, spacing: DishSpace.s1) {
-                        Text(pcName)
+                        Text(row.name)
                             .font(DishFont.headline)
                             .foregroundStyle(DishTheme.onSurface)
-                        Text([status.text, tvConnectionDetail(pc, words: words)].joined(separator: lineSeparator))
+                        Text(row.summary)
                             .font(DishFont.detail)
                             .foregroundStyle(DishTheme.muted)
                     }
@@ -121,51 +119,50 @@ package struct TVConnectionsView: View {
                 }
             }
             .buttonStyle(TVRowButtonStyle())
-            .accessibilityIdentifier("tv.connections.paired.\(pc.id)")
+            .accessibilityIdentifier("tv.connections.paired.\(row.id)")
         }
     }
 
-    private func foundSection(_ found: [ConnectionFact], scanning: Bool) -> some View {
+    private func foundSection(_ state: TVConnectionsPageState) -> some View {
         VStack(alignment: .leading, spacing: DishSpace.s5) {
-            TVSectionHeader(title: words.foundOnNetwork, detail: scanning ? words.searching : nil)
-            if found.isEmpty {
-                Text(scanning ? words.lookingForPCsOnYourNetwork : words.noNewPCsFound)
+            TVSectionHeader(title: words.foundOnNetwork, detail: state.foundDetail)
+            if let noFoundText = state.noFoundText {
+                Text(noFoundText)
                     .font(DishFont.body)
                     .foregroundStyle(DishTheme.muted)
                     .accessibilityIdentifier("tv.connections.noFound")
             } else {
-                ForEach(found) { pc in
-                    foundRow(pc)
+                ForEach(state.found) { row in
+                    foundRow(row)
                 }
             }
         }
         .focusSection()
     }
 
-    private func foundRow(_ pc: ConnectionFact) -> some View {
-        let pcName = tvConnectionRowName(pc)
-        return HStack(spacing: DishSpace.s5) {
-            Button { startPairing(pc.id) } label: {
+    private func foundRow(_ row: TVConnectionsPageState.FoundRow) -> some View {
+        HStack(spacing: DishSpace.s5) {
+            Button { startPairing(row.id) } label: {
                 HStack(spacing: DishSpace.s5) {
                     Image(systemName: DishSymbol.pc)
                         .font(DishFont.headline)
                         .foregroundStyle(DishTheme.primary)
                     VStack(alignment: .leading, spacing: DishSpace.s1) {
-                        Text(pcName)
+                        Text(row.name)
                             .font(DishFont.headline)
                             .foregroundStyle(DishTheme.onSurface)
-                        Text(tvConnectionDetail(pc, words: words))
+                        Text(row.detail)
                             .font(DishFont.detail)
                             .foregroundStyle(DishTheme.muted)
                     }
                     Spacer(minLength: 0)
-                    Text(pc.activePairingPin != nil ? words.showCode : words.pair)
+                    Text(row.actionTitle)
                         .font(DishFont.subheadline.weight(.semibold))
                         .foregroundStyle(DishTheme.primary)
                 }
             }
             .buttonStyle(TVRowButtonStyle())
-            .accessibilityIdentifier("tv.connections.found.\(pc.id)")
+            .accessibilityIdentifier("tv.connections.found.\(row.id)")
         }
     }
 

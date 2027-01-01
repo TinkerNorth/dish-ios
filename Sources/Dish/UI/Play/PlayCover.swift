@@ -87,13 +87,7 @@ struct PlayCover: View {
     }
 
     private func handlePhysicalControllerChanged(connected: Bool, picture: ActivePictureFacts) {
-        guard connected,
-              let pcId = picture.pcId,
-              playStore.hideGamepadOverlayForPhysicalController(
-                  for: pcId,
-                  appId: picture.appId,
-                  isDesktop: picture.appIsDesktop
-              ) else { return }
+        guard connected, playStore.hideGamepadOverlayForPhysicalController(for: picture) else { return }
         navigation.showToast(ToastMessage(message: L10n.app.controllerConnectedHiddenToast, tone: .notice))
     }
 }
