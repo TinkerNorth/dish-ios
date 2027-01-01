@@ -68,6 +68,10 @@ package final class LiveNetworkReachability: NetworkReachability {
 
     package init() {}
 
+    isolated deinit {
+        stop()
+    }
+
     package func start() {
         guard monitor == nil else { return }
         let pathMonitor = NWPathMonitor()

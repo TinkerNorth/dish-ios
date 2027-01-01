@@ -268,10 +268,6 @@ package final class BindingApplyCoordinator {
         guard endsAReach(failure), state.watchConnectionId == connectionId else { return }
         advanceApply(.linkFailed)
     }
-
-    func cancelApplyWatch() {
-        endApplyWatch()
-    }
 }
 
 private extension BindingApplyCoordinator {

@@ -16,7 +16,6 @@ final class PlaySessionStoreTests: XCTestCase {
     func testActivePictureFactsDoesNotObservePlayOverlayMutations() throws {
         let defaults = try TestDefaults.fresh(self)
         let container = makeCoordinatorTestContainer(defaults: defaults)
-        defer { container.shutdown() }
 
         let invalidated = Mutex(false)
         withObservationTracking {
@@ -33,7 +32,6 @@ final class PlaySessionStoreTests: XCTestCase {
 
     func testAimingThePhoneAtAPadIsPublishedToWhatReadsTheAim() throws {
         let container = try makeCoordinatorTestContainer(defaults: TestDefaults.fresh(self))
-        defer { container.shutdown() }
         let surface = container.coordinators.surface.facts
         let pad = SatelliteModelFixture.pad.id
         let aimInvalidated = AtomicBool(false)

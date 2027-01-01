@@ -52,7 +52,6 @@ final class ConnectionsStoreTests: XCTestCase {
 
     func testAMoonlightEventDoesNotInvalidateThePairingSheetTheRootsFollow() throws {
         let container = try makeCoordinatorTestContainer(defaults: TestDefaults.fresh(self))
-        defer { container.shutdown() }
 
         let sheetInvalidated = AtomicBool(false)
         let moonlightInvalidated = AtomicBool(false)
@@ -77,7 +76,6 @@ final class ConnectionsStoreTests: XCTestCase {
 
     func testOpeningSwitchingAndClosingPlayDoNotInvalidateTheTabRootsSessionFacts() throws {
         let container = try makeCoordinatorTestContainer(defaults: TestDefaults.fresh(self))
-        defer { container.shutdown() }
         container.poolSatellite("tab-root").setSessionState(.live)
 
         let tabRootInvalidated = AtomicBool(false)

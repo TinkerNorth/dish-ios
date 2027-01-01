@@ -47,7 +47,6 @@ final class PlaySurfaceCoordinatorLinkGuardTests: XCTestCase {
 
     func testALiveLinkArmsNoGrace() throws {
         let stage = try makeStage()
-        defer { stage.container.shutdown() }
 
         XCTAssertEqual(stage.graceTicker.starts, [])
         XCTAssertEqual(stage.container.playStore.playFacts?.linkLost, false)
@@ -55,7 +54,6 @@ final class PlaySurfaceCoordinatorLinkGuardTests: XCTestCase {
 
     func testASecondEvaluationDoesNotRestartTheRunningGrace() throws {
         let stage = try makeStage()
-        defer { stage.container.shutdown() }
 
         move(stage.played, to: .faltering)
         XCTAssertEqual(stage.graceTicker.starts, [playDisconnectGraceSeconds])
@@ -74,7 +72,6 @@ final class PlaySurfaceCoordinatorLinkGuardTests: XCTestCase {
 
     func testAReconnectCancelsTheGraceAndALaterDropArmsItAgain() throws {
         let stage = try makeStage()
-        defer { stage.container.shutdown() }
 
         move(stage.played, to: .faltering)
         XCTAssertTrue(stage.graceTicker.running)

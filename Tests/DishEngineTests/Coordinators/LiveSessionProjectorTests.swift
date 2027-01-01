@@ -25,7 +25,6 @@ final class LiveSessionProjectorTests: XCTestCase {
 
     func testOnlyTheBoundControllerCountAsksForThePlayScreen() throws {
         let container = try makeCoordinatorTestContainer(defaults: TestDefaults.fresh(self))
-        defer { container.shutdown() }
         let live = container.poolSatellite("projector")
         XCTAssertTrue(container.network.hub.bind(
             slotId: onScreenSlotId,

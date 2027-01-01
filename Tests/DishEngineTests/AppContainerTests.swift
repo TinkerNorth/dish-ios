@@ -10,8 +10,8 @@ import XCTest
 @MainActor
 final class AppContainerTests: XCTestCase {
 
-    /// Nothing calls `shutdown()` in production, so a container must go
-    /// without it, even while its timers are armed.
+    /// Nothing calls a manual shutdown in production, so a container must
+    /// deallocate cleanly with its timers armed and zero retain cycles.
     func testAppContainerDeallocatesWithItsTimersArmedAndWithoutShutdown() throws {
         let defaults = try TestDefaults.fresh(self)
         let graceTicker = ManualTicker()

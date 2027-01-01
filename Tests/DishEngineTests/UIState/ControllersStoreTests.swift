@@ -15,7 +15,6 @@ final class ControllersStoreTests: XCTestCase {
     /// changes whose run the card shows and nothing else.
     func testASecondFailedApplyForAnotherPadIsPublishedThoughItsProgressIsTheSame() throws {
         let container = try makeCoordinatorTestContainer(defaults: TestDefaults.fresh(self))
-        defer { container.shutdown() }
         let first = container.poolSatellite("apply-first").id
         let second = container.poolSatellite("apply-second").id
 
