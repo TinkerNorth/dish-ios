@@ -349,7 +349,16 @@ extension PlayCoverBody where LivePill == StaticPlayPill, LiveTelemetryHud == Em
             },
             liveTelemetryHud: { _ in EmptyView() },
             arrangeEditor: { arrange, done in
-                PadArrangeView(state: arrange, selectSkin: { _ in }, updateCluster: { _, _ in }, reset: {}, done: done)
+                PadArrangeView(
+                    state: arrange,
+                    selectSkin: { _ in },
+                    updateCluster: { _, _ in },
+                    setOverlayOpacity: { _ in },
+                    setStickBehavior: { _ in },
+                    setHapticsEnabled: { _ in },
+                    reset: {},
+                    done: done
+                )
             }
         )
     }

@@ -49,9 +49,9 @@ struct PadArrangeView: View {
     let state: PadArrangeState
     let selectSkin: @MainActor (PadSkin) -> Void
     let updateCluster: @MainActor (PadCluster, PadClusterLayout) -> Void
-    var setOverlayOpacity: @MainActor (Double) -> Void = { _ in }
-    var setStickBehavior: @MainActor (PadStickBehavior) -> Void = { _ in }
-    var setHapticsEnabled: @MainActor (Bool) -> Void = { _ in }
+    let setOverlayOpacity: @MainActor (Double) -> Void
+    let setStickBehavior: @MainActor (PadStickBehavior) -> Void
+    let setHapticsEnabled: @MainActor (Bool) -> Void
     let reset: @MainActor () -> Void
     let done: @MainActor () -> Void
 
