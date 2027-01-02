@@ -6,7 +6,7 @@ import DishKernel
 import Foundation
 
 /// Bundled Layer-3 coordinators and shared leaf stores owned by `AppContainer`
-/// so `AppContainer` remains a slim non-`@Observable` composition root (`<= 16` props).
+/// so `AppContainer` remains a slim non-`@Observable` composition root (`<= 14` props).
 @MainActor
 struct DomainCoordinators {
     let reachability: any NetworkReachability

@@ -62,3 +62,34 @@ final class LiveMoonlightSessionEdges: MoonlightSessionEdges {
         return session
     }
 }
+
+private final class InertMoonlightRtspClient: MoonlightRtspStepping {
+    var negotiated: MoonlightStreamPorts? {
+        nil
+    }
+
+    func perform(_: MoonlightRtspStep, config _: MoonlightStreamConfig) async -> Bool {
+        false
+    }
+}
+
+/// Inert Moonlight session sockets for isolated/headless tests; never opens UDP or TCP sockets.
+final class InertMoonlightSessionEdges: MoonlightSessionEdges {
+    func rtspClient(address _: String, port _: UInt16) -> any MoonlightRtspStepping {
+        InertMoonlightRtspClient()
+    }
+
+    func mediaPinger(address _: String, ports _: MoonlightStreamPorts) -> MoonlightMediaPinger {
+        MoonlightMediaPinger(address: "127.0.0.1", videoPort: 0, audioPort: 0, payload: "")
+    }
+
+    func connectControl(
+        address _: String,
+        ports _: MoonlightStreamPorts,
+        rikey _: Data,
+        onEvent _: @escaping @Sendable (MoonlightEvent) -> Void,
+        onClosed _: @escaping @Sendable () -> Void
+    ) async -> (any MoonlightLiveSession)? {
+        nil
+    }
+}

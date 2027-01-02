@@ -94,7 +94,7 @@ func makeIsolatedContainer(
     deviceKind: DeviceKind = .phone,
     steamRadio: @escaping SteamRadioFactory = { FakeSteamRadios().make($0, $1) },
     steamClock: (any SteamClock)? = ManualSteamClock(),
-    seams: AppContainerSeams = AppContainerSeams()
+    seams: AppContainerSeams = AppContainerSeams(wakeSender: FakeWakePacketSender())
 ) -> AppContainer {
     AppContainer(
         defaults: defaults,

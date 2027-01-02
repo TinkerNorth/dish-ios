@@ -137,6 +137,7 @@ package struct NetworkStack {
                 store: hostStore,
                 gateway: gateway,
                 identity: nil,
+                edges: InertMoonlightSessionEdges(),
                 discover: { [] },
                 continuousDiscover: { _ in WifiConnectionManager.ContinuousDiscoveryHandle(cancel: {}) }
             )
@@ -145,6 +146,8 @@ package struct NetworkStack {
             store: hostStore,
             gateway: gateway,
             identity: nil,
+            edges: LiveMoonlightSessionEdges(),
+            discover: { await MoonlightDiscovery.discover() },
             continuousDiscover: { onUpdate in
                 let browse = MoonlightDiscovery.startContinuous { hosts in
                     Task { @MainActor in

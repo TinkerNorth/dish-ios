@@ -27,7 +27,7 @@ package final class SteamBluetoothPads {
     package init(
         processor: GamepadInputProcessor,
         feedback: PadFeedback,
-        makeRadio: @escaping SteamRadioFactory = { CoreBluetoothRadio(events: $0, queue: $1) },
+        makeRadio: @escaping SteamRadioFactory = { _, _ in InertSteamRadio() },
         clock: (any SteamClock)? = nil,
         batteryTicker: any Ticker,
         deviceBattery: any DeviceBattery = InertDeviceBattery()

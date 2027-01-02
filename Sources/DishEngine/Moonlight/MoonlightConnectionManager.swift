@@ -35,8 +35,8 @@ package final class MoonlightConnectionManager: MoonlightSessionOrchestratorHost
         store: MoonlightHostStore,
         gateway: any MoonlightHostGateway,
         identity: (any MoonlightPairingIdentity)?,
-        edges: any MoonlightSessionEdges = LiveMoonlightSessionEdges(),
-        discover: @escaping @Sendable () async -> [MoonlightHost] = { await MoonlightDiscovery.discover() },
+        edges: any MoonlightSessionEdges,
+        discover: @escaping @Sendable () async -> [MoonlightHost],
         continuousDiscover: (@Sendable (@escaping @MainActor @Sendable ([MoonlightHost]) -> Void)
             -> WifiConnectionManager.ContinuousDiscoveryHandle)? = nil,
         random: @escaping (Int) -> Data = { count in Data((0 ..< count).map { _ in UInt8.random(in: .min ... .max) }) },

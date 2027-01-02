@@ -311,7 +311,7 @@ private struct TVSceneRoot {
     ) -> AppContainer {
         let gateway: any ControllerDbGateway = URL(string: ControllerDbSchedule.baseURLString)
             .map { ControllerDbHTTPClient(base: $0) } ?? OfflineControllerDbGateway()
-        let seams = AppContainerSeams(
+        let seams = AppContainerSeams.live(
             pasteboard: InertPasteboard(),
             devicePort: .usbC,
             reachability: LiveNetworkReachability(),
@@ -328,8 +328,10 @@ private struct TVSceneRoot {
             identityStore: harness != nil ? InMemoryInstallIdentityStore() : KeychainInstallIdentityStore(),
             networkOptions: harness?.networkOptions ?? .live,
             tips: StoreKitTipStore(),
+            controllerSource: GameControllerInput(batteryTicker: TimerTicker(), deviceBattery: seams.deviceBattery),
             motionSensor: InertMotionSensor(),
             deviceKind: .tv,
+            steamRadio: { CoreBluetoothRadio(events: $0, queue: $1) },
             controllerDbGateway: gateway,
             controllerDbCache: ControllerDbCache(directory: ControllerDbCache.defaultDirectory()),
             seams: seams

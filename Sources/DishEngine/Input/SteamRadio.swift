@@ -40,6 +40,22 @@ package protocol SteamRadioEvents: AnyObject, Sendable {
 /// callbacks are delivered on.
 package typealias SteamRadioFactory = @Sendable (_ events: any SteamRadioEvents, _ queue: DispatchSerialQueue) -> any SteamRadio
 
+/// Inert no-op Bluetooth radio for headless tests and previews; never touches CoreBluetooth.
+package final class InertSteamRadio: SteamRadio {
+    package init() {}
+    package func connectedSteamControllers() -> [UUID] {
+        []
+    }
+
+    package func connect(_: UUID) {}
+    package func disconnect(_: UUID) {}
+    package func discoverServices(of _: UUID) {}
+    package func discoverCharacteristics(of _: UUID) {}
+    package func subscribe(_: UUID, to _: String) {}
+    package func write(_: [UInt8], to _: String, of _: UUID) {}
+    package func close() {}
+}
+
 /// The links' time: the uptime clock and the queue's own timers in the app,
 /// a test's hand in the tests.
 package protocol SteamClock: Sendable {

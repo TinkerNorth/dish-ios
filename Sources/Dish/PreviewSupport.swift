@@ -29,7 +29,8 @@ enum PreviewSetup {
             keyStore: InMemoryKeyStore(),
             pins: CertPins(file: nil),
             networkOptions: .isolated,
-            tips: PreviewTipStore()
+            tips: PreviewTipStore(),
+            controllerSource: InertControllerSource()
         )
     }
 
@@ -74,7 +75,7 @@ enum PreviewSetup {
 
     /// A navigation whose setup hooks do nothing.
     static func navigation() -> NavigationStore {
-        let onboarding = OnboardingPreferenceStore(defaults: UserDefaults())
+        let onboarding = OnboardingPreferenceStore(defaults: defaults)
         return NavigationStore(onboarding: onboarding, startSetup: ignoreEntry, endSetup: ignoreEnd)
     }
 

@@ -26,6 +26,19 @@ package struct LiveWakePacketSender: WakePacketSending, Sendable {
     }
 }
 
+/// Inert Wake-on-LAN sender for headless tests and previews; never opens sockets.
+package struct InertWakePacketSender: WakePacketSending, Sendable {
+    package init() {}
+
+    package func wakeAndWait(
+        macAddress _: String,
+        lastKnownIp _: String?,
+        isAwake _: @escaping @Sendable () async -> Bool
+    ) async -> Bool {
+        false
+    }
+}
+
 /// Zero-config Wake-on-LAN (`D-101`): builds canonical 102-byte magic packets
 /// (6 × `0xFF` + 16 × 6-byte MAC) and broadcasts over UDP ports 9 and 7 to
 /// both `255.255.255.255` and the PC's `/24` subnet broadcast address.
