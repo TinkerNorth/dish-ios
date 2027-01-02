@@ -74,13 +74,9 @@ enum MoonlightHttpFraming {
     static func parseHeadResult(_ buffer: Data) -> HeadParseResult {
         guard let end = headEnd(buffer) else { return .incomplete }
         guard end.headLength <= maxHeadBytes else { return .invalid(.payloadTooLarge) }
-        guard let text = String(bytes: buffer.prefix(end.headLength), encoding: .utf8) else {
-            return .invalid(.malformed)
-        }
-        let rawLines = text.split(separator: "\n", omittingEmptySubsequences: false).map { line -> String in
-            line.hasSuffix("\r") ? String(line.dropLast()) : String(line)
-        }
-        guard let statusLine = rawLines.first, let status = parseStatus(statusLine) else {
+        guard let rawLines = splitHeaderLines(buffer.prefix(end.headLength)), let statusLine = rawLines.first,
+              let status = parseStatus(statusLine) else
+        {
             return .invalid(.malformed)
         }
         switch parseHeaderFields(Array(rawLines.dropFirst())) {
@@ -89,6 +85,22 @@ enum MoonlightHttpFraming {
         case let .success(headers):
             return .parsed(Head(status: status, headers: headers, bodyStart: end.bodyStart))
         }
+    }
+
+    /// Splits HTTP head bytes on raw `0x0A` (stripping optional trailing `0x0D`) so
+    /// Swift `String` does not treat `\r\n` as a single extended grapheme cluster.
+    private static func splitHeaderLines(_ headBytes: Data.SubSequence) -> [String]? {
+        let slices = headBytes.split(separator: 0x0A, omittingEmptySubsequences: false)
+        var lines: [String] = []
+        lines.reserveCapacity(slices.count)
+        for slice in slices {
+            let trimmed = slice.last == 0x0D ? slice.dropLast() : slice
+            guard let line = String(bytes: trimmed, encoding: .utf8) else {
+                return nil
+            }
+            lines.append(line)
+        }
+        return lines
     }
 
     /// Whether the head has ended within the size a host is allowed.
@@ -186,8 +198,10 @@ enum MoonlightHttpFraming {
             }
         }
     }
+}
 
-    private static func finishReading(
+private extension MoonlightHttpFraming {
+    static func finishReading(
         head: Head,
         received: Data,
         closed: Bool,
@@ -212,7 +226,7 @@ enum MoonlightHttpFraming {
         }
     }
 
-    private static func parseHeaderFields(_ lines: [String]) -> Result<[String: String], MoonlightHttpError> {
+    static func parseHeaderFields(_ lines: [String]) -> Result<[String: String], MoonlightHttpError> {
         var headers: [String: String] = [:]
         for line in lines {
             if line.isEmpty {
@@ -235,7 +249,7 @@ enum MoonlightHttpFraming {
         return .success(headers)
     }
 
-    private static func mergeContentLength(into headers: inout [String: String], value: String) -> Bool {
+    static func mergeContentLength(into headers: inout [String: String], value: String) -> Bool {
         let parts = value.split(separator: ",", omittingEmptySubsequences: false)
             .map { $0.trimmingCharacters(in: .whitespaces) }
         guard let first = parts.first, !first.isEmpty, parts.allSatisfy({ $0 == first }) else {
@@ -248,7 +262,7 @@ enum MoonlightHttpFraming {
         return true
     }
 
-    private static func parseContentLength(_ rawLength: String) -> Framing {
+    static func parseContentLength(_ rawLength: String) -> Framing {
         let parts = rawLength.split(separator: ",", omittingEmptySubsequences: false)
             .map { $0.trimmingCharacters(in: .whitespaces) }
         guard let trimmed = parts.first, !trimmed.isEmpty, parts.allSatisfy({ $0 == trimmed }),
@@ -260,7 +274,7 @@ enum MoonlightHttpFraming {
         return length > maxBodyBytes ? .invalid(.payloadTooLarge) : .contentLength(length)
     }
 
-    private static func parseChunkSize(_ rawLine: Data.SubSequence, accumulated: Int) -> Result<Int, MoonlightHttpError> {
+    static func parseChunkSize(_ rawLine: Data.SubSequence, accumulated: Int) -> Result<Int, MoonlightHttpError> {
         guard let line = String(bytes: rawLine, encoding: .utf8) else { return .failure(.malformed) }
         let sizeText = line.split(separator: ";").first.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) } ?? ""
         guard !sizeText.isEmpty, sizeText.allSatisfy(\.isHexDigit) else {
@@ -274,7 +288,7 @@ enum MoonlightHttpFraming {
         return .success(Int(parsedSize))
     }
 
-    private static func consumeChunkPayload(
+    static func consumeChunkPayload(
         _ bytes: Data,
         lineEnd: Data.Index,
         size: Int,
@@ -300,7 +314,7 @@ enum MoonlightHttpFraming {
         return .success(bytes.index(after: lfIndex))
     }
 
-    private static func consumeChunkTrailers(
+    static func consumeChunkTrailers(
         _ bytes: Data,
         from start: Data.Index,
         out: Data,
@@ -325,12 +339,12 @@ enum MoonlightHttpFraming {
         }
     }
 
-    private static let headerTokenSymbols: Set<UInt8> = [
+    static let headerTokenSymbols: Set<UInt8> = [
         0x21, 0x23, 0x24, 0x25, 0x26, 0x27, 0x2A, 0x2B,
         0x2D, 0x2E, 0x5E, 0x5F, 0x60, 0x7C, 0x7E
     ]
 
-    private static func isValidHeaderName(_ name: Substring) -> Bool {
+    static func isValidHeaderName(_ name: Substring) -> Bool {
         guard !name.isEmpty else { return false }
         return name.utf8.allSatisfy { byte in
             (0x30 ... 0x39).contains(byte)
@@ -340,7 +354,7 @@ enum MoonlightHttpFraming {
         }
     }
 
-    private static func headEnd(_ buffer: Data) -> (headLength: Int, bodyStart: Int)? {
+    static func headEnd(_ buffer: Data) -> (headLength: Int, bodyStart: Int)? {
         if let range = buffer.range(of: Data([0x0D, 0x0A, 0x0D, 0x0A])) {
             return (range.lowerBound, range.upperBound)
         }
@@ -351,7 +365,7 @@ enum MoonlightHttpFraming {
     }
 
     /// `HTTP/1.1 200 OK` → 200; anything that is not a status line → nil.
-    private static func parseStatus(_ line: String) -> Int? {
+    static func parseStatus(_ line: String) -> Int? {
         let parts = line.split(separator: " ", omittingEmptySubsequences: true)
         guard parts.count >= 2, parts[0].hasPrefix("HTTP/"), let status = Int(parts[1]), (100 ... 599).contains(status) else { return nil }
         return status

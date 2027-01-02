@@ -24,7 +24,7 @@ final class ForgetAndMigrationCompletenessTests: XCTestCase {
         container.network.wifi.store.remember(pc)
         container.network.wifi.refreshRemembered()
         container.network.wifi.screenGrants.recordGrant(true, for: pc.id)
-        container.network.wifi.store.bindingMemory.remember(RememberedSatelliteBinding(slotId: "unplugged-pad", satelliteId: pc.id))
+        container.network.hub.memory.remember(RememberedSatelliteBinding(slotId: "unplugged-pad", satelliteId: pc.id))
         container.pads.perPcEmulation.remember(.xboxWireless, slotId: "unplugged-pad", connectionId: pc.id)
         container.coordinators.controlModes.remember(.hybrid, for: ActivePictureFacts(pcId: pc.id, appId: "hades"))
         container.coordinators.streamSettings.layers.update(for: pc.id) { $0.frameRate = .fps120 }
@@ -37,7 +37,7 @@ final class ForgetAndMigrationCompletenessTests: XCTestCase {
         XCTAssertNil(container.network.wifi.rememberedServer(id: pc.id))
         XCTAssertNil(container.network.wifi.screenGrants.grants[pc.id])
         XCTAssertEqual(
-            container.network.wifi.store.bindingMemory.bindings(),
+            container.network.hub.memory.bindings(),
             [],
             "unplugged pad standing binding must be removed on forget"
         )
@@ -48,7 +48,7 @@ final class ForgetAndMigrationCompletenessTests: XCTestCase {
         XCTAssertEqual(container.coordinators.wol.wakePhase(for: pc.id), .idle)
     }
 
-    func testForgettingMoonlightRemovesEveryPerPcStoreEntry() throws {
+    func testForgettingMoonlightRemovesEveryPerPcStoreEntry() async throws {
         let defaults = try TestDefaults.fresh(self)
         let container = makeCoordinatorTestContainer(defaults: defaults)
         var host = MoonlightHost(name: "Living Room", address: "10.0.0.5", uniqueId: "ml-1")
@@ -63,6 +63,7 @@ final class ForgetAndMigrationCompletenessTests: XCTestCase {
         container.connectionsStore.wakePc(host.id)
 
         container.connectionsStore.forget(host.id)
+        await container.network.moonlight.awaitQuiet()
 
         XCTAssertNil(container.network.moonlight.rememberedHost(id: host.id))
         XCTAssertTrue(container.network.moonlight.rememberedBindings.isEmpty)
@@ -80,7 +81,7 @@ final class ForgetAndMigrationCompletenessTests: XCTestCase {
         let oldId = legacy.id
         container.network.wifi.store.remember(legacy)
         container.network.wifi.refreshRemembered()
-        container.network.wifi.store.bindingMemory.remember(RememberedSatelliteBinding(slotId: "unplugged-pad", satelliteId: oldId))
+        container.network.hub.memory.remember(RememberedSatelliteBinding(slotId: "unplugged-pad", satelliteId: oldId))
         container.pads.perPcEmulation.remember(.switchPro, slotId: "unplugged-pad", connectionId: oldId)
         container.coordinators.controlModes.remember(.gamepad, for: ActivePictureFacts(pcId: oldId, appId: "elden"))
         container.coordinators.streamSettings.layers.update(for: oldId) { $0.frameRate = .fps120 }

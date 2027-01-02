@@ -166,6 +166,8 @@ final class RumbleStopAndBindingIdentityTests: XCTestCase {
 
         // Sudden ENet drop while controller remains bound (phase moves to .failed(.dropped), not .idle)
         conn.linkClosed()
+        let dropped = await waitUntil { conn.phase != .streaming }
+        XCTAssertTrue(dropped)
         await moonlight.awaitQuiet()
         assertStopped(padA.id, in: source, "Moonlight session drop immediately stops motors even while pad stays bound")
     }
@@ -175,20 +177,27 @@ final class RumbleStopAndBindingIdentityTests: XCTestCase {
         let hostOne = MoonlightHost(name: "ML One", address: "10.0.0.11", uniqueId: "u1")
         let hostTwo = MoonlightHost(name: "ML Two", address: "10.0.0.12", uniqueId: "u2")
 
-        // First run: bind Pad A -> Sat 1, Pad B -> Sat 2.
         let run1 = TestNetwork.stack(defaults: defaults)
         let satOne = run1.poolSatellite("sat-1")
         let satTwo = run1.poolSatellite("sat-2")
         XCTAssertTrue(run1.hub.bind(slotId: padA.id, connectionId: satOne.id, capabilities: padA.capabilities, emulateAs: .dualSense))
         XCTAssertTrue(run1.hub.bind(slotId: padB.id, connectionId: satTwo.id, capabilities: padB.capabilities, emulateAs: .xboxWireless))
 
-        // Second run: Pad A stays unplugged; ONLY Pad B connects (now at index 0) and rebinds to ML Two.
+        // Pad A stays unplugged; ONLY Pad B connects (now at index 0) and rebinds to ML Two.
         let run2 = TestNetwork.stack(defaults: defaults)
         run2.moonlight.rememberPaired(hostOne, paired: true, answeredUniqueId: "u1")
         run2.moonlight.rememberPaired(hostTwo, paired: true, answeredUniqueId: "u2")
-        XCTAssertTrue(run2.hub.bind(slotId: padB.id, connectionId: hostTwo.id, capabilities: padB.capabilities, emulateAs: .xboxWireless))
+        XCTAssertTrue(
+            run2.hub.bind(
+                slotId: padB.id,
+                connectionId: hostTwo.id,
+                capabilities: padB.capabilities,
+                emulateAs: .xboxWireless,
+                pick: .xboxWireless
+            )
+        )
 
-        // Third run: attach both pads in reversed order [Pad B, Pad A].
+        // Next run attaches both pads in reversed order [Pad B, Pad A].
         let run3 = TestNetwork.stack(defaults: defaults)
         let due = run3.hub.takeDueStandingBindings(
             present: [padB.id, padA.id],
@@ -198,10 +207,18 @@ final class RumbleStopAndBindingIdentityTests: XCTestCase {
         let bySlot: [String: String] = Dictionary(uniqueKeysWithValues: due.map { ($0.slotId, $0.connectionId) })
         XCTAssertEqual(bySlot[padA.id], satOne.id, "using Pad B alone must never overwrite unplugged Pad A's standing binding")
         XCTAssertEqual(bySlot[padB.id], hostTwo.id)
+    }
 
-        // Moonlight-only case: both bound to different Moonlight hosts; using Pad B alone preserves Pad A's host + controllerType.
+    func testMoonlightStandingBindingsPreserveControllerTypePerPadIdentity() throws {
+        let defaults = try TestDefaults.fresh(self)
+        let hostOne = MoonlightHost(name: "ML One", address: "10.0.0.11", uniqueId: "u1")
+        let hostTwo = MoonlightHost(name: "ML Two", address: "10.0.0.12", uniqueId: "u2")
+
+        let run1 = TestNetwork.stack(defaults: defaults)
+        run1.moonlight.rememberPaired(hostOne, paired: true, answeredUniqueId: "u1")
+        run1.moonlight.rememberPaired(hostTwo, paired: true, answeredUniqueId: "u2")
         XCTAssertTrue(
-            run3.hub.bind(
+            run1.hub.bind(
                 slotId: padA.id,
                 connectionId: hostOne.id,
                 capabilities: padA.capabilities,
@@ -209,9 +226,10 @@ final class RumbleStopAndBindingIdentityTests: XCTestCase {
                 pick: .dualSense
             )
         )
-        let run4 = TestNetwork.stack(defaults: defaults)
+
+        let run2 = TestNetwork.stack(defaults: defaults)
         XCTAssertTrue(
-            run4.hub.bind(
+            run2.hub.bind(
                 slotId: padB.id,
                 connectionId: hostTwo.id,
                 capabilities: padB.capabilities,
@@ -219,7 +237,7 @@ final class RumbleStopAndBindingIdentityTests: XCTestCase {
                 pick: .xboxWireless
             )
         )
-        let bindings = Dictionary(uniqueKeysWithValues: run4.moonlight.rememberedBindings.map { ($0.slotId, $0) })
+        let bindings = Dictionary(uniqueKeysWithValues: run2.moonlight.rememberedBindings.map { ($0.slotId, $0) })
         XCTAssertEqual(bindings[padA.id]?.hostId, hostOne.id)
         XCTAssertEqual(bindings[padA.id]?.controllerType, Int(MoonlightControllerType.playStation))
         XCTAssertEqual(bindings[padB.id]?.hostId, hostTwo.id)

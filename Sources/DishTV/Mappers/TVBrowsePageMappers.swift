@@ -308,7 +308,7 @@ package func tvConnectionDetailPageState(
         wakePhase: wakePhase,
         wakeActionTitle: wakeButtons.actionTitle,
         wakeCancelTitle: wakeButtons.cancelTitle,
-        waking: !baseStatus.online && wakePhase.isWaking,
+        waking: wakePhase.isWaking,
         canSleep: pc?.kind == .satellite,
         needsPairing: pc?.state == .needsPairing,
         isMoonlight: pc?.kind == .moonlight

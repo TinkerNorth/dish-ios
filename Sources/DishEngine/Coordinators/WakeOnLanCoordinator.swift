@@ -263,8 +263,13 @@ package final class WakeOnLanCoordinator {
     }
 
     private func isHostOnline(_ pcId: String) -> Bool {
-        guard let live = network.hub.summary(pcId)?.live else { return false }
-        return live == .ready || live == .connected
+        if let live = network.hub.summary(pcId)?.live, live == .ready || live == .connected {
+            return true
+        }
+        if ConnectionHub.isMoonlight(pcId) {
+            return network.moonlight.isDiscovered(pcId) || network.moonlight.probeAnsweredHostIds.contains(pcId)
+        }
+        return network.wifi.isDiscovered(pcId)
     }
 
     private func pollHost(pcId: String, attemptToken: UInt64) {

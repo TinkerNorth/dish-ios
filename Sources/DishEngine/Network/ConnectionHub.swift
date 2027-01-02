@@ -26,7 +26,7 @@ package final class ConnectionHub {
     @ObservationIgnored private let moonlight: MoonlightConnectionManager?
     /// The satellite bindings kept across restarts; a Moonlight host's live
     /// in its manager's store.
-    @ObservationIgnored private let memory: BindingMemoryStore
+    @ObservationIgnored let memory: BindingMemoryStore
     /// The pads whose standing binding was already tried while they stay
     /// attached, so a refused one is not retried by every change.
     @ObservationIgnored private var restoreTried: Set<String> = []
