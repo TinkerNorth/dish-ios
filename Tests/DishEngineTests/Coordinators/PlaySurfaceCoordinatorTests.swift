@@ -364,7 +364,11 @@ final class PlaySurfaceCoordinatorTests: XCTestCase {
         XCTAssertFalse(surface.isPlayOpen)
         XCTAssertGreaterThan(surface.padArrange.overlayOpacity, 0)
         surface.updateClientFormFactor(isTablet: true)
+        #if os(tvOS)
+        XCTAssertEqual(surface.platformFamily, .tvOS)
+        #else
         XCTAssertEqual(surface.platformFamily, .iPad)
+        #endif
         XCTAssertNil(surface.facts.playFacts)
 
         surface.adoptOnScreen(SetupDraft(input: .onScreen, destination: .satellite(id: pc), emulateAs: .dualSense, motion: true))
