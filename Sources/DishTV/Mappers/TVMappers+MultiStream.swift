@@ -213,6 +213,9 @@ package func tvResolveLaneHeaderAction(
         case .idle: return hasMac ? .wake(pcId: pc.id, waking: false) : .reconnect(pcId: pc.id)
         }
     }
+    if case .connecting = pc.state, case .waking = wakePhase {
+        return .cancelWake(pcId: pc.id)
+    }
     let placement = screen?.state?.video.placement ?? .none
     let isV8 = tvIsMultiStreamPc(screen)
     if placement == .selfDevice {

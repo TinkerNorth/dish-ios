@@ -106,6 +106,7 @@ final class MoonlightSessionOrchestrator {
     }
 
     func stopSessionsForBackground() {
+        prober.clearProbeAnswered()
         for hostId in (host?.allConnectionIds ?? []).sorted() {
             disconnect(hostId: hostId, suppressAutoReconnect: false)
         }
@@ -414,6 +415,11 @@ private extension MoonlightSessionOrchestrator {
         }
         conn.setHdrModeHandler(nil)
         conn.teardown()
+        if case let .failed(reason) = conn.phase,
+           reason == .dropped || reason == .unreachable || reason == .controlLost
+        {
+            prober.clearProbeAnswered(hostId: targetHost.id)
+        }
         host?.publishSessionHosts(notifyEvenIfUnchanged: true)
         guard let attempt = attempts[targetHost.id] else { return }
         attempt.session = nil

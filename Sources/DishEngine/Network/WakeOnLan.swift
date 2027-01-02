@@ -108,7 +108,7 @@ package enum WakeOnLan {
     }
 
     /// Sends WoL magic packets and polls `isAwake` for up to `timeoutSeconds`
-    /// (default 35 s for D-101 Wake-and-Play), returning true as soon as the PC
+    /// (default 90 s for D-116 Wake-on-LAN), returning true as soon as the PC
     /// comes online.
     package static func wakeAndWait(
         macAddress: String,

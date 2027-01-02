@@ -55,6 +55,24 @@ final class StreamCapabilityGateTruthTableTests: XCTestCase {
                 HostEncoderDescriptor(codec: "hevc", hdr10: true, chroma444: false)
             ]
         ), false),
+        ("av1 444 with Satellite rollup chroma444 true and hevc 420", ServerHostScreenCapabilities(
+            supported: true,
+            codecs: ["av1", "hevc", "h264"],
+            encoders: [
+                HostEncoderDescriptor(codec: "av1", hdr10: true, chroma444: true),
+                HostEncoderDescriptor(codec: "hevc", hdr10: true, chroma444: false)
+            ],
+            chroma444: true
+        ), false),
+        ("h264 444 with Satellite rollup chroma444 true and hevc 420", ServerHostScreenCapabilities(
+            supported: true,
+            codecs: ["hevc", "h264"],
+            encoders: [
+                HostEncoderDescriptor(codec: "h264", hdr10: false, chroma444: true),
+                HostEncoderDescriptor(codec: "hevc", hdr10: true, chroma444: false)
+            ],
+            chroma444: true
+        ), false),
         ("top-level chroma444 with hevc", ServerHostScreenCapabilities(
             supported: true,
             codecs: ["hevc", "h264"],

@@ -134,6 +134,8 @@ final class ControllerDbMappersTests: XCTestCase {
 
     func testDiagnosticsWithACheckFormatsDateAndTimeInZone() throws {
         let utc = try XCTUnwrap(TimeZone(identifier: "UTC"))
+        let tokyo = try XCTUnwrap(TimeZone(identifier: "Asia/Tokyo"))
+        // 2026-11-20 21:04:11 UTC == 2026-11-21 06:04:11 Asia/Tokyo
         let status = ControllerDbStatus(
             bundledVersion: 1,
             activeVersion: 1,
@@ -142,10 +144,15 @@ final class ControllerDbMappersTests: XCTestCase {
             lastCheckAtMs: 1_795_122_251_000,
             lastCheckResult: .upToDate
         )
-        let line = try XCTUnwrap(controllerDbLines(status, locale: Locale(identifier: "en_US"), timeZone: utc).last)
-        XCTAssertEqual(line.key, "Last check")
-        XCTAssertTrue(line.value.hasPrefix("Up to date · "))
-        XCTAssertTrue(line.value.contains("2026"))
+        let utcLine = try XCTUnwrap(controllerDbLines(status, locale: Locale(identifier: "en_US"), timeZone: utc).last)
+        let tokyoLine = try XCTUnwrap(controllerDbLines(status, locale: Locale(identifier: "en_US"), timeZone: tokyo).last)
+        XCTAssertEqual(utcLine.key, "Last check")
+        XCTAssertTrue(utcLine.value.hasPrefix("Up to date · "))
+        XCTAssertTrue(utcLine.value.contains("2026"))
+        XCTAssertTrue(utcLine.value.contains("9:04") || utcLine.value.contains("21:04"), "UTC hour must reflect 21:04: \(utcLine.value)")
+        XCTAssertTrue(tokyoLine.value.contains("6:04"), "Asia/Tokyo (+9) must shift to 6:04: \(tokyoLine.value)")
+        XCTAssertTrue(tokyoLine.value.contains("21"), "Asia/Tokyo (+9) must roll into Nov 21: \(tokyoLine.value)")
+        XCTAssertNotEqual(utcLine.value, tokyoLine.value, "Date.FormatStyle must honor the explicit timeZone parameter")
     }
 
     // MARK: - Settings

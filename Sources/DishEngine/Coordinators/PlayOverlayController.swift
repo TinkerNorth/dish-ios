@@ -99,6 +99,13 @@ package final class PlayOverlayController {
         apply(.setHold(hold, active: active))
     }
 
+    /// Releases transient pointer-hover and keyboard-focus holds on scene
+    /// deactivation or backgrounding without touching VoiceOver or modal holds (`IOS-6`).
+    package func clearTransientHolds() {
+        setHold(.hover, active: false)
+        setHold(.keyboardFocus, active: false)
+    }
+
     package func noteInteraction() {
         apply(.noteInteraction)
     }

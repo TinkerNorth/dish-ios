@@ -325,7 +325,14 @@ private enum PcCardActionId: String {
 }
 
 private func wakeCardStatus(_ connection: ConnectionFact, words: L10n) -> PcStatusSummary? {
-    guard case .offline = connection.state else { return nil }
+    switch connection.state {
+    case .offline:
+        break
+    case .connecting:
+        guard connection.wakePhase.isWaking else { return nil }
+    case .online, .unsteady, .needsPairing:
+        return nil
+    }
     switch connection.wakePhase {
     case .idle:
         return nil
@@ -363,7 +370,11 @@ private func pcCardActions(_ connection: ConnectionFact, paired: Bool, words: L1
     switch connection.state {
     case .online: return onlinePcActions(connection, words: words)
     case .unsteady: return [makePcAction(.reconnect, words.reconnect, DishSymbol.rescan, .prominent, .reconnect(id: connection.id))]
-    case .connecting: return [makePcAction(.cancel, words.cancel, DishSymbol.close, .tonal, .cancel(id: connection.id))]
+    case .connecting:
+        let cancelAction: ConnectionRowAction = connection.wakePhase.isWaking
+            ? .cancelWake(id: connection.id)
+            : .cancel(id: connection.id)
+        return [makePcAction(.cancel, words.cancel, DishSymbol.close, .tonal, cancelAction)]
     case .offline: return offlinePcActions(connection, words: words)
     case .needsPairing: return []
     }

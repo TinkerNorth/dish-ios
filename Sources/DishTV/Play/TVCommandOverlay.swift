@@ -80,10 +80,10 @@ package enum TVOverlayFocus: Hashable {
         case .switchApp: self = .switchApp
         case .moveScreen: self = .moveScreen
         case .viewers: self = .viewers
-        case .sound: self = .sound
+        case .sound, .soundBadge: self = .sound
         case .telemetry: self = .telemetry
         case .quickSettings: self = .quickSettings
-        case .leaveStream, .controls, nil: self = .leaveStream
+        case .leaveStream, .controls, .dismiss, nil: self = .leaveStream
         }
     }
 }

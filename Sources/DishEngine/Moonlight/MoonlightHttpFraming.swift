@@ -276,7 +276,8 @@ private extension MoonlightHttpFraming {
 
     static func parseChunkSize(_ rawLine: Data.SubSequence, accumulated: Int) -> Result<Int, MoonlightHttpError> {
         guard let line = String(bytes: rawLine, encoding: .utf8) else { return .failure(.malformed) }
-        let sizeText = line.split(separator: ";").first.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) } ?? ""
+        let sizeText = line.split(separator: ";", omittingEmptySubsequences: false)
+            .first.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) } ?? ""
         guard !sizeText.isEmpty, sizeText.allSatisfy(\.isHexDigit) else {
             return .failure(.malformed)
         }
@@ -355,13 +356,19 @@ private extension MoonlightHttpFraming {
     }
 
     static func headEnd(_ buffer: Data) -> (headLength: Int, bodyStart: Int)? {
-        if let range = buffer.range(of: Data([0x0D, 0x0A, 0x0D, 0x0A])) {
-            return (range.lowerBound, range.upperBound)
+        let crlf = buffer.range(of: Data([0x0D, 0x0A, 0x0D, 0x0A]))
+        let lf = buffer.range(of: Data([0x0A, 0x0A]))
+        switch (crlf, lf) {
+        case let (crlf?, lf?):
+            let earliest = crlf.lowerBound <= lf.lowerBound ? crlf : lf
+            return (earliest.lowerBound, earliest.upperBound)
+        case let (crlf?, nil):
+            return (crlf.lowerBound, crlf.upperBound)
+        case let (nil, lf?):
+            return (lf.lowerBound, lf.upperBound)
+        case (nil, nil):
+            return nil
         }
-        if let range = buffer.range(of: Data([0x0A, 0x0A])) {
-            return (range.lowerBound, range.upperBound)
-        }
-        return nil
     }
 
     /// `HTTP/1.1 200 OK` → 200; anything that is not a status line → nil.

@@ -342,11 +342,12 @@ private func pcSecurity(_ pc: ConnectionFact, words: L10n) -> PcSecurityState? {
     )
 }
 
-/// Why the last attempt failed, else "Online · 4 ms", that the PC stopped
-/// responding, that it is being reached for, when it was last seen, or
-/// that it wants a PIN; the pads it carries have their own section.
+/// Status headline for the PC detail header card (waking, failure, online, offline, or pairing).
 private func statusLine(_ pc: ConnectionFact, now: Date, words: L10n) -> String {
     guard pc.notice == nil, !pc.backendUnavailable else { return connectionLine(pc, now: now, words: words) }
+    if let wakeLine = pcWakeStatusLine(pc, words: words) {
+        return wakeLine
+    }
     switch pc.state {
     case let .online(latencyMs, _): return [words.online, words.latency(latencyMs)].joined(separator: lineSeparator)
     case .unsteady: return words.stoppedResponding

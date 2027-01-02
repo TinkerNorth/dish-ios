@@ -19,6 +19,8 @@ package enum PlayOverlayControlID: String, Hashable, Sendable, CaseIterable {
     case moveScreen
     case viewers
     case sound
+    case soundBadge
+    case dismiss
     case telemetry
     case quickSettings
 }
@@ -241,10 +243,12 @@ package func reducePlayOverlay(
     case .autoHideFired:
         guard state.shouldAutoHideTimerRun else { return .none }
         state.isCommandBarVisible = false
+        state.holds.subtract(transientCommandBarHolds)
         return .cancelAutoHide
     case .dismissAll:
         state.isCommandBarVisible = false
         state.layers.removeAll()
+        state.holds.subtract(transientCommandBarHolds)
         return .cancelAutoHide
     case .sessionEnded:
         let keepVoiceOver = state.holds.contains(.voiceOver)
@@ -315,6 +319,7 @@ private func applyPopBack(
     }
     if state.isCommandBarVisible {
         state.isCommandBarVisible = false
+        state.holds.subtract(transientCommandBarHolds)
         return .cancelAutoHide
     }
     if summonWhenEmpty {
@@ -324,6 +329,8 @@ private func applyPopBack(
     }
     return .none
 }
+
+private let transientCommandBarHolds: Set<OverlayAutoHideHold> = [.hover, .keyboardFocus]
 
 private func timerEffect(for state: PlayOverlayStack) -> PlayOverlayTimerEffect {
     state.shouldAutoHideTimerRun ? .armAutoHide : .cancelAutoHide

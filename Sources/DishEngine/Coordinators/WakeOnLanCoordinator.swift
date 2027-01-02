@@ -82,6 +82,9 @@ package final class WakeOnLanCoordinator {
     func cancelWake(_ pcId: String) {
         inFlightMoonlightPolls.remove(pcId)
         let effects = machine.cancel(pcId: pcId)
+        if !ConnectionHub.isMoonlight(pcId), network.wifi.connections[pcId]?.state == .linking {
+            network.wifi.disconnect(id: pcId, suppressAutoReconnect: false)
+        }
         publishStates()
         run(effects)
     }

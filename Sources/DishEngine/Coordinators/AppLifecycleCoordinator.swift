@@ -56,6 +56,7 @@ package final class AppLifecycleCoordinator {
         var onClearAddedByAddressNotice: (@MainActor () -> Void)?
         var onCancelCustomConnection: (@MainActor () -> Void)?
         var onNoteOverlayInteraction: (@MainActor () -> Void)?
+        var onClearTransientOverlayHolds: (@MainActor () -> Void)?
     }
 
     init(dependencies: AppLifecycleDependencies) {
@@ -190,6 +191,7 @@ package final class AppLifecycleCoordinator {
         deps.discovery.isSceneActive = false
         deps.pads.source.processor.zeroAndSendAll()
         deps.pads.source.feedback.stopAllRumble()
+        hooks.onClearTransientOverlayHolds?()
         deps.localNetwork.pauseWatch()
         deps.discovery.syncContinuousDiscovery()
     }
@@ -198,6 +200,7 @@ package final class AppLifecycleCoordinator {
         deps.discovery.isSceneActive = false
         deps.pads.source.processor.zeroAndSendAll()
         deps.pads.source.feedback.stopAllRumble()
+        hooks.onClearTransientOverlayHolds?()
         deps.localNetwork.pauseWatch()
         deps.discovery.syncContinuousDiscovery()
         let keptSoundIds = deps.screen.enteredBackground()

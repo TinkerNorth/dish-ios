@@ -21,6 +21,7 @@ struct PictureCommandOverlay: View {
     let state: PictureOverlayState
     let actions: PlayActions
 
+    @Environment(\.scenePhase) private var scenePhase
     @State private var holdState = PlayOverlayHoldState()
     @FocusState private var focusedControl: PlayOverlayControlID?
 
@@ -98,6 +99,11 @@ struct PictureCommandOverlay: View {
         }
         .onChange(of: holdState.keyboardFocusHeld) { _, active in
             actions.setOverlayHold(.keyboardFocus, active)
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active {
+                releaseOverlayHolds()
+            }
         }
         .onDisappear(perform: releaseOverlayHolds)
     }
@@ -209,6 +215,7 @@ private extension PictureCommandOverlay {
                     Label(soundBadge.title, systemImage: soundBadge.symbol)
                 }
                 .buttonStyle(OverlayActionButtonStyle(fill: DishTheme.warningFill, ink: DishTheme.warning))
+                .focused($focusedControl, equals: .soundBadge)
                 .accessibilityIdentifier("play.overlay.soundBadge")
             }
             Spacer(minLength: DishSpace.s4)
@@ -221,6 +228,7 @@ private extension PictureCommandOverlay {
                     .overlay(Circle().strokeBorder(DishTheme.outlineStrong, lineWidth: DishSize.contrastStroke))
             }
             .buttonStyle(.round)
+            .focused($focusedControl, equals: .dismiss)
             .accessibilityLabel(Text(state.dismissTitle))
             .accessibilityIdentifier("play.overlay.dismiss")
         }

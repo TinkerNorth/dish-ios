@@ -545,7 +545,7 @@ its datagrams in flight in atomic words. The control socket's queue
 opens the host's events after it, and posts rumble and light through
 `MoonlightFeedbackRouter` to the pad's feedback lock-free: per-host
 routing snapshots cross from `@MainActor` through `Mailbox` + `ReaderHeld`,
-and per-pad rumble mixes fold in packed 64-bit `AtomicWord`s; the session's
+and per-pad rumble mixes fold in packed 64-bit `Synchronization.Atomic<Int64>` words; the session's
 clock ticks on a `ThreadRole.heartbeat` queue. `LockLawTests` holds that path
 to its own lists, from a run against a loopback host: Input to the link's and
 the session's locks, MoonlightUdp to the session's and the link's alone,

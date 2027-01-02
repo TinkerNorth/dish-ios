@@ -231,6 +231,7 @@ private func wireScreenAndLifecycle(
         hooks.onClearAddedByAddressNotice = { [weak custom = c.custom] in custom?.clearAddedByAddressNotice() }
         hooks.onCancelCustomConnection = { [weak custom = c.custom] in custom?.cancelCustomConnection() }
         hooks.onNoteOverlayInteraction = { [weak playOverlay] in playOverlay?.noteInteraction() }
+        hooks.onClearTransientOverlayHolds = { [weak playOverlay] in playOverlay?.clearTransientHolds() }
     }
     let wifi = network.wifi
     wifi.onScreenGrantChanged = { [weak screen] pcId, granted, reason in

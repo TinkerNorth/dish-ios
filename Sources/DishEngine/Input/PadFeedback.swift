@@ -91,10 +91,11 @@ package final class PadFeedback {
         pads[slotId]?.post(rumbleStrong: 0, weak: 0, durationMs: 0)
     }
 
-    /// Stops active body rumble on every pad currently known to feedback (`X-21`).
+    /// Stops active body rumble on every pad currently known to feedback,
+    /// bypassing any held bench surface on background/deactivation teardown (`X-21`).
     package func stopAllRumble() {
         for pad in pads.values {
-            pad.post(rumbleStrong: 0, weak: 0, durationMs: 0)
+            pad.forceStopRumble()
         }
     }
 }
@@ -149,6 +150,15 @@ package final class FeedbackPad: Sendable {
         let packed = Int64(strong) << 32 | Int64(weak) << 16 | Int64(durationMs)
         guard rumbleWord.exchange(Self.pending | packed, ordering: .acquiringAndReleasing) & Self.pending == 0 else { return }
         queue.async { self.drainRumble() }
+    }
+
+    /// Unconditionally zeroes rumble motors on background/deactivation teardown,
+    /// clearing any queued game rumble and bypassing active bench holds (`X-21`).
+    package func forceStopRumble() {
+        rumbleWord.store(0, ordering: .releasing)
+        queue.async {
+            self.actuators.rumble(self.slotId, strong: 0, weak: 0, durationMs: 0)
+        }
     }
 
     package func post(lightbarRed red: UInt8, green: UInt8, blue: UInt8) {

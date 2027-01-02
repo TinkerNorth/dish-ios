@@ -77,11 +77,13 @@ package extension ServerHostScreenCapabilities {
     }
 
     /// True when the host can encode HEVC 4:4:4 (the 4:4:4 codec VideoToolbox decodes).
+    /// Satellite sets top-level `chroma444` as a rollup across all encoders, so
+    /// per-encoder `encoders[]` entries take precedence whenever present (`IOS-10`).
     var effectiveHevcChroma444Supported: Bool {
-        if chroma444 {
-            return supportsCodec("hevc")
+        if !encoders.isEmpty {
+            return encoders.contains { $0.codec.lowercased() == "hevc" && $0.chroma444 }
         }
-        return encoders.contains { $0.codec.lowercased() == "hevc" && $0.chroma444 }
+        return chroma444 && supportsCodec("hevc")
     }
 
     var effectiveMaxRefreshHz: Int {

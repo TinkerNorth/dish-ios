@@ -66,6 +66,14 @@ final class MoonlightHostProber {
         probeAnsweredHostIds.remove(id)
     }
 
+    func clearProbeAnswered(hostId: String? = nil) {
+        if let hostId {
+            probeAnsweredHostIds.remove(hostId)
+        } else {
+            probeAnsweredHostIds.removeAll()
+        }
+    }
+
     /// Silent `/serverinfo` reachability probe used during D-116 Wake-on-LAN
     /// polling so non-mDNS / manual-IP Moonlight hosts settle online cleanly.
     func probeWakeReachability(_ host: MoonlightHost) async -> Bool {
@@ -92,6 +100,8 @@ final class MoonlightHostProber {
         if let plain {
             noteFacts(host.id, plain)
             keepFirstUniqueId(host.id, plain)
+        } else {
+            probeAnsweredHostIds.remove(host.id)
         }
         let record = store.host(id: host.id).flatMap { ($0.paired || $0.refused) ? $0 : nil }
         guard let plain else { return MoonlightProbe(trust: record == nil ? .unreachable : .remembered) }

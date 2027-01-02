@@ -169,4 +169,25 @@ final class PlayOverlayControllerTests: XCTestCase {
         ticker.fire()
         XCTAssertFalse(controller.isOverlayVisible, "auto-hide dismisses once unheld timer expires")
     }
+
+    func testClearTransientHoldsAndSceneDeactivationReleaseHoverAndFocusWhileKeepingVoiceOver() throws {
+        let container = try makeCoordinatorTestContainer(defaults: TestDefaults.fresh(self))
+        container.playOverlay.bindActivePicture { true }
+        container.playOverlay.summon(initialFocus: .soundBadge)
+        container.playOverlay.setHold(.hover, active: true)
+        container.playOverlay.setHold(.keyboardFocus, active: true)
+        container.playOverlay.setVoiceOverActive(true)
+
+        container.playOverlay.clearTransientHolds()
+        XCTAssertEqual(container.playOverlay.stack.holds, [.voiceOver])
+
+        container.playOverlay.setHold(.hover, active: true)
+        container.playOverlay.setHold(.keyboardFocus, active: true)
+        container.enteredInactive()
+        XCTAssertEqual(container.playOverlay.stack.holds, [.voiceOver], "enteredInactive releases stale transient holds")
+
+        container.playOverlay.setHold(.hover, active: true)
+        container.enteredBackground()
+        XCTAssertEqual(container.playOverlay.stack.holds, [.voiceOver], "enteredBackground releases stale transient holds")
+    }
 }

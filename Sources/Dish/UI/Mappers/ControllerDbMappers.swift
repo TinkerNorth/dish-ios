@@ -156,7 +156,13 @@ private func lastCheckLine(_ status: ControllerDbStatus, locale: Locale, timeZon
     guard let atMs = status.lastCheckAtMs else { return result }
     var calendar = locale.calendar
     calendar.timeZone = timeZone
-    let style = Date.FormatStyle(date: .abbreviated, time: .shortened, locale: locale, calendar: calendar)
+    let style = Date.FormatStyle(
+        date: .abbreviated,
+        time: .shortened,
+        locale: locale,
+        calendar: calendar,
+        timeZone: timeZone
+    )
     return dotted(result, Date(timeIntervalSince1970: Double(atMs) / 1000).formatted(style))
 }
 

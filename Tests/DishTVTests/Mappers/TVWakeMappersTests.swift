@@ -98,4 +98,25 @@ final class TVWakeMappersTests: XCTestCase {
             words.pcDidNotWake("PC")
         )
     }
+
+    func testTvHomeLaneKeepsCancelWakeAndStatusDuringSilentConnectingPoll() {
+        let connectingWake = ConnectionFact(
+            id: "pc-1",
+            name: "Living Room PC",
+            address: "192.168.1.50",
+            kind: .satellite,
+            state: .connecting,
+            wakePhase: .waking(stillWaiting: true),
+            hasLearnedMac: true
+        )
+        let lane = tvPlayLanes(
+            paired: [connectingWake],
+            screenPcs: [],
+            wakingPcIds: ["pc-1"],
+            macResolver: { _ in true },
+            words: words
+        ).first
+        XCTAssertEqual(lane?.statusText, words.stillWaitingForPc)
+        XCTAssertEqual(lane?.headerAction, .cancelWake(pcId: "pc-1"))
+    }
 }

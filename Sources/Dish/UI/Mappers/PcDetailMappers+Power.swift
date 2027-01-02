@@ -70,13 +70,19 @@ func pcPowerState(
     } else {
         false
     }
+    let isConnecting = if case .connecting = pc.state {
+        true
+    } else {
+        false
+    }
     let isOnline = if case .online = pc.state {
         true
     } else {
         false
     }
     let phase: PcWakePhase = pc.wakePhase != .idle ? pc.wakePhase : (waking ? .waking(stillWaiting: false) : .idle)
-    let showWake = (hasLearnedMac || pc.hasLearnedMac || phase != .idle) && isOffline
+    let showWake = (isOffline && (hasLearnedMac || pc.hasLearnedMac || phase != .idle))
+        || (isConnecting && phase.isWaking)
     let showSleep = pc.kind == .satellite && isOnline
     guard showWake || showSleep else { return nil }
     let wake = showWake ? resolvePcWakePresentation(phase: phase, pcTitle: connectionTitle(pc), words: words) : nil
@@ -118,6 +124,19 @@ private func resolvePcWakePresentation(phase: PcWakePhase, pcTitle: String, word
     }
 }
 
+/// Shared wake status text for `PcDetailMappers` while a PC is `.offline` or `.connecting`.
+func pcWakeStatusLine(_ pc: ConnectionFact, words: L10n) -> String? {
+    switch pc.state {
+    case .offline, .connecting:
+        if case let .waking(stillWaiting) = pc.wakePhase {
+            return stillWaiting ? dotted(words.wakingStatus, words.stillWaitingForPc) : words.wakingStatus
+        }
+        return nil
+    case .online, .unsteady, .needsPairing:
+        return nil
+    }
+}
+
 /// Edit address, Copy address, and Re-pair for paired PCs (Satellite and Moonlight); Disconnect/Reconnect/Cancel/Connect according to
 /// state.
 func pcActions(_ pc: ConnectionFact, words: L10n) -> [PcActionState] {
@@ -129,7 +148,7 @@ func pcActions(_ pc: ConnectionFact, words: L10n) -> [PcActionState] {
     switch pc.state {
     case .online: return base + [PcActionState(action: .disconnect, title: words.disconnect)]
     case .unsteady: return base + [PcActionState(action: .reconnect, title: words.reconnect)]
-    case .connecting: return base + [PcActionState(action: .cancel, title: words.cancel)]
+    case .connecting: return pc.wakePhase.isWaking ? base : base + [PcActionState(action: .cancel, title: words.cancel)]
     case .offline: return base + [PcActionState(action: .connect, title: words.connect)]
     case .needsPairing: return base
     }

@@ -196,6 +196,7 @@ final class MoonlightHttpFramingTests: XCTestCase {
             ("comma conflicting content-length", "HTTP/1.1 200 OK\r\nContent-Length: 5, 10\r\n\r\nhello"),
             ("duplicate transfer-encoding", "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n"),
             ("chunk missing CRLF", "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhelloXX0\r\n\r\n"),
+            ("empty chunk size with hex extension", "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n;a\r\n0123456789\r\n0\r\n\r\n"),
             ("zero chunk missing final CRLF", "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n")
         ]
         for (label, raw) in cases {
@@ -205,6 +206,13 @@ final class MoonlightHttpFramingTests: XCTestCase {
                 "malformed HTTP response '\(label)' must fail closed"
             )
         }
+
+        let lfHeadWithCrlfInBody = Data("HTTP/1.1 200 OK\nContent-Length: 8\n\nab\r\n\r\ncd".utf8)
+        XCTAssertEqual(
+            MoonlightHttpFraming.reading(lfHeadWithCrlfInBody, closed: false),
+            .done(MoonlightHttpReply(status: 200, body: "ab\r\n\r\ncd")),
+            "LF-only head delimiter must win over a later CRLF blank line inside the body"
+        )
 
         let matchingDuplicateCl = Data("HTTP/1.1 200 OK\r\nContent-Length: 5\r\nContent-Length: 5\r\n\r\nhello".utf8)
         XCTAssertEqual(

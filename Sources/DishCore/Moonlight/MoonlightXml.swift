@@ -273,6 +273,7 @@ private final class XmlTreeBuilder: NSObject, XMLParserDelegate {
     }
 
     func parser(_ parser: XMLParser, didEndElement name: String, namespaceURI: String?, qualifiedName: String?) {
+        guard !stack.isEmpty else { return }
         stack.removeLast()
     }
 

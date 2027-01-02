@@ -86,4 +86,30 @@ final class WakeCardMappersTests: XCTestCase {
         XCTAssertEqual(timedOut?.wakeTitle, words.tryAgain)
         XCTAssertNil(timedOut?.wakeCancelTitle)
     }
+
+    func testConnectingDuringSilentWakePollKeepsWakingStatusPowerSectionAndCancelWakeAction() throws {
+        let connectingWake = ConnectionFact(
+            id: "pc-1",
+            name: "Den PC",
+            address: "192.168.1.50",
+            kind: .satellite,
+            state: .connecting,
+            wakePhase: .waking(stillWaiting: true),
+            hasLearnedMac: true
+        )
+        let card = pcCardState(connectingWake, now: now, paired: true, words: words)
+        XCTAssertEqual(card.mark, .busy)
+        XCTAssertTrue(card.statusText.contains(words.stillWaitingForPc), "silent WoL connect poll must not flicker to Connecting")
+        XCTAssertEqual(card.actionsBar.map(\.action), [.cancelWake(id: "pc-1")], "PC Card Cancel must cancel WoL, not only disconnect")
+
+        let power = try XCTUnwrap(pcPowerState(pc: connectingWake, hasLearnedMac: true, waking: true, words: words))
+        XCTAssertEqual(power.wakeStatusText, words.stillWaitingForPc)
+        XCTAssertEqual(power.wakeCancelTitle, words.cancel)
+        XCTAssertFalse(pcActions(connectingWake, words: words).contains { $0.action == .cancel })
+
+        let detailPage = pcDetailPageState(facts: FactsFixture.shell(paired: [connectingWake]), id: connectingWake.id, words: words)
+        guard case let .pc(detail) = detailPage.content else { return XCTFail("expected PC detail") }
+        XCTAssertTrue(detail.status.line.contains(words.stillWaitingForPc))
+        XCTAssertEqual(detail.power?.wakeCancelTitle, words.cancel)
+    }
 }

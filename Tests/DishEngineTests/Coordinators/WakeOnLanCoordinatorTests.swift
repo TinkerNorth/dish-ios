@@ -295,4 +295,34 @@ final class WakeOnLanCoordinatorTests: XCTestCase {
 
         XCTAssertEqual(rig.sender.requests, [])
     }
+
+    func testCancelWakeAlsoCancelsInFlightSilentLinkingSatelliteAttempt() throws {
+        let rig = try makeRig()
+        let conn = rig.network.wifi.pooledConnection(for: rig.satellite)
+        conn.markConnecting()
+        XCTAssertEqual(conn.state, .linking)
+
+        rig.wol.wakePc(rig.satellite.id)
+        XCTAssertTrue(rig.wol.wakePhase(for: rig.satellite.id).isWaking)
+
+        rig.wol.cancelWake(rig.satellite.id)
+        XCTAssertEqual(rig.wol.wakePhase(for: rig.satellite.id), .idle)
+        XCTAssertEqual(conn.state, .idle, "cancelling wake must also stop an in-flight silent Satellite connect")
+    }
+
+    func testManualIpMoonlightHostClearsProbeAnsweredWhenSubsequentProbeFails() async throws {
+        let rig = try makeRig()
+        let host = rig.rememberMoonlightPeer(address: "10.0.0.78", uniqueId: "ml-manual-2")
+        rig.gateway.answerPlain("/serverinfo", .init(status: 200, body: MoonlightManagerTestCase.pairedInfo))
+        let answered = await rig.network.moonlight.probeWakeReachability(host.id)
+        XCTAssertTrue(answered)
+        XCTAssertTrue(rig.network.moonlight.probeAnsweredHostIds.contains(host.id))
+        XCTAssertEqual(rig.network.hub.summary(host.id)?.live, .ready)
+
+        // Host goes back to sleep: subsequent probe fails and clears probeAnsweredHostIds.
+        rig.gateway.answerPlain("/serverinfo", .unreachable)
+        _ = await rig.network.moonlight.probe(host)
+        XCTAssertFalse(rig.network.moonlight.probeAnsweredHostIds.contains(host.id))
+        XCTAssertEqual(rig.network.hub.summary(host.id)?.live, .saved, "sleeping manual-IP host must return offline so Wake PC reappears")
+    }
 }

@@ -171,7 +171,8 @@ package final class ConnectionStore {
             udpPort: udpPort,
             pairPort: pairPort,
             httpPort: httpPort,
-            machineId: old.machineId
+            machineId: old.machineId,
+            macAddress: old.macAddress
         )
         if old.ip != ip {
             let otherUsesOldIp = list.enumerated().contains { $0.offset != index && $0.element.ip == old.ip }

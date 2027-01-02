@@ -140,4 +140,25 @@ final class PlayOverlayStackTests: XCTestCase {
         XCTAssertFalse(holds.hoverHeld)
         XCTAssertFalse(holds.keyboardFocusHeld)
     }
+
+    func testDismissAllAndPopBackClearTransientHoldsWhilePreservingVoiceOverAndModal() {
+        var stack = PlayOverlayStack()
+        _ = reducePlayOverlay(&stack, .summonCommandBar(initialFocus: .resume))
+        _ = reducePlayOverlay(&stack, .setHold(.hover, active: true))
+        _ = reducePlayOverlay(&stack, .setHold(.keyboardFocus, active: true))
+        _ = reducePlayOverlay(&stack, .setHold(.voiceOver, active: true))
+        _ = reducePlayOverlay(&stack, .setHold(.modalSheet, active: true))
+
+        XCTAssertEqual(reducePlayOverlay(&stack, .dismissAll), .cancelAutoHide)
+        XCTAssertEqual(stack.holds, [.voiceOver, .modalSheet], "dismissAll clears transient hover/focus holds only")
+
+        _ = reducePlayOverlay(&stack, .setHold(.voiceOver, active: false))
+        _ = reducePlayOverlay(&stack, .setHold(.modalSheet, active: false))
+        XCTAssertEqual(reducePlayOverlay(&stack, .summonCommandBar()), .armAutoHide, "re-summon arms auto-hide cleanly")
+
+        _ = reducePlayOverlay(&stack, .setHold(.hover, active: true))
+        _ = reducePlayOverlay(&stack, .setHold(.keyboardFocus, active: true))
+        XCTAssertEqual(reducePlayOverlay(&stack, .popBack(summonWhenEmpty: false)), .cancelAutoHide)
+        XCTAssertTrue(stack.holds.isEmpty, "collapsing the command bar via popBack also clears transient holds")
+    }
 }
