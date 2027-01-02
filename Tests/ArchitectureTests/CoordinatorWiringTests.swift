@@ -57,6 +57,16 @@ final class CoordinatorWiringTests: XCTestCase {
         XCTAssertEqual(staleSceneHooks, [], "remove retired scene hooks from sceneHooks")
     }
 
+    func testInstallIdentitySettlesBeforeStoresInNetworkStack() throws {
+        let code = try SwiftLexStripper.strip(RepoFiles.read("Sources/DishEngine/Network/NetworkStack.swift"))
+        let settleCall = try XCTUnwrap(code.range(of: "Self.settleIdentity("))
+        let connectionStore = try XCTUnwrap(code.range(of: "ConnectionStore("))
+        let moonlightHostStore = try XCTUnwrap(code.range(of: "MoonlightHostStore("))
+        XCTAssertLessThan(settleCall.lowerBound, connectionStore.lowerBound, "InstallIdentity must settle before ConnectionStore")
+        XCTAssertLessThan(settleCall.lowerBound, moonlightHostStore.lowerBound, "InstallIdentity must settle before MoonlightHostStore")
+        XCTAssertTrue(code.contains("InstallIdentity(") && code.contains(").settle()"))
+    }
+
     func testDroppingASharedNameHookOrAddingAnUnwiredHookIsCaughtPerOwner() throws {
         let declared = try Self.declaredHooks(in: Self.sampleCoordinatorSources)
         XCTAssertEqual(

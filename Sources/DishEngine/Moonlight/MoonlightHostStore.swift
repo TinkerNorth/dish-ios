@@ -142,20 +142,47 @@ struct RememberedMoonlightBinding: Equatable, Codable {
 /// the main actor, where every reader of `UserDefaults` in this engine is.
 @MainActor
 final class MoonlightHostStore {
-    static let hostsKey = "moonlight_host_list"
-    static let bindingsKey = "moonlight_binding_list"
-    static let uniqueIdKey = "moonlight_uniqueid"
+    nonisolated static let hostsKey = "moonlight_host_list"
+    nonisolated static let bindingsKey = "moonlight_binding_list"
+    nonisolated static let legacyUniqueIdKey = "moonlight_uniqueid"
     nonisolated static let idPrefix = "moonlight:"
-    static let uniqueIdLength = 16
+    nonisolated static let uniqueIdLength = 16
 
     private let defaults: UserDefaults
+    private let identityStore: any InstallIdentityStore
+    private let settledUniqueId: String?
 
-    init(defaults: UserDefaults) {
+    init(
+        defaults: UserDefaults,
+        identityStore: any InstallIdentityStore = InMemoryInstallIdentityStore(),
+        uniqueId: String? = nil
+    ) {
         self.defaults = defaults
+        self.identityStore = identityStore
+        settledUniqueId = uniqueId
     }
 
     nonisolated static func hostId(address: String) -> String {
         idPrefix + address
+    }
+
+    nonisolated static func hasPairedHost(in defaults: UserDefaults) -> Bool {
+        guard let raw = defaults.data(forKey: hostsKey),
+              let hosts = try? JSONDecoder().decode([RememberedMoonlightHost].self, from: raw) else { return false }
+        return hosts.contains(where: \.paired)
+    }
+
+    /// Clears device-bound Moonlight trust on backup restore: removes legacy
+    /// `moonlight_uniqueid` and marks remembered hosts unpaired so the new device
+    /// pairs cleanly under its own Keychain identity while keeping the host list.
+    nonisolated static func clearDeviceBoundState(from defaults: UserDefaults) {
+        defaults.removeObject(forKey: legacyUniqueIdKey)
+        guard let raw = defaults.data(forKey: hostsKey),
+              var hosts = try? JSONDecoder().decode([RememberedMoonlightHost].self, from: raw) else { return }
+        for index in hosts.indices {
+            hosts[index].paired = false
+        }
+        defaults.set(try? JSONEncoder().encode(hosts), forKey: hostsKey)
     }
 
     // MARK: - Hosts
@@ -196,14 +223,17 @@ final class MoonlightHostStore {
 
     // MARK: - The client id
 
-    /// Sixteen hex characters of a random UUID, minted once and kept: the
-    /// `uniqueid` a host files this device under.
+    /// Sixteen hex characters stored in `ThisDeviceOnly` Keychain (settled at
+    /// startup by `InstallIdentity`). Never written to backup-eligible `UserDefaults`.
     func uniqueId() -> String {
-        if let stored = defaults.string(forKey: Self.uniqueIdKey), stored.count == Self.uniqueIdLength {
+        if let settledUniqueId, settledUniqueId.count == Self.uniqueIdLength {
+            return settledUniqueId
+        }
+        if let stored = identityStore.readMoonlightUniqueId(), stored.count == Self.uniqueIdLength {
             return stored
         }
-        let fresh = String(UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased().prefix(Self.uniqueIdLength))
-        defaults.set(fresh, forKey: Self.uniqueIdKey)
+        let fresh = InstallIdentity.mintMoonlightUniqueId()
+        _ = identityStore.writeMoonlightUniqueId(fresh)
         return fresh
     }
 

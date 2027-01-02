@@ -65,4 +65,21 @@ final class KeyStoreTests: XCTestCase {
         let kept = store.setPairingKeyHex("cafe01", for: id)
         XCTAssertEqual(store.pairingKeyHex(for: id) != nil, kept, "a refused write leaves no key behind")
     }
+
+    func testLivePairingKeyIdsFiltersEmptyAndErasedTombstones() {
+        let accounts = ["", "mid:desk", "erased:00112233", "wifi:10.0.0.2:9876", "erased:"]
+        XCTAssertEqual(KeychainKeyStore.livePairingKeyIds(fromAccounts: accounts), ["mid:desk", "wifi:10.0.0.2:9876"])
+    }
+
+    func testMixedStandingKeyStoreBlocksReadsAndWritesWhileAllowingRemovals() {
+        let backing = InMemoryKeyStore()
+        backing.setPairingKeyHex("cafe01", for: "mid:a")
+        let mixed = MixedStandingKeyStore(wrapping: backing)
+
+        XCTAssertNil(mixed.pairingKeyHex(for: "mid:a"))
+        XCTAssertFalse(mixed.setPairingKeyHex("beef02", for: "mid:b"))
+        XCTAssertEqual(mixed.pairingKeyIds(), [])
+        XCTAssertTrue(mixed.removePairingKey(for: "mid:a"))
+        XCTAssertNil(backing.pairingKeyHex(for: "mid:a"))
+    }
 }

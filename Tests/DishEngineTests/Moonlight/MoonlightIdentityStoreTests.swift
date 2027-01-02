@@ -103,4 +103,22 @@ final class MoonlightIdentityStoreTests: XCTestCase {
         XCTAssertEqual(genEncoded.first, 0x18, "RFC 5280 GeneralizedTime from 2050 onward")
         XCTAssertEqual(String(bytes: genEncoded.dropFirst(2), encoding: .utf8), "20500101000000Z")
     }
+
+    func testRemovalQueriesScopeStrictlyToDishTagAndUseMatchLimitAllWithPersistentRefs() {
+        let certQuery = MoonlightIdentityStore.certificateRemovalQuery()
+        XCTAssertEqual(certQuery[kSecClass] as? String, kSecClassCertificate as String)
+        XCTAssertEqual(certQuery[kSecAttrLabel] as? String, MoonlightIdentityStore.certificateLabel)
+        XCTAssertEqual(certQuery[kSecReturnPersistentRef] as? Bool, true)
+        XCTAssertEqual(certQuery[kSecMatchLimit] as? String, kSecMatchLimitAll as String)
+
+        for keyClass in [kSecAttrKeyClassPrivate, kSecAttrKeyClassPublic] {
+            let keyQuery = MoonlightIdentityStore.keyRemovalQuery(keyClass)
+            XCTAssertEqual(keyQuery[kSecClass] as? String, kSecClassKey as String)
+            XCTAssertEqual(keyQuery[kSecAttrApplicationTag] as? Data, MoonlightIdentityStore.keyTag)
+            XCTAssertEqual(keyQuery[kSecAttrKeyType] as? String, kSecAttrKeyTypeRSA as String)
+            XCTAssertEqual(keyQuery[kSecAttrKeyClass] as? String, keyClass as String)
+            XCTAssertEqual(keyQuery[kSecReturnPersistentRef] as? Bool, true)
+            XCTAssertEqual(keyQuery[kSecMatchLimit] as? String, kSecMatchLimitAll as String)
+        }
+    }
 }

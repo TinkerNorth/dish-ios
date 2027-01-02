@@ -95,6 +95,64 @@ final class MoonlightIdentityStore: MoonlightClientIdentity, MoonlightSignatureV
         return MoonlightIdentityStore(certificateDER: der, source: .keychain)
     }
 
+    /// Whether a permanent Moonlight private key exists under Dish's `keyTag`.
+    static func hasStoredKey() -> Bool {
+        findKey() != nil
+    }
+
+    /// Deletes EVERY stored Dish Moonlight identity item (`kSecMatchLimitAll`),
+    /// scoped strictly to Dish's certificate label and `keyTag` via persistent
+    /// references so duplicate copies are all removed without touching other items.
+    /// Returns false on the first Keychain refusal so the next launch retries.
+    static func removeStored() -> Bool {
+        removeAll(matching: certificateRemovalQuery())
+            && removeAll(matching: keyRemovalQuery(kSecAttrKeyClassPrivate))
+            && removeAll(matching: keyRemovalQuery(kSecAttrKeyClassPublic))
+    }
+
+    static func certificateRemovalQuery() -> [CFString: Any] {
+        [
+            kSecClass: kSecClassCertificate,
+            kSecAttrLabel: certificateLabel,
+            kSecReturnPersistentRef: true,
+            kSecMatchLimit: kSecMatchLimitAll
+        ]
+    }
+
+    static func keyRemovalQuery(_ keyClass: CFString) -> [CFString: Any] {
+        [
+            kSecClass: kSecClassKey,
+            kSecAttrApplicationTag: keyTag,
+            kSecAttrKeyType: kSecAttrKeyTypeRSA,
+            kSecAttrKeyClass: keyClass,
+            kSecReturnPersistentRef: true,
+            kSecMatchLimit: kSecMatchLimitAll
+        ]
+    }
+
+    private static func removeAll(matching query: [CFString: Any]) -> Bool {
+        var found: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &found)
+        if status == errSecItemNotFound {
+            return true
+        }
+        guard status == errSecSuccess else { return false }
+        let refs: [Data] = if let array = found as? [Data] {
+            array
+        } else if let single = found as? Data {
+            [single]
+        } else {
+            []
+        }
+        for ref in refs {
+            let deleteStatus = SecItemDelete([kSecValuePersistentRef: ref] as CFDictionary)
+            guard deleteStatus == errSecSuccess || deleteStatus == errSecItemNotFound else {
+                return false
+            }
+        }
+        return true
+    }
+
     /// An identity from a PKCS#12 blob: the tests' way in, with no keychain.
     static func imported(pkcs12 blob: Data, passphrase: String) -> MoonlightIdentityStore? {
         guard let identity = importIdentity(blob, passphrase: passphrase) else { return nil }

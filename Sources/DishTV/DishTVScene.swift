@@ -325,6 +325,7 @@ private struct TVSceneRoot {
             defaults: defaults,
             keyStore: harness?.keyStore ?? KeychainKeyStore(),
             pins: harness?.pins ?? CertPins.defaultPins(),
+            identityStore: harness != nil ? InMemoryInstallIdentityStore() : KeychainInstallIdentityStore(),
             networkOptions: harness?.networkOptions ?? .live,
             tips: StoreKitTipStore(),
             motionSensor: InertMotionSensor(),

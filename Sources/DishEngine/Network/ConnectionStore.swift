@@ -15,17 +15,43 @@ import Foundation
 package final class ConnectionStore {
     private let defaults: UserDefaults
     private let keyStore: any KeyStore
+    private let identityStore: any InstallIdentityStore
+    private let settledDeviceId: String?
     /// The TOFU pins, shared with the TLS delegate.
     package let pins: CertPins
 
-    private static let deviceIdKey = "deviceId"
+    static let legacyDeviceIdKey = "deviceId"
+    static let screenGrantsKey = "screen_grants_v1"
+    static let refusalsKey = "satellite_refusals_v1"
     private static let wifiListKey = "wifi_list"
     private static let lastSeenPrefix = "wifi_last_seen:"
 
-    package init(defaults: UserDefaults, keyStore: any KeyStore, pins: CertPins) {
+    package init(
+        defaults: UserDefaults,
+        keyStore: any KeyStore,
+        pins: CertPins,
+        identityStore: any InstallIdentityStore = InMemoryInstallIdentityStore(),
+        deviceId: String? = nil
+    ) {
         self.defaults = defaults
         self.keyStore = keyStore
         self.pins = pins
+        self.identityStore = identityStore
+        settledDeviceId = deviceId
+    }
+
+    static func rememberedRows(from defaults: UserDefaults) -> [RememberedWifi] {
+        guard let data = defaults.data(forKey: wifiListKey),
+              let list = try? JSONDecoder().decode([RememberedWifi].self, from: data) else { return [] }
+        return list
+    }
+
+    /// Removes device-bound state from `UserDefaults` on backup restore (keeps
+    /// the remembered PC list and TOFU pins so the person can re-pair once each).
+    static func clearDeviceBoundState(from defaults: UserDefaults) {
+        for key in [legacyDeviceIdKey, screenGrantsKey, refusalsKey] {
+            defaults.removeObject(forKey: key)
+        }
     }
 
     /// Pre-warms pairing keys into the `KeyStore` cache off `@MainActor`.
@@ -51,23 +77,24 @@ package final class ConnectionStore {
 
     // MARK: - Device id
 
-    /// Stable per-install id, made once. Not a secret: it rides every REST
-    /// call in `X-Device-Id`.
+    /// Stable per-device id stored in `ThisDeviceOnly` Keychain (settled at
+    /// startup by `InstallIdentity`). Never written to backup-eligible `UserDefaults`.
     func getOrCreateDeviceId() -> String {
-        if let existing = defaults.string(forKey: Self.deviceIdKey) {
+        if let settledDeviceId, !settledDeviceId.isEmpty {
+            return settledDeviceId
+        }
+        if let existing = identityStore.readDeviceId(), !existing.isEmpty {
             return existing
         }
-        let fresh = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
-        defaults.set(fresh, forKey: Self.deviceIdKey)
+        let fresh = InstallIdentity.mintSatelliteDeviceId()
+        _ = identityStore.writeDeviceId(fresh)
         return fresh
     }
 
     // MARK: - Remembered servers
 
     func remembered() -> [RememberedWifi] {
-        guard let data = defaults.data(forKey: Self.wifiListKey),
-              let list = try? JSONDecoder().decode([RememberedWifi].self, from: data) else { return [] }
-        return list
+        Self.rememberedRows(from: defaults)
     }
 
     /// Insert or refresh a satellite under its stable id. A result without a

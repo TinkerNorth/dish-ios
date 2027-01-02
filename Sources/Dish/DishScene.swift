@@ -361,6 +361,7 @@ private struct SceneRoot {
             defaults: harness?.defaults ?? .standard,
             keyStore: harness?.keyStore ?? KeychainKeyStore(),
             pins: harness?.pins ?? CertPins(file: CertPins.defaultFile()),
+            identityStore: harness != nil ? InMemoryInstallIdentityStore() : KeychainInstallIdentityStore(),
             networkOptions: harness?.networkOptions ?? .live,
             tips: StoreKitTipStore(),
             deviceKind: deviceKind(idiom),

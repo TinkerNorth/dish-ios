@@ -71,10 +71,20 @@ final class MoonlightHostStoreTests: XCTestCase {
     }
 
     func testTheClientIdIsSixteenHexCharactersMintedOnce() {
+        let identityStore = InMemoryInstallIdentityStore()
+        let store = MoonlightHostStore(defaults: defaults, identityStore: identityStore)
         let id = store.uniqueId()
         XCTAssertEqual(id.count, 16)
         XCTAssertTrue(id.allSatisfy { $0.isHexDigit && !$0.isUppercase })
-        XCTAssertEqual(MoonlightHostStore(defaults: defaults).uniqueId(), id, "kept across launches")
-        XCTAssertEqual(defaults.string(forKey: "moonlight_uniqueid"), id)
+        XCTAssertEqual(
+            MoonlightHostStore(defaults: defaults, identityStore: identityStore).uniqueId(),
+            id,
+            "kept across launches in the device-only identity store"
+        )
+        XCTAssertEqual(identityStore.readMoonlightUniqueId(), id)
+        XCTAssertNil(
+            defaults.string(forKey: MoonlightHostStore.legacyUniqueIdKey),
+            "moonlight_uniqueid must never be written to backup-eligible UserDefaults"
+        )
     }
 }

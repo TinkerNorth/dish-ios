@@ -181,6 +181,7 @@ package extension AppContainer {
         localNetwork: (any LocalNetworkAccess)? = nil,
         keyStore: any KeyStore,
         pins: CertPins,
+        identityStore: any InstallIdentityStore = InMemoryInstallIdentityStore(),
         networkOptions: NetworkStack.Options,
         tips: any TipStore,
         controllerSource: (any ControllerSource)? = nil,
@@ -200,6 +201,7 @@ package extension AppContainer {
             defaults: defaults,
             keyStore: keyStore,
             pins: pins,
+            identityStore: identityStore,
             options: networkOptions,
             makeTicker: seams.makeTicker,
             deviceName: deviceName

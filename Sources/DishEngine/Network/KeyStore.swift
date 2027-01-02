@@ -16,8 +16,11 @@ package protocol KeyStore: Sendable {
     /// Insert or replace a key; false when the backing store refused it.
     @discardableResult
     func setPairingKeyHex(_ keyHex: String, for id: String) -> Bool
-    /// Removing an absent key is a no-op.
-    func removePairingKey(for id: String)
+    /// Drop a key; returns false when the backing store kept it (an absent key is not kept).
+    @discardableResult
+    func removePairingKey(for id: String) -> Bool
+    /// Ids of all live pairing keys currently held; nil when the backing store cannot list them.
+    func pairingKeyIds() -> [String]?
     /// Pre-loads keys for the given satellite ids into any in-memory cache;
     /// called off `@MainActor` during startup so reconnects avoid Keychain IPC.
     func warmCache(ids: [String])
@@ -25,6 +28,9 @@ package protocol KeyStore: Sendable {
 
 package extension KeyStore {
     func warmCache(ids _: [String]) {}
+    func pairingKeyIds() -> [String]? {
+        nil
+    }
 }
 
 /// One generic-password item per satellite under Dish's service, readable
@@ -33,8 +39,17 @@ package extension KeyStore {
 /// re-key never stall the main thread on repeated `SecItemCopyMatching` IPC.
 package final class KeychainKeyStore: KeyStore {
     static let service = "com.tinkernorth.dish.ios.pairing-key"
+    /// Account prefix used for erased tombstones so `pairingKeyIds()` never
+    /// mistakes an already-erased placeholder for a live Satellite pairing key.
+    static let erasedAccountPrefix = "erased:"
 
     private static let log = Logger(subsystem: "com.tinkernorth.dish.ios", category: "keystore")
+
+    /// Filters out empty accounts and `"erased:"` tombstones so `InstallIdentity`
+    /// never loops trying to re-delete already-erased items.
+    static func livePairingKeyIds(fromAccounts accounts: [String]) -> [String] {
+        accounts.filter { !$0.isEmpty && !$0.hasPrefix(erasedAccountPrefix) }
+    }
 
     private struct CacheState: Sendable {
         var generation: UInt64 = 0
@@ -114,16 +129,39 @@ package final class KeychainKeyStore: KeyStore {
         return status == errSecSuccess
     }
 
-    package func removePairingKey(for id: String) {
+    @discardableResult
+    package func removePairingKey(for id: String) -> Bool {
         let status = SecItemDelete(baseQuery(for: id) as CFDictionary)
         if status == errSecSuccess || status == errSecItemNotFound {
             cache.withLock { state in
                 state.generation &+= 1
                 state.entries[id] = .some(nil)
             }
-        } else {
-            Self.log.error("keychain delete failed (\(status, privacy: .public))")
+            return true
         }
+        Self.log.error("keychain delete failed (\(status, privacy: .public))")
+        return false
+    }
+
+    /// Lists every live pairing key account stored under Dish's pairing-key service,
+    /// filtering out empty accounts and `"erased:"` tombstones; nil if Keychain refused.
+    package func pairingKeyIds() -> [String]? {
+        let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: Self.service,
+            kSecReturnAttributes as String: true,
+            kSecMatchLimit as String: kSecMatchLimitAll
+        ]
+        var found: CFTypeRef?
+        let status = SecItemCopyMatching(query as CFDictionary, &found)
+        if status == errSecItemNotFound {
+            return []
+        }
+        guard status == errSecSuccess, let items = found as? [[String: Any]] else {
+            Self.log.error("keychain list failed (\(status, privacy: .public))")
+            return nil
+        }
+        return Self.livePairingKeyIds(fromAccounts: items.compactMap { $0[kSecAttrAccount as String] as? String })
     }
 
     private func baseQuery(for id: String) -> [String: Any] {
@@ -132,6 +170,35 @@ package final class KeychainKeyStore: KeyStore {
             kSecAttrService as String: Self.service,
             kSecAttrAccount as String: id
         ]
+    }
+}
+
+/// KeyStore wrapper used when `InstallIdentity.settle()` returns `.mixed`:
+/// blocks reading or mixing copied Satellite pairing keys while still permitting
+/// removals so the next launch can retry clearing them.
+package final class MixedStandingKeyStore: KeyStore {
+    private let backing: any KeyStore
+
+    package init(wrapping backing: any KeyStore) {
+        self.backing = backing
+    }
+
+    package func pairingKeyHex(for _: String) -> String? {
+        nil
+    }
+
+    @discardableResult
+    package func setPairingKeyHex(_: String, for _: String) -> Bool {
+        false
+    }
+
+    @discardableResult
+    package func removePairingKey(for id: String) -> Bool {
+        backing.removePairingKey(for: id)
+    }
+
+    package func pairingKeyIds() -> [String]? {
+        []
     }
 }
 
@@ -152,7 +219,13 @@ package final class InMemoryKeyStore: KeyStore {
         return true
     }
 
-    package func removePairingKey(for id: String) {
+    @discardableResult
+    package func removePairingKey(for id: String) -> Bool {
         keys.withLock { $0[id] = nil }
+        return true
+    }
+
+    package func pairingKeyIds() -> [String]? {
+        keys.withLock { Array($0.keys).sorted() }
     }
 }
