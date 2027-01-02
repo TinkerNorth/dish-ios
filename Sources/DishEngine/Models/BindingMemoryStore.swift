@@ -22,6 +22,7 @@ final class BindingMemoryStore {
     static let bindingsKey = "wifi_binding_list"
 
     @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored private var corruptOnDisk = false
     private var cached: [RememberedSatelliteBinding]?
 
     init(defaults: UserDefaults) {
@@ -32,12 +33,15 @@ final class BindingMemoryStore {
         if let cached {
             return cached
         }
-        let decoded: [RememberedSatelliteBinding] = if let raw = defaults.data(forKey: Self.bindingsKey),
-                                                       let list = try? JSONDecoder().decode([RememberedSatelliteBinding].self, from: raw)
-        {
-            list
-        } else {
-            []
+        let decoded: [RememberedSatelliteBinding]
+        switch PersistedJsonStore.loadData([RememberedSatelliteBinding].self, from: defaults, forKey: Self.bindingsKey) {
+        case let .loaded(list):
+            decoded = list
+        case .missing:
+            decoded = []
+        case .corrupt:
+            corruptOnDisk = true
+            decoded = []
         }
         cached = decoded
         return decoded
@@ -78,6 +82,7 @@ final class BindingMemoryStore {
 
     private func write(_ bindings: [RememberedSatelliteBinding]) {
         cached = bindings
+        guard !corruptOnDisk else { return }
         defaults.set(try? JSONEncoder().encode(bindings), forKey: Self.bindingsKey)
     }
 }

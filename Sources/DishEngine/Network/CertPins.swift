@@ -8,7 +8,14 @@ import Security
 /// iOS, `KeychainCertPinStorage` on tvOS where Application Support is purgeable).
 package protocol CertPinStorage: Sendable {
     func load() -> [String: String]
+    func loadResult() -> PersistedJsonLoad<[String: String]>
     func save(_ pins: [String: String])
+}
+
+package extension CertPinStorage {
+    func loadResult() -> PersistedJsonLoad<[String: String]> {
+        .loaded(load())
+    }
 }
 
 /// File-backed TOFU pin storage under Application Support (iOS/iPadOS).
@@ -20,9 +27,14 @@ package struct FileCertPinStorage: CertPinStorage {
     }
 
     package func load() -> [String: String] {
-        guard let data = try? Data(contentsOf: file),
-              let pins = try? JSONDecoder().decode([String: String].self, from: data) else { return [:] }
-        return pins
+        switch loadResult() {
+        case let .loaded(pins): pins
+        case .missing, .corrupt: [:]
+        }
+    }
+
+    package func loadResult() -> PersistedJsonLoad<[String: String]> {
+        PersistedJsonStore.loadFile([String: String].self, from: file)
     }
 
     package func save(_ pins: [String: String]) {
@@ -44,6 +56,13 @@ package struct KeychainCertPinStorage: CertPinStorage {
     }
 
     package func load() -> [String: String] {
+        switch loadResult() {
+        case let .loaded(pins): pins
+        case .missing, .corrupt: [:]
+        }
+    }
+
+    package func loadResult() -> PersistedJsonLoad<[String: String]> {
         let query: [CFString: Any] = [
             kSecClass: kSecClassGenericPassword,
             kSecAttrService: service,
@@ -53,12 +72,15 @@ package struct KeychainCertPinStorage: CertPinStorage {
         ]
         var result: AnyObject?
         let status = SecItemCopyMatching(query as CFDictionary, &result)
+        if status == errSecItemNotFound {
+            return .missing
+        }
         guard status == errSecSuccess, let data = result as? Data,
               let decoded = try? JSONDecoder().decode([String: String].self, from: data) else
         {
-            return [:]
+            return .corrupt
         }
-        return decoded
+        return .loaded(decoded)
     }
 
     package func save(_ pins: [String: String]) {
@@ -92,6 +114,7 @@ package struct KeychainCertPinStorage: CertPinStorage {
 package final class CertPins: Sendable {
     private struct State: Sendable {
         var loaded: Bool
+        var corrupt = false
         var values: [String: String]
         var removed: Set<String>
     }
@@ -173,11 +196,18 @@ package final class CertPins: Sendable {
 
     private func ensureLoaded() {
         guard let storage, !pins.withLock(\.loaded) else { return }
-        let persisted = storage.load()
+        let outcome = storage.loadResult()
         pins.withLock { state in
             guard !state.loaded else { return }
-            for (host, pin) in persisted where state.values[host] == nil && !state.removed.contains(host) {
-                state.values[host] = pin
+            switch outcome {
+            case let .loaded(persisted):
+                for (host, pin) in persisted where state.values[host] == nil && !state.removed.contains(host) {
+                    state.values[host] = pin
+                }
+            case .corrupt:
+                state.corrupt = true
+            case .missing:
+                break
             }
             state.loaded = true
         }
@@ -188,8 +218,10 @@ package final class CertPins: Sendable {
     private func persistAsync() {
         guard let storage else { return }
         ioQueue.async {
-            let latest = self.pins.withLock(\.values)
-            storage.save(latest)
+            self.ensureLoaded()
+            let snapshot = self.pins.withLock { ($0.corrupt, $0.values) }
+            guard !snapshot.0 else { return }
+            storage.save(snapshot.1)
         }
     }
 }

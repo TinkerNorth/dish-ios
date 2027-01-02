@@ -109,6 +109,7 @@ package final class ScreenGrantStore {
     private static let defaultsKey = "screen_grants_v1"
 
     @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored private var corruptOnDisk = false
     package private(set) var grants: [String: RememberedScreenGrant]
     /// PCs that had a Play card at launch or gained one during this run; stays
     /// non-empty for the PC even if the PC later revokes `screen`, so the card
@@ -117,9 +118,18 @@ package final class ScreenGrantStore {
 
     package init(defaults: UserDefaults) {
         self.defaults = defaults
-        let loaded = Self.load(from: defaults)
-        grants = loaded
-        shownThisRun = Set(loaded.filter(\.value.granted).keys)
+        switch PersistedJsonStore.loadData([String: RememberedScreenGrant].self, from: defaults, forKey: Self.defaultsKey) {
+        case let .loaded(loaded):
+            grants = loaded
+            shownThisRun = Set(loaded.filter(\.value.granted).keys)
+        case .missing:
+            grants = [:]
+            shownThisRun = []
+        case .corrupt:
+            corruptOnDisk = true
+            grants = [:]
+            shownThisRun = []
+        }
     }
 
     /// Records the PC's latest grant verdict from `PUT /api/connections` or reconcile.
@@ -175,16 +185,7 @@ package final class ScreenGrantStore {
     }
 
     private func persist() {
-        guard let data = try? JSONEncoder().encode(grants) else { return }
+        guard !corruptOnDisk, let data = try? JSONEncoder().encode(grants) else { return }
         defaults.set(data, forKey: Self.defaultsKey)
-    }
-
-    private static func load(from defaults: UserDefaults) -> [String: RememberedScreenGrant] {
-        guard let data = defaults.data(forKey: defaultsKey),
-              let decoded = try? JSONDecoder().decode([String: RememberedScreenGrant].self, from: data) else
-        {
-            return [:]
-        }
-        return decoded
     }
 }

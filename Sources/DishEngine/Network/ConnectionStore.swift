@@ -41,9 +41,10 @@ package final class ConnectionStore {
     }
 
     static func rememberedRows(from defaults: UserDefaults) -> [RememberedWifi] {
-        guard let data = defaults.data(forKey: wifiListKey),
-              let list = try? JSONDecoder().decode([RememberedWifi].self, from: data) else { return [] }
-        return list
+        switch PersistedJsonStore.loadData([RememberedWifi].self, from: defaults, forKey: wifiListKey) {
+        case let .loaded(list): list
+        case .missing, .corrupt: []
+        }
     }
 
     /// Removes device-bound state from `UserDefaults` on backup restore (keeps
@@ -205,8 +206,22 @@ package final class ConnectionStore {
         clearRefusal(of: id)
     }
 
+    private func isWifiListCorrupt() -> Bool {
+        if case .corrupt = PersistedJsonStore.loadData([RememberedWifi].self, from: defaults, forKey: Self.wifiListKey) {
+            return true
+        }
+        return false
+    }
+
+    private func isRefusalsCorrupt() -> Bool {
+        if case .corrupt = PersistedJsonStore.loadStringArray(from: defaults, forKey: Self.refusalsKey) {
+            return true
+        }
+        return false
+    }
+
     private func persist(_ list: [RememberedWifi]) {
-        guard let data = try? JSONEncoder().encode(list) else { return }
+        guard !isWifiListCorrupt(), let data = try? JSONEncoder().encode(list) else { return }
         defaults.set(data, forKey: Self.wifiListKey)
     }
 
@@ -355,7 +370,7 @@ package final class ConnectionStore {
     }
 
     private func persistRefusals(_ ids: Set<String>) {
-        guard ids != refusals else { return }
+        guard !isRefusalsCorrupt(), ids != refusals else { return }
         if ids.isEmpty {
             defaults.removeObject(forKey: Self.refusalsKey)
         } else {

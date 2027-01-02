@@ -14,6 +14,7 @@ package final class PerGameStreamSettingsStore {
 
     private let defaults: UserDefaults
     private let source: StateSource<[String: SparseStreamSettings]>
+    private let corruptOnDisk: Bool
 
     package var allEntries: [String: SparseStreamSettings] {
         source.state
@@ -21,17 +22,17 @@ package final class PerGameStreamSettingsStore {
 
     package init(defaults: UserDefaults) {
         self.defaults = defaults
-        let initial: [String: SparseStreamSettings] = if let data = defaults.data(forKey: Self.storageKey),
-                                                         let decoded = try? JSONDecoder().decode(
-                                                             [String: SparseStreamSettings].self,
-                                                             from: data
-                                                         )
-        {
-            decoded.filter { !$0.value.isEmpty }
-        } else {
-            [:]
+        switch PersistedJsonStore.loadData([String: SparseStreamSettings].self, from: defaults, forKey: Self.storageKey) {
+        case let .loaded(decoded):
+            corruptOnDisk = false
+            source = StateSource(initial: decoded.filter { !$0.value.isEmpty })
+        case .missing:
+            corruptOnDisk = false
+            source = StateSource(initial: [:])
+        case .corrupt:
+            corruptOnDisk = true
+            source = StateSource(initial: [:])
         }
-        source = StateSource(initial: initial)
     }
 
     package static func storageKey(pcId: String, appId: String) -> String {
@@ -89,7 +90,28 @@ package final class PerGameStreamSettingsStore {
         persist()
     }
 
+    package func migratePcId(from oldId: String, to newId: String) {
+        guard oldId != newId else { return }
+        let oldPrefix = "\(oldId)::"
+        let entries = source.state.filter { $0.key.hasPrefix(oldPrefix) }
+        guard !entries.isEmpty else { return }
+        source.updateState { existing in
+            var copy = existing
+            for (key, value) in entries {
+                let appId = String(key.dropFirst(oldPrefix.count))
+                let newKey = Self.storageKey(pcId: newId, appId: appId)
+                copy.removeValue(forKey: key)
+                if copy[newKey] == nil {
+                    copy[newKey] = value
+                }
+            }
+            return copy
+        }
+        persist()
+    }
+
     private func persist() {
+        guard !corruptOnDisk else { return }
         if source.state.isEmpty {
             defaults.removeObject(forKey: Self.storageKey)
             return

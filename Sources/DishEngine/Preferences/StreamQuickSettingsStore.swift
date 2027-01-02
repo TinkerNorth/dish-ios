@@ -14,6 +14,7 @@ package final class StreamQuickSettingsStore {
 
     private let defaults: UserDefaults
     private let source: StateSource<[String: SparseStreamSettings]>
+    private let corruptOnDisk: Bool
 
     package var sparseByPcId: [String: SparseStreamSettings] {
         source.state
@@ -26,17 +27,17 @@ package final class StreamQuickSettingsStore {
 
     package init(defaults: UserDefaults) {
         self.defaults = defaults
-        let initial: [String: SparseStreamSettings] = if let data = defaults.data(forKey: Self.storageKey),
-                                                         let decoded = try? JSONDecoder().decode(
-                                                             [String: SparseStreamSettings].self,
-                                                             from: data
-                                                         )
-        {
-            decoded.filter { !$0.value.isEmpty }
-        } else {
-            [:]
+        switch PersistedJsonStore.loadData([String: SparseStreamSettings].self, from: defaults, forKey: Self.storageKey) {
+        case let .loaded(decoded):
+            corruptOnDisk = false
+            source = StateSource(initial: decoded.filter { !$0.value.isEmpty })
+        case .missing:
+            corruptOnDisk = false
+            source = StateSource(initial: [:])
+        case .corrupt:
+            corruptOnDisk = true
+            source = StateSource(initial: [:])
         }
-        source = StateSource(initial: initial)
     }
 
     package func sparseSettings(for pcId: String) -> SparseStreamSettings {
@@ -87,7 +88,21 @@ package final class StreamQuickSettingsStore {
         reset(for: pcId)
     }
 
+    package func migratePcId(from oldId: String, to newId: String) {
+        guard oldId != newId, let existing = source.state[oldId] else { return }
+        source.updateState { current in
+            var copy = current
+            copy.removeValue(forKey: oldId)
+            if copy[newId] == nil {
+                copy[newId] = existing
+            }
+            return copy
+        }
+        persist()
+    }
+
     private func persist() {
+        guard !corruptOnDisk else { return }
         if source.state.isEmpty {
             defaults.removeObject(forKey: Self.storageKey)
             return

@@ -13,10 +13,26 @@ package final class ControllerNameStore {
 
     package private(set) var names: [String: String]
     @ObservationIgnored private let defaults: UserDefaults?
+    @ObservationIgnored private let corruptOnDisk: Bool
 
     package init(defaults: UserDefaults? = nil) {
         self.defaults = defaults
-        names = defaults?.dictionary(forKey: Self.key) as? [String: String] ?? [:]
+        guard let defaults else {
+            corruptOnDisk = false
+            names = [:]
+            return
+        }
+        switch PersistedJsonStore.loadDictionary(from: defaults, forKey: Self.key) {
+        case let .loaded(decoded):
+            corruptOnDisk = false
+            names = decoded
+        case .missing:
+            corruptOnDisk = false
+            names = [:]
+        case .corrupt:
+            corruptOnDisk = true
+            names = [:]
+        }
     }
 
     package func name(for slotId: String) -> String? {
@@ -31,6 +47,7 @@ package final class ControllerNameStore {
         } else {
             names[slotId] = trimmed
         }
+        guard !corruptOnDisk else { return }
         defaults?.set(names, forKey: Self.key)
     }
 }

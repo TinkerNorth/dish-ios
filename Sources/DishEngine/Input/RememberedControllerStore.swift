@@ -98,14 +98,24 @@ package final class RememberedControllerStore {
 
     package private(set) var controllers: [RememberedController]
     @ObservationIgnored private let defaults: UserDefaults?
+    @ObservationIgnored private let corruptOnDisk: Bool
 
     package init(defaults: UserDefaults? = nil) {
         self.defaults = defaults
-        if let data = defaults?.data(forKey: Self.key),
-           let decoded = try? JSONDecoder().decode([RememberedController].self, from: data)
-        {
+        guard let defaults else {
+            corruptOnDisk = false
+            controllers = []
+            return
+        }
+        switch PersistedJsonStore.loadData([RememberedController].self, from: defaults, forKey: Self.key) {
+        case let .loaded(decoded):
+            corruptOnDisk = false
             controllers = decoded
-        } else {
+        case .missing:
+            corruptOnDisk = false
+            controllers = []
+        case .corrupt:
+            corruptOnDisk = true
             controllers = []
         }
     }
@@ -130,7 +140,7 @@ package final class RememberedControllerStore {
     }
 
     private func persist() {
-        guard let defaults, let data = try? JSONEncoder().encode(controllers) else { return }
+        guard !corruptOnDisk, let defaults, let data = try? JSONEncoder().encode(controllers) else { return }
         defaults.set(data, forKey: Self.key)
     }
 }
