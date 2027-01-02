@@ -5,8 +5,15 @@ import CryptoKit
 import Darwin
 import DishCore
 import Foundation
+import Synchronization
 import XCTest
 @testable import DishEngine
+
+private final class TelemetryReaderMetrics: Sendable {
+    let done = Atomic<Bool>(false)
+    let tornCount = Atomic<UInt64>(0)
+    let readCount = Atomic<UInt64>(0)
+}
 
 /// Tests lock-free `ScreenTelemetrySeqlock` torn-read freedom and end-to-end
 /// loopback population of `ScreenTelemetrySnapshot` from `VIDEO` `capture10us`,
@@ -52,21 +59,19 @@ final class ScreenTelemetryTests: XCTestCase {
 
     func testTelemetrySeqlockConcurrentReadersNeverSeeTornSnapshot() {
         let seqlock = ScreenTelemetrySeqlock()
-        let done = AtomicBool(false)
-        let tornCount = AtomicCounter()
-        let readCount = AtomicCounter()
+        let metrics = TelemetryReaderMetrics()
         let group = DispatchGroup()
 
         for _ in 0 ..< 2 {
             group.enter()
             let reader = Thread {
                 defer { group.leave() }
-                while !done.get() {
+                while !metrics.done.load(ordering: .acquiring) {
                     if let hot = seqlock.readHotValues(), hot.captureUs > 0 {
-                        readCount.increment()
+                        metrics.readCount.wrappingAdd(1, ordering: .relaxed)
                         let step = hot.captureUs / 10
                         if hot.encodeUs != step * 20 || hot.hostQueueUs != step * 30 || hot.networkRttUs != step * 40 {
-                            tornCount.increment()
+                            metrics.tornCount.wrappingAdd(1, ordering: .relaxed)
                         }
                     }
                 }
@@ -83,10 +88,10 @@ final class ScreenTelemetryTests: XCTestCase {
                 hdr10Active: (step & 1) == 0
             ))
         }
-        done.set(true)
+        metrics.done.store(true, ordering: .releasing)
         XCTAssertEqual(group.wait(timeout: .now() + 10), .success)
-        XCTAssertEqual(tornCount.current(), 0, "seqlock readers must never observe a torn write")
-        XCTAssertGreaterThan(readCount.current(), 0)
+        XCTAssertEqual(metrics.tornCount.load(ordering: .acquiring), 0, "seqlock readers must never observe a torn write")
+        XCTAssertGreaterThan(metrics.readCount.load(ordering: .acquiring), 0)
     }
 
     func testConcurrentStopAndStopAsyncSerializeTelemetrySeqlockReset() throws {

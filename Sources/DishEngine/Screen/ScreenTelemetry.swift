@@ -3,6 +3,7 @@
 
 import Foundation
 import Observation
+import Synchronization
 
 /// Structural stream and host pipeline metadata cached off the hot path
 /// (updated only on stream open, dynamic toggle, or `/api/screen` / capabilities refresh).
@@ -193,42 +194,42 @@ package final class ScreenTelemetrySeqlock: Sendable {
     private static let readAttempts = 64
     private static let lossUnmeasured: Int64 = -1
 
-    private let sequence = AtomicWord(0)
-    private let captureUs = AtomicWord(0)
-    private let encodeUs = AtomicWord(0)
-    private let hostQueueUs = AtomicWord(0)
-    private let networkRttUs = AtomicWord(0)
-    private let networkOneWayUs = AtomicWord(0)
-    private let jitterUs = AtomicWord(0)
-    private let clientDecodeUs = AtomicWord(0)
-    private let clientPipelineUs = AtomicWord(0)
-    private let fps = AtomicWord(0)
-    private let bitrateBps = AtomicWord(0)
-    private let lossPerMillion = AtomicWord(lossUnmeasured)
-    private let framesDropped = AtomicWord(0)
-    private let hdr10Active = AtomicWord(0)
+    private let sequence = Atomic<Int64>(0)
+    private let captureUs = Atomic<Int64>(0)
+    private let encodeUs = Atomic<Int64>(0)
+    private let hostQueueUs = Atomic<Int64>(0)
+    private let networkRttUs = Atomic<Int64>(0)
+    private let networkOneWayUs = Atomic<Int64>(0)
+    private let jitterUs = Atomic<Int64>(0)
+    private let clientDecodeUs = Atomic<Int64>(0)
+    private let clientPipelineUs = Atomic<Int64>(0)
+    private let fps = Atomic<Int64>(0)
+    private let bitrateBps = Atomic<Int64>(0)
+    private let lossPerMillion = Atomic<Int64>(lossUnmeasured)
+    private let framesDropped = Atomic<Int64>(0)
+    private let hdr10Active = Atomic<Int64>(0)
 
     package init() {}
 
     /// Single-writer update called from `ThreadRole.mediaReceive` (zero locks, zero allocs).
     package func write(_ values: ScreenTelemetryHotValues) {
-        let odd = sequence.loadRelaxed() &+ 1
-        sequence.storeRelaxed(odd)
-        atomicFenceRelease()
-        captureUs.storeRelaxed(Int64(values.captureUs))
-        encodeUs.storeRelaxed(Int64(values.encodeUs))
-        hostQueueUs.storeRelaxed(Int64(values.hostQueueUs))
-        networkRttUs.storeRelaxed(Int64(values.networkRttUs))
-        networkOneWayUs.storeRelaxed(Int64(values.networkOneWayUs))
-        jitterUs.storeRelaxed(Int64(values.jitterUs))
-        clientDecodeUs.storeRelaxed(Int64(values.clientDecodeUs))
-        clientPipelineUs.storeRelaxed(Int64(values.clientPipelineUs))
-        fps.storeRelaxed(Int64(values.fps))
-        bitrateBps.storeRelaxed(Int64(values.bitrateBps))
-        lossPerMillion.storeRelaxed(values.lossPerMillion.map(Int64.init) ?? Self.lossUnmeasured)
-        framesDropped.storeRelaxed(Int64(values.framesDropped))
-        hdr10Active.storeRelaxed(values.hdr10Active ? 1 : 0)
-        sequence.store(odd &+ 1)
+        let odd = sequence.load(ordering: .relaxed) &+ 1
+        sequence.store(odd, ordering: .relaxed)
+        atomicMemoryFence(ordering: .releasing)
+        captureUs.store(Int64(values.captureUs), ordering: .relaxed)
+        encodeUs.store(Int64(values.encodeUs), ordering: .relaxed)
+        hostQueueUs.store(Int64(values.hostQueueUs), ordering: .relaxed)
+        networkRttUs.store(Int64(values.networkRttUs), ordering: .relaxed)
+        networkOneWayUs.store(Int64(values.networkOneWayUs), ordering: .relaxed)
+        jitterUs.store(Int64(values.jitterUs), ordering: .relaxed)
+        clientDecodeUs.store(Int64(values.clientDecodeUs), ordering: .relaxed)
+        clientPipelineUs.store(Int64(values.clientPipelineUs), ordering: .relaxed)
+        fps.store(Int64(values.fps), ordering: .relaxed)
+        bitrateBps.store(Int64(values.bitrateBps), ordering: .relaxed)
+        lossPerMillion.store(values.lossPerMillion.map(Int64.init) ?? Self.lossUnmeasured, ordering: .relaxed)
+        framesDropped.store(Int64(values.framesDropped), ordering: .relaxed)
+        hdr10Active.store(values.hdr10Active ? 1 : 0, ordering: .relaxed)
+        sequence.store(odd &+ 1, ordering: .releasing)
     }
 
     /// Resets all hot counters to zero/unmeasured without taking a lock.
@@ -242,26 +243,26 @@ package final class ScreenTelemetrySeqlock: Sendable {
         var attempt = 0
         while attempt < Self.readAttempts {
             attempt += 1
-            let before = sequence.load()
+            let before = sequence.load(ordering: .acquiring)
             guard (before & 1) == 0 else { continue }
-            let rawLoss = lossPerMillion.loadRelaxed()
+            let rawLoss = lossPerMillion.load(ordering: .relaxed)
             let values = ScreenTelemetryHotValues(
-                captureUs: Int(captureUs.loadRelaxed()),
-                encodeUs: Int(encodeUs.loadRelaxed()),
-                hostQueueUs: Int(hostQueueUs.loadRelaxed()),
-                networkRttUs: Int(networkRttUs.loadRelaxed()),
-                networkOneWayUs: Int(networkOneWayUs.loadRelaxed()),
-                jitterUs: Int(jitterUs.loadRelaxed()),
-                clientDecodeUs: Int(clientDecodeUs.loadRelaxed()),
-                clientPipelineUs: Int(clientPipelineUs.loadRelaxed()),
-                fps: Int(fps.loadRelaxed()),
-                bitrateBps: Int(bitrateBps.loadRelaxed()),
+                captureUs: Int(captureUs.load(ordering: .relaxed)),
+                encodeUs: Int(encodeUs.load(ordering: .relaxed)),
+                hostQueueUs: Int(hostQueueUs.load(ordering: .relaxed)),
+                networkRttUs: Int(networkRttUs.load(ordering: .relaxed)),
+                networkOneWayUs: Int(networkOneWayUs.load(ordering: .relaxed)),
+                jitterUs: Int(jitterUs.load(ordering: .relaxed)),
+                clientDecodeUs: Int(clientDecodeUs.load(ordering: .relaxed)),
+                clientPipelineUs: Int(clientPipelineUs.load(ordering: .relaxed)),
+                fps: Int(fps.load(ordering: .relaxed)),
+                bitrateBps: Int(bitrateBps.load(ordering: .relaxed)),
                 lossPerMillion: rawLoss >= 0 ? Int(rawLoss) : nil,
-                framesDropped: Int(framesDropped.loadRelaxed()),
-                hdr10Active: hdr10Active.loadRelaxed() != 0
+                framesDropped: Int(framesDropped.load(ordering: .relaxed)),
+                hdr10Active: hdr10Active.load(ordering: .relaxed) != 0
             )
-            atomicFenceAcquire()
-            if sequence.loadRelaxed() == before {
+            atomicMemoryFence(ordering: .acquiring)
+            if sequence.load(ordering: .relaxed) == before {
                 return values
             }
         }

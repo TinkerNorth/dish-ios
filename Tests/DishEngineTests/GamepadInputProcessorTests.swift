@@ -47,7 +47,7 @@ final class GamepadInputProcessorTests: XCTestCase {
         processor.feed(for: "pad-1").publish(state)
         XCTAssertEqual(recorder.reports.map(\.id), ["pad-1"])
         XCTAssertEqual(recorder.reports.map(\.report), [state])
-        XCTAssertEqual(processor.sent.current(), 1)
+        XCTAssertEqual(processor.sentCount, 1)
     }
 
     func testAPadWithNoRouteSendsNothing() {
@@ -56,7 +56,7 @@ final class GamepadInputProcessorTests: XCTestCase {
         processor.route { deviceId in deviceId == "bound" ? recorder.route(deviceId) : nil }
         processor.feed(for: "unbound").publish(GamepadReport(buttons: 1))
         XCTAssertTrue(recorder.reports.isEmpty)
-        XCTAssertEqual(processor.sent.current(), 0)
+        XCTAssertEqual(processor.sentCount, 0)
         processor.feed(for: "bound").publish(GamepadReport(buttons: 1))
         XCTAssertEqual(recorder.reports.map(\.id), ["bound"])
     }

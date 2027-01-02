@@ -3,6 +3,7 @@
 
 import DishCore
 import Foundation
+import Synchronization
 import XCTest
 @testable import DishEngine
 
@@ -14,26 +15,28 @@ final class PadFeedConcurrencyTests: XCTestCase {
     func testConcurrentInputLentTouchpadRouteSwapsAndRecordReadsNeverCorrupt() {
         let sinkA = CountingPadSink()
         let sinkB = CountingPadSink()
-        let feed = PadFeed(deviceId: "pad-0", lastInputMs: AtomicInt(0), sent: AtomicCounter())
+        let feed = PadFeed(deviceId: "pad-0")
         let record = feed.record
         let flags = ForwardingFlags(motion: true, touchpad: true)
         feed.post(route: Route(sink: sinkA, slot: SlotIndex(0), flags: flags))
 
         let group = DispatchGroup()
-        let tornDetected = AtomicBool(false)
-        let consistentReads = AtomicCounter()
+        let readerState = ReaderCheckState()
         spawnInputLane(feed: feed, iterations: 15000, group: group)
         spawnTouchpadLane(feed: feed, iterations: 15000, group: group)
         spawnLentTouchpadLane(feed: feed, iterations: 15000, group: group)
         spawnRouteSwapLane(feed: feed, sinkA: sinkA, sinkB: sinkB, flags: flags, group: group)
-        spawnReaderLane(record: record, consistentReads: consistentReads, tornDetected: tornDetected, group: group)
+        spawnReaderLane(record: record, state: readerState, group: group)
 
         XCTAssertEqual(group.wait(timeout: .now() + 30), .success)
-        XCTAssertFalse(tornDetected.get(), "PadRecord split seqlocks must never yield torn report, motion, or touch snapshots")
-        XCTAssertEqual(consistentReads.current(), 10000)
-        XCTAssertGreaterThan(sinkA.reports.current() + sinkB.reports.current(), 0)
+        XCTAssertFalse(
+            readerState.tornDetected.load(ordering: .acquiring),
+            "PadRecord split seqlocks must never yield torn report, motion, or touch snapshots"
+        )
+        XCTAssertEqual(readerState.consistentReads.load(ordering: .acquiring), 10000)
+        XCTAssertGreaterThan(sinkA.reports.load(ordering: .acquiring) + sinkB.reports.load(ordering: .acquiring), 0)
         XCTAssertGreaterThanOrEqual(record.touchCount, 30000, "both hardware and lent touchpad writes must be counted without lost updates")
-        XCTAssertGreaterThan(sinkA.touches.current() + sinkB.touches.current(), 0)
+        XCTAssertGreaterThan(sinkA.touches.load(ordering: .acquiring) + sinkB.touches.load(ordering: .acquiring), 0)
     }
 
     private func spawnInputLane(feed: PadFeed, iterations: Int, group: DispatchGroup) {
@@ -93,8 +96,7 @@ final class PadFeedConcurrencyTests: XCTestCase {
 
     private func spawnReaderLane(
         record: PadRecord,
-        consistentReads: AtomicCounter,
-        tornDetected: AtomicBool,
+        state: ReaderCheckState,
         group: DispatchGroup
     ) {
         group.enter()
@@ -102,37 +104,42 @@ final class PadFeedConcurrencyTests: XCTestCase {
             for _ in 0 ..< 10000 {
                 if let snap = record.read() {
                     if let report = snap.raw, report.lx != report.ly {
-                        tornDetected.set(true)
+                        state.tornDetected.store(true, ordering: .releasing)
                     }
                     if let motion = snap.motion, motion.gyroX != motion.gyroY || motion.gyroY != motion.gyroZ {
-                        tornDetected.set(true)
+                        state.tornDetected.store(true, ordering: .releasing)
                     }
                     if let touch = snap.touch, touch.finger0.x != touch.finger0.y {
-                        tornDetected.set(true)
+                        state.tornDetected.store(true, ordering: .releasing)
                     }
                 }
-                consistentReads.increment()
+                state.consistentReads.wrappingAdd(1, ordering: .relaxed)
             }
             group.leave()
         }.start()
     }
 }
 
+private final class ReaderCheckState: Sendable {
+    let tornDetected = Atomic<Bool>(false)
+    let consistentReads = Atomic<UInt64>(0)
+}
+
 private final class CountingPadSink: PadSink, Sendable {
-    let reports = AtomicCounter()
-    let motions = AtomicCounter()
-    let touches = AtomicCounter()
+    let reports = Atomic<UInt64>(0)
+    let motions = Atomic<UInt64>(0)
+    let touches = Atomic<UInt64>(0)
 
     func send(_: GamepadReport, slot _: SlotIndex) {
-        reports.increment()
+        reports.wrappingAdd(1, ordering: .relaxed)
     }
 
     func send(_: MotionSample, timestampDeltaUs _: UInt32, slot _: SlotIndex) {
-        motions.increment()
+        motions.wrappingAdd(1, ordering: .relaxed)
     }
 
     func send(_: TouchpadSample, eventTimeMs _: UInt32, slot _: SlotIndex) {
-        touches.increment()
+        touches.wrappingAdd(1, ordering: .relaxed)
     }
 
     func send(battery _: BatteryReading, slot _: SlotIndex) {}

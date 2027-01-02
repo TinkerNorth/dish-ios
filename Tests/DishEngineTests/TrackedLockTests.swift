@@ -36,3 +36,24 @@ final class TrackedLockTests: XCTestCase {
         XCTAssertEqual(ThreadRole.input.name, "Input")
     }
 }
+
+/// A few threads each running one step many times, all joined before the
+/// test reads the result.
+private enum Hammer {
+    static let threads = 4
+    static let rounds = 20000
+
+    static func run(_ step: @escaping @Sendable (Int) -> Void) {
+        let group = DispatchGroup()
+        for thread in 0 ..< threads {
+            group.enter()
+            Thread {
+                for _ in 0 ..< rounds {
+                    step(thread)
+                }
+                group.leave()
+            }.start()
+        }
+        XCTAssertEqual(group.wait(timeout: .now() + 20), .success)
+    }
+}

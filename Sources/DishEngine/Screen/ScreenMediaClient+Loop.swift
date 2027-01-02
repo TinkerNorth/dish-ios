@@ -85,7 +85,7 @@ final class MediaReceiveRunner {
         sendPing(nowUs: now)
 
         withUnsafeTemporaryAllocation(byteCount: ScreenMediaClient.maxDatagramBytes, alignment: 16) { buffer in
-            while client.running.get(), !wire.streamEnded {
+            while client.running.load(ordering: .acquiring), !wire.streamEnded {
                 autoreleasepool {
                     let timeoutMs: Int32 = (wire.videoEnabled && pipeline.frameStore.hasIncompleteFrames) ? 1 : 20
                     pollOnce(timeoutMs: timeoutMs)
@@ -195,9 +195,9 @@ extension MediaReceiveRunner {
 
     private func makeVideoDecoder(codec: ScreenVideoCodec, streamHdr10: Bool, streamChroma444: Bool) -> VideoToolboxDecoder {
         let decodedRing = client.decodedRing
-        let wakeWriteFd = client.wakeWriteFd
         let formatMailbox = client.formatDescriptionMailbox
         let onFatal = client.callbacks.onDecoderFatalError
+        let owner = client
         return VideoToolboxDecoder(
             codec: codec,
             streamHdr10: streamHdr10,
@@ -206,13 +206,9 @@ extension MediaReceiveRunner {
             onFormatChanged: { format in
                 formatMailbox.post(format)
             },
-            onDecoded: { event in
+            onDecoded: { [weak owner] event in
                 decodedRing.push(event)
-                let fd = Int32(wakeWriteFd.load())
-                if fd >= 0 {
-                    var byte: UInt8 = 1
-                    _ = withUnsafePointer(to: &byte) { Darwin.write(fd, $0, 1) }
-                }
+                owner?.signalWakeUnchecked()
             },
             onFatalError: onFatal
         )
@@ -245,7 +241,7 @@ extension MediaReceiveRunner {
     private func drainSocket(into buffer: UnsafeMutableRawBufferPointer) -> Bool {
         var wantReport = false
         guard let base = buffer.baseAddress else { return false }
-        while client.running.get(), !wire.streamEnded {
+        while client.running.load(ordering: .acquiring), !wire.streamEnded {
             let received = Darwin.recvfrom(client.socketFd, base, buffer.count, MSG_DONTWAIT, nil, nil)
             if received <= 0 {
                 break

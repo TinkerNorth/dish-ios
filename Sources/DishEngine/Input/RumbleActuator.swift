@@ -4,6 +4,7 @@
 import CoreHaptics
 import Foundation
 import GameController
+import Synchronization
 
 /// Per-controller haptic actuator: `GCController.haptics` and two
 /// `CHHapticEngine`s, one per motor of a pair: the handles, the strong
@@ -173,6 +174,11 @@ func motorStep(playerDuration: TimeInterval?, magnitude: UInt16, duration: TimeI
     return .rebuild(duration: duration, intensity: intensity)
 }
 
+private final class HapticFlags: Sendable {
+    let playerCompleted = Atomic<Bool>(false)
+    let needsRebuild = Atomic<Bool>(false)
+}
+
 /// One motor's engine and persistent `CHHapticAdvancedPatternPlayer`.
 final class HapticMotor {
     private let engine: CHHapticEngine
@@ -180,19 +186,18 @@ final class HapticMotor {
     private var playerDuration: TimeInterval?
     private var isPlaying = false
     private var expiresAtNs: UInt64 = 0
-    private let playerCompleted = AtomicBool(false)
-    private let needsRebuild = AtomicBool(false)
+    private let flags = HapticFlags()
 
     init?(engine: CHHapticEngine) {
-        let rebuildFlag = needsRebuild
+        let flags = flags
         // Auto-restart after system resource reclamation, backgrounding, Siri,
         // or audio-session interruptions; rebuilds the invalidated player on next drive.
         engine.resetHandler = { [weak engine] in
-            rebuildFlag.set(true)
+            flags.needsRebuild.store(true, ordering: .releasing)
             try? engine?.start()
         }
         engine.stoppedHandler = { _ in
-            rebuildFlag.set(true)
+            flags.needsRebuild.store(true, ordering: .releasing)
         }
         do {
             try engine.start()
@@ -208,7 +213,7 @@ final class HapticMotor {
     }
 
     func drive(magnitude: UInt16, duration: TimeInterval) {
-        if needsRebuild.getAndSet(false) {
+        if flags.needsRebuild.exchange(false, ordering: .acquiringAndReleasing) {
             discardPlayer()
             try? engine.start()
         }
@@ -230,7 +235,7 @@ final class HapticMotor {
         let now = uptimeNs()
         let action = playbackRestartAction(
             wasPlaying: isPlaying,
-            completed: playerCompleted.get(),
+            completed: flags.playerCompleted.load(ordering: .acquiring),
             nowNs: now,
             expiresAtNs: expiresAtNs
         )
@@ -238,7 +243,7 @@ final class HapticMotor {
             try sendIntensity(intensity, to: player)
             try player.seek(toOffset: 0)
             if action == .seekAndStart {
-                playerCompleted.set(false)
+                flags.playerCompleted.store(false, ordering: .releasing)
                 try player.start(atTime: CHHapticTimeImmediate)
             }
             isPlaying = true
@@ -261,7 +266,7 @@ final class HapticMotor {
         player = fresh
         playerDuration = duration
         do {
-            playerCompleted.set(false)
+            flags.playerCompleted.store(false, ordering: .releasing)
             try sendIntensity(intensity, to: fresh)
             try fresh.seek(toOffset: 0)
             try fresh.start(atTime: CHHapticTimeImmediate)
@@ -285,7 +290,7 @@ final class HapticMotor {
         try? player?.stop(atTime: CHHapticTimeImmediate)
         isPlaying = false
         expiresAtNs = 0
-        playerCompleted.set(false)
+        flags.playerCompleted.store(false, ordering: .releasing)
     }
 
     private func discardPlayer() {
@@ -294,7 +299,7 @@ final class HapticMotor {
         playerDuration = nil
         isPlaying = false
         expiresAtNs = 0
-        playerCompleted.set(false)
+        flags.playerCompleted.store(false, ordering: .releasing)
     }
 
     /// Full-scale continuous event (`hapticIntensity = 1.0`, `hapticSharpness = 0.5`);
@@ -310,9 +315,9 @@ final class HapticMotor {
         )
         guard let pattern = try? CHHapticPattern(events: [event], parameters: []),
               let advanced = try? engine.makeAdvancedPlayer(with: pattern) else { return nil }
-        let completedFlag = playerCompleted
+        let flags = flags
         advanced.completionHandler = { _ in
-            completedFlag.set(true)
+            flags.playerCompleted.store(true, ordering: .releasing)
         }
         return advanced
     }

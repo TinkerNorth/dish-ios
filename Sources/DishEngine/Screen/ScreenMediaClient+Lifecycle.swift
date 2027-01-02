@@ -144,7 +144,7 @@ extension ScreenMediaClient {
             ThreadRole.mediaReceive.enterThread()
             _ = dish_set_thread_realtime(16667, 2000, 4000)
             defer {
-                self?.running.set(false)
+                self?.running.store(false, ordering: .releasing)
                 if wakeReadFd >= 0 {
                     Darwin.close(wakeReadFd)
                 }

@@ -109,7 +109,7 @@ final class OpusAudioToolboxProbeTests: XCTestCase {
     func testScreenAudioPlayerStopDrainsConcurrentProducerWithoutCorruptingRing() {
         let player = ScreenAudioPlayer()
         XCTAssertTrue(player.start(enableHardwareOutput: false))
-        let stopFlag = AtomicBool(false)
+        let stopFlag = Locked(false)
         let group = DispatchGroup()
         group.enter()
         let producer = Thread {

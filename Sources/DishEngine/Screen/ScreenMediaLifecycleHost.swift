@@ -4,6 +4,11 @@
 import CoreVideo
 import DishCore
 import Foundation
+import Synchronization
+
+private final class StatsPullGate: Sendable {
+    let pending = Atomic<Bool>(false)
+}
 
 /// Owns the per-PC UDP 9880 `ScreenMediaClient` pool, active stream IDs,
 /// `CMVideoFormatDescription` retention, and lock-free `PictureFrameSource`
@@ -20,7 +25,7 @@ package final class ScreenMediaLifecycleHost {
     package private(set) var clients: [String: ScreenMediaClient] = [:]
     package private(set) var activeStreamIds: [String: UInt32] = [:]
     private var cachedFormatDescriptions: [String: VideoFormatDescriptionBox] = [:]
-    private var statsPullPending: [String: AtomicBool] = [:]
+    private var statsPullPending: [String: StatsPullGate] = [:]
 
     package init(
         restGateway: any ScreenRestGateway,
@@ -101,19 +106,19 @@ package final class ScreenMediaLifecycleHost {
         onAudioSystemStop: @escaping @MainActor () async -> Void
     ) -> ScreenMediaClient? {
         guard let key = restGateway.pairingKeyData(for: pcId) else { return nil }
-        let pending = statsPullPending[pcId] ?? {
-            let flag = AtomicBool(false)
-            statsPullPending[pcId] = flag
-            return flag
+        let gate = statsPullPending[pcId] ?? {
+            let created = StatsPullGate()
+            statsPullPending[pcId] = created
+            return created
         }()
         let callbacks = ScreenMediaCallbacks(
             onStreamEnded: { reason in
                 Task { @MainActor in onStreamEnded(reason) }
             },
             onStatsUpdated: {
-                guard !pending.getAndSet(true) else { return }
+                guard !gate.pending.exchange(true, ordering: .acquiringAndReleasing) else { return }
                 Task { @MainActor in
-                    pending.set(false)
+                    gate.pending.store(false, ordering: .releasing)
                     onPullStats()
                 }
             },

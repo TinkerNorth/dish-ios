@@ -33,14 +33,14 @@ final class HotPathGuardTests: XCTestCase {
     private static let autoreleaseScopedBodies: [(file: String, anchor: String)] = [
         ("Sources/DishSharedUI/Picture/PictureMetalRenderer.swift", "func draw("),
         ("Sources/DishSharedUI/Picture/PictureRenderDriver.swift", "func tick("),
-        ("Sources/DishEngine/Screen/ScreenMediaClient+Loop.swift", "while client.running.get()"),
+        ("Sources/DishEngine/Screen/ScreenMediaClient+Loop.swift", "while client.running.load(ordering: .acquiring)"),
         ("Sources/DishEngine/Network/SatelliteClient+IO.swift", "while let client = self"),
-        ("Sources/DishEngine/Network/SatelliteClient+Sender.swift", "while sendRunning.get()"),
+        ("Sources/DishEngine/Network/SatelliteClient+Sender.swift", "while sendRunning.load(ordering: .acquiring)"),
         ("Sources/DishEngine/Screen/VideoDecodeCallbackContext.swift", "videoToolboxStaticOutputCallback"),
         ("Sources/DishEngine/Moonlight/MoonlightUdp.swift", "func drainIncoming("),
         ("Sources/DishEngine/Moonlight/MoonlightUdp.swift", "func discardIncoming("),
         ("Sources/DishEngine/Moonlight/MoonlightControlSession+Loop.swift", "while keepRunning"),
-        ("Sources/DishEngine/Moonlight/MoonlightMediaReceiver.swift", "while running.get()")
+        ("Sources/DishEngine/Moonlight/MoonlightMediaReceiver.swift", "while running.load(ordering: .acquiring)")
     ]
 
     private static let bannedPrimitives = [

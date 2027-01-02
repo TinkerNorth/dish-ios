@@ -66,7 +66,7 @@ extension SatelliteClient {
     /// session-scoped pointer gated on `mouseControlGranted`.
     func sendPointer(sample: TouchpadSample, eventTimeMs: UInt32, scrollH: Int16 = 0, eventTimeUs: UInt32 = 0) {
         let settled = settledProtocolVersion
-        guard ProtocolConstants.settledSpeaksV5(settled), mouseControlGranted.get() else { return }
+        guard ProtocolConstants.settledSpeaksV5(settled), mouseControlGranted.load(ordering: .acquiring) else { return }
         if ProtocolConstants.settledSpeaksV7(settled) {
             sendEncrypted(msgType: ProtocolConstants.msgPointer, payloadCount: ProtocolConstants.pointerPayloadBytesV7) { out in
                 Protocol7Wire.writePointerV7(
@@ -242,9 +242,9 @@ extension SatelliteClient: PadSink {
     func counters() -> SessionCounters {
         SessionCounters(
             sent: UInt64(sendCounter),
-            received: received.current(),
-            dropped: dropped.current(),
-            replayGuard: lastRecvCounter.current()
+            received: received.load(ordering: .acquiring),
+            dropped: dropped.load(ordering: .acquiring),
+            replayGuard: lastRecvCounter.load(ordering: .acquiring)
         )
     }
 }

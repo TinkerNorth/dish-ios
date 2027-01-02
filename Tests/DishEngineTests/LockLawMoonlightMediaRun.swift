@@ -6,8 +6,15 @@ import AudioToolbox
 import Darwin
 import DishCore
 import Foundation
+import Synchronization
 import XCTest
 @testable import DishEngine
+
+private final class MoonlightMediaRunCounters: Sendable {
+    let renderConsumed = Atomic<UInt64>(0)
+    let audioCallbacks = Atomic<UInt64>(0)
+    let renderRunning = Atomic<Bool>(true)
+}
 
 /// Lock-law verification run for the clean-room Moonlight RTP video/audio
 /// receiver (`MoonlightMediaReceiver`) AND the off-main RT presentation role
@@ -43,9 +50,7 @@ struct LockLawMoonlightMediaRun {
         XCTAssertTrue(receiver.start(config: config))
         defer { receiver.stop() }
 
-        let renderConsumed = AtomicCounter()
-        let audioCallbacks = AtomicCounter()
-        let renderRunning = AtomicBool(true)
+        let counters = MoonlightMediaRunCounters()
         let group = DispatchGroup()
         startLoopbackMoonlightHost(
             videoFd: videoHostFd,
@@ -54,10 +59,10 @@ struct LockLawMoonlightMediaRun {
             opusPackets: opusPackets,
             group: group
         )
-        startRenderRoleConsumer(source: receiver.frameSource, running: renderRunning, consumed: renderConsumed, group: group)
-        startAudioRenderProbe(callbackCounter: audioCallbacks, group: group)
+        startRenderRoleConsumer(source: receiver.frameSource, counters: counters, group: group)
+        startAudioRenderProbe(counters: counters, group: group)
         waitForDecodedFrames(receiver: receiver, minFrames: 6)
-        renderRunning.set(false)
+        counters.renderRunning.store(false, ordering: .releasing)
         receiver.frameMailbox.signalRenderWake()
         XCTAssertEqual(group.wait(timeout: .now() + 10), .success, "Moonlight media lock-law run finished")
 
@@ -66,8 +71,8 @@ struct LockLawMoonlightMediaRun {
         return LockLawMoonlightMediaRun(
             snapshot: lockStatsSnapshot(),
             videoFramesDecoded: decodedCount,
-            renderFramesConsumed: Int(renderConsumed.current()),
-            audioCallbacksRun: Int(audioCallbacks.current())
+            renderFramesConsumed: Int(counters.renderConsumed.load(ordering: .acquiring)),
+            audioCallbacksRun: Int(counters.audioCallbacks.load(ordering: .acquiring))
         )
     }
 
@@ -111,8 +116,7 @@ struct LockLawMoonlightMediaRun {
 
     private static func startRenderRoleConsumer(
         source: PictureFrameSource,
-        running: AtomicBool,
-        consumed: AtomicCounter,
+        counters: MoonlightMediaRunCounters,
         group: DispatchGroup
     ) {
         group.enter()
@@ -120,12 +124,12 @@ struct LockLawMoonlightMediaRun {
             ThreadRole.render.enterThread()
             defer { group.leave() }
             var pfd = pollfd(fd: source.frames.renderWakeReadFd, events: Int16(POLLIN), revents: 0)
-            while running.get() {
+            while counters.renderRunning.load(ordering: .acquiring) {
                 if Darwin.poll(&pfd, 1, 10) > 0 {
                     source.frames.drainRenderWakePipe()
                 }
                 if source.frames.takeLatestFrame() != nil {
-                    consumed.increment()
+                    counters.renderConsumed.wrappingAdd(1, ordering: .relaxed)
                 }
                 _ = source.cursor.readState()
                 _ = source.cursor.takePendingBitmap()
@@ -135,7 +139,7 @@ struct LockLawMoonlightMediaRun {
         thread.start()
     }
 
-    private static func startAudioRenderProbe(callbackCounter: AtomicCounter, group: DispatchGroup) {
+    private static func startAudioRenderProbe(counters: MoonlightMediaRunCounters, group: DispatchGroup) {
         group.enter()
         let ring = AudioRingBuffer(channels: 2, driftResamplingEnabled: true)
         let tone = [Float](repeating: 0.1, count: 240 * 2)
@@ -158,7 +162,7 @@ struct LockLawMoonlightMediaRun {
                     return ScreenAudioPlayer.invokeRenderCallbackForTesting(ring: ring, frameCount: 240, bufferList: &list)
                 }
                 if status == noErr {
-                    callbackCounter.increment()
+                    counters.audioCallbacks.wrappingAdd(1, ordering: .relaxed)
                 }
                 Thread.sleep(forTimeInterval: 0.003)
             }

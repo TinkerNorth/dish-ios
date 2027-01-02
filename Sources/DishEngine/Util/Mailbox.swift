@@ -11,30 +11,30 @@ import Synchronization
 /// owned by the slot or by the reader and never by both. The reader's check
 /// for mail is one relaxed load.
 package final class Mailbox<Value: AnyObject & Sendable>: Sendable {
-    private let slot = AtomicWord()
+    private let slot = Atomic<Int64>(0)
 
     package init() {}
 
     deinit {
-        releaseObject(slot.exchange(0), as: Value.self)
+        releaseObject(slot.exchange(0, ordering: .acquiringAndReleasing), as: Value.self)
     }
 
     /// True when the box was empty, so nothing the reader had not taken was
     /// replaced.
     @discardableResult
     package func post(_ value: Value) -> Bool {
-        let replaced = slot.exchange(retainedBits(value))
+        let replaced = slot.exchange(retainedBits(value), ordering: .acquiringAndReleasing)
         releaseObject(replaced, as: Value.self)
         return replaced == 0
     }
 
     package var hasMail: Bool {
-        slot.loadRelaxed() != 0
+        slot.load(ordering: .relaxed) != 0
     }
 
     /// The newest object posted since the last take, or nil.
     package func take() -> Value? {
-        guard hasMail, let raw = UnsafeRawPointer(bitPattern: Int(slot.exchange(0))) else { return nil }
+        guard hasMail, let raw = UnsafeRawPointer(bitPattern: Int(slot.exchange(0, ordering: .acquiringAndReleasing))) else { return nil }
         return Unmanaged<Value>.fromOpaque(raw).takeRetainedValue()
     }
 }
@@ -43,22 +43,22 @@ package final class Mailbox<Value: AnyObject & Sendable>: Sendable {
 /// that thread replaces it, so its reads borrow it without a retain race;
 /// it is released when replaced and when the holder goes.
 package final class ReaderHeld<Value: AnyObject & Sendable>: Sendable {
-    private let slot = AtomicWord()
+    private let slot = Atomic<Int64>(0)
 
     package init() {}
 
     deinit {
-        releaseObject(slot.exchange(0), as: Value.self)
+        releaseObject(slot.exchange(0, ordering: .acquiringAndReleasing), as: Value.self)
     }
 
     /// The reader's own replace; the previous object is released.
     package func replace(with value: Value) {
-        releaseObject(slot.exchange(retainedBits(value)), as: Value.self)
+        releaseObject(slot.exchange(retainedBits(value), ordering: .acquiringAndReleasing), as: Value.self)
     }
 
     /// What the reader holds, read on the reader's thread.
     package var current: Value? {
-        guard let raw = UnsafeRawPointer(bitPattern: Int(slot.loadRelaxed())) else { return nil }
+        guard let raw = UnsafeRawPointer(bitPattern: Int(slot.load(ordering: .relaxed))) else { return nil }
         return Unmanaged<Value>.fromOpaque(raw).takeUnretainedValue()
     }
 }

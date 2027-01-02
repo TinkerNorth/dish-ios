@@ -4,6 +4,7 @@
 import CoreMedia
 import CoreVideo
 import Foundation
+import Synchronization
 import VideoToolbox
 
 /// Hardware-accelerated (with automatic software fallback on Simulator)
@@ -18,9 +19,9 @@ import VideoToolbox
 package final class VideoToolboxDecoder {
 
     let codec: ScreenVideoCodec
-    private let streamHdr10Flag: AtomicBool
-    private let streamChroma444Flag: AtomicBool
-    private let explicitSdrFlag = AtomicBool(false)
+    private let streamHdr10Flag: Atomic<Bool>
+    private let streamChroma444Flag: Atomic<Bool>
+    private let explicitSdrFlag = Atomic<Bool>(false)
     private let callbackContext: VideoDecodeCallbackContext
     private let onFormatChanged: (@Sendable (CMVideoFormatDescription) -> Void)?
     private let onFatalError: @Sendable () -> Void
@@ -49,8 +50,8 @@ package final class VideoToolboxDecoder {
         onFatalError: @escaping @Sendable () -> Void
     ) {
         self.codec = codec
-        streamHdr10Flag = AtomicBool(streamHdr10)
-        streamChroma444Flag = AtomicBool(streamChroma444)
+        streamHdr10Flag = Atomic<Bool>(streamHdr10)
+        streamChroma444Flag = Atomic<Bool>(streamChroma444)
         callbackContext = VideoDecodeCallbackContext(mailbox: mailbox, onDecoded: onDecoded)
         self.onFormatChanged = onFormatChanged
         self.onFatalError = onFatalError
@@ -61,9 +62,9 @@ package final class VideoToolboxDecoder {
     /// flipping `true -> false` cleanly tears down P010 surfaces, waits for a fresh
     /// SDR keyframe, and reverts to 8-bit NV12 BT.709 SDR.
     package func setStreamHdr10(_ enabled: Bool) {
-        let wasHdr10 = streamHdr10Flag.get() || sessionIsHdr10
-        streamHdr10Flag.set(enabled)
-        explicitSdrFlag.set(!enabled)
+        let wasHdr10 = streamHdr10Flag.load(ordering: .acquiring) || sessionIsHdr10
+        streamHdr10Flag.store(enabled, ordering: .releasing)
+        explicitSdrFlag.store(!enabled, ordering: .releasing)
         if !enabled, wasHdr10 {
             teardownSession()
             awaitingKeyframe = true
@@ -72,11 +73,11 @@ package final class VideoToolboxDecoder {
 
     /// Lock-free runtime YUV 4:4:4 toggle.
     package func setStreamChroma444(_ enabled: Bool) {
-        streamChroma444Flag.set(enabled)
+        streamChroma444Flag.store(enabled, ordering: .releasing)
     }
 
     package var isStreamHdr10Enabled: Bool {
-        streamHdr10Flag.get()
+        streamHdr10Flag.load(ordering: .acquiring)
     }
 
     deinit {
@@ -160,7 +161,7 @@ package final class VideoToolboxDecoder {
               let formatDescription,
               !awaitingKeyframe || keyframe else { return false }
         let wantsHdr10 = resolveFrameHdr10(isHdr10: isHdr10, keyframe: keyframe)
-        let wants444 = isChroma444 || streamChroma444Flag.get()
+        let wants444 = isChroma444 || streamChroma444Flag.load(ordering: .acquiring)
         guard ensureSession(formatDescription: formatDescription, isHdr10: wantsHdr10, isChroma444: wants444),
               let session,
               let sampleBuffer = makeSampleBuffer(from: annexB, scanned: scannedScratch, format: formatDescription, submitUs: submitUs),
@@ -180,14 +181,14 @@ package final class VideoToolboxDecoder {
 
     private func resolveFrameHdr10(isHdr10: Bool, keyframe: Bool) -> Bool {
         if isHdr10 {
-            explicitSdrFlag.set(false)
+            explicitSdrFlag.store(false, ordering: .releasing)
         } else if keyframe, !formatIndicatesHdr10, !scannedScratch.sps.isEmpty || codec == .av1 {
-            streamHdr10Flag.set(false)
+            streamHdr10Flag.store(false, ordering: .releasing)
         }
-        if explicitSdrFlag.get(), !isHdr10 {
+        if explicitSdrFlag.load(ordering: .acquiring), !isHdr10 {
             return false
         }
-        return isHdr10 || streamHdr10Flag.get() || formatIndicatesHdr10
+        return isHdr10 || streamHdr10Flag.load(ordering: .acquiring) || formatIndicatesHdr10
     }
 
     // MARK: - Format & Session

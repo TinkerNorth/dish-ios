@@ -38,11 +38,11 @@ final class SatelliteClientDataPlaneTests: XCTestCase {
     func testAckResetsMissCounterAndRevivesLiveness() throws {
         let client = try XCTUnwrap(DataPlaneTestHelpers.makeClient())
         defer { client.closeSocket() }
-        client.missedAcks.set(4)
-        client.connectionAlive.set(false)
+        client.missedAcks.store(4, ordering: .releasing)
+        client.connectionAlive.store(false, ordering: .releasing)
         client.processIncoming(DataPlaneTestHelpers.ackDatagram(counter: 1))
-        XCTAssertEqual(client.missedAcks.get(), 0)
-        XCTAssertTrue(client.connectionAlive.get())
+        XCTAssertEqual(client.missedAcks.load(ordering: .acquiring), 0)
+        XCTAssertTrue(client.connectionAlive.load(ordering: .acquiring))
     }
 
     func testShortAckCountsForLivenessButNotReconcile() throws {
@@ -50,14 +50,14 @@ final class SatelliteClientDataPlaneTests: XCTestCase {
         // snapshot stays empty rather than guessing epoch/bitmap.
         let client = try XCTUnwrap(DataPlaneTestHelpers.makeClient())
         defer { client.closeSocket() }
-        client.missedAcks.set(3)
+        client.missedAcks.store(3, ordering: .releasing)
         client.processIncoming(DataPlaneTestHelpers.sealDownlink(
             msgType: ProtocolConstants.msgHeartbeatAck,
             payload: Data([1, 0]),
             counter: 1
         ))
-        XCTAssertEqual(client.missedAcks.get(), 0)
-        XCTAssertTrue(client.connectionAlive.get())
+        XCTAssertEqual(client.missedAcks.load(ordering: .acquiring), 0)
+        XCTAssertTrue(client.connectionAlive.load(ordering: .acquiring))
         XCTAssertNil(client.heartbeatAckSnapshot())
     }
 
@@ -76,8 +76,8 @@ final class SatelliteClientDataPlaneTests: XCTestCase {
         ))
 
         XCTAssertEqual(received.reasons, [.kicked])
-        XCTAssertEqual(client.sessionCloseReason.get(), Int(CloseReason.kicked.rawValue))
-        XCTAssertFalse(client.connectionAlive.get(), "close marks dead NOW — no death-window wait")
+        XCTAssertEqual(client.sessionCloseReason.load(ordering: .acquiring), Int(CloseReason.kicked.rawValue))
+        XCTAssertFalse(client.connectionAlive.load(ordering: .acquiring), "close marks dead NOW — no death-window wait")
     }
 
     func testCloseNotifyUnpairedReasonRoundTrips() throws {
@@ -107,8 +107,8 @@ final class SatelliteClientDataPlaneTests: XCTestCase {
             counter: 1
         ))
         XCTAssertEqual(received.reasons, [.shutdown])
-        XCTAssertEqual(client.sessionCloseReason.get(), 0x7F, "the latch keeps the RAW byte")
-        XCTAssertFalse(client.connectionAlive.get())
+        XCTAssertEqual(client.sessionCloseReason.load(ordering: .acquiring), 0x7F, "the latch keeps the RAW byte")
+        XCTAssertFalse(client.connectionAlive.load(ordering: .acquiring))
     }
 
     func testEmptyClosePayloadIsDropped() throws {
@@ -122,8 +122,8 @@ final class SatelliteClientDataPlaneTests: XCTestCase {
             counter: 1
         ))
         XCTAssertEqual(received.reasons, [])
-        XCTAssertEqual(client.sessionCloseReason.get(), -1)
-        XCTAssertTrue(client.connectionAlive.get())
+        XCTAssertEqual(client.sessionCloseReason.load(ordering: .acquiring), -1)
+        XCTAssertTrue(client.connectionAlive.load(ordering: .acquiring))
     }
 
     // MARK: - Latency window (gap G13)
@@ -210,7 +210,7 @@ final class SatelliteClientDataPlaneTests: XCTestCase {
         let client = try XCTUnwrap(DataPlaneTestHelpers.makeClient(port: portA))
         defer { client.closeSocket() }
         client.startReceiveLoop()
-        XCTAssertTrue(client.receiveRunning.get())
+        XCTAssertTrue(client.receiveRunning.load(ordering: .acquiring))
 
         XCTAssertTrue(client.setConnectionParams(
             host: "127.0.0.1",
@@ -220,7 +220,7 @@ final class SatelliteClientDataPlaneTests: XCTestCase {
         ))
 
         XCTAssertFalse(
-            client.receiveRunning.get(),
+            client.receiveRunning.load(ordering: .acquiring),
             "an endpoint swap must stop the receive loop before the old fd closes"
         )
         XCTAssertEqual(

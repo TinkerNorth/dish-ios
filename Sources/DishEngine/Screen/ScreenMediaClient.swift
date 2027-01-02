@@ -6,6 +6,7 @@ import CryptoKit
 import Darwin
 import DishCore
 import Foundation
+import Synchronization
 
 /// Callbacks fired asynchronously by `ScreenMediaClient` (invoked off-main;
 /// callers hop to `@MainActor` if touching UI state).
@@ -77,8 +78,8 @@ package final class ScreenMediaClient: Sendable {
     let statsMailbox = Mailbox<ScreenStreamStatsBox>()
     let mediaUpdateMailbox = Mailbox<MediaToggleUpdate>()
     let decodedRing = DecodeCompletionRing()
-    let running = AtomicBool(false)
-    let wakeWriteFd = AtomicWord(-1)
+    let running = Atomic<Bool>(false)
+    let wakeWriteFd = Atomic<Int64>(-1)
     let threadDrained = DispatchGroup()
     let descriptors = ScreenDescriptorAtomics()
 
@@ -209,7 +210,7 @@ package final class ScreenMediaClient: Sendable {
                 state.openedStreamIds.insert(streamId)
             }
             let needsDrain = state.activeStreamId != nil
-            if needsDrain, running.getAndSet(false) {
+            if needsDrain, running.exchange(false, ordering: .acquiringAndReleasing) {
                 signalWakeUnchecked()
             }
             return needsDrain
@@ -243,7 +244,7 @@ package final class ScreenMediaClient: Sendable {
             }
             guard !state.closed else { return nil }
             let (readFd, writeFd) = Self.openMediaWakePipe()
-            wakeWriteFd.store(Int64(writeFd))
+            wakeWriteFd.store(Int64(writeFd), ordering: .releasing)
             state.openedStreamIds.insert(stream.id)
             state.activeStreamId = stream.id
             state.activeVideoEnabled = videoEnabled
@@ -255,7 +256,7 @@ package final class ScreenMediaClient: Sendable {
             state.activeStreamHdr10 = stream.video?.isHdr10 ?? false
             state.activeChroma = stream.video?.chroma
             state.activeAudioChannels = stream.audio?.channels ?? AudioRingBuffer.channels
-            running.set(true)
+            running.store(true, ordering: .releasing)
             threadDrained.enter()
             return (readFd, threadDrained)
         }
@@ -432,7 +433,7 @@ extension ScreenMediaClient {
             state.activeStreamId = nil
             state.activeVideoEnabled = false
             state.activeAudioEnabled = false
-            if running.getAndSet(false) {
+            if running.exchange(false, ordering: .acquiringAndReleasing) {
                 signalWakeUnchecked()
             }
         }
@@ -457,14 +458,14 @@ extension ScreenMediaClient {
     }
 
     func signalWakeUnchecked() {
-        let fd = Int32(wakeWriteFd.load())
+        let fd = Int32(wakeWriteFd.load(ordering: .acquiring))
         guard fd >= 0 else { return }
         var byte: UInt8 = 1
         _ = withUnsafePointer(to: &byte) { Darwin.write(fd, $0, 1) }
     }
 
     private func closeWakeWriteFdLocked() {
-        let writeFd = Int32(wakeWriteFd.exchange(-1))
+        let writeFd = Int32(wakeWriteFd.exchange(-1, ordering: .acquiringAndReleasing))
         if writeFd >= 0 {
             Darwin.close(writeFd)
         }

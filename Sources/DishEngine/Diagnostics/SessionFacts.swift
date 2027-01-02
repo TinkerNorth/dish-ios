@@ -101,7 +101,7 @@ package func hostSessionFacts(of conn: WifiConnection) -> HostSessionFacts {
         backendAvailable: ack?.backendAvailable,
         activeControllers: ack.map { Int($0.activeCount) },
         capabilitiesBackendAvailable: conn.capabilitiesBackendAvailable,
-        missedAcks: conn.client?.missedAcks.get() ?? 0,
+        missedAcks: conn.client?.missedAcks.load(ordering: .acquiring) ?? 0,
         latency: conn.client?.latencySummary() ?? resting.latency
     )
 }

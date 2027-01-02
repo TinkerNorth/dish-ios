@@ -167,9 +167,9 @@ package final class WifiConnection: Identifiable, FeedbackRouteTarget {
     }
 
     private func installClientHandlers(_ client: SatelliteClient) {
-        client.mouseControlGranted.set(grants.mouseControlGranted)
-        client.screenGranted.set(grants.screenGranted)
-        client.lastReadScreenEpoch.store(Int64(runtime.lastScreenEpoch))
+        client.mouseControlGranted.store(grants.mouseControlGranted, ordering: .releasing)
+        client.screenGranted.store(grants.screenGranted, ordering: .releasing)
+        client.lastReadScreenEpoch.store(Int64(runtime.lastScreenEpoch), ordering: .releasing)
         client.setFeedbackRoutes(runtime.feedbackRoutes)
         client.setSessionCloseHandler { [weak self] reason in
             Task { @MainActor [weak self] in
@@ -258,7 +258,7 @@ package extension WifiConnection {
         get { grants.mouseControlGranted }
         set {
             mutateGrants { $0.mouseControlGranted = newValue }
-            client?.mouseControlGranted.set(newValue)
+            client?.mouseControlGranted.store(newValue, ordering: .releasing)
         }
     }
 
@@ -271,7 +271,7 @@ package extension WifiConnection {
         get { grants.screenGranted }
         set {
             mutateGrants { $0.screenGranted = newValue }
-            client?.screenGranted.set(newValue)
+            client?.screenGranted.store(newValue, ordering: .releasing)
         }
     }
 
@@ -309,7 +309,7 @@ package extension WifiConnection {
         get { readRuntime(\.lastScreenEpoch) }
         set {
             mutateRuntime { $0.lastScreenEpoch = newValue }
-            client?.lastReadScreenEpoch.store(Int64(newValue))
+            client?.lastReadScreenEpoch.store(Int64(newValue), ordering: .releasing)
         }
     }
 

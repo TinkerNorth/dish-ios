@@ -151,7 +151,7 @@ final class HotPathAllocationTests: XCTestCase {
 
     func testPadFeedPublishAndRecordReadPerformZeroHeapAllocations() throws {
         let sink = NullPadSink()
-        let feed = PadFeed(deviceId: "pad-0", lastInputMs: AtomicInt(0), sent: AtomicCounter())
+        let feed = PadFeed(deviceId: "pad-0")
         feed.post(route: Route(sink: sink, slot: SlotIndex(0), flags: ForwardingFlags()))
         let reportA = GamepadReport(buttons: 1, rx: 100)
         let reportB = GamepadReport(buttons: 2, rx: 200)

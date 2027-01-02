@@ -47,8 +47,8 @@ package extension ScreenAudioPlayer {
             (box?.portName ?? "", box?.maxChannels ?? outCh)
         }
         return AudioHealthMetrics(
-            isRunning: running.get(),
-            isPlaying: unitPlaying.get(),
+            isRunning: running.load(ordering: .acquiring),
+            isPlaying: unitPlaying.load(ordering: .acquiring),
             locallyMuted: ring.isLocalMuted,
             channels: activeChannels,
             hardwareOutputChannels: outCh,
@@ -71,7 +71,7 @@ package extension ScreenAudioPlayer {
         inputChannelsWord.store(safeIn, ordering: .releasing)
         outputChannelsWord.store(safeOut, ordering: .releasing)
         ring.reconfigure(channels: safeOut)
-        running.set(true)
+        running.store(true, ordering: .releasing)
         producerState.store(ProducerState.open, ordering: .releasing)
     }
 

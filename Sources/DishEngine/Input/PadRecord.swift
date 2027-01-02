@@ -3,6 +3,7 @@
 
 import DishCore
 import Foundation
+import Synchronization
 
 /// What a pad last sent, as the main actor reads it.
 package struct LatestInput: Equatable {
@@ -24,99 +25,99 @@ package final class PadRecord: Sendable {
     /// Independent single-writer seqlocks so reports (`ThreadRole.input`),
     /// motion (CoreMotion queue), hardware touchpad (`ThreadRole.input`), and
     /// lent phone touchpad (`@MainActor`) never race on the same sequence word.
-    private let sequence = AtomicWord()
-    private let motionSequence = AtomicWord()
-    private let touchSequence = AtomicWord()
-    private let lentTouchSequence = AtomicWord()
-    private let touchClock = AtomicWord()
-    private let rawLow = AtomicWord()
-    private let rawHigh = AtomicWord()
-    private let filteredLow = AtomicWord()
-    private let filteredHigh = AtomicWord()
-    private let reportPresent = AtomicWord()
-    private let motionLow = AtomicWord()
-    private let motionHigh = AtomicWord()
-    private let motionPresent = AtomicWord()
-    private let touchLow = AtomicWord()
-    private let touchHigh = AtomicWord()
-    private let touchStamp = AtomicWord()
-    private let lentTouchLow = AtomicWord()
-    private let lentTouchHigh = AtomicWord()
-    private let lentTouchStamp = AtomicWord()
-    private let reports = AtomicWord()
-    private let motions = AtomicWord()
-    private let touches = AtomicWord()
-    private let lentTouches = AtomicWord()
+    private let sequence = Atomic<Int64>(0)
+    private let motionSequence = Atomic<Int64>(0)
+    private let touchSequence = Atomic<Int64>(0)
+    private let lentTouchSequence = Atomic<Int64>(0)
+    private let touchClock = Atomic<Int64>(0)
+    private let rawLow = Atomic<Int64>(0)
+    private let rawHigh = Atomic<Int64>(0)
+    private let filteredLow = Atomic<Int64>(0)
+    private let filteredHigh = Atomic<Int64>(0)
+    private let reportPresent = Atomic<Int64>(0)
+    private let motionLow = Atomic<Int64>(0)
+    private let motionHigh = Atomic<Int64>(0)
+    private let motionPresent = Atomic<Int64>(0)
+    private let touchLow = Atomic<Int64>(0)
+    private let touchHigh = Atomic<Int64>(0)
+    private let touchStamp = Atomic<Int64>(0)
+    private let lentTouchLow = Atomic<Int64>(0)
+    private let lentTouchHigh = Atomic<Int64>(0)
+    private let lentTouchStamp = Atomic<Int64>(0)
+    private let reports = Atomic<Int64>(0)
+    private let motions = Atomic<Int64>(0)
+    private let touches = Atomic<Int64>(0)
+    private let lentTouches = Atomic<Int64>(0)
 
     package init() {}
 
     package var reportCount: UInt64 {
-        UInt64(bitPattern: reports.loadRelaxed())
+        UInt64(bitPattern: reports.load(ordering: .relaxed))
     }
 
     package var motionCount: UInt64 {
-        UInt64(bitPattern: motions.loadRelaxed())
+        UInt64(bitPattern: motions.load(ordering: .relaxed))
     }
 
     package var touchCount: UInt64 {
-        UInt64(bitPattern: touches.loadRelaxed()) &+ UInt64(bitPattern: lentTouches.loadRelaxed())
+        UInt64(bitPattern: touches.load(ordering: .relaxed)) &+ UInt64(bitPattern: lentTouches.load(ordering: .relaxed))
     }
 
     func write(raw: GamepadReport, filtered: GamepadReport) {
         let odd = beginWrite(on: sequence)
-        rawLow.storeRelaxed(raw.packedLow)
-        rawHigh.storeRelaxed(raw.packedHigh)
-        filteredLow.storeRelaxed(filtered.packedLow)
-        filteredHigh.storeRelaxed(filtered.packedHigh)
-        reportPresent.storeRelaxed(1)
+        rawLow.store(raw.packedLow, ordering: .relaxed)
+        rawHigh.store(raw.packedHigh, ordering: .relaxed)
+        filteredLow.store(filtered.packedLow, ordering: .relaxed)
+        filteredHigh.store(filtered.packedHigh, ordering: .relaxed)
+        reportPresent.store(1, ordering: .relaxed)
         endWrite(odd, on: sequence)
-        reports.storeRelaxed(reports.loadRelaxed() &+ 1)
+        reports.store(reports.load(ordering: .relaxed) &+ 1, ordering: .relaxed)
     }
 
     func write(motion: MotionSample) {
         let odd = beginWrite(on: motionSequence)
-        motionLow.storeRelaxed(motion.packedLow)
-        motionHigh.storeRelaxed(motion.packedHigh)
-        motionPresent.storeRelaxed(1)
+        motionLow.store(motion.packedLow, ordering: .relaxed)
+        motionHigh.store(motion.packedHigh, ordering: .relaxed)
+        motionPresent.store(1, ordering: .relaxed)
         endWrite(odd, on: motionSequence)
-        motions.storeRelaxed(motions.loadRelaxed() &+ 1)
+        motions.store(motions.load(ordering: .relaxed) &+ 1, ordering: .relaxed)
     }
 
     /// Hardware touchpad writer (`ThreadRole.input`), strictly isolated from
     /// `@MainActor` lent touchpad writes.
     func write(touch: TouchpadSample) {
-        let stamp = touchClock.fetchAddRelaxed(1) &+ 1
+        let stamp = touchClock.wrappingAdd(1, ordering: .relaxed).newValue
         let odd = beginWrite(on: touchSequence)
-        touchLow.storeRelaxed(touch.packedLow)
-        touchHigh.storeRelaxed(touch.packedHigh)
-        touchStamp.storeRelaxed(stamp)
+        touchLow.store(touch.packedLow, ordering: .relaxed)
+        touchHigh.store(touch.packedHigh, ordering: .relaxed)
+        touchStamp.store(stamp, ordering: .relaxed)
         endWrite(odd, on: touchSequence)
-        touches.storeRelaxed(touches.loadRelaxed() &+ 1)
+        touches.store(touches.load(ordering: .relaxed) &+ 1, ordering: .relaxed)
     }
 
     /// Lent phone touchpad / mouse writer (`@MainActor`), strictly isolated
     /// from hardware touchpad writes on `ThreadRole.input`.
     func write(lentTouch: TouchpadSample) {
-        let stamp = touchClock.fetchAddRelaxed(1) &+ 1
+        let stamp = touchClock.wrappingAdd(1, ordering: .relaxed).newValue
         let odd = beginWrite(on: lentTouchSequence)
-        lentTouchLow.storeRelaxed(lentTouch.packedLow)
-        lentTouchHigh.storeRelaxed(lentTouch.packedHigh)
-        lentTouchStamp.storeRelaxed(stamp)
+        lentTouchLow.store(lentTouch.packedLow, ordering: .relaxed)
+        lentTouchHigh.store(lentTouch.packedHigh, ordering: .relaxed)
+        lentTouchStamp.store(stamp, ordering: .relaxed)
         endWrite(odd, on: lentTouchSequence)
-        lentTouches.storeRelaxed(lentTouches.loadRelaxed() &+ 1)
+        lentTouches.store(lentTouches.load(ordering: .relaxed) &+ 1, ordering: .relaxed)
     }
 
     /// The writer's opening bracket: the sequence goes odd before any store.
-    private func beginWrite(on target: AtomicWord) -> Int64 {
-        let odd = target.loadRelaxed() &+ 1
-        target.storeRelaxed(odd)
-        atomicFenceRelease()
+    private func beginWrite(on target: borrowing Atomic<Int64>) -> Int64 {
+        let odd = target.load(ordering: .relaxed) &+ 1
+        target.store(odd, ordering: .relaxed)
+        atomicMemoryFence(ordering: .releasing)
         return odd
     }
 
     /// The closing bracket: even again, released after every store.
-    private func endWrite(_ odd: Int64, on target: AtomicWord) {
-        target.store(odd &+ 1)
+    private func endWrite(_ odd: Int64, on target: borrowing Atomic<Int64>) {
+        target.store(odd &+ 1, ordering: .releasing)
     }
 
     /// A consistent copy, or nil when a writer kept the record busy through
@@ -131,11 +132,11 @@ package final class PadRecord: Sendable {
     private func readReport() -> LatestInput? {
         var attempt = 0
         while attempt < Self.readAttempts {
-            let before = sequence.load()
+            let before = sequence.load(ordering: .acquiring)
             if before & 1 == 0 {
                 let copy = loadReportFields()
-                atomicFenceAcquire()
-                if sequence.loadRelaxed() == before {
+                atomicMemoryFence(ordering: .acquiring)
+                if sequence.load(ordering: .relaxed) == before {
                     return copy
                 }
             }
@@ -148,13 +149,13 @@ package final class PadRecord: Sendable {
     private func readMotion() -> MotionSample?? {
         var attempt = 0
         while attempt < Self.readAttempts {
-            let before = motionSequence.load()
+            let before = motionSequence.load(ordering: .acquiring)
             if before & 1 == 0 {
-                let sample: MotionSample? = motionPresent.loadRelaxed() != 0
-                    ? MotionSample(packedLow: motionLow.loadRelaxed(), high: motionHigh.loadRelaxed())
+                let sample: MotionSample? = motionPresent.load(ordering: .relaxed) != 0
+                    ? MotionSample(packedLow: motionLow.load(ordering: .relaxed), high: motionHigh.load(ordering: .relaxed))
                     : nil
-                atomicFenceAcquire()
-                if motionSequence.loadRelaxed() == before {
+                atomicMemoryFence(ordering: .acquiring)
+                if motionSequence.load(ordering: .relaxed) == before {
                     return .some(sample)
                 }
             }
@@ -177,21 +178,21 @@ package final class PadRecord: Sendable {
     }
 
     private func readTouchLane(
-        seq: AtomicWord,
-        low: AtomicWord,
-        high: AtomicWord,
-        stamp: AtomicWord
+        seq: borrowing Atomic<Int64>,
+        low: borrowing Atomic<Int64>,
+        high: borrowing Atomic<Int64>,
+        stamp: borrowing Atomic<Int64>
     ) -> (sample: TouchpadSample?, stamp: Int64)? {
         var attempt = 0
         while attempt < Self.readAttempts {
-            let before = seq.load()
+            let before = seq.load(ordering: .acquiring)
             if before & 1 == 0 {
-                let seenStamp = stamp.loadRelaxed()
+                let seenStamp = stamp.load(ordering: .relaxed)
                 let sample: TouchpadSample? = seenStamp != 0
-                    ? TouchpadSample(packedLow: low.loadRelaxed(), high: high.loadRelaxed())
+                    ? TouchpadSample(packedLow: low.load(ordering: .relaxed), high: high.load(ordering: .relaxed))
                     : nil
-                atomicFenceAcquire()
-                if seq.loadRelaxed() == before {
+                atomicMemoryFence(ordering: .acquiring)
+                if seq.load(ordering: .relaxed) == before {
                     return (sample, seenStamp)
                 }
             }
@@ -203,9 +204,9 @@ package final class PadRecord: Sendable {
 
     private func loadReportFields() -> LatestInput {
         var input = LatestInput(reports: reportCount)
-        if reportPresent.loadRelaxed() != 0 {
-            input.raw = GamepadReport(packedLow: rawLow.loadRelaxed(), high: rawHigh.loadRelaxed())
-            input.filtered = GamepadReport(packedLow: filteredLow.loadRelaxed(), high: filteredHigh.loadRelaxed())
+        if reportPresent.load(ordering: .relaxed) != 0 {
+            input.raw = GamepadReport(packedLow: rawLow.load(ordering: .relaxed), high: rawHigh.load(ordering: .relaxed))
+            input.filtered = GamepadReport(packedLow: filteredLow.load(ordering: .relaxed), high: filteredHigh.load(ordering: .relaxed))
         }
         return input
     }

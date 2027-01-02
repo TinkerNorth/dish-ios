@@ -64,9 +64,9 @@ final class PlayDesktopInputCoordinatorTests: XCTestCase {
 
         rig.desktop.startHardwareKeyboardMouse()
         rig.desktop.setHardwareOverlayVisible(true)
-        XCTAssertTrue(rig.desktop.hardwareInput.overlayVisibleWord.get())
+        XCTAssertTrue(rig.desktop.hardwareInput.isOverlayVisible)
         rig.desktop.stopHardwareKeyboardMouse()
-        XCTAssertFalse(rig.desktop.hardwareInput.overlayVisibleWord.get())
+        XCTAssertFalse(rig.desktop.hardwareInput.isOverlayVisible)
         rig.desktop.teardownForLeavePlayCover()
     }
 

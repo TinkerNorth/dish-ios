@@ -3,6 +3,7 @@
 
 import DishCore
 import Foundation
+import Synchronization
 
 /// What the feedback queue does with each pad's newest command: drive the
 /// haptics, the light, the adaptive triggers and the player index. Called on
@@ -101,9 +102,9 @@ package final class FeedbackPad: Sendable {
     private let actuators: any FeedbackActuators
     /// Each word holds the newest command packed with the pending bit, zero
     /// once the queue took it: written by the posters, taken by the queue.
-    private let rumbleWord = AtomicWord()
-    private let lightbarWord = AtomicWord()
-    private let playerWord = AtomicWord()
+    private let rumbleWord = Atomic<Int64>(0)
+    private let lightbarWord = Atomic<Int64>(0)
+    private let playerWord = Atomic<Int64>(0)
     private let triggerMail = Mailbox<TriggerEffectsBox>()
     /// Each lane's commands from the game as the queue took them: the light
     /// bar's and the player's last is the game's state for that surface.
@@ -118,10 +119,10 @@ package final class FeedbackPad: Sendable {
     /// bit each (`BenchSurface.bit`); what the pad showed as the test that
     /// holds its light bar or player LEDs began; and the game's rumble count
     /// as a buzz began.
-    private let held = AtomicWord()
-    private let idleLightbar = AtomicWord()
-    private let idlePlayer = AtomicWord()
-    private let rumbleMark = AtomicWord()
+    private let held = Atomic<Int64>(0)
+    private let idleLightbar = Atomic<Int64>(0)
+    private let idlePlayer = Atomic<Int64>(0)
+    private let rumbleMark = Atomic<Int64>(0)
 
     private static let pending: Int64 = 1 << 62
 
@@ -133,19 +134,19 @@ package final class FeedbackPad: Sendable {
 
     package func post(rumbleStrong strong: UInt16, weak: UInt16, durationMs: UInt16) {
         let packed = Int64(strong) << 32 | Int64(weak) << 16 | Int64(durationMs)
-        guard rumbleWord.exchange(Self.pending | packed) & Self.pending == 0 else { return }
+        guard rumbleWord.exchange(Self.pending | packed, ordering: .acquiringAndReleasing) & Self.pending == 0 else { return }
         queue.async { self.drainRumble() }
     }
 
     package func post(lightbarRed red: UInt8, green: UInt8, blue: UInt8) {
         let packed = Int64(red) << 16 | Int64(green) << 8 | Int64(blue)
-        guard lightbarWord.exchange(Self.pending | packed) & Self.pending == 0 else { return }
+        guard lightbarWord.exchange(Self.pending | packed, ordering: .acquiringAndReleasing) & Self.pending == 0 else { return }
         queue.async { self.drainLightbar() }
     }
 
     package func post(player: Int) {
         let packed = Int64(UInt32(truncatingIfNeeded: player))
-        guard playerWord.exchange(Self.pending | packed) & Self.pending == 0 else { return }
+        guard playerWord.exchange(Self.pending | packed, ordering: .acquiringAndReleasing) & Self.pending == 0 else { return }
         queue.async { self.drainPlayer() }
     }
 
@@ -172,27 +173,27 @@ package final class FeedbackPad: Sendable {
     }
 
     private func drainRumble() {
-        let word = rumbleWord.exchange(0)
+        let word = rumbleWord.exchange(0, ordering: .acquiringAndReleasing)
         guard word & Self.pending != 0 else { return }
         rumbleTally.note(word & ~Self.pending)
-        guard !benchHolds(held.loadRelaxed(), .rumble) else { return }
+        guard !benchHolds(held.load(ordering: .relaxed), .rumble) else { return }
         let motors = rumbleMotors(word)
         actuators.rumble(slotId, strong: motors.strong, weak: motors.weak, durationMs: motors.durationMs)
     }
 
     private func drainLightbar() {
-        let word = lightbarWord.exchange(0)
+        let word = lightbarWord.exchange(0, ordering: .acquiringAndReleasing)
         guard word & Self.pending != 0 else { return }
         lightbarTally.note(word & ~Self.pending)
-        guard !benchHolds(held.loadRelaxed(), .lightbar) else { return }
+        guard !benchHolds(held.load(ordering: .relaxed), .lightbar) else { return }
         paint(lightbarColour(word))
     }
 
     private func drainPlayer() {
-        let word = playerWord.exchange(0)
+        let word = playerWord.exchange(0, ordering: .acquiringAndReleasing)
         guard word & Self.pending != 0 else { return }
         playerTally.note(word & ~Self.pending)
-        guard !benchHolds(held.loadRelaxed(), .playerLeds) else { return }
+        guard !benchHolds(held.load(ordering: .relaxed), .playerLeds) else { return }
         actuators.playerLeds(slotId, player: packedPlayer(word))
     }
 
@@ -200,7 +201,7 @@ package final class FeedbackPad: Sendable {
         guard let box = triggerMail.take() else { return }
         triggerTally.note(0)
         gameTriggers.replace(with: box)
-        guard !benchHolds(held.loadRelaxed(), .triggerEffects) else { return }
+        guard !benchHolds(held.load(ordering: .relaxed), .triggerEffects) else { return }
         actuators.triggerEffects(slotId, left: box.left.bytes, right: box.right.bytes)
     }
 
@@ -228,17 +229,17 @@ package final class FeedbackPad: Sendable {
     }
 
     private func hold(_ surface: BenchSurface) {
-        held.storeRelaxed(held.loadRelaxed() | surface.bit)
+        held.store(held.load(ordering: .relaxed) | surface.bit, ordering: .relaxed)
         switch surface {
-        case .rumble: rumbleMark.storeRelaxed(Int64(bitPattern: rumbleTally.reading.total))
+        case .rumble: rumbleMark.store(Int64(bitPattern: rumbleTally.reading.total), ordering: .relaxed)
         case .lightbar, .playerLeds: noteIdle(actuators.idleState(slotId))
         case .triggerRumble, .triggerEffects: break
         }
     }
 
     private func noteIdle(_ idle: PadIdleState) {
-        idleLightbar.storeRelaxed(packedColour(idle.lightbar))
-        idlePlayer.storeRelaxed(Int64(idle.player))
+        idleLightbar.store(packedColour(idle.lightbar), ordering: .relaxed)
+        idlePlayer.store(Int64(idle.player), ordering: .relaxed)
     }
 
     private func make(_ write: BenchWrite) {
@@ -252,7 +253,7 @@ package final class FeedbackPad: Sendable {
     }
 
     private func release(_ surface: BenchSurface) {
-        held.storeRelaxed(held.loadRelaxed() & ~surface.bit)
+        held.store(held.load(ordering: .relaxed) & ~surface.bit, ordering: .relaxed)
         switch surface {
         case .rumble: putBackRumble()
         case .triggerRumble: break
@@ -267,7 +268,7 @@ package final class FeedbackPad: Sendable {
     private func putBackRumble() {
         let reading = rumbleTally.reading
         let gameLast = reading.total > 0 ? rumbleMotors(reading.packed) : nil
-        let countAtStart = UInt64(bitPattern: rumbleMark.loadRelaxed())
+        let countAtStart = UInt64(bitPattern: rumbleMark.load(ordering: .relaxed))
         guard let motors = benchRumbleAfterTest(countAtStart: countAtStart, countNow: reading.total, gameLast: gameLast) else { return }
         actuators.rumble(slotId, strong: motors.strong, weak: motors.weak, durationMs: motors.durationMs)
     }
@@ -275,13 +276,13 @@ package final class FeedbackPad: Sendable {
     private func putBackLightbar() {
         let reading = lightbarTally.reading
         let gameLast = reading.total > 0 ? lightbarColour(reading.packed) : nil
-        paint(benchRestore(gameLast: gameLast, idle: lightbarColour(idleLightbar.loadRelaxed())))
+        paint(benchRestore(gameLast: gameLast, idle: lightbarColour(idleLightbar.load(ordering: .relaxed))))
     }
 
     private func putBackPlayer() {
         let reading = playerTally.reading
         let gameLast = reading.total > 0 ? packedPlayer(reading.packed) : nil
-        actuators.playerLeds(slotId, player: benchRestore(gameLast: gameLast, idle: Int(idlePlayer.loadRelaxed())))
+        actuators.playerLeds(slotId, player: benchRestore(gameLast: gameLast, idle: Int(idlePlayer.load(ordering: .relaxed))))
     }
 
     /// A trigger the game never set lets go.
@@ -345,18 +346,22 @@ package final class TriggerEffectsBox: Sendable {
 /// counts as taken, since the test's end writes the last one. One writer,
 /// the lane's queue, so a count is a load and a store, as a pad's record is.
 final class LaneTally: Sendable {
-    private let count = AtomicWord()
-    private let last = AtomicWord()
-    private let atMs = AtomicWord()
+    private let count = Atomic<Int64>(0)
+    private let last = Atomic<Int64>(0)
+    private let atMs = Atomic<Int64>(0)
 
     func note(_ packed: Int64) {
-        last.storeRelaxed(packed)
-        atMs.storeRelaxed(wallClockMilliseconds())
-        count.storeRelaxed(count.loadRelaxed() &+ 1)
+        last.store(packed, ordering: .relaxed)
+        atMs.store(wallClockMilliseconds(), ordering: .relaxed)
+        count.store(count.load(ordering: .relaxed) &+ 1, ordering: .relaxed)
     }
 
     var reading: LaneReading {
-        LaneReading(total: UInt64(bitPattern: count.loadRelaxed()), packed: last.loadRelaxed(), atMs: atMs.loadRelaxed())
+        LaneReading(
+            total: UInt64(bitPattern: count.load(ordering: .relaxed)),
+            packed: last.load(ordering: .relaxed),
+            atMs: atMs.load(ordering: .relaxed)
+        )
     }
 }
 

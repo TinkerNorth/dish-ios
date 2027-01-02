@@ -78,7 +78,7 @@ struct LockLawMoonlightRun {
     private static func measure(_ rig: Rig, control: FakeMoonlightControlHost) async throws -> LockLawMoonlightRun {
         resetLockStats()
         let group = DispatchGroup()
-        let finished = AtomicBool(false)
+        let finished = Locked(false)
         startInputProducer(rig.processor.feed(for: "pad"), group: group)
         startHostEvents(control, group: group)
         group.notify(queue: .global(), execute: markFinished(finished))
@@ -119,7 +119,7 @@ struct LockLawMoonlightRun {
 
     /// Marks the producers finished, made outside the main actor: dispatch
     /// runs it on a global queue, where an isolated closure would trap.
-    private nonisolated static func markFinished(_ finished: AtomicBool) -> @Sendable () -> Void {
+    private nonisolated static func markFinished(_ finished: Locked<Bool>) -> @Sendable () -> Void {
         { finished.set(true) }
     }
 

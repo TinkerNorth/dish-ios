@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-3.0-or-later
 // Copyright (C) 2026 Dish contributors.
 
+import Synchronization
 import XCTest
 @testable import DishCore
 @testable import DishEngine
@@ -13,7 +14,7 @@ import XCTest
 /// these instead of hanging them.
 final class MoonlightControlSessionLockTests: XCTestCase, PlaysMoonlightHost {
     let rikey = Data((0 ..< 16).map { UInt8($0 * 7 + 3) })
-    private let clock = AtomicInt(100_000)
+    private let clock = Locked(100_000)
     private let transport = FakeControlTransport()
     private let events = Locked<[MoonlightEvent]>([])
 
@@ -51,7 +52,7 @@ final class MoonlightControlSessionLockTests: XCTestCase, PlaysMoonlightHost {
 
     func testTheHostIsAcknowledgedAndTheClockTicksWhileAReportIsSealing() {
         let sealing = Hold()
-        let armed = AtomicBool(false)
+        let armed = Locked(false)
         let aes = MoonlightControlCipher.aesGcm(rikey: rikey)
         let session = makeSession(MoonlightControlCipher(seal: { seq, plaintext in
             if armed.get() {
@@ -158,7 +159,7 @@ final class MoonlightControlSessionLockTests: XCTestCase, PlaysMoonlightHost {
     /// The handshake, the test answering as the host; false when it does not
     /// settle within five seconds.
     private func connect(_ session: MoonlightControlSession) -> Bool {
-        let connected = AtomicBool(false)
+        let connected = Locked(false)
         let settled = DispatchSemaphore(value: 0)
         Task {
             await connected.set(session.connect())
@@ -175,10 +176,10 @@ final class MoonlightControlSessionLockTests: XCTestCase, PlaysMoonlightHost {
 private final class Hold: @unchecked Sendable {
     let entered = DispatchSemaphore(value: 0)
     private let released = DispatchSemaphore(value: 0)
-    private let first = AtomicBool(true)
+    private let first = Atomic<Bool>(true)
 
     func pass() {
-        guard first.getAndSet(false) else { return }
+        guard first.exchange(false, ordering: .acquiringAndReleasing) else { return }
         entered.signal()
         released.wait()
     }

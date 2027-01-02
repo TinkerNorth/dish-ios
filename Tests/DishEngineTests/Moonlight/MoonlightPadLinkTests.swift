@@ -17,7 +17,7 @@ final class MoonlightPadLinkTests: XCTestCase {
         supportedButtons: 0x10F7FF
     )
     private let sender = RecordingPadSender()
-    private let clockNs = AtomicInt(0)
+    private let clockNs = Locked(0)
     private lazy var link: MoonlightPadLink = {
         let clock = clockNs
         return MoonlightPadLink(nowNs: { Int64(clock.get()) })

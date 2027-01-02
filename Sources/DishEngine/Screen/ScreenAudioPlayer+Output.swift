@@ -81,7 +81,7 @@ extension ScreenAudioPlayer {
             state.observers = []
             return snap
         }
-        unitPlaying.set(false)
+        unitPlaying.store(false, ordering: .releasing)
         if disposeNativeUnit, let raw = UnsafeMutableRawPointer(bitPattern: detached.audioUnitAddress) {
             let unit = AudioComponentInstance(raw)
             if detached.unitStarted {
@@ -137,7 +137,7 @@ extension ScreenAudioPlayer {
             state.audioSessionActive = true
             state.observers = observers
         }
-        unitPlaying.set(true)
+        unitPlaying.store(true, ordering: .releasing)
         return true
     }
 
@@ -308,14 +308,14 @@ extension ScreenAudioPlayer {
             ring.reset()
         case .ended:
             let options = AVAudioSession.InterruptionOptions(rawValue: optionsRaw ?? 0)
-            let shouldAutoResume = options.contains(.shouldResume) || isForegroundStream.get()
-            if shouldAutoResume, running.get() {
+            let shouldAutoResume = options.contains(.shouldResume) || isForegroundStream.load(ordering: .acquiring)
+            if shouldAutoResume, running.load(ordering: .acquiring) {
                 resumeUnitUnlocked()
-                if running.get() {
+                if running.load(ordering: .acquiring) {
                     producerState.store(ProducerState.open, ordering: .releasing)
                 }
-            } else if running.get() {
-                running.set(false)
+            } else if running.load(ordering: .acquiring) {
+                running.store(false, ordering: .releasing)
                 controlEpoch.wrappingAdd(1, ordering: .acquiringAndReleasing)
                 performStopOnControlThread()
                 onSystemAudioStop()
@@ -330,7 +330,7 @@ extension ScreenAudioPlayer {
         previousOutputPortTypes: [String] = [],
         currentOutputPortTypes: [String] = []
     ) {
-        guard let reasonRaw, running.get() else { return }
+        guard let reasonRaw, running.load(ordering: .acquiring) else { return }
         #if os(tvOS)
         let isTvOS = true
         #else
@@ -344,7 +344,7 @@ extension ScreenAudioPlayer {
         )
         switch decision {
         case .stopForPersonalHeadphonePrivacy:
-            running.set(false)
+            running.store(false, ordering: .releasing)
             controlEpoch.wrappingAdd(1, ordering: .acquiringAndReleasing)
             performStopOnControlThread()
             onSystemAudioStop()
@@ -360,13 +360,13 @@ extension ScreenAudioPlayer {
         closeProducer()
         teardownOutputUnlocked(disposeNativeUnit: false)
         ring.reset()
-        guard running.get() else { return }
+        guard running.load(ordering: .acquiring) else { return }
         let epoch = controlEpoch.load(ordering: .acquiring)
         recoverOutputUnlocked(retryStep: 0, expectedEpoch: epoch)
     }
 
     func recoverOutputUnlocked(retryStep: Int, expectedEpoch: Int) {
-        guard running.get(), controlEpoch.load(ordering: .acquiring) == expectedEpoch else { return }
+        guard running.load(ordering: .acquiring), controlEpoch.load(ordering: .acquiring) == expectedEpoch else { return }
         closeProducer()
         teardownOutputUnlocked()
         let requested = activeChannels
@@ -374,7 +374,7 @@ extension ScreenAudioPlayer {
             producerState.store(ProducerState.open, ordering: .releasing)
             return
         }
-        guard running.get(),
+        guard running.load(ordering: .acquiring),
               controlEpoch.load(ordering: .acquiring) == expectedEpoch,
               retryStep < Self.retryBackoffMs.count else { return }
         let delayMs = Self.retryBackoffMs[retryStep]
@@ -389,7 +389,7 @@ extension ScreenAudioPlayer {
             state.unitStarted = false
             return state.audioUnitAddress
         }
-        unitPlaying.set(false)
+        unitPlaying.store(false, ordering: .releasing)
         if let raw = UnsafeMutableRawPointer(bitPattern: addr) {
             AudioOutputUnitStop(AudioComponentInstance(raw))
         }
@@ -408,11 +408,11 @@ extension ScreenAudioPlayer {
                         state.unitStarted = true
                     }
                 }
-                unitPlaying.set(true)
+                unitPlaying.store(true, ordering: .releasing)
                 return
             }
         }
-        if running.get() {
+        if running.load(ordering: .acquiring) {
             let epoch = controlEpoch.load(ordering: .acquiring)
             recoverOutputUnlocked(retryStep: 0, expectedEpoch: epoch)
         }

@@ -96,7 +96,7 @@ final class SatelliteClientSendGateTests: XCTestCase {
         let perProducer = 2500
         let total = producerCount * perProducer
         let producersDone = DispatchGroup()
-        let consumed = AtomicCounter()
+        let consumed = Locked<UInt64>(0)
         let consumerDone = DispatchSemaphore(value: 0)
 
         Thread {
@@ -105,7 +105,7 @@ final class SatelliteClientSendGateTests: XCTestCase {
                 let drained = ring.dequeue { msgType, inner in
                     if msgType == ProtocolConstants.msgInput, inner.count == ProtocolConstants.innerHeaderSize + 4 {
                         seen += 1
-                        consumed.increment()
+                        consumed.mutate { $0 += 1 }
                     }
                 }
                 if !drained {
@@ -134,7 +134,7 @@ final class SatelliteClientSendGateTests: XCTestCase {
 
         XCTAssertEqual(producersDone.wait(timeout: .now() + 20), .success)
         XCTAssertEqual(consumerDone.wait(timeout: .now() + 20), .success)
-        XCTAssertEqual(consumed.current(), UInt64(total))
+        XCTAssertEqual(consumed.get(), UInt64(total))
         XCTAssertFalse(ring.hasPending)
     }
 

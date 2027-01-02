@@ -21,8 +21,8 @@ final class ConnectionsStoreTests: XCTestCase {
         let conn = try XCTUnwrap(fixture.network.wifi.get(fixture.serverId))
         fixture.container.openGamepad()
 
-        let structuralInvalidated = AtomicBool(false)
-        let leafInvalidated = AtomicBool(false)
+        let structuralInvalidated = Locked(false)
+        let leafInvalidated = Locked(false)
 
         withObservationTracking {
             _ = fixture.container.connectionsStore.liveSessionsWithoutLatency
@@ -53,8 +53,8 @@ final class ConnectionsStoreTests: XCTestCase {
     func testAMoonlightEventDoesNotInvalidateThePairingSheetTheRootsFollow() throws {
         let container = try makeCoordinatorTestContainer(defaults: TestDefaults.fresh(self))
 
-        let sheetInvalidated = AtomicBool(false)
-        let moonlightInvalidated = AtomicBool(false)
+        let sheetInvalidated = Locked(false)
+        let moonlightInvalidated = Locked(false)
         withObservationTracking {
             _ = container.connectionsStore.activePairingSheetId
             _ = container.connectionsStore.openPairing
@@ -78,8 +78,8 @@ final class ConnectionsStoreTests: XCTestCase {
         let container = try makeCoordinatorTestContainer(defaults: TestDefaults.fresh(self))
         container.poolSatellite("tab-root").setSessionState(.live)
 
-        let tabRootInvalidated = AtomicBool(false)
-        let boundControllerInvalidated = AtomicBool(false)
+        let tabRootInvalidated = Locked(false)
+        let boundControllerInvalidated = Locked(false)
         withObservationTracking {
             _ = container.connectionsStore.hasLiveSession
             _ = container.connectionsStore.connectionsBadgeCount

@@ -29,9 +29,9 @@ extension SatelliteClient {
     /// The 2 s heartbeat (contract §Liveness); the first beat fires at once,
     /// so a fresh session proves the data path without waiting an interval.
     func startHeartbeat() {
-        guard !heartbeatRunning.getAndSet(true) else { return }
-        missedAcks.set(0)
-        connectionAlive.set(true)
+        guard !heartbeatRunning.exchange(true, ordering: .acquiringAndReleasing) else { return }
+        missedAcks.store(0, ordering: .releasing)
+        connectionAlive.store(true, ordering: .releasing)
         let queue = heartbeatQueue
         let interval = Self.heartbeatIntervalMs
         heartbeatTimer.withLock { slot in
@@ -44,7 +44,7 @@ extension SatelliteClient {
     }
 
     func stopHeartbeat() {
-        heartbeatRunning.set(false)
+        heartbeatRunning.store(false, ordering: .releasing)
         heartbeatTimer.withLock { slot in
             slot?.cancel()
             slot = nil
@@ -55,9 +55,9 @@ extension SatelliteClient {
     /// keeps its clock, as `LatencyWindow` decides. Protocol 6 sessions holding
     /// the `screen` grant send `screenEpoch(u32 BE)` in the heartbeat payload.
     private func heartbeatTick() {
-        guard heartbeatRunning.get() else { return }
-        if ProtocolConstants.settledSpeaksV6(settledProtocolVersion), screenGranted.get() {
-            let epoch = UInt32(truncatingIfNeeded: lastReadScreenEpoch.loadRelaxed())
+        guard heartbeatRunning.load(ordering: .acquiring) else { return }
+        if ProtocolConstants.settledSpeaksV6(settledProtocolVersion), screenGranted.load(ordering: .acquiring) {
+            let epoch = UInt32(truncatingIfNeeded: lastReadScreenEpoch.load(ordering: .relaxed))
             sendEncrypted(
                 msgType: ProtocolConstants.msgHeartbeat,
                 payloadCount: ProtocolConstants.heartbeatScreenEpochPayloadBytes
@@ -68,8 +68,8 @@ extension SatelliteClient {
             sendEncrypted(msgType: ProtocolConstants.msgHeartbeat, payloadCount: 0) { _ in }
         }
         armLatencyPing(nowMs: Self.monotonicNowMs())
-        if missedAcks.incrementAndGet() >= Self.heartbeatMissMax {
-            connectionAlive.set(false)
+        if missedAcks.wrappingAdd(1, ordering: .acquiringAndReleasing).newValue >= Self.heartbeatMissMax {
+            connectionAlive.store(false, ordering: .releasing)
         }
     }
 
@@ -80,7 +80,7 @@ extension SatelliteClient {
     /// a wake pipe so teardown interrupts `poll` immediately.
     func startReceiveLoop() {
         let wakeReadFd = receiveWakeWrite.withLock { slot -> Int32? in
-            guard !receiveRunning.getAndSet(true) else { return nil }
+            guard !receiveRunning.exchange(true, ordering: .acquiringAndReleasing) else { return nil }
             receiveDrained.enter()
             let (readFd, writeFd) = openWakePipe()
             slot = writeFd
@@ -88,19 +88,18 @@ extension SatelliteClient {
         }
         guard let wakeReadFd else { return }
         let drained = receiveDrained
-        let threadIdWord = receiveThreadId
         let thread = Thread { [weak self] in
             ThreadRole.receive.enterThread()
-            threadIdWord.store(Int64(pthread_mach_thread_np(pthread_self())))
+            self?.receiveThreadId.store(Int64(pthread_mach_thread_np(pthread_self())), ordering: .releasing)
             defer {
-                threadIdWord.store(0)
+                self?.receiveThreadId.store(0, ordering: .releasing)
                 if wakeReadFd >= 0 {
                     Darwin.close(wakeReadFd)
                 }
                 drained.leave()
             }
             withUnsafeTemporaryAllocation(byteCount: ProtocolConstants.udpDatagramMaxBytes, alignment: 16) { buffer in
-                while let client = self, client.receiveRunning.get() {
+                while let client = self, client.receiveRunning.load(ordering: .acquiring) {
                     let keepRunning = autoreleasepool {
                         client.receiveOne(into: buffer, wakeReadFd: wakeReadFd)
                     }
@@ -119,7 +118,7 @@ extension SatelliteClient {
     /// without waiting for the thread to exit.
     func signalReceiveLoopStop() {
         let writeFd = receiveWakeWrite.withLock { slot -> Int32 in
-            receiveRunning.set(false)
+            receiveRunning.store(false, ordering: .releasing)
             let existing = slot
             slot = -1
             return existing
@@ -167,7 +166,8 @@ extension SatelliteClient {
                     Darwin.poll(pointer, 2, receiveTimeoutMs)
                 }
             }
-            guard ready > 0, receiveRunning.get() else { return receiveRunning.get() }
+            let running = receiveRunning.load(ordering: .acquiring)
+            guard ready > 0, running else { return running }
             if (fds.1.revents & Int16(POLLIN | POLLHUP | POLLERR | POLLNVAL)) != 0 {
                 return false
             }
@@ -201,8 +201,11 @@ extension SatelliteClient {
     /// plaintext, or refused: every failure is a silent drop, as on the
     /// sibling clients, and only a tally the Diagnostics page reads.
     func processIncoming(_ datagram: UnsafeRawBufferPointer) {
-        guard let inner = openIncoming(datagram) else { return dropped.increment() }
-        received.increment()
+        guard let inner = openIncoming(datagram) else {
+            dropped.wrappingAdd(1, ordering: .relaxed)
+            return
+        }
+        received.wrappingAdd(1, ordering: .relaxed)
         dispatch(inner)
     }
 
@@ -213,10 +216,10 @@ extension SatelliteClient {
         guard let header = PacketCodec.parseHeader(datagram) else { return nil }
         if let fresh = generationMail.take() {
             receiveGeneration.replace(with: fresh)
-            lastRecvCounter.set(0)
+            lastRecvCounter.store(0, ordering: .releasing)
         }
         guard let session = receiveGeneration.current, header.token == session.token else { return nil }
-        let lastRecv = UInt32(truncatingIfNeeded: lastRecvCounter.current())
+        let lastRecv = UInt32(truncatingIfNeeded: lastRecvCounter.load(ordering: .acquiring))
         let replayed = lastRecv != 0 && header.counter <= lastRecv
         guard !replayed, let plain = try? SessionCrypto.open(
             boxBytes: UnsafeRawBufferPointer(rebasing: datagram[ProtocolConstants.headerSize...]),
@@ -225,7 +228,7 @@ extension SatelliteClient {
             counter: header.counter,
             token: session.token
         ) else { return nil }
-        lastRecvCounter.set(UInt64(header.counter))
+        lastRecvCounter.store(UInt64(header.counter), ordering: .releasing)
         return PacketCodec.parseInnerInPlace(plain)
     }
 
@@ -254,8 +257,8 @@ extension SatelliteClient {
     /// pre-protocol-1 ack counts for liveness and not for reconcile.
     private func acknowledge(_ payload: Data) {
         recordLatencyAck(nowMs: Self.monotonicNowMs())
-        missedAcks.set(0)
-        connectionAlive.set(true)
+        missedAcks.store(0, ordering: .releasing)
+        connectionAlive.store(true, ordering: .releasing)
         if let ack = HeartbeatAck.parse(payload) {
             storeHeartbeatAck(ack)
         }
@@ -290,8 +293,8 @@ extension SatelliteClient {
     /// on the satellite, so the alive tick need not wait out the heartbeat.
     private func close(_ payload: Data, relay: (@Sendable (CloseReason) -> Void)?) {
         guard let byte = payload.first else { return }
-        sessionCloseReason.set(Int(byte))
-        connectionAlive.set(false)
+        sessionCloseReason.store(Int(byte), ordering: .releasing)
+        connectionAlive.store(false, ordering: .releasing)
         relay?(CloseReason(rawValue: byte) ?? .shutdown)
     }
 
@@ -299,7 +302,7 @@ extension SatelliteClient {
     /// lock-free and notifies the connection to show or dismiss the banner.
     private func handlePointerRefused(_ payload: Data, relay: (@Sendable (Bool) -> Void)?) {
         guard let command = PointerRefusedCommand.parse(payload) else { return }
-        pointerRefused.set(command.isRefused)
+        pointerRefused.store(command.isRefused, ordering: .releasing)
         relay?(command.isRefused)
     }
 

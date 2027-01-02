@@ -70,7 +70,7 @@ final class PadFeedTests: XCTestCase {
         let processor = zeroZones()
         let feed = processor.feed(for: "pad")
         let recorder = InputRecorder()
-        let stop = AtomicBool(false)
+        let stop = Locked(false)
         let stopped = DispatchSemaphore(value: 0)
         Thread {
             while !stop.get() {

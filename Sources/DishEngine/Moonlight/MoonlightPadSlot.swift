@@ -49,9 +49,9 @@ final class LockFreePadSlot: Sendable {
     let number: UInt8
     let sentCount = Atomic<Int>(0)
     private let lastReportSeq = Atomic<Int>(0)
-    private let lastReportLow = AtomicWord()
-    private let lastReportHigh = AtomicWord()
-    private let lastReportPresent = AtomicWord()
+    private let lastReportLow = Atomic<Int64>(0)
+    private let lastReportHigh = Atomic<Int64>(0)
+    private let lastReportPresent = Atomic<Int64>(0)
     private let clickState = Atomic<Int>(clickUnknown)
     private let finger0Word = Atomic<Int64>(0)
     private let finger1Word = Atomic<Int64>(0)
@@ -73,10 +73,10 @@ final class LockFreePadSlot: Sendable {
         finger0Word.store(0, ordering: .releasing)
         finger1Word.store(0, ordering: .releasing)
         let odd = lastReportSeq.wrappingAdd(1, ordering: .acquiringAndReleasing).newValue
-        atomicFenceRelease()
-        lastReportPresent.storeRelaxed(0)
-        lastReportLow.storeRelaxed(0)
-        lastReportHigh.storeRelaxed(0)
+        atomicMemoryFence(ordering: .releasing)
+        lastReportPresent.store(0, ordering: .relaxed)
+        lastReportLow.store(0, ordering: .relaxed)
+        lastReportHigh.store(0, ordering: .relaxed)
         lastReportSeq.store(odd &+ 1, ordering: .releasing)
         if resetCount {
             sentCount.store(0, ordering: .releasing)
@@ -85,10 +85,10 @@ final class LockFreePadSlot: Sendable {
 
     func recordReport(_ report: GamepadReport, activeMask: UInt16) -> MoonlightInput.PadFrame {
         let odd = lastReportSeq.wrappingAdd(1, ordering: .acquiringAndReleasing).newValue
-        atomicFenceRelease()
-        lastReportLow.storeRelaxed(report.packedLow)
-        lastReportHigh.storeRelaxed(report.packedHigh)
-        lastReportPresent.storeRelaxed(1)
+        atomicMemoryFence(ordering: .releasing)
+        lastReportLow.store(report.packedLow, ordering: .relaxed)
+        lastReportHigh.store(report.packedHigh, ordering: .relaxed)
+        lastReportPresent.store(1, ordering: .relaxed)
         lastReportSeq.store(odd &+ 1, ordering: .releasing)
         sentCount.wrappingAdd(1, ordering: .relaxed)
         let clickHeld = clickState.load(ordering: .acquiring) == Self.clickDown
@@ -160,11 +160,14 @@ final class LockFreePadSlot: Sendable {
         while attempt < 32 {
             let before = lastReportSeq.load(ordering: .acquiring)
             if (before & 1) == 0 {
-                let present = lastReportPresent.loadRelaxed() != 0
+                let present = lastReportPresent.load(ordering: .relaxed) != 0
                 let report: GamepadReport? = present
-                    ? GamepadReport(packedLow: lastReportLow.loadRelaxed(), high: lastReportHigh.loadRelaxed())
+                    ? GamepadReport(
+                        packedLow: lastReportLow.load(ordering: .relaxed),
+                        high: lastReportHigh.load(ordering: .relaxed)
+                    )
                     : nil
-                atomicFenceAcquire()
+                atomicMemoryFence(ordering: .acquiring)
                 if lastReportSeq.load(ordering: .relaxed) == before {
                     return report
                 }

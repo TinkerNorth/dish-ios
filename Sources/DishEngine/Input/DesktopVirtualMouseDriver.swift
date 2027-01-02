@@ -133,7 +133,7 @@ package final class DesktopVirtualMouseDriver {
 
     private func armFeedsForNextWake() {
         for entry in processor.activeFeeds() {
-            entry.feed.desktopActivityArmed.set(false)
+            entry.feed.desktopActivityArmed.store(false, ordering: .releasing)
         }
     }
 

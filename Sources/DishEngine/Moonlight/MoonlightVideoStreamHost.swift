@@ -81,16 +81,17 @@ final class MoonlightVideoStreamHost {
 
     func activeVideoDisplaySignal() -> (refreshHz: Int, isHdr10: Bool)? {
         guard let receiver = activeMediaReceiver, let config = activeVideoConfig else { return nil }
-        return (refreshHz: max(config.fps, 24), isHdr10: receiver.hdr10Enabled.get())
+        return (refreshHz: max(config.fps, 24), isHdr10: receiver.hdr10Enabled.load(ordering: .acquiring))
     }
 
     func liveVideoStats() -> ScreenStreamStats {
         guard let receiver = activeMediaReceiver, let config = activeVideoConfig else {
             return ScreenStreamStats()
         }
+        let hdr = receiver.hdr10Enabled.load(ordering: .acquiring)
         let snap = receiver.telemetrySeqlock.read(metadata: ScreenTelemetryMetadata(
             codec: Self.codecWireName(config.videoCodec),
-            streamHdr10: receiver.hdr10Enabled.get()
+            streamHdr10: hdr
         ))
         return ScreenStreamStats(
             width: config.width,
@@ -100,7 +101,7 @@ final class MoonlightVideoStreamHost {
             bitsPerSecond: UInt64(max(snap.bitrateBps, 0)),
             codec: Self.codecWireName(config.videoCodec).uppercased(),
             hasPicture: receiver.frameMailbox.framesPosted > 0,
-            hdr10: receiver.hdr10Enabled.get()
+            hdr10: hdr
         )
     }
 
@@ -110,7 +111,7 @@ final class MoonlightVideoStreamHost {
         }
         return receiver.telemetrySeqlock.read(metadata: ScreenTelemetryMetadata(
             codec: Self.codecWireName(config.videoCodec),
-            streamHdr10: receiver.hdr10Enabled.get()
+            streamHdr10: receiver.hdr10Enabled.load(ordering: .acquiring)
         ))
     }
 

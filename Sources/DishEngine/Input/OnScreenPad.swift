@@ -3,6 +3,11 @@
 
 import DishCore
 import Foundation
+import Synchronization
+
+private final class MotionSideLatch: Sendable {
+    let side = Atomic<Int64>(0)
+}
 
 /// The on-screen controller's slot id: the session binds and routes it by
 /// this id, as it does a pad iOS sees.
@@ -54,7 +59,7 @@ package final class OnScreenPad {
     private var clickTicks = 0
     /// Last resolved landscape orientation for phone motion (`0 = .topLeft`, `1 = .topRight`),
     /// mutated solely on the serial motion queue so 100 Hz motion stays off `@MainActor`.
-    private let motionSide = AtomicWord(0)
+    private let motionSide = MotionSideLatch()
     package private(set) var motionRunning = false
 
     package init(feed: PadFeed, ticker: any Ticker, sensor: any MotionSensor, now: @escaping @MainActor () -> UInt64 = uptimeNs) {
@@ -140,11 +145,11 @@ package final class OnScreenPad {
         switch on {
         case true:
             let feed = feed
-            let sideWord = motionSide
+            let sideLatch = motionSide
             sensor.start { reading in
-                let previous: LandscapeSide = sideWord.loadRelaxed() == 0 ? .topLeft : .topRight
+                let previous: LandscapeSide = sideLatch.side.load(ordering: .relaxed) == 0 ? .topLeft : .topRight
                 let next = landscapeSide(previous: previous, gravityX: reading.gravity.x)
-                sideWord.storeRelaxed(next == .topLeft ? 0 : 1)
+                sideLatch.side.store(next == .topLeft ? 0 : 1, ordering: .relaxed)
                 feed.publishMotion(phoneMotionToWire(reading, side: next))
             }
         case false:

@@ -72,7 +72,7 @@ package final class PlayDesktopInputCoordinator {
         let mode: SessionInputMode = activePcId.map { sessionInputMode(for: $0) } ?? .game
         let overlayBlocking = playOverlay.isOverlayVisible
             || !playOverlay.stack.isEmpty
-            || hardwareInput.overlayVisibleWord.get()
+            || hardwareInput.isOverlayVisible
         let platform = readPlatformFamily?() ?? .iPhone
         let plan = resolveInputOwnership(InputOwnershipFacts(
             platform: platform,

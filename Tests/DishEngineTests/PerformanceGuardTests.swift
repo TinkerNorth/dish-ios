@@ -20,7 +20,7 @@ final class PerformanceGuardTests: XCTestCase {
         let initial = BatteryReading(level: 80, state: .discharging)
         input.forwardBattery(deviceId: slotId, pad: initial, poll: .steady)
 
-        let unchangedInvalidated = AtomicBool(false)
+        let unchangedInvalidated = Locked(false)
         withObservationTracking {
             _ = input.slots
         } onChange: {
@@ -29,7 +29,7 @@ final class PerformanceGuardTests: XCTestCase {
         input.forwardBattery(deviceId: slotId, pad: initial, poll: .steady)
         XCTAssertFalse(unchangedInvalidated.get(), "unchanged 30 s battery poll must not mutate slots or rebuild routing")
 
-        let changedInvalidated = AtomicBool(false)
+        let changedInvalidated = Locked(false)
         withObservationTracking {
             _ = input.slots
         } onChange: {
@@ -78,7 +78,7 @@ final class PerformanceGuardTests: XCTestCase {
             machineId: "mid-50"
         ))
 
-        let summaryInvalidated = AtomicBool(false)
+        let summaryInvalidated = Locked(false)
         withObservationTracking {
             _ = stack.hub.summary(targetId)
         } onChange: {

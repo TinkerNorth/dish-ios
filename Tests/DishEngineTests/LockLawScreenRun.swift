@@ -7,8 +7,14 @@ import CryptoKit
 import Darwin
 import DishCore
 import Foundation
+import Synchronization
 import XCTest
 @testable import DishEngine
+
+private final class ScreenRunCounters: Sendable {
+    let reports = Atomic<UInt64>(0)
+    let audioCallbacks = Atomic<UInt64>(0)
+}
 
 /// Lock-law verification run for the protocol 6 screen & sound media lane:
 /// exercises `ScreenMediaClient` (`ThreadRole.mediaReceive`) with real
@@ -43,8 +49,7 @@ struct LockLawScreenRun {
         let fixture = try openClient(hostPort: hostPort)
         defer { fixture.client.stop() }
 
-        let reports = AtomicCounter()
-        let audioCallbacks = AtomicCounter()
+        let counters = ScreenRunCounters()
         let group = DispatchGroup()
         startLoopbackHost(
             fd: hostFd,
@@ -52,10 +57,10 @@ struct LockLawScreenRun {
             downKey: fixture.downKey,
             h264Frames: h264Frames,
             opusPackets: opusPackets,
-            reports: reports,
+            counters: counters,
             group: group
         )
-        startAudioRenderReader(ring: fixture.client.audioPlayer.ring, callbackCounter: audioCallbacks, group: group)
+        startAudioRenderReader(ring: fixture.client.audioPlayer.ring, counters: counters, group: group)
 
         let deadline = Date().addingTimeInterval(30)
         while group.wait(timeout: .now()) == .timedOut, Date() < deadline {
@@ -71,8 +76,8 @@ struct LockLawScreenRun {
         return LockLawScreenRun(
             snapshot: lockStatsSnapshot(),
             videoFramesDecoded: decodedCount,
-            audioCallbacksRun: Int(audioCallbacks.current()),
-            reportsReceived: Int(reports.current())
+            audioCallbacksRun: Int(counters.audioCallbacks.load(ordering: .acquiring)),
+            reportsReceived: Int(counters.reports.load(ordering: .acquiring))
         )
     }
 
@@ -113,7 +118,7 @@ struct LockLawScreenRun {
         downKey: SymmetricKey,
         h264Frames: [Data],
         opusPackets: [Data],
-        reports: AtomicCounter,
+        counters: ScreenRunCounters,
         group: DispatchGroup
     ) {
         group.enter()
@@ -140,12 +145,12 @@ struct LockLawScreenRun {
                     downNumber: &downNumber
                 )
                 if DataPlaneTestHelpers.receiveSender(fd: fd) != nil {
-                    reports.increment()
+                    counters.reports.wrappingAdd(1, ordering: .relaxed)
                 }
                 Thread.sleep(forTimeInterval: 0.006)
             }
             for _ in 0 ..< 10 where DataPlaneTestHelpers.receiveSender(fd: fd) != nil {
-                reports.increment()
+                counters.reports.wrappingAdd(1, ordering: .relaxed)
             }
         }
         thread.qualityOfService = .userInteractive
@@ -230,7 +235,7 @@ struct LockLawScreenRun {
         }
     }
 
-    private static func startAudioRenderReader(ring: AudioRingBuffer, callbackCounter: AtomicCounter, group: DispatchGroup) {
+    private static func startAudioRenderReader(ring: AudioRingBuffer, counters: ScreenRunCounters, group: DispatchGroup) {
         group.enter()
         let thread = Thread {
             defer { group.leave() }
@@ -244,7 +249,7 @@ struct LockLawScreenRun {
                     return ScreenAudioPlayer.invokeRenderCallbackForTesting(ring: ring, frameCount: 240, bufferList: &list)
                 }
                 if status == noErr {
-                    callbackCounter.increment()
+                    counters.audioCallbacks.wrappingAdd(1, ordering: .relaxed)
                 }
                 Thread.sleep(forTimeInterval: 0.003)
             }
