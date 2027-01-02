@@ -28,7 +28,7 @@ package final class LibraryStore {
     }
 
     package func customSettingsAppIds(for pcId: String) -> Set<String> {
-        streamSettings.customSettingsAppIds(for: pcId)
+        streamSettings.layers.customAppIds(for: pcId)
     }
 
     package func refreshGameLibrary(for pcId: String, force: Bool = false) {

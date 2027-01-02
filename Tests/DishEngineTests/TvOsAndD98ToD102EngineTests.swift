@@ -16,9 +16,7 @@ final class TvOsAndD98ToD102EngineTests: XCTestCase {
 
     @MainActor
     func testUserDefaultsStorageBudgetStaysFarUnderTvOsLimit() throws {
-        let suiteName = "dish.test.budget.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
-        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let (suiteName, defaults) = try TestDefaults.suite(self)
 
         let connStore = ConnectionStore(defaults: defaults, keyStore: InMemoryKeyStore(), pins: CertPins(storage: MemoryCertPinStorage()))
         let mlStore = MoonlightHostStore(defaults: defaults)
@@ -224,9 +222,7 @@ final class TvOsAndD98ToD102EngineTests: XCTestCase {
 
     @MainActor
     func testMoonlightExplicitDisconnectNeverAutoReconnectsOnPassiveControllerWake() throws {
-        let suiteName = "dish.test.ml.disconnect.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
-        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let defaults = try TestDefaults.fresh(self)
 
         let store = MoonlightHostStore(defaults: defaults)
         let host = MoonlightHost(name: "ApolloPC", address: "192.168.1.88", vendorKind: .apollo)
@@ -259,9 +255,7 @@ final class TvOsAndD98ToD102EngineTests: XCTestCase {
 
     @MainActor
     func testTelemetryHudModePersistsAndMigratesLegacyBool() throws {
-        let suiteName = "dish.test.hud.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
-        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let defaults = try TestDefaults.fresh(self)
 
         defaults.set(true, forKey: StreamingPreferenceStore.playTelemetryHudKey)
         let migrated = StreamingPreferenceStore(defaults: defaults)

@@ -14,16 +14,17 @@ final class ConnectionStoreIdentityTests: XCTestCase {
     private var keyStore: InMemoryKeyStore!
     private var store: ConnectionStore!
 
-    override func setUp() {
-        super.setUp()
-        suiteName = "dish.test.\(UUID().uuidString)"
-        defaults = UserDefaults(suiteName: suiteName)
+    override func setUpWithError() throws {
+        try super.setUpWithError()
+        let scratch = try TestDefaults.suite(self)
+        suiteName = scratch.name
+        defaults = scratch.defaults
         keyStore = InMemoryKeyStore()
         store = ConnectionStore(defaults: defaults, keyStore: keyStore, pins: CertPins(file: nil))
     }
 
     override func tearDown() {
-        defaults.removePersistentDomain(forName: suiteName)
+        TestDefaults.remove(suiteName)
         super.tearDown()
     }
 

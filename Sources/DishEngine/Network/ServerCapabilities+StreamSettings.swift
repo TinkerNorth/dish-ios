@@ -107,6 +107,25 @@ package struct StreamCapabilityGate: Equatable, Sendable {
         self.maxRefreshHz = max(maxRefreshHz, 30)
     }
 
+    /// The gate of a device whose decoders `device` answers for.
+    package static func resolve(
+        display: ScreenDisplayMetrics,
+        hostScreen: ServerHostScreenCapabilities? = nil,
+        moonlightCodecSupport: MoonlightCodecSupport? = nil,
+        device: any HardwareCapabilitiesProviding
+    ) -> StreamCapabilityGate {
+        let av1 = device.supportsHardwareAv1()
+        let hevc = device.supportedVideoCodecs().contains(ScreenVideoCodec.hevc.rawValue)
+        return resolve(
+            display: display,
+            hostScreen: hostScreen,
+            moonlightCodecSupport: moonlightCodecSupport,
+            deviceAv1: av1,
+            deviceHevc: hevc,
+            deviceChroma444: av1 && hevc && device.supportsHardwareChroma444()
+        )
+    }
+
     package static func resolve(
         display: ScreenDisplayMetrics,
         hostScreen: ServerHostScreenCapabilities? = nil,

@@ -17,11 +17,11 @@ package struct AppContainerSeams {
     package var applyBudgetTicker: any Ticker
     package var playGraceTicker: any Ticker
     package var streamDebounceTicker: any Ticker
+    package var overlayTicker: any Ticker
+    package var makeTicker: TickerFactory
+    package var hardwareCaps: any HardwareCapabilitiesProviding
+    package var audioOutput: any AudioOutputInfoProviding
     package var reachability: any NetworkReachability
-    package var padArrange: PadArrangeStore?
-    package var globalStreamSettings: GlobalStreamSettingsStore?
-    package var quickSettings: StreamQuickSettingsStore?
-    package var perGameStreamSettings: PerGameStreamSettingsStore?
     package var deviceBattery: any DeviceBattery
     package var batteryTicker: any Ticker
     package var identity: DeviceIdentity
@@ -44,11 +44,11 @@ package struct AppContainerSeams {
         applyBudgetTicker: any Ticker = TimerTicker(mode: .common),
         playGraceTicker: any Ticker = TimerTicker(mode: .common),
         streamDebounceTicker: any Ticker = TimerTicker(mode: .common),
+        overlayTicker: any Ticker = TimerTicker(),
+        makeTicker: @escaping TickerFactory = { TimerTicker(mode: .common) },
+        hardwareCaps: any HardwareCapabilitiesProviding = SystemHardwareCapabilitiesProvider(),
+        audioOutput: any AudioOutputInfoProviding = SystemAudioOutputInfoProvider(),
         reachability: any NetworkReachability = InertNetworkReachability(),
-        padArrange: PadArrangeStore? = nil,
-        globalStreamSettings: GlobalStreamSettingsStore? = nil,
-        quickSettings: StreamQuickSettingsStore? = nil,
-        perGameStreamSettings: PerGameStreamSettingsStore? = nil,
         deviceBattery: any DeviceBattery = InertDeviceBattery(),
         batteryTicker: any Ticker = TimerTicker(),
         identity: DeviceIdentity = .unknown,
@@ -70,11 +70,11 @@ package struct AppContainerSeams {
         self.applyBudgetTicker = applyBudgetTicker
         self.playGraceTicker = playGraceTicker
         self.streamDebounceTicker = streamDebounceTicker
+        self.overlayTicker = overlayTicker
+        self.makeTicker = makeTicker
+        self.hardwareCaps = hardwareCaps
+        self.audioOutput = audioOutput
         self.reachability = reachability
-        self.padArrange = padArrange
-        self.globalStreamSettings = globalStreamSettings
-        self.quickSettings = quickSettings
-        self.perGameStreamSettings = perGameStreamSettings
         self.deviceBattery = deviceBattery
         self.batteryTicker = batteryTicker
         self.identity = identity

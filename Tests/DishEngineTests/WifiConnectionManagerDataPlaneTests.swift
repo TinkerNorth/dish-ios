@@ -10,6 +10,7 @@
 // that replaced UDP registration (D5 + the W2-A descriptor seam).
 
 import DishCore
+import DishTestSupport
 import XCTest
 @testable import DishEngine
 
@@ -28,8 +29,9 @@ final class WifiConnectionManagerDataPlaneTests: XCTestCase {
         satellite = try FakeSatellite()
         ports = try satellite.start()
         try satellite.requireHTTPSTransport()
-        defaultsName = "dish.test.\(UUID().uuidString)"
-        defaults = UserDefaults(suiteName: defaultsName)
+        let scratch = try TestDefaults.suite(self)
+        defaultsName = scratch.name
+        defaults = scratch.defaults
         store = ConnectionStore(defaults: defaults, keyStore: InMemoryKeyStore(), pins: CertPins(file: nil))
         manager = WifiConnectionManager(store: store, deviceName: testDeviceName)
         // Plant matching trust material on both ends (skips the PIN dance).
@@ -43,7 +45,7 @@ final class WifiConnectionManagerDataPlaneTests: XCTestCase {
             manager.disconnect(id: id)
         }
         satellite.stop()
-        defaults.removePersistentDomain(forName: defaultsName)
+        TestDefaults.remove(defaultsName)
         try await super.tearDown()
     }
 
@@ -56,20 +58,6 @@ final class WifiConnectionManagerDataPlaneTests: XCTestCase {
             httpPort: Int(ports.rest),
             machineId: satellite.machineId
         )
-    }
-
-    private func waitUntil(
-        timeout: TimeInterval = 8,
-        _ predicate: () -> Bool
-    ) async -> Bool {
-        let deadline = Date().addingTimeInterval(timeout)
-        while Date() < deadline {
-            if predicate() {
-                return true
-            }
-            try? await Task.sleep(nanoseconds: 50_000_000)
-        }
-        return predicate()
     }
 
     @discardableResult

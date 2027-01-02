@@ -354,6 +354,33 @@ final class PlayMappersTests: XCTestCase {
     }
 }
 
+/// Arrange sheet state opened from the on-screen controller page.
+final class PlayPadArrangeMappersTests: XCTestCase {
+
+    func testOnScreenPadArrangeStateCarriesLiveOverlayOpacityStickBehaviorAndHaptics() {
+        let landscape = PadSkinArrangement(clusters: [.leftStick: PadClusterLayout(offsetX: 12, offsetY: -4, scale: 1.1, visible: true)])
+        let upright = PadSkinArrangement(clusters: [.rightStick: PadClusterLayout(offsetX: -8, offsetY: 6, scale: 0.9, visible: true)])
+        let prefs = OnScreenPadPreferencesFact(
+            skin: .xbox,
+            landscapeArrangement: landscape,
+            uprightArrangement: upright
+        )
+        let state = onScreenPadArrangeState(
+            preferences: prefs,
+            orientation: .upright,
+            overlayOpacity: 0.42,
+            stickBehavior: .fixedAnchored,
+            hapticsEnabled: false
+        )
+        XCTAssertEqual(state.skin, .xbox)
+        XCTAssertEqual(state.orientation, .upright)
+        XCTAssertEqual(state.arrangement, upright)
+        XCTAssertEqual(state.overlayOpacity, 0.42, accuracy: 0.001)
+        XCTAssertEqual(state.stickBehavior, .fixedAnchored)
+        XCTAssertFalse(state.hapticsEnabled)
+    }
+}
+
 /// A control's touch becomes the reducer's event.
 final class PlayEventMappersTests: XCTestCase {
 

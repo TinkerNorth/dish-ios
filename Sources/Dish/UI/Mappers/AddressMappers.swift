@@ -54,6 +54,17 @@ struct AddByAddressSheetState: Equatable {
     let done: String
 }
 
+/// What `Edit address` opens the sheet with: the saved address of the
+/// connection `id`, on the transport that connection is of.
+func editAddressPrefill(id: String, info: ConnectionAddressInfo) -> CustomConnectionPrefill {
+    CustomConnectionPrefill(
+        transport: info.kind == .moonlight ? .moonlight : .satellite,
+        address: info.address,
+        udpPort: info.udpPort,
+        editingConnectionId: id
+    )
+}
+
 /// `rejected` says the model refused the text as an address; `added` / `addedMoonlight`
 /// reflect the live probe state and any attempt failure.
 func addByAddressSheetState(

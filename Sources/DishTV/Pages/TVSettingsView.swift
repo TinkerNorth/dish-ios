@@ -108,19 +108,15 @@ package struct TVSettingsView: View {
                     .font(DishFont.detail)
                     .foregroundStyle(DishTheme.muted)
                 HStack(spacing: DishSpace.s4) {
-                    telemetryModeButton(title: words.off, value: .off, current: mode)
-                    telemetryModeButton(title: words.telemetryCompact, value: .compact, current: mode)
-                    telemetryModeButton(title: words.telemetryFull, value: .full, current: mode)
+                    ForEach(tvTelemetryModeOptions(current: mode, words: words)) { option in
+                        Button(option.title) { settingsStore.setTelemetryHudMode(option.mode) }
+                            .buttonStyle(TVActionButtonStyle(emphasis: option.selected ? .filled : .subtle, compact: true))
+                            .accessibilityIdentifier("tv.settings.telemetry.\(option.mode.rawValue)")
+                    }
                 }
             }
             .focusSection()
         }
-    }
-
-    private func telemetryModeButton(title: String, value: TelemetryHudMode, current: TelemetryHudMode) -> some View {
-        Button(title) { settingsStore.setTelemetryHudMode(value) }
-            .buttonStyle(TVActionButtonStyle(emphasis: current == value ? .filled : .subtle, compact: true))
-            .accessibilityIdentifier("tv.settings.telemetry.\(value.rawValue)")
     }
 
     private func appearanceSection(current: Appearance) -> some View {
@@ -158,10 +154,11 @@ package struct TVSettingsView: View {
                 title: words.lightbarDetail,
                 isOn: forwarding.lightbar
             ) {
-                controllersStore.setLightbarMode(forwarding.lightbar ? .off : .followGame)
+                controllersStore.setLightbarMode(tvToggledLightbarMode(forwarding))
             }
-            toggleRow(id: "tv.settings.steamBle", title: words.steamControllers, isOn: steam != .off) {
-                controllersStore.setSteamControllersOverBluetooth(steam == .off)
+            let steamOn = tvSteamBluetoothEnabled(steam)
+            toggleRow(id: "tv.settings.steamBle", title: words.steamControllers, isOn: steamOn) {
+                controllersStore.setSteamControllersOverBluetooth(!steamOn)
             }
         }
         .focusSection()

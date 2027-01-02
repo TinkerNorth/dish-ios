@@ -13,7 +13,6 @@ struct PcActions {
     let forget: @MainActor () -> Void
     var openQuickSettings: @MainActor () -> Void = {}
     var updateQuickSettings: @MainActor (@escaping (inout StreamQuickSettings) -> Void) -> Void = { _ in }
-    var resetQuickSettings: @MainActor () -> Void = {}
 
     @MainActor static let preview = PcActions(act: { _ in }, actScreen: { _ in }, open: { _ in }, forget: {})
 }
@@ -47,8 +46,7 @@ struct PcDetailPage: View {
                 open: openPage,
                 forget: forget,
                 openQuickSettings: { navigation.send(.openSheet(.pcQuickSettings(pcId: id))) },
-                updateQuickSettings: { settingsStore.updateQuickSettings(for: id, $0) },
-                resetQuickSettings: { settingsStore.resetQuickSettings(for: id) }
+                updateQuickSettings: { settingsStore.updateQuickSettings(for: id, $0) }
             ),
             liveStatus: { pc in
                 PcLiveOnlineStatusLabel(connectionId: pc.id, font: DishFont.headline, color: pc.status.lineColor)

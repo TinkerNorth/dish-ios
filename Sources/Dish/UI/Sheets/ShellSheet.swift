@@ -109,7 +109,8 @@ private struct ShellSessionControlsSheet: View {
 
     var body: some View {
         let session = connectionsStore.sessionFacts
-        if let state = sessionBarState(sessions: session.sessions, lowPower: session.lowPower) {
+        let state = sessionBarState(sessions: session.sessions, lowPower: session.lowPower)
+        if let state {
             SessionControlsSheet(
                 state: state,
                 dim: {
@@ -131,29 +132,20 @@ private struct ShellSessionControlsSheet: View {
 
 private struct ShellPadArrangeSheet: View {
     @Environment(ControllersStore.self) private var controllersStore
+    @Environment(PlaySessionStore.self) private var playStore
     @Environment(NavigationStore.self) private var navigation
     @Environment(\.windowFacts) private var window
 
     var body: some View {
         let orientation: PadArrangeOrientation = window.isCompactHeight ? .landscape : .upright
-        let arrangeState = onScreenPadArrangeState(preferences: controllersStore.onScreenPadPreferences, orientation: orientation)
-        PadArrangeView(
-            state: arrangeState,
-            selectSkin: controllersStore.setPadSkin,
-            updateCluster: { cluster, layout in
-                controllersStore.updatePadCluster(
-                    skin: arrangeState.skin,
-                    orientation: arrangeState.orientation,
-                    cluster: cluster,
-                    offsetX: layout.offsetX,
-                    offsetY: layout.offsetY,
-                    scale: layout.scale,
-                    visible: layout.visible
-                )
-            },
-            reset: { controllersStore.resetPadArrange(skin: arrangeState.skin, orientation: arrangeState.orientation) },
-            done: { navigation.send(.closeSheet) }
+        let arrangeState = onScreenPadArrangeState(
+            preferences: controllersStore.onScreenPadPreferences,
+            orientation: orientation,
+            overlayOpacity: playStore.playOverlayOpacity,
+            stickBehavior: playStore.padStickBehavior,
+            hapticsEnabled: playStore.padHapticsEnabled
         )
+        PlayPadArrangeEditor(state: arrangeState, done: { navigation.send(.closeSheet) })
     }
 }
 

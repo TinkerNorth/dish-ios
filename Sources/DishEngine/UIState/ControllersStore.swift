@@ -51,7 +51,7 @@ package final class ControllersStore {
     }
 
     package var onScreenPadPreferences: OnScreenPadPreferencesFact {
-        surface.onScreenPadPreferences
+        surface.facts.onScreenPadPreferences
     }
 
     package var hasPhysicalControllerConnected: Bool {
@@ -62,16 +62,16 @@ package final class ControllersStore {
         inventory.controllerNames(for: slotIds)
     }
 
-    package func rememberedEmulation(slotId: String, connectionId: String) -> EmulatedPad? {
-        inventory.rememberedEmulation(slotId: slotId, connectionId: connectionId)
-    }
-
     package func rememberedEmulations(slotId: String) -> [String: EmulatedPad] {
         bindingMemory.rememberedEmulations(slotId: slotId)
     }
 
-    package func unifiedBindingDraftSeed(slotId: String, preselectedPcId: String? = nil) -> BindingDraftSeed {
+    package func unifiedBindingDraftSeed(slotId: String, preselectedPcId: String?) -> BindingDraftSeed {
         bindingMemory.unifiedBindingDraftSeed(slotId: slotId, preselectedPcId: preselectedPcId)
+    }
+
+    package func bindingDraft(slotId: String, picking connectionId: String, keeping emulateAs: EmulatedPad) -> BindingDraftSeed {
+        bindingMemory.bindingDraft(slotId: slotId, picking: connectionId, keeping: emulateAs)
     }
 
     // MARK: - Binding & Controller Intents

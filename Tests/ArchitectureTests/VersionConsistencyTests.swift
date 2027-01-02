@@ -94,7 +94,7 @@ final class VersionConsistencyTests: XCTestCase {
     /// A ledger row that names a file names one that exists: the Swift files
     /// `Tests/PARITY.md` and `docs/ARCHITECTURE.md` cite are in the tree.
     func testTheSwiftFilesTheDocumentsNameExist() throws {
-        let swift = ["Sources", "Tests", "App"].flatMap(RepoFiles.swiftFiles(under:)).map { ($0 as NSString).lastPathComponent }
+        let swift = ["Sources", "Tests", "App", "AppTV"].flatMap(RepoFiles.swiftFiles(under:)).map { ($0 as NSString).lastPathComponent }
         let existing = Set(swift + ["Package.swift"])
         let regex = try NSRegularExpression(pattern: #"`(?:[A-Za-z0-9_+]+/)*([A-Za-z0-9_+]+\.swift)`"#)
         for file in ["Tests/PARITY.md", "docs/ARCHITECTURE.md"] {

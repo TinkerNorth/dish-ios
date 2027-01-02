@@ -58,20 +58,16 @@ final class DeviceFamilyTests: XCTestCase {
         XCTAssertTrue(test.contains("-only-testing:DishUITests"), "the iPad pass runs the UI bundle alone")
     }
 
-    /// CI runs the iPad pass as two jobs with the iPhone's complementary
-    /// filters, so neither nears its time limit and a new UI test class runs
-    /// on the iPad with no workflow change. xcodebuild runs the union of its
-    /// `-only-testing` filters, so the script lets a narrower one stand in for
-    /// the bundle-wide one.
-    func testCIRunsTheIPadSuiteAsTwoJobsWithComplementaryFilters() throws {
-        let ipad = try Self.ciJobs().filter { $0.value.contains("run: scripts/test.sh ipad") }
-        XCTAssertEqual(ipad.keys.sorted(), ["test-ipad-ui", "test-ipad-ui-connections"], "ios-ci.yml runs the iPad's UI tests as two jobs")
-        XCTAssertEqual(ipad["test-ipad-ui"]?.contains("DISH_SKIP_TESTING: DishUITests/ConnectionsUITests"), true, "one skips a class")
-        XCTAssertEqual(
-            ipad["test-ipad-ui-connections"]?.contains("DISH_ONLY_TESTING: DishUITests/ConnectionsUITests"),
-            true,
-            "and the other runs that class alone"
-        )
+    /// CI splits the iPhone and iPad UI suites identically into three
+    /// complementary jobs (a catch-all with `DISH_SKIP_TESTING` and two
+    /// dedicated `DISH_ONLY_TESTING` jobs), so every job stays well below 60%
+    /// of its time limit and any newly added UI test class runs automatically
+    /// on both devices.
+    func testCIRunsTheIPhoneAndIPadSuitesAsThreeComplementaryJobsEach() throws {
+        let jobs = try Self.ciJobs()
+        try assertComplementarySplit(device: "iphone", catchAllId: "test-iphone-unit-and-ui", prefix: "test-iphone-ui-", jobs: jobs)
+        try assertComplementarySplit(device: "ipad", catchAllId: "test-ipad-ui", prefix: "test-ipad-ui-", jobs: jobs)
+
         let test = try RepoFiles.read("scripts/test.sh")
         XCTAssertTrue(
             test.contains(#"[ -n "${DISH_ONLY_TESTING:-}" ] || extra+=(-only-testing:DishUITests)"#),
@@ -79,15 +75,70 @@ final class DeviceFamilyTests: XCTestCase {
         )
     }
 
-    /// Branch protection requires the gate's check alone, so a build, test or
-    /// archive job the gate did not wait for could fail without holding a merge.
-    func testTheMergeGateWaitsForEveryBuildTestAndArchiveJob() throws {
+    private func assertComplementarySplit(
+        device: String,
+        catchAllId: String,
+        prefix: String,
+        jobs: [String: String]
+    ) throws {
+        let connections = ["DishUITests/ConnectionsUITests"]
+        let playAndPairing = ["DishUITests/PlayOverlayAndCloseAppUITests", "DishUITests/PairingFlowUITests"]
+        let dedicatedClasses: [String: [String]] = [
+            "connections": connections,
+            "play-and-pairing": playAndPairing
+        ]
+        let expectedSkipped = connections + playAndPairing
+        let matching = jobs.filter { $0.value.contains("run: scripts/test.sh \(device)") }
+        let expectedIds = [catchAllId, "\(prefix)connections", "\(prefix)play-and-pairing"].sorted()
+        XCTAssertEqual(matching.keys.sorted(), expectedIds, "ios-ci.yml runs the \(device) suite as three jobs")
+
+        let catchAll = try XCTUnwrap(matching[catchAllId])
+        XCTAssertEqual(
+            Self.envLine(named: "DISH_SKIP_TESTING", in: catchAll),
+            expectedSkipped.joined(separator: " "),
+            "\(catchAllId) skips exactly the dedicated UI classes as a whole line"
+        )
+        XCTAssertNil(
+            Self.envLine(named: "DISH_ONLY_TESTING", in: catchAll),
+            "\(catchAllId) sets no DISH_ONLY_TESTING so new UI classes run automatically"
+        )
+
+        var dedicatedUnion: [String] = []
+        for (suffix, classes) in dedicatedClasses {
+            let jobId = "\(prefix)\(suffix)"
+            let job = try XCTUnwrap(matching[jobId])
+            XCTAssertEqual(
+                Self.envLine(named: "DISH_ONLY_TESTING", in: job),
+                classes.joined(separator: " "),
+                "\(jobId) runs exactly its assigned classes as a whole line"
+            )
+            XCTAssertNil(Self.envLine(named: "DISH_SKIP_TESTING", in: job), "\(jobId) sets no DISH_SKIP_TESTING")
+            dedicatedUnion.append(contentsOf: classes)
+        }
+        XCTAssertEqual(Set(dedicatedUnion), Set(expectedSkipped))
+        XCTAssertEqual(dedicatedUnion.count, Set(dedicatedUnion).count, "no class is assigned to two jobs")
+    }
+
+    /// Branch protection requires the gate's check alone, so a build, test,
+    /// archive or tvOS lock-statistics job the gate did not wait for (or an
+    /// omitted `always()` / weakened result comparison) could fail or skip
+    /// without holding a merge.
+    func testTheMergeGateWaitsForEveryBuildTestArchiveAndTvosLockStatsJob() throws {
         let jobs = try Self.ciJobs()
         let gate = try XCTUnwrap(jobs["ci"], "ios-ci.yml has no gate job")
-        XCTAssertTrue(gate.contains("name: Build, test, lint, format"), "the gate reports under the name branch protection requires")
+        let gateLines = gate.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
+        XCTAssertTrue(gateLines.contains("name: Build, test, lint, format"), "the gate reports under the name branch protection requires")
+        XCTAssertTrue(gateLines.contains("if: ${{ always() }}"), "the gate runs even when an upstream job fails or cancels")
+        XCTAssertTrue(
+            gateLines.contains(#"if [ "$result" != "success" ]; then"#),
+            "the gate fails unless every upstream result is strictly success"
+        )
         let prefixes = ["build-", "test-", "archive-"]
-        let gated = jobs.keys.filter { job in prefixes.contains { job.hasPrefix($0) } || job.hasSuffix("-archive") }
-        XCTAssertGreaterThan(gated.count, 8, "the scan must find the jobs")
+        let gated = jobs.keys.filter { job in
+            prefixes.contains { job.hasPrefix($0) } || job.hasSuffix("-archive") || job == "tvos-lock-stats"
+        }
+        XCTAssertTrue(gated.contains("tvos-lock-stats"), "tvOS lock statistics is part of the merge gate")
+        XCTAssertGreaterThanOrEqual(gated.count, 12, "the scan must find every build, test, archive and tvos-lock-stats job")
         let loop = try XCTUnwrap(gate.split(separator: "\n").first { $0.contains("for check in ") }, "the gate reads the results in a loop")
         let checked = Set(loop.split(separator: " ").map { $0.replacingOccurrences(of: ";", with: "") })
         let unwaited = gated.sorted().filter { job in
@@ -95,7 +146,19 @@ final class DeviceFamilyTests: XCTestCase {
             let needed = gate.contains("      - \(job)\n") && gate.contains("\(result): ${{ needs.\(job).result }}")
             return !needed || !checked.contains(result)
         }
-        XCTAssertEqual(unwaited, [], "the gate needs every build, test and archive job, and fails unless each succeeded")
+        XCTAssertEqual(unwaited, [], "the gate needs every build, test, archive and tvos-lock-stats job, and fails unless each succeeded")
+    }
+
+    /// Exact whole-line value of `key: <value>` inside a workflow job block.
+    private static func envLine(named key: String, in job: String) -> String? {
+        let prefix = "\(key):"
+        for raw in job.split(separator: "\n") {
+            let trimmed = raw.trimmingCharacters(in: .whitespaces)
+            if trimmed.hasPrefix(prefix) {
+                return trimmed.dropFirst(prefix.count).trimmingCharacters(in: .whitespaces)
+            }
+        }
+        return nil
     }
 
     /// The jobs of `ios-ci.yml` by id, each with the lines under it.

@@ -43,17 +43,18 @@ package final class ScreenSessionManager: ScreenSessionStateOwner {
         restGateway: any ScreenRestGateway,
         hostBridge: any ScreenHostBridge = InertScreenHostBridge(),
         nowPlaying: any NowPlayingControlling = defaultNowPlayingController(),
-        audioOutput: any AudioOutputInfoProviding = SystemAudioOutputInfoProvider(),
-        hardwareCaps: any HardwareCapabilitiesProviding = SystemHardwareCapabilitiesProvider(),
-        now: @escaping @MainActor () -> Date = Date.init
+        audioOutput: any AudioOutputInfoProviding,
+        hardwareCaps: any HardwareCapabilitiesProviding,
+        now: @escaping @MainActor () -> Date = Date.init,
+        makeTicker: @escaping TickerFactory
     ) {
         self.restGateway = restGateway
         self.hostBridge = hostBridge
         let media = ScreenMediaLifecycleHost(restGateway: restGateway)
         let multi = ScreenMultiStreamCoordinator(restGateway: restGateway)
         let audio = ScreenAudioRouteController(restGateway: restGateway, nowPlaying: nowPlaying, audioOutput: audioOutput)
-        let cast = ScreenCastController(restGateway: restGateway)
-        let watch = ScreenAppCloseAndWatchCoordinator(now: now)
+        let cast = ScreenCastController(restGateway: restGateway, makeTicker: makeTicker)
+        let watch = ScreenAppCloseAndWatchCoordinator(now: now, makeTicker: makeTicker)
         mediaHost = media
         multiStream = multi
         audioRoute = audio
@@ -92,9 +93,20 @@ package final class ScreenSessionManager: ScreenSessionStateOwner {
         wifi: WifiConnectionManager,
         hostBridge: any ScreenHostBridge = InertScreenHostBridge(),
         nowPlaying: any NowPlayingControlling = defaultNowPlayingController(),
-        now: @escaping @MainActor () -> Date = Date.init
+        audioOutput: any AudioOutputInfoProviding,
+        hardwareCaps: any HardwareCapabilitiesProviding,
+        now: @escaping @MainActor () -> Date = Date.init,
+        makeTicker: @escaping TickerFactory
     ) {
-        self.init(restGateway: wifi.screenRestGateway, hostBridge: hostBridge, nowPlaying: nowPlaying, now: now)
+        self.init(
+            restGateway: wifi.screenRestGateway,
+            hostBridge: hostBridge,
+            nowPlaying: nowPlaying,
+            audioOutput: audioOutput,
+            hardwareCaps: hardwareCaps,
+            now: now,
+            makeTicker: makeTicker
+        )
     }
 
     // MARK: - Encapsulated Mutators for Same-Type Operations
@@ -209,8 +221,8 @@ package extension ScreenSessionManager {
         mediaHost.audioPlayerHealth(for: pcId)
     }
 
-    func activeVideoFormatBox(for pcId: String? = nil) -> VideoFormatDescriptionBox? {
-        mediaHost.activeVideoFormatBox(for: pcId ?? activePicturePcId)
+    func activeVideoFormatBox() -> VideoFormatDescriptionBox? {
+        mediaHost.activeVideoFormatBox(for: activePicturePcId)
     }
 
     func takeLatestDecodedPictureFrame() -> DecodedPictureFrame? {

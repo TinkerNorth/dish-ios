@@ -18,7 +18,7 @@ final class MoonlightRtspClientTests: XCTestCase {
     }
 
     override func tearDown() async throws {
-        host.stop()
+        host?.stop()
         try await super.tearDown()
     }
 

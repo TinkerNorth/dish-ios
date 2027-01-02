@@ -69,7 +69,7 @@ final class LockLawTests: XCTestCase {
     /// ENet bookkeeping; the main actor rebuilds the feedback routes under
     /// their lock.
     func testTheMoonlightThreadsTakeExactlyTheLocksOnTheirLists() async throws {
-        let run = try await LockLawMoonlightRun.run()
+        let run = try await LockLawMoonlightRun.run(in: self)
         XCTAssertGreaterThan(run.frames, 0, "the pad's frames reached the host")
         XCTAssertGreaterThan(run.motions, 0, "the host asked for motion and got it")
         XCTAssertGreaterThan(run.rumbles, 0, "the host's rumble reached the actuators")

@@ -22,19 +22,23 @@ package struct TVControllerDetailView: View {
     private let words = L10n.app
 
     package var body: some View {
-        let state = tvControllerDetailState(slotId: slotId, facts: controllersStore.controllersFacts, words: words)
-        let pairedPcs = connectionsStore.pairedConnectionsWithoutLatency
+        let state = tvControllerDetailState(
+            slotId: slotId,
+            facts: controllersStore.controllersFacts,
+            pcs: connectionsStore.pairedConnectionsWithoutLatency,
+            words: words
+        )
 
         ScrollView {
-            if let controller = state.controller {
+            if state.controller != nil {
                 VStack(alignment: .leading, spacing: DishSpace.s12) {
-                    destinationSection(controller, pcs: pairedPcs)
-                    emulationSection(controller)
-                    if !controller.features.isEmpty {
-                        featuresSection(controller)
+                    destinationSection(state)
+                    emulationSection(state.emulations)
+                    if !state.features.isEmpty {
+                        featuresSection(state.features)
                     }
                     deadzoneSection(state: state)
-                    forgetSection(controller)
+                    forgetSection(canForget: state.canForget)
                 }
                 .tvOverscanSafeArea()
             } else {
@@ -61,22 +65,21 @@ package struct TVControllerDetailView: View {
         .accessibilityIdentifier("tv.controllerDetail")
     }
 
-    private func destinationSection(_ controller: ControllerFact, pcs: [ConnectionFact]) -> some View {
+    private func destinationSection(_ state: TVControllerDetailState) -> some View {
         VStack(alignment: .leading, spacing: DishSpace.s5) {
             TVSectionHeader(title: words.destination)
-            if pcs.isEmpty {
-                Text(words.pairAPCToBind)
+            if let noDestinationsText = state.noDestinationsText {
+                Text(noDestinationsText)
                     .font(DishFont.detail)
                     .foregroundStyle(DishTheme.muted)
             } else {
-                ForEach(pcs) { pc in
-                    let isBound = controller.destination?.id == pc.id
-                    Button { toggleDestination(pcId: pc.id, isBound: isBound) } label: {
-                        destinationRowLabel(pc: pc, isBound: isBound)
+                ForEach(state.destinations) { destination in
+                    Button { toggleDestination(pcId: destination.id, isBound: destination.isBound) } label: {
+                        destinationRowLabel(destination)
                     }
                     .buttonStyle(TVRowButtonStyle())
                 }
-                if controller.destination != nil {
+                if state.canUnbind {
                     Button(words.unbind) { controllersStore.unbind(slotId: slotId) }
                         .buttonStyle(TVActionButtonStyle(emphasis: .subtle, compact: true))
                 }
@@ -85,25 +88,25 @@ package struct TVControllerDetailView: View {
         .focusSection()
     }
 
-    private func emulationSection(_ controller: ControllerFact) -> some View {
+    private func emulationSection(_ emulations: [TVControllerDetailState.Emulation]) -> some View {
         VStack(alignment: .leading, spacing: DishSpace.s5) {
             TVSectionHeader(title: words.type)
             HStack(spacing: DishSpace.s4) {
-                ForEach(EmulatedPad.allCases, id: \.self) { pad in
-                    Button(tvEmulatedPadLabel(pad, words: words)) {
-                        controllersStore.setEmulatedType(slotId: slotId, pad)
+                ForEach(emulations) { emulation in
+                    Button(emulation.label) {
+                        controllersStore.setEmulatedType(slotId: slotId, emulation.pad)
                     }
-                    .buttonStyle(TVActionButtonStyle(emphasis: controller.emulateAs == pad ? .filled : .subtle, compact: true))
+                    .buttonStyle(TVActionButtonStyle(emphasis: emulation.selected ? .filled : .subtle, compact: true))
                 }
             }
         }
         .focusSection()
     }
 
-    private func featuresSection(_ controller: ControllerFact) -> some View {
+    private func featuresSection(_ features: [TVControllerDetailState.Feature]) -> some View {
         VStack(alignment: .leading, spacing: DishSpace.s5) {
             TVSectionHeader(title: words.functions)
-            ForEach(controller.features, id: \.feature) { item in
+            ForEach(features) { item in
                 Button { controllersStore.setControllerFeature(slotId: slotId, item.feature, enabled: !item.enabled) } label: {
                     featureRowLabel(item)
                 }
@@ -121,28 +124,28 @@ package struct TVControllerDetailView: View {
         }
     }
 
-    private func destinationRowLabel(pc: ConnectionFact, isBound: Bool) -> some View {
+    private func destinationRowLabel(_ destination: TVControllerDetailState.Destination) -> some View {
         HStack {
-            Text(tvConnectionRowName(pc))
+            Text(destination.name)
                 .font(DishFont.headline)
                 .foregroundStyle(DishTheme.onSurface)
             Spacer(minLength: 0)
-            if isBound {
+            if destination.isBound {
                 Image(systemName: DishSymbol.check)
                     .foregroundStyle(DishTheme.primary)
             }
         }
     }
 
-    private func featureRowLabel(_ item: ControllerFeatureFact) -> some View {
+    private func featureRowLabel(_ item: TVControllerDetailState.Feature) -> some View {
         HStack {
-            Text(tvSwitchLabel(item.feature, words: words))
+            Text(item.label)
                 .font(DishFont.headline)
                 .foregroundStyle(DishTheme.onSurface)
             Spacer(minLength: 0)
-            Text(item.enabled ? words.capabilityActive : words.off)
+            Text(item.statusText)
                 .font(DishFont.detail)
-                .foregroundStyle(tvToggleStatusColor(item.enabled))
+                .foregroundStyle(item.statusColor)
         }
     }
 
@@ -173,9 +176,9 @@ package struct TVControllerDetailView: View {
         .focusSection()
     }
 
-    private func forgetSection(_ controller: ControllerFact) -> some View {
+    private func forgetSection(canForget: Bool) -> some View {
         Button(words.forgetController) { confirmForget = true }
             .buttonStyle(TVActionButtonStyle(emphasis: .destructive))
-            .disabled(controller.id == onScreenSlotId)
+            .disabled(!canForget)
     }
 }

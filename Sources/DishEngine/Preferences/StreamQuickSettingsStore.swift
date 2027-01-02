@@ -43,10 +43,6 @@ package final class StreamQuickSettingsStore {
         source.state[pcId] ?? .empty
     }
 
-    package func hasCustomOverrides(for pcId: String) -> Bool {
-        !(source.state[pcId]?.isEmpty ?? true)
-    }
-
     /// Resolved settings applying per-PC overrides onto `base` (defaults to `.defaults`).
     package func settings(for pcId: String, inheriting base: StreamQuickSettings = .defaults) -> StreamQuickSettings {
         sparseSettings(for: pcId).applying(onto: base)

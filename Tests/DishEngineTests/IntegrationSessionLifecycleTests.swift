@@ -17,6 +17,7 @@
 //   trust.
 
 import DishCore
+import DishTestSupport
 import XCTest
 @testable import DishEngine
 
@@ -36,8 +37,9 @@ final class IntegrationSessionLifecycleTests: XCTestCase {
         satellite = try FakeSatellite()
         ports = try satellite.start()
         try satellite.requireHTTPSTransport()
-        defaultsName = "dish.test.\(UUID().uuidString)"
-        defaults = UserDefaults(suiteName: defaultsName)
+        let scratch = try TestDefaults.suite(self)
+        defaultsName = scratch.name
+        defaults = scratch.defaults
         store = ConnectionStore(defaults: defaults, keyStore: InMemoryKeyStore(), pins: CertPins(file: nil))
         manager = WifiConnectionManager(
             store: store,
@@ -53,7 +55,7 @@ final class IntegrationSessionLifecycleTests: XCTestCase {
             manager.disconnect(id: id)
         }
         satellite.stop()
-        defaults.removePersistentDomain(forName: defaultsName)
+        TestDefaults.remove(defaultsName)
         try await super.tearDown()
     }
 
@@ -79,20 +81,6 @@ final class IntegrationSessionLifecycleTests: XCTestCase {
             case .failure, .pairingRequired: nil
             }
         }
-    }
-
-    private func waitUntil(
-        timeout: TimeInterval = 8,
-        _ predicate: () -> Bool
-    ) async -> Bool {
-        let deadline = Date().addingTimeInterval(timeout)
-        while Date() < deadline {
-            if predicate() {
-                return true
-            }
-            try? await Task.sleep(nanoseconds: 50_000_000)
-        }
-        return predicate()
     }
 
     // MARK: - Journey: operator PIN (path A)
@@ -373,7 +361,7 @@ final class IntegrationSessionLifecycleTests: XCTestCase {
         XCTAssertTrue(parked, "the silent attempt must abort back to idle")
         XCTAssertEqual(failures.count, messagesBefore, "silent intents stay silent")
         XCTAssertNil(manager.retry[id], "an identity mismatch must not enter the backoff curve")
-        XCTAssertNil(manager.retryTasks[id], "no one-shot retry may be armed against an imposter")
+        XCTAssertFalse(manager.armedRetryIdsForTesting.contains(id), "no one-shot retry may be armed against an imposter")
         XCTAssertFalse(manager.staleSatelliteIds.contains(id), "no 'Needs pairing' for an imposter")
     }
 

@@ -150,16 +150,17 @@ struct ConnectionsPageState: Equatable {
 }
 
 /// `facts.now` words an offline PC's last sighting; `settingsURL` is where
-/// Open Settings goes. Optional `deduplicatedFoundIds` suppresses duplicate
-/// dual-protocol LAN cards when the same PC advertises Satellite + Moonlight.
+/// Open Settings goes. `deduplicated` lists one host per PC found, so a PC
+/// that answers as Satellite and as Moonlight has one card.
 func connectionsPageState(
     facts: ConnectionsFacts,
     settingsURL: URL?,
-    deduplicatedFoundIds: Set<String>? = nil,
+    deduplicated: [DeduplicatedHost] = [],
     words: L10n = .app
 ) -> ConnectionsPageState {
     DishSignpost.interval("Mapper.connectionsPageState") {
-        let filteredFacts: ConnectionsFacts = if let allowed = deduplicatedFoundIds, !allowed.isEmpty {
+        let allowed = Set(deduplicated.map(\.id))
+        let filteredFacts: ConnectionsFacts = if !allowed.isEmpty {
             ConnectionsFacts(
                 paired: facts.paired,
                 found: facts.found.filter { allowed.contains($0.id) },

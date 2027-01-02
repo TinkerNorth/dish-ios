@@ -141,8 +141,8 @@ final class Dish1EngineTests: XCTestCase {
     }
 
     @MainActor
-    func testControllerNamePerPcEmulationAndPadArrangeStoresRoundTrip() {
-        let suite = UserDefaults(suiteName: "dish.test.\(UUID().uuidString)")
+    func testControllerNamePerPcEmulationAndPadArrangeStoresRoundTrip() throws {
+        let suite = try TestDefaults.fresh(self)
         let names = ControllerNameStore(defaults: suite)
         names.setName("Couch DualSense", for: "pad-1")
         XCTAssertEqual(names.name(for: "pad-1"), "Couch DualSense")
@@ -173,11 +173,11 @@ final class Dish1EngineTests: XCTestCase {
 
     @MainActor
     func testPadArrangeStoreMigratesLegacyFlatSkinKeysToLandscapeWithoutAffectingUpright() throws {
-        let suite = UserDefaults(suiteName: "dish.test.legacy.\(UUID().uuidString)")
+        let suite = try TestDefaults.fresh(self)
         let legacyOffset = PadClusterLayout(offsetX: 16.0, offsetY: 8.0, scale: 1.1, visible: true)
         let legacyMap = [PadSkin.xbox.rawValue: PadSkinArrangement(clusters: [.leftStick: legacyOffset])]
         let encoded = try JSONEncoder().encode(legacyMap)
-        suite?.set(encoded, forKey: "pad_arrange_layouts_v1")
+        suite.set(encoded, forKey: "pad_arrange_layouts_v1")
 
         let store = PadArrangeStore(defaults: suite)
         XCTAssertEqual(store.arrangement(skin: .xbox, orientation: .landscape).layout(for: .leftStick), legacyOffset)

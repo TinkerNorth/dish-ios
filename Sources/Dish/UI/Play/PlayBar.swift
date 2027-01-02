@@ -26,7 +26,6 @@ struct PlayOverlaySheetActions {
     var closeSubmenu: @MainActor (PlayOverlaySubmenu) -> Void = { _ in }
     var openConfirmation: @MainActor (PlayOverlayConfirmation) -> Void = { _ in }
     var dismissConfirmation: @MainActor () -> Void = {}
-    var popOverlayBack: @MainActor () -> Void = {}
     var saveVideoForGame: @MainActor () -> Void = {}
     var saveVideoForPc: @MainActor () -> Void = {}
     var resetVideoQuickSettings: @MainActor () -> Void = {}
@@ -86,17 +85,8 @@ struct PlayActions {
     /// A tap on the gamepad's touchpad: its click.
     let tap: @MainActor () -> Void
     let stop: @MainActor () -> Void
-    let selectSkin: @MainActor (PadSkin) -> Void
-    let updateCluster: @MainActor (PadCluster, PadClusterLayout) -> Void
-    let resetArrangement: @MainActor () -> Void
-    let setOverlayOpacity: @MainActor (Double) -> Void
-    let setStickBehavior: @MainActor (PadStickBehavior) -> Void
-    let setPadHaptics: @MainActor (Bool) -> Void
-    let setHybridPreset: @MainActor (HybridPreset) -> Void
     let selectControlMode: @MainActor (PlayControlMode) -> Void
     let reconnect: @MainActor () -> Void
-    let selectScreen: @MainActor (PlayScreen) -> Void
-    let togglePictureSound: @MainActor () -> Void
     let toggleTelemetryHud: @MainActor () -> Void
     let closePictureApp: @MainActor (String) -> Void
     let forceClosePictureApp: @MainActor (String) -> Void
@@ -104,9 +94,7 @@ struct PlayActions {
     let toggleOverlay: @MainActor () -> Void
     let summonOverlay: @MainActor () -> Void
     let dismissOverlay: @MainActor () -> Void
-    let setOverlayPaused: @MainActor (Bool) -> Void
     var toggleInputMode: @MainActor () -> Void
-    var setDesktopTouchStyle: @MainActor (DesktopTouchStyle) -> Void
     var switchPictureApp: @MainActor (String) -> Void
     var sendDesktopKey: @MainActor (Bool, UInt16, UInt8) -> Void
     var sendDesktopText: @MainActor (String) -> Void
@@ -116,9 +104,6 @@ struct PlayActions {
     var sendDesktopPen: @MainActor (Protocol7Wire.PenEvent) -> Void
     var updateViewportTransform: @MainActor (Float, Float, Float) -> Void
     var updateQuickSettings: @MainActor (@escaping (inout StreamQuickSettings) -> Void) -> Void
-    var resetQuickSettings: @MainActor () -> Void
-    var saveSessionForGame: @MainActor () -> Void
-    var saveSessionForPc: @MainActor () -> Void
     var applyDiagnosticFix: @MainActor (StreamDiagnosticFix) -> Void
     var noteOverlayInteraction: @MainActor () -> Void = {}
     var overlaySheets = PlayOverlaySheetActions()
@@ -128,17 +113,8 @@ struct PlayActions {
         touch: @escaping @MainActor (TouchSurfaceEvent) -> Void,
         tap: @escaping @MainActor () -> Void,
         stop: @escaping @MainActor () -> Void,
-        selectSkin: @escaping @MainActor (PadSkin) -> Void = { _ in },
-        updateCluster: @escaping @MainActor (PadCluster, PadClusterLayout) -> Void = { _, _ in },
-        resetArrangement: @escaping @MainActor () -> Void = {},
-        setOverlayOpacity: @escaping @MainActor (Double) -> Void = { _ in },
-        setStickBehavior: @escaping @MainActor (PadStickBehavior) -> Void = { _ in },
-        setPadHaptics: @escaping @MainActor (Bool) -> Void = { _ in },
-        setHybridPreset: @escaping @MainActor (HybridPreset) -> Void = { _ in },
         selectControlMode: @escaping @MainActor (PlayControlMode) -> Void = { _ in },
         reconnect: @escaping @MainActor () -> Void = {},
-        selectScreen: @escaping @MainActor (PlayScreen) -> Void = { _ in },
-        togglePictureSound: @escaping @MainActor () -> Void = {},
         toggleTelemetryHud: @escaping @MainActor () -> Void = {},
         closePictureApp: @escaping @MainActor (String) -> Void = { _ in },
         forceClosePictureApp: @escaping @MainActor (String) -> Void = { _ in },
@@ -146,9 +122,7 @@ struct PlayActions {
         toggleOverlay: @escaping @MainActor () -> Void = {},
         summonOverlay: @escaping @MainActor () -> Void = {},
         dismissOverlay: @escaping @MainActor () -> Void = {},
-        setOverlayPaused: @escaping @MainActor (Bool) -> Void = { _ in },
         toggleInputMode: @escaping @MainActor () -> Void = {},
-        setDesktopTouchStyle: @escaping @MainActor (DesktopTouchStyle) -> Void = { _ in },
         switchPictureApp: @escaping @MainActor (String) -> Void = { _ in },
         sendDesktopKey: @escaping @MainActor (Bool, UInt16, UInt8) -> Void = { _, _, _ in },
         sendDesktopText: @escaping @MainActor (String) -> Void = { _ in },
@@ -158,26 +132,14 @@ struct PlayActions {
         sendDesktopPen: @escaping @MainActor (Protocol7Wire.PenEvent) -> Void = { _ in },
         updateViewportTransform: @escaping @MainActor (Float, Float, Float) -> Void = { _, _, _ in },
         updateQuickSettings: @escaping @MainActor (@escaping (inout StreamQuickSettings) -> Void) -> Void = { _ in },
-        resetQuickSettings: @escaping @MainActor () -> Void = {},
-        saveSessionForGame: @escaping @MainActor () -> Void = {},
-        saveSessionForPc: @escaping @MainActor () -> Void = {},
         applyDiagnosticFix: @escaping @MainActor (StreamDiagnosticFix) -> Void = { _ in }
     ) {
         self.pad = pad
         self.touch = touch
         self.tap = tap
         self.stop = stop
-        self.selectSkin = selectSkin
-        self.updateCluster = updateCluster
-        self.resetArrangement = resetArrangement
-        self.setOverlayOpacity = setOverlayOpacity
-        self.setStickBehavior = setStickBehavior
-        self.setPadHaptics = setPadHaptics
-        self.setHybridPreset = setHybridPreset
         self.selectControlMode = selectControlMode
         self.reconnect = reconnect
-        self.selectScreen = selectScreen
-        self.togglePictureSound = togglePictureSound
         self.toggleTelemetryHud = toggleTelemetryHud
         self.closePictureApp = closePictureApp
         self.forceClosePictureApp = forceClosePictureApp
@@ -185,9 +147,7 @@ struct PlayActions {
         self.toggleOverlay = toggleOverlay
         self.summonOverlay = summonOverlay
         self.dismissOverlay = dismissOverlay
-        self.setOverlayPaused = setOverlayPaused
         self.toggleInputMode = toggleInputMode
-        self.setDesktopTouchStyle = setDesktopTouchStyle
         self.switchPictureApp = switchPictureApp
         self.sendDesktopKey = sendDesktopKey
         self.sendDesktopText = sendDesktopText
@@ -197,9 +157,6 @@ struct PlayActions {
         self.sendDesktopPen = sendDesktopPen
         self.updateViewportTransform = updateViewportTransform
         self.updateQuickSettings = updateQuickSettings
-        self.resetQuickSettings = resetQuickSettings
-        self.saveSessionForGame = saveSessionForGame
-        self.saveSessionForPc = saveSessionForPc
         self.applyDiagnosticFix = applyDiagnosticFix
     }
 }

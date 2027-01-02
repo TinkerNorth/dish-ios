@@ -20,15 +20,10 @@ package final class PlayOverlayController {
     @ObservationIgnored package var autoHideDuration: TimeInterval
     @ObservationIgnored private let ticker: any Ticker
     @ObservationIgnored private var isActivePicture: @MainActor () -> Bool
-    @ObservationIgnored private var overlayPaused = false
     @ObservationIgnored private var voiceOverActive = false
 
-    package var isPillHidden: Bool {
-        !isOverlayVisible
-    }
-
     package init(
-        ticker: any Ticker = TimerTicker(),
+        ticker: any Ticker,
         autoHideDuration: TimeInterval = PlayOverlayController.defaultAutoHideSeconds,
         isActivePicture: @escaping @MainActor () -> Bool = { false }
     ) {
@@ -39,6 +34,23 @@ package final class PlayOverlayController {
 
     package func bindActivePicture(_ check: @escaping @MainActor () -> Bool) {
         isActivePicture = check
+    }
+
+    package func perform(_ intent: PlayOverlayIntent) {
+        switch intent {
+        case .toggle: toggle()
+        case let .summon(focus): summon(initialFocus: focus)
+        case .dismiss: dismiss()
+        case let .openSubmenu(submenu, opener): openSubmenu(submenu, from: opener)
+        case let .closeSubmenu(submenu): closeSubmenu(submenu)
+        case let .toggleSubmenu(submenu, opener): toggleSubmenu(submenu, from: opener)
+        case let .openConfirmation(confirm): openConfirmation(confirm)
+        case .dismissConfirmation: dismissConfirmation()
+        case let .popBack(summon): popBack(summonWhenEmpty: summon)
+        case let .setHold(hold, active): setHold(hold, active: active)
+        case .noteInteraction: noteInteraction()
+        case let .setVoiceOverActive(active): setVoiceOverActive(active)
+        }
     }
 
     package func toggle() {
@@ -54,7 +66,6 @@ package final class PlayOverlayController {
     }
 
     package func dismiss() {
-        overlayPaused = false
         apply(.dismissAll)
     }
 
@@ -92,11 +103,6 @@ package final class PlayOverlayController {
         apply(.noteInteraction)
     }
 
-    package func setOverlayPaused(_ paused: Bool) {
-        overlayPaused = paused
-        apply(.setHold(.modalSheet, active: paused))
-    }
-
     package func setVoiceOverActive(_ active: Bool) {
         voiceOverActive = active
         apply(.setHold(.voiceOver, active: active))
@@ -104,7 +110,6 @@ package final class PlayOverlayController {
 
     package func resetForSessionEnd() {
         ticker.stop()
-        overlayPaused = false
         apply(.sessionEnded)
     }
 
@@ -132,7 +137,6 @@ package final class PlayOverlayController {
         guard isActivePicture(),
               stack.isCommandBarVisible,
               !stack.isAutoHideHeld,
-              !overlayPaused,
               !voiceOverActive else { return }
         let interval = max(autoHideDuration, 0.05)
         ticker.start(every: interval) { [weak self] in
@@ -145,7 +149,6 @@ package final class PlayOverlayController {
         guard isActivePicture(),
               stack.isCommandBarVisible,
               !stack.isAutoHideHeld,
-              !overlayPaused,
               !voiceOverActive else { return }
         apply(.autoHideFired)
     }

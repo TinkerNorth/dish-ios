@@ -23,7 +23,7 @@ package struct TVPlayHostCallbacks {
     package let onSummonOverlay: @MainActor () -> Void
     package let onModeSwitchChanged: @MainActor (Bool) -> Void
     package let onPointerRel: @MainActor (Int16, Int16, UInt8, Int16, Int16) -> Void
-    package let takeFormatDescription: @MainActor () -> (format: CMVideoFormatDescription, refreshHz: Int, isHdr10: Bool)?
+    package let displayFormat: @MainActor () -> PictureDisplayFormat?
 }
 
 /// Thin `GCEventViewController` hosting the edge-to-edge Metal `PictureMetalUIView`
@@ -253,11 +253,11 @@ package final class TVPlayInputHostController: GCEventViewController {
     }
 
     private func syncDisplayCriteriaIfAvailable() {
-        guard let info = callbacks.takeFormatDescription() else { return }
+        guard let display = callbacks.displayFormat(), let format = display.format.formatDescription else { return }
         _ = displayModeController.apply(
-            refreshHz: info.refreshHz,
-            isHdr10: info.isHdr10,
-            formatDescription: info.format
+            refreshHz: display.refreshHz,
+            isHdr10: display.isHdr10,
+            formatDescription: format
         )
     }
 }

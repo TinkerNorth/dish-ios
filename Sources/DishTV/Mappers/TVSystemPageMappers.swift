@@ -44,26 +44,85 @@ package func tvControllerRows(
 }
 
 package struct TVControllerDetailState {
+    /// A PC the controller can be bound to, and whether it is.
+    package struct Destination: Identifiable {
+        package let id: String
+        package let name: String
+        package let isBound: Bool
+    }
+
+    package struct Emulation: Identifiable {
+        package let pad: EmulatedPad
+        package let label: String
+        package let selected: Bool
+        package var id: EmulatedPad {
+            pad
+        }
+    }
+
+    package struct Feature: Identifiable {
+        package let feature: SlotSwitch
+        package let label: String
+        package let enabled: Bool
+        package let statusText: String
+        package let statusColor: Color
+        package var id: SlotSwitch {
+            feature
+        }
+    }
+
     package let controller: ControllerFact?
     package let title: String
     package let zones: DeadzoneSetting
     package let stickButtonLabel: String
     package let triggerButtonLabel: String
+    package let destinations: [Destination]
+    /// What the destination section says instead of rows.
+    package let noDestinationsText: String?
+    package let canUnbind: Bool
+    package let emulations: [Emulation]
+    package let features: [Feature]
+    /// The on-screen gamepad is never forgotten.
+    package let canForget: Bool
 }
 
 package func tvControllerDetailState(
     slotId: String,
     facts: ControllersFacts,
+    pcs: [ConnectionFact],
     words: L10n = .app
 ) -> TVControllerDetailState {
     let pad = facts.controllers.first { $0.id == slotId }
     let zones = facts.deadzones[slotId] ?? .defaults
+    let features = (pad?.features ?? []).map { item in
+        TVControllerDetailState.Feature(
+            feature: item.feature,
+            label: tvSwitchLabel(item.feature, words: words),
+            enabled: item.enabled,
+            statusText: item.enabled ? words.capabilityActive : words.off,
+            statusColor: tvToggleStatusColor(item.enabled)
+        )
+    }
     return TVControllerDetailState(
         controller: pad,
         title: pad?.name ?? words.controller,
         zones: zones,
         stickButtonLabel: [words.stickDeadZone, words.percent(zones.stickPercent)].joined(separator: lineSeparator),
-        triggerButtonLabel: [words.triggerDeadZone, words.percent(zones.triggerPercent)].joined(separator: lineSeparator)
+        triggerButtonLabel: [words.triggerDeadZone, words.percent(zones.triggerPercent)].joined(separator: lineSeparator),
+        destinations: pcs.map { pc in
+            TVControllerDetailState.Destination(id: pc.id, name: tvConnectionRowName(pc), isBound: pad?.destination?.id == pc.id)
+        },
+        noDestinationsText: pcs.isEmpty ? words.pairAPCToBind : nil,
+        canUnbind: !pcs.isEmpty && pad?.destination != nil,
+        emulations: EmulatedPad.allCases.map { choice in
+            TVControllerDetailState.Emulation(
+                pad: choice,
+                label: tvEmulatedPadLabel(choice, words: words),
+                selected: pad?.emulateAs == choice
+            )
+        },
+        features: features,
+        canForget: pad?.id != onScreenSlotId
     )
 }
 
@@ -97,8 +156,128 @@ package func tvToggleStatusColor(_ isOn: Bool) -> Color {
     isOn ? DishTheme.primary : DishTheme.muted
 }
 
+/// What Select on the Light bar row of Settings switches it to.
+package func tvToggledLightbarMode(_ forwarding: ForwardingFlags) -> LightbarMode {
+    forwarding.lightbar ? .off : .followGame
+}
+
+/// Whether the Settings Steam Controllers over Bluetooth row shows as active.
+package func tvSteamBluetoothEnabled(_ status: SteamBluetoothStatus) -> Bool {
+    status != .off
+}
+
+/// One telemetry HUD default button on `TVSettingsView`.
+package struct TVTelemetryModeOption: Equatable, Identifiable {
+    package let mode: TelemetryHudMode
+    package let title: String
+    package let selected: Bool
+
+    package var id: TelemetryHudMode {
+        mode
+    }
+}
+
+package func tvTelemetryModeOptions(current: TelemetryHudMode, words: L10n = .app) -> [TVTelemetryModeOption] {
+    [
+        TVTelemetryModeOption(mode: .off, title: words.off, selected: current == .off),
+        TVTelemetryModeOption(mode: .compact, title: words.telemetryCompact, selected: current == .compact),
+        TVTelemetryModeOption(mode: .full, title: words.telemetryFull, selected: current == .full)
+    ]
+}
+
 package func tvDisplayedAppleTVName(_ name: String, words: L10n = .app) -> String {
     name.isEmpty ? words.appleTV : name
+}
+
+/// Pure derived view state for the PCs section of `TVDiagnosticsView`.
+package struct TVDiagnosticsPcsState {
+    package struct Row: Identifiable {
+        package let screen: PcScreenFact
+        package let name: String
+        package let pipeline: String
+        package var id: String {
+            screen.id
+        }
+    }
+
+    package let rows: [Row]
+    /// What the section says instead of rows.
+    package let emptyText: String?
+}
+
+package func tvDiagnosticsPcsState(pcs: [PcScreenFact], words: L10n = .app) -> TVDiagnosticsPcsState {
+    TVDiagnosticsPcsState(
+        rows: pcs.map { pc in
+            TVDiagnosticsPcsState.Row(screen: pc, name: pc.pcName, pipeline: tvHostPipelineSummary(screen: pc, words: words))
+        },
+        emptyText: pcs.isEmpty ? words.noPCsForDiagnostics : nil
+    )
+}
+
+/// Pure derived view state for `TVSupportView`.
+package struct TVSupportPageState {
+    package struct Tip: Identifiable {
+        package let tier: TipTier
+        package let title: String
+        /// StoreKit's own localized price, unchanged.
+        package let price: String
+        package var id: TipTier {
+            tier
+        }
+    }
+
+    package enum Shelf {
+        case loading
+        case unavailable(message: String, retry: String)
+        case tips([Tip])
+    }
+
+    /// The word under the tips after a tip or a Restore.
+    package struct Notice {
+        package let text: String
+        package let font: Font
+        package let color: Color
+    }
+
+    package let shelf: Shelf
+    package let notice: Notice?
+    /// A tip or a Restore is waiting on the App Store.
+    package let busy: Bool
+}
+
+package func tvSupportPageState(support: SupportFacts, words: L10n = .app) -> TVSupportPageState {
+    let shelf: TVSupportPageState.Shelf = switch support.shelf {
+    case .loading:
+        .loading
+    case .unavailable:
+        .unavailable(message: words.tipsUnavailable, retry: words.tryAgain)
+    case let .ready(products):
+        .tips(products.map { TVSupportPageState.Tip(tier: $0.tier, title: tvTipTitle($0.tier, words: words), price: $0.displayPrice) })
+    }
+    return TVSupportPageState(shelf: shelf, notice: tvSupportNotice(support.moment, words: words), busy: support.busy)
+}
+
+private func tvTipTitle(_ tier: TipTier, words: L10n) -> String {
+    switch tier {
+    case .small: words.smallTip
+    case .medium: words.mediumTip
+    case .large: words.largeTip
+    }
+}
+
+private func tvSupportNotice(_ moment: TipMoment, words: L10n) -> TVSupportPageState.Notice? {
+    switch moment {
+    case .idle, .buying, .restoring:
+        nil
+    case .thanked:
+        TVSupportPageState.Notice(text: paragraph(words.thankYou, words.thankYouBody), font: DishFont.headline, color: DishTheme.success)
+    case .pending:
+        TVSupportPageState.Notice(text: words.tipPending, font: DishFont.detail, color: DishTheme.muted)
+    case .failed:
+        TVSupportPageState.Notice(text: words.tipFailed, font: DishFont.detail, color: DishTheme.error)
+    case .nothingToRestore:
+        TVSupportPageState.Notice(text: words.nothingToRestore, font: DishFont.detail, color: DishTheme.muted)
+    }
 }
 
 /// Pure helpers for `TVDiagnosticsView`, `TVLicensesView`, and `TVMultiStreamJoinDrawer`.

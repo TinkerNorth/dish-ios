@@ -3,6 +3,7 @@
 
 import CoreBluetooth
 import DishCore
+import DishTestSupport
 import XCTest
 @testable import DishEngine
 
@@ -19,11 +20,7 @@ final class SteamBluetoothPadsTests: XCTestCase {
     private let pad = UUID()
 
     private func spinUntil(_ predicate: () -> Bool, _ message: String) {
-        let deadline = Date().addingTimeInterval(2)
-        while Date() < deadline, !predicate() {
-            RunLoop.main.run(mode: .default, before: Date().addingTimeInterval(0.01))
-        }
-        XCTAssertTrue(predicate(), message)
+        XCTAssertTrue(waitUntilOnRunLoop(timeout: 2, predicate), message)
     }
 
     /// The pad brought up through SDL's GATT flow, claimed by its first value.

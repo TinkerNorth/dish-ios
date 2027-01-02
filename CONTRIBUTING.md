@@ -89,21 +89,26 @@ beside them.
 
 ## Where code goes
 
-The app is one SwiftPM package of four modules whose dependency arrows point
-one way, plus a thin app target. The layering is enforced in code: SwiftPM
-holds the graph, and `Tests/ArchitectureTests` pins which frameworks each
-module may import.
+The app is one SwiftPM package of eight production modules whose dependency
+arrows point one way, plus thin iOS (`DishApp`) and Apple TV (`DishTVApp`,
+`DishTVTopShelf`) app targets. The layering is enforced in code: SwiftPM holds
+the graph, `ImportBoundariesTests` pins which frameworks each module may
+import, and `PackageGraphTests` keeps this table and `docs/ARCHITECTURE.md` in
+line with `Package.swift`.
 
 | You have... | It goes in | May import |
 |---|---|---|
-| a `(state, event) -> result` decision with no IO, a wire codec or a crypto primitive | `DishCore` (`Sources/DishCore`) | Foundation, CryptoKit |
-| a dataflow primitive | `DishKernel` (`Sources/DishKernel`) | Foundation, Observation |
-| a store, a seam to the platform, a clock, an intent, a socket or a request, or the composition root | `DishEngine` (`Sources/DishEngine`) | Foundation, Observation, os, Synchronization, GameController, CoreBluetooth, CoreHaptics, Network, Security, CryptoKit, Darwin, DishCore, DishKernel; never SwiftUI or UIKit |
-| a view, a theme token, a localized word, a mapper, or the navigation | `Dish` (`Sources/Dish`) | SwiftUI, Observation, Foundation, the three modules; UIKit only in `UI/Theme.swift`, `DishScene.swift`, `Scene/Orientation.swift`, `Scene/LowPowerScreen.swift` and the kit's `Fingers.swift`; never Network, GameController, Security, CryptoKit |
-| the `@main` | `App/Sources/DishApp.swift` | SwiftUI, Dish |
-| a view, a theme token, a localized word, a mapper, or the navigation | `Dish` (`Sources/Dish`) | SwiftUI, Observation, Foundation, the three modules; UIKit only in `UI/Theme.swift`, `DishScene.swift`, the scene's seams and the kit's `Fingers.swift`; MessageUI only in `Scene/DiagnosticsMailComposer.swift`; TipKit only in the kit's `HintTip.swift` and `Scene/TipKitTips.swift`; never Network, GameController, Security, CryptoKit |
-| an App Intent (it is a navigation event) | `Sources/Dish/Intents/`, `public` so the app target can name it; its App Shortcut in `App/Sources/DishShortcuts.swift` | AppIntents, besides the `Dish` imports |
-| the `@main`, and the App Shortcuts provider | `App/Sources/DishApp.swift`, `App/Sources/DishShortcuts.swift` | SwiftUI, AppIntents, Dish |
+| a C99 SIMD GF(2^8) kernel or Mach RT thread policy helper | `CDishSimd` (`Sources/CDishSimd`) | standard C / Mach headers |
+| a `(state, event) -> result` decision with no IO, a wire codec or a crypto primitive | `DishCore` (`Sources/DishCore`) | Foundation, CryptoKit, CommonCrypto, CDishSimd |
+| a dataflow or timing primitive (`StateSource`, `Repository`, `Clock`, `Ticker`) | `DishKernel` (`Sources/DishKernel`) | Foundation, Observation |
+| a store, a seam to the platform, a clock, an intent, a coordinator, a socket or a request, or the composition root | `DishEngine` (`Sources/DishEngine`) | Foundation, Observation, os, Synchronization, GameController, CoreBluetooth, CoreHaptics, CoreMotion, StoreKit, Network, Security, CryptoKit, Darwin, VideoToolbox, CoreMedia, CoreVideo, AudioToolbox, AVFoundation, MediaPlayer, CDishSimd, DishCore, DishKernel; never SwiftUI or UIKit |
+| generated Dish 1.0 design tokens synced from `dish-design` | `DishTokens` (`Sources/DishTokens`) | SwiftUI, UIKit, AppKit |
+| shared cross-platform UI primitives (`L10n` & resources, `DishTheme`, `DishLinks`, `CachedFormatters`, `AppArtworkCache`, `.dishStores`, RT HDR10 `PictureSurfaceView`) | `DishSharedUI` (`Sources/DishSharedUI`) | Foundation, SwiftUI, UIKit, AVKit, Metal, QuartzCore, CoreVideo, CoreFoundation, CoreGraphics, ImageIO, CryptoKit, Darwin, Synchronization, CDishSimd, DishCore, DishEngine, DishKernel, DishTokens |
+| an iOS / iPadOS view, page, sheet, kit component, mapper, or navigation | `Dish` (`Sources/Dish`) | Foundation, Observation, SwiftUI, Metal, QuartzCore, CoreVideo, DishSharedUI, DishCore, DishEngine, DishKernel, DishTokens; UIKit only in `DishScene.swift`, `Scene/`, and `UI/Kit/Fingers.swift`; MessageUI only in `Scene/DiagnosticsMailComposer.swift`; TipKit only in `UI/Kit/HintTip.swift` and `Scene/TipKitTips.swift`; never Network, GameController, Security, CryptoKit |
+| an App Intent (it is a navigation event) | `Sources/Dish/Intents/`, `public` so the app target can name it; its App Shortcut in `App/Sources/DishShortcuts.swift` | AppIntents and CoreSpotlight, besides the `Dish` imports |
+| an Apple TV (tvOS) view, focus play lane, display-mode controller, Top Shelf writer, or tvOS mapper | `DishTV` (`Sources/DishTV`) | Foundation, Observation, SwiftUI, UIKit, AVKit, AVFoundation, CoreMedia, CoreVideo, CoreImage, CoreGraphics, GameController, TVServices, DishSharedUI, DishCore, DishEngine, DishKernel, DishTokens |
+| the iOS `@main` and App Shortcuts provider | `App/Sources/DishApp.swift`, `App/Sources/DishShortcuts.swift` | SwiftUI, AppIntents, Dish |
+| the Apple TV `@main` and Top Shelf extension | `AppTV/Sources/DishTVApp.swift`, `AppTV/TopShelf/` | SwiftUI, DishTV (Top Shelf: Foundation, TVServices) |
 
 Within the engine, pick the primitive that matches what the thing does:
 

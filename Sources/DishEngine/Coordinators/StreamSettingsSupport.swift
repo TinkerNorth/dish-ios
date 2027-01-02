@@ -13,11 +13,11 @@ package struct PcStreamSettingsFacts: Equatable {
     package let capabilityGate: StreamCapabilityGate
 
     package init(
-        current: StreamQuickSettings = .defaults,
-        sparse: SparseStreamSettings = .empty,
-        inherited: StreamQuickSettings = .defaults,
-        display: ScreenDisplayMetrics = ScreenDisplayMetrics(),
-        capabilityGate: StreamCapabilityGate = StreamCapabilityGate.resolve(display: ScreenDisplayMetrics())
+        current: StreamQuickSettings,
+        sparse: SparseStreamSettings,
+        inherited: StreamQuickSettings,
+        display: ScreenDisplayMetrics,
+        capabilityGate: StreamCapabilityGate
     ) {
         self.current = current
         self.sparse = sparse

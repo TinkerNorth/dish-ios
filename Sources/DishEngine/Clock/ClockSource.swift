@@ -11,6 +11,44 @@ package protocol Ticker: AnyObject {
     func stop()
 }
 
+/// Makes a ticker for an owner that keeps a timer per key: per PC, per
+/// connection. The composition root hands it down.
+package typealias TickerFactory = @MainActor () -> any Ticker
+
+@MainActor
+package extension Ticker {
+    /// Suspends for one tick of `seconds` on this ticker and stops it; false
+    /// when the task was cancelled meanwhile.
+    func wait(seconds: TimeInterval) async -> Bool {
+        let waiter = TickWaiter()
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                waiter.park(continuation)
+                start(every: seconds) { waiter.wake() }
+            }
+        } onCancel: {
+            Task { @MainActor in waiter.wake() }
+        }
+        stop()
+        return !Task.isCancelled
+    }
+}
+
+/// One wait, ended once: by its tick or by its task's cancellation.
+@MainActor
+private final class TickWaiter {
+    private var continuation: CheckedContinuation<Void, Never>?
+
+    func park(_ continuation: CheckedContinuation<Void, Never>) {
+        self.continuation = continuation
+    }
+
+    func wake() {
+        continuation?.resume()
+        continuation = nil
+    }
+}
+
 /// The production ticker: a repeating `Timer` on the main run loop, in
 /// `mode`; `.common` keeps ticking while a scroll view tracks a finger. A
 /// ticker that is released takes its timer off the run loop.

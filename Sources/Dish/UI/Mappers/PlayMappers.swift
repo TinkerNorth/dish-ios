@@ -316,10 +316,10 @@ private func mouseCoverState(pointerRefused: Bool, words: L10n) -> MouseCoverSta
 /// open `PadArrangeView` without opening a live play cover (D-88).
 func onScreenPadArrangeState(
     preferences: OnScreenPadPreferencesFact,
-    orientation: PadArrangeOrientation = .landscape,
-    overlayOpacity: Double = OverlayOpacityBounds.defaultOpacity,
-    stickBehavior: PadStickBehavior = .floatingTethered,
-    hapticsEnabled: Bool = true,
+    orientation: PadArrangeOrientation,
+    overlayOpacity: Double,
+    stickBehavior: PadStickBehavior,
+    hapticsEnabled: Bool,
     words: L10n = .app
 ) -> PadArrangeState {
     let arrangement = orientation == .landscape ? preferences.landscapeArrangement : preferences.uprightArrangement

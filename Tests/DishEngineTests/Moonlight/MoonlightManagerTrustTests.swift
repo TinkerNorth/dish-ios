@@ -88,9 +88,8 @@ final class MoonlightManagerTrustTests: MoonlightManagerTestCase {
 
     func testAManuallyAddedHostIsRememberedAsInterestAndAnAddressNothingAnswersIsReported() async {
         store.removeHost(id: host.id)
-        manager.addManualHost(" 10.0.0.5 ")
-        let added = await waitUntil { [weak self] in self?.manager.discoveredHosts.isEmpty == false }
-        XCTAssertTrue(added)
+        let added = await manager.addManualHostOutcome(" 10.0.0.5 ")
+        XCTAssertEqual(added?.id, host.id)
         XCTAssertEqual(manager.discoveredHosts.first?.id, host.id)
         XCTAssertEqual(manager.discoveredHosts.first?.manual, true)
         let record = store.host(id: host.id)
@@ -98,9 +97,8 @@ final class MoonlightManagerTrustTests: MoonlightManagerTestCase {
         XCTAssertEqual(record?.uniqueId, "abc", "the typed address is answered with the uniqueid")
         XCTAssertEqual(record?.name, "PC")
         gateway.answerPlain("/serverinfo", .unreachable)
-        manager.addManualHost("10.0.0.9")
-        let reported = await waitUntil { [weak self] in self?.seen.isEmpty == false }
-        XCTAssertTrue(reported)
+        let unanswered = await manager.addManualHostOutcome("10.0.0.9")
+        XCTAssertNil(unanswered)
         XCTAssertEqual(seen, [.noHostAnswered(address: "10.0.0.9")])
         XCTAssertNil(store.host(id: MoonlightHostStore.hostId(address: "10.0.0.9")))
         XCTAssertEqual(manager.discoveredHosts.count, 1)

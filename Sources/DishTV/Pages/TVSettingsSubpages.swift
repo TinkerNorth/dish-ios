@@ -59,18 +59,18 @@ package struct TVDiagnosticsView: View {
     }
 
     private var sessionsSection: some View {
-        let pcs = playStore.homePlayCardsFacts.pcs
+        let state = tvDiagnosticsPcsState(pcs: playStore.homePlayCardsFacts.pcs, words: words)
         return VStack(alignment: .leading, spacing: DishSpace.s4) {
             TVSectionHeader(title: words.pcs)
-            if pcs.isEmpty {
-                Text(words.noPCsForDiagnostics)
+            if let emptyText = state.emptyText {
+                Text(emptyText)
                     .font(DishFont.body)
                     .foregroundStyle(DishTheme.muted)
             } else {
-                ForEach(pcs) { pc in
+                ForEach(state.rows) { row in
                     VStack(alignment: .leading, spacing: DishSpace.s3) {
-                        infoRow(label: pc.pcName, value: tvHostPipelineSummary(screen: pc, words: words))
-                        if let fix = playStore.activeStreamDiagnosticFix(for: pc) {
+                        infoRow(label: row.name, value: row.pipeline)
+                        if let fix = playStore.activeStreamDiagnosticFix(for: row.screen) {
                             let copy = tvDiagnosticFixCopy(fix)
                             HStack(spacing: DishSpace.s5) {
                                 Text(copy.message)
@@ -78,7 +78,7 @@ package struct TVDiagnosticsView: View {
                                     .foregroundStyle(DishTheme.warning)
                                 Spacer(minLength: 0)
                                 Button(copy.actionTitle) {
-                                    playStore.applyStreamDiagnosticFix(fix, for: pc.id)
+                                    playStore.applyStreamDiagnosticFix(fix, for: row.id)
                                 }
                                 .buttonStyle(TVActionButtonStyle(emphasis: .tonal, compact: true))
                             }
@@ -132,7 +132,7 @@ package struct TVSupportView: View {
     private let words = L10n.app
 
     package var body: some View {
-        let support = settingsStore.supportFacts
+        let state = tvSupportPageState(support: settingsStore.supportFacts, words: words)
         ScrollView {
             VStack(alignment: .leading, spacing: DishSpace.s8) {
                 Text(words.supportDish)
@@ -141,11 +141,15 @@ package struct TVSupportView: View {
                 Text(words.supportPitch)
                     .font(DishFont.body)
                     .foregroundStyle(DishTheme.muted)
-                shelfView(support)
-                momentView(support.moment)
+                shelfView(state)
+                if let notice = state.notice {
+                    Text(notice.text)
+                        .font(notice.font)
+                        .foregroundStyle(notice.color)
+                }
                 Button(words.restorePurchases) { _ = settingsStore.restoreTips() }
                     .buttonStyle(TVActionButtonStyle(emphasis: .subtle))
-                    .disabled(support.busy)
+                    .disabled(state.busy)
                 Text(words.supportFootnote)
                     .font(DishFont.caption)
                     .foregroundStyle(DishTheme.muted)
@@ -160,65 +164,33 @@ package struct TVSupportView: View {
     }
 
     @ViewBuilder
-    private func shelfView(_ support: SupportFacts) -> some View {
-        switch support.shelf {
+    private func shelfView(_ state: TVSupportPageState) -> some View {
+        switch state.shelf {
         case .loading:
             ProgressView()
-        case .unavailable:
+        case let .unavailable(message, retry):
             VStack(alignment: .leading, spacing: DishSpace.s4) {
-                Text(words.tipsUnavailable)
+                Text(message)
                     .font(DishFont.body)
                     .foregroundStyle(DishTheme.muted)
-                Button(words.tryAgain) { _ = settingsStore.loadTips() }
+                Button(retry) { _ = settingsStore.loadTips() }
                     .buttonStyle(TVActionButtonStyle(emphasis: .tonal))
             }
-        case let .ready(products):
+        case let .tips(tips):
             HStack(spacing: DishSpace.s6) {
-                ForEach(products, id: \.tier) { product in
-                    Button { _ = settingsStore.tip(product.tier) } label: {
+                ForEach(tips) { tip in
+                    Button { _ = settingsStore.tip(tip.tier) } label: {
                         VStack(spacing: DishSpace.s2) {
-                            Text(tierTitle(product.tier))
-                            Text(product.displayPrice)
+                            Text(tip.title)
+                            Text(tip.price)
                                 .font(DishFont.mono)
                         }
                     }
                     .buttonStyle(TVActionButtonStyle(emphasis: .filled))
-                    .disabled(support.busy)
+                    .disabled(state.busy)
                 }
             }
             .focusSection()
-        }
-    }
-
-    @ViewBuilder
-    private func momentView(_ moment: TipMoment) -> some View {
-        switch moment {
-        case .idle, .buying, .restoring:
-            EmptyView()
-        case .thanked:
-            Text(paragraph(words.thankYou, words.thankYouBody))
-                .font(DishFont.headline)
-                .foregroundStyle(DishTheme.success)
-        case .pending:
-            Text(words.tipPending)
-                .font(DishFont.detail)
-                .foregroundStyle(DishTheme.muted)
-        case .failed:
-            Text(words.tipFailed)
-                .font(DishFont.detail)
-                .foregroundStyle(DishTheme.error)
-        case .nothingToRestore:
-            Text(words.nothingToRestore)
-                .font(DishFont.detail)
-                .foregroundStyle(DishTheme.muted)
-        }
-    }
-
-    private func tierTitle(_ tier: TipTier) -> String {
-        switch tier {
-        case .small: words.smallTip
-        case .medium: words.mediumTip
-        case .large: words.largeTip
         }
     }
 }

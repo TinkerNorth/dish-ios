@@ -32,37 +32,6 @@ private final class SpyNowPlaying: NowPlayingControlling {
 @MainActor
 final class ScreenCoordinatorsUnitTests: XCTestCase {
 
-    private struct FakeAudioOutput: AudioOutputInfoProviding {
-        var channels: Int
-        var deviceName: String
-
-        func maxOutputChannels() -> Int {
-            channels
-        }
-
-        func outputDeviceName() -> String {
-            deviceName
-        }
-    }
-
-    private struct FakeHardwareCaps: HardwareCapabilitiesProviding {
-        var codecs: [String]
-        var av1 = false
-        var chroma444: Bool
-
-        func supportsHardwareAv1() -> Bool {
-            av1
-        }
-
-        func supportsHardwareChroma444() -> Bool {
-            chroma444
-        }
-
-        func supportedVideoCodecs() -> [String] {
-            codecs
-        }
-    }
-
     func testMultiStreamCoordinatorExecutesAllCreateLeaveAndErrorEffects() async {
         let gw = FakeScreenRestGateway()
         gw.v8ByPc["pc-1"] = true
@@ -180,7 +149,7 @@ final class ScreenCoordinatorsUnitTests: XCTestCase {
     func testCloseAndWatchCoordinatorThrottlesTelemetryAndTracksDiagnostics() {
         let clock = ManualNow()
         clock.date = Date(timeIntervalSince1970: 1000)
-        let watch = ScreenAppCloseAndWatchCoordinator(now: clock.read)
+        let watch = ScreenAppCloseAndWatchCoordinator(now: clock.read, makeTicker: ManualTickers().make)
 
         var structuralCalls = 0
         let snap = PcScreenSnapshot(hasPicture: true)
@@ -220,7 +189,7 @@ final class ScreenCoordinatorsUnitTests: XCTestCase {
         libReply.reachable = true
         libReply.etag = "\"v1\""
         gw.libraryResponse = libReply
-        let cast = ScreenCastController(restGateway: gw)
+        let cast = ScreenCastController(restGateway: gw, makeTicker: ManualTickers().make)
         cast.setPreferredDestination("cast:tv1", on: "pc-1")
         let setOk = await cast.setCastOverlayMode(.pinned, on: "pc-1")
         XCTAssertTrue(setOk)

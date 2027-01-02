@@ -42,7 +42,7 @@ private func wireStreamInputAndWol(_ c: DomainCoordinators, playOverlay: PlayOve
 
 @MainActor
 private func wireConnectionsAndDiscovery(_ c: DomainCoordinators) {
-    c.discovery.readPlayScreenActive = { [weak surface = c.surface] in surface?.playSource.state != nil }
+    c.discovery.readPlayScreenActive = { [weak surface = c.surface] in surface?.isPlayOpen ?? false }
     c.discovery.readSetupState = { [weak setup = c.setup] in setup?.setup }
     c.discovery.onSyncDiagnostics = { [weak lifecycle = c.lifecycle] in lifecycle?.syncDiagnosticsRunning() }
     c.connections.wire { hooks in
@@ -50,8 +50,8 @@ private func wireConnectionsAndDiscovery(_ c: DomainCoordinators) {
         hooks.onSlotRefused = { [weak binding = c.binding] in binding?.slotRefused($0) }
         hooks.onSlotConfirmed = { [weak binding = c.binding] in binding?.slotConfirmed(connectionId: $0, slotId: $1) }
         hooks.onClientChanged = { [weak binding = c.binding] in binding?.clientChanged() }
-        hooks.onPoolChanged = { [weak binding = c.binding, weak discovery = c.discovery] in
-            binding?.refreshRouting()
+        hooks.onPoolChanged = { [weak routes = c.routes, weak discovery = c.discovery] in
+            routes?.refresh()
             discovery?.syncContinuousDiscovery()
         }
         hooks.onLinksMoved = { [weak custom = c.custom, weak discovery = c.discovery] in
@@ -63,59 +63,58 @@ private func wireConnectionsAndDiscovery(_ c: DomainCoordinators) {
             binding?.handleLinkFailed(for: id, failure: failure)
         }
         hooks.onDismissFailedApply = { [weak binding = c.binding] in binding?.dismissFailedApply(on: $0) }
-        hooks.onForgetSatellite = { [weak binding = c.binding, weak settings = c.streamSettings] id in
+        hooks.onForgetSatellite = { [weak binding = c.binding, weak settings = c.streamSettings, weak routes = c.routes] id in
             binding?.forgetApply(on: id)
             settings?.removeAllSettings(for: id)
-            binding?.refreshRouting()
+            routes?.refresh()
         }
-        hooks.onDisconnectMoonlight = { [weak pairing = c.pairing] in pairing?.disconnectMoonlightHost($0) }
-        hooks.onForgetMoonlight = { [weak pairing = c.pairing] in pairing?.forgetMoonlightHost($0) }
+        hooks.onDisconnectMoonlight = { [weak hosts = c.moonlightHosts] in hosts?.disconnect($0) }
+        hooks.onForgetMoonlight = { [weak hosts = c.moonlightHosts] in hosts?.forget($0) }
     }
 }
 
 @MainActor
 private func wirePairingAndCustom(_ c: DomainCoordinators) {
     c.pairing.wire { hooks in
-        hooks.onMoonlightPoolChanged = { [weak binding = c.binding, weak discovery = c.discovery] in
-            binding?.wireMoonlightFeedback()
-            binding?.refreshRouting()
-            discovery?.syncContinuousDiscovery()
-        }
-        hooks.onResolveMoonlightLaunch = { [weak settings = c.streamSettings] hostId, appId in
-            settings?.resolveMoonlightLaunchParameters(hostId: hostId, appId: appId) ?? (MoonlightStreamConfig(), false, false)
-        }
-        hooks.onClearLiveSessionOverrides = { [weak settings = c.streamSettings] in settings?.clearLiveSessionOverrides(for: $0) }
         hooks.onMoonlightPaired = { [weak custom = c.custom] in custom?.handleMoonlightPaired(hostId: $0) }
         hooks.onSatellitePairingStarted = { [weak custom = c.custom] in custom?.handleSatellitePairingStarted(for: $0) }
         hooks.onPairingCancelled = { [weak custom = c.custom] in custom?.handlePairingCancelled(for: $0) }
-        hooks.onForgetMoonlightHost = { [weak binding = c.binding, weak settings = c.streamSettings] id in
+    }
+    c.moonlightHosts.wire { hooks in
+        hooks.onPoolChanged = { [weak routes = c.routes, weak discovery = c.discovery] in
+            routes?.wireMoonlightFeedback()
+            routes?.refresh()
+            discovery?.syncContinuousDiscovery()
+        }
+        hooks.onResolveLaunch = { [weak settings = c.streamSettings] hostId, appId in
+            settings?.resolveMoonlightLaunchParameters(hostId: hostId, appId: appId) ?? (MoonlightStreamConfig(), false, false)
+        }
+        hooks.onClearLiveSessionOverrides = { [weak settings = c.streamSettings] in settings?.clearLiveSessionOverrides(for: $0) }
+        hooks.onForgetHost = { [weak binding = c.binding, weak settings = c.streamSettings] id in
             binding?.forgetApply(on: id)
             settings?.removeAllSettings(for: id)
         }
-        hooks.onRefreshRouting = { [weak binding = c.binding] in binding?.refreshRouting() }
     }
     c.custom.wire { hooks in
         hooks.isOnSetupDestinationStep = { [weak setup = c.setup] in setup?.isOnDestinationStep ?? false }
         hooks.onAdvanceSetup = { [weak setup = c.setup] in setup?.advanceFromCustomConnection(id: $0, kind: $1) }
-        hooks.onClearLastDesired = { [weak binding = c.binding] in binding?.clearLastDesired() }
-        hooks.onRefreshRouting = { [weak binding = c.binding] in binding?.refreshRouting() }
     }
 }
 
 @MainActor
 private func wireBindingAndInventory(_ c: DomainCoordinators) {
-    c.binding.wire { hooks in
-        hooks.readOnScreenCapabilities = { [weak surface = c.surface] in
-            surface?.onScreenCapabilities ?? ControllerCapabilities(hasMotion: false, hasTouchpad: true, hasRumble: true, hasBattery: true)
-        }
+    c.routes.wire { hooks in
+        hooks.readOnScreenCapabilities = { [weak facts = c.surface.facts] in facts?.onScreenCapabilities }
         hooks.readForwardingFlags = { [weak inventory = c.inventory] in
             inventory?.forwardingFlags(slotId: $0) ?? ForwardingFlags()
         }
-        hooks.readPairedFacts = { [weak connections = c.connections] in connections?.pairedFacts ?? [] }
-        hooks.onRememberPhysical = { [weak inventory = c.inventory] in inventory?.rememberPhysicalControllerIfPresent($0) }
         hooks.onPushTrackpadPicks = { [weak inventory = c.inventory] in inventory?.pushTrackpadPicks() }
         hooks.onSyncOnScreenBattery = { [weak surface = c.surface] in surface?.syncOnScreenBattery() }
         hooks.onSyncDiscovery = { [weak discovery = c.discovery] in discovery?.syncContinuousDiscovery() }
+    }
+    c.binding.wire { hooks in
+        hooks.readPairedFacts = { [weak connections = c.connections] in connections?.pairedFacts ?? [] }
+        hooks.onRememberPhysical = { [weak inventory = c.inventory] in inventory?.rememberPhysicalControllerIfPresent($0) }
         hooks.onConnect = { [weak connections = c.connections] in connections?.connect($0) }
         hooks.onStopReaching = { [weak connections = c.connections] in connections?.stopReaching($0) }
         hooks.onClientChangedSync = { [weak connections = c.connections, weak custom = c.custom, weak surface = c.surface] in
@@ -129,24 +128,24 @@ private func wireBindingAndInventory(_ c: DomainCoordinators) {
     c.bindingMemory.readControllerFacts = { [weak inventory = c.inventory] in inventory?.controllerFacts ?? [] }
     c.bindingMemory.readPairedFacts = { [weak connections = c.connections] in connections?.pairedFacts ?? [] }
     c.inventory.wire { hooks in
-        hooks.readOnScreenFact = { [weak surface = c.surface] in surface?.onScreenFact ?? [] }
-        hooks.readPhoneSurfaces = { [weak surface = c.surface] in surface?.phoneSurfaces(slotId: $0, capabilities: $1) ?? [] }
-        hooks.readPhoneSurface = { [weak surface = c.surface] in surface?.phoneSurface(on: $0) }
+        hooks.readOnScreenFact = { [weak facts = c.surface.facts] in facts?.onScreenFact ?? [] }
+        hooks.readPhoneSurfaces = { [weak facts = c.surface.facts] in facts?.phoneSurfaces(slotId: $0, capabilities: $1) ?? [] }
+        hooks.readPhoneSurface = { [weak facts = c.surface.facts] in facts?.phoneSurface(on: $0) }
         hooks.readDestination = { [weak binding = c.binding] in binding?.destination(slotId: $0) }
         hooks.readStandingDestination = { [weak binding = c.binding] in binding?.standingDestination(slotId: $0) }
         hooks.readApplyFact = { [weak binding = c.binding] in binding?.applyFact }
         hooks.onUnbind = { [weak binding = c.binding] in binding?.unbind(slotId: $0) }
-        hooks.onRefreshRouting = { [weak binding = c.binding] in binding?.refreshRouting() }
+        hooks.onRefreshRouting = { [weak routes = c.routes] in routes?.refresh() }
     }
 }
 
 @MainActor
 private func wireSurfaceAndSetup(_ c: DomainCoordinators) {
+    c.surface.facts.readDestination = { [weak binding = c.binding] in binding?.destination(slotId: $0) }
+    c.surface.facts.readMotionFact = { [weak inventory = c.inventory] in
+        inventory?.motionFact(slotId: $0) ?? MotionFact(carries: false, status: nil)
+    }
     c.surface.wire { hooks in
-        hooks.readDestination = { [weak binding = c.binding] in binding?.destination(slotId: $0) }
-        hooks.readMotionFact = { [weak inventory = c.inventory] in
-            inventory?.motionFact(slotId: $0) ?? MotionFact(carries: false, status: nil)
-        }
         hooks.readForwardingFlags = { [weak inventory = c.inventory] in
             inventory?.forwardingFlags(slotId: $0) ?? ForwardingFlags()
         }
@@ -154,16 +153,16 @@ private func wireSurfaceAndSetup(_ c: DomainCoordinators) {
             inventory?.setControllerFeature(slotId: $0, $1, enabled: $2)
         }
         hooks.onReconnect = { [weak connections = c.connections] in connections?.reconnect($0) }
-        hooks.onPushSlotFlags = { [weak binding = c.binding] in binding?.pushSlotFlags() }
+        hooks.onPushSlotFlags = { [weak routes = c.routes] in routes?.pushSlotFlags() }
         hooks.onSyncDiscovery = { [weak discovery = c.discovery] in discovery?.syncContinuousDiscovery() }
         hooks.onClosePicturePlay = { [weak orch = c.screenOrchestrator] in orch?.closePicturePlay() }
     }
     c.screenOrchestrator.wire(
         readAttemptNotice: { [weak connections = c.connections] in connections?.attemptNotices.state[$0] },
-        readPlatformFamily: { [weak surface = c.surface] in surface?.platformFamily ?? .iPhone },
-        onBind: { [weak binding = c.binding] in binding?.bind(slotId: $0, to: $1) },
         onClosePlay: { [weak surface = c.surface] in surface?.closePlay() }
     )
+    c.controlModes.readPlatformFamily = { [weak surface = c.surface] in surface?.platformFamily ?? .iPhone }
+    c.controlModes.onBind = { [weak binding = c.binding] in binding?.bind(slotId: $0, to: $1) }
     c.setup.wire { hooks in
         hooks.onSyncDiscovery = { [weak discovery = c.discovery] in discovery?.syncContinuousDiscovery() }
         hooks.onAdoptOnScreen = { [weak surface = c.surface] in surface?.adoptOnScreen($0) }
@@ -183,7 +182,7 @@ private func wireScreenAndLifecycle(
 ) {
     c.diagnostics.readControllerFacts = { [weak inventory = c.inventory] in inventory?.controllerFacts ?? [] }
     c.lifecycle.wire { hooks in
-        hooks.readPlayScreenActive = { [weak surface = c.surface] in surface?.playSource.state != nil }
+        hooks.readPlayScreenActive = { [weak surface = c.surface] in surface?.isPlayOpen ?? false }
         hooks.onClearAddedByAddressNotice = { [weak custom = c.custom] in custom?.clearAddedByAddressNotice() }
         hooks.onCancelCustomConnection = { [weak custom = c.custom] in custom?.cancelCustomConnection() }
         hooks.onNoteOverlayInteraction = { [weak playOverlay] in playOverlay?.noteInteraction() }

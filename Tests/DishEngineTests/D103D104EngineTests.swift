@@ -16,9 +16,7 @@ final class D103D104EngineTests: XCTestCase {
 
     @MainActor
     func testThreeTierStoresPersistCleanlyAndStayFarUnder100KbTvOsBudget() throws {
-        let suiteName = "dish.engine.tests.d103.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
-        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let defaults = try TestDefaults.fresh(self)
 
         let globalStore = GlobalStreamSettingsStore(defaults: defaults)
         let perPcStore = StreamQuickSettingsStore(defaults: defaults)

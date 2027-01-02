@@ -41,7 +41,7 @@ package final class SettingsStore {
     }
 
     package var globalStreamDefaults: StreamQuickSettings {
-        streamSettings.globalStreamDefaults
+        streamSettings.layers.globalDefaults
     }
 
     package var displayMetrics: ScreenDisplayMetrics {
@@ -73,11 +73,11 @@ package final class SettingsStore {
     }
 
     package func perGameSparseSettings(for pcId: String, appId: String) -> SparseStreamSettings {
-        streamSettings.perGameSparseSettings(for: pcId, appId: appId)
+        streamSettings.layers.gameSparse(for: pcId, appId: appId)
     }
 
     package func inheritedStreamSettings(for pcId: String, appId: String?) -> StreamQuickSettings {
-        streamSettings.inheritedStreamSettings(for: pcId, appId: appId)
+        streamSettings.layers.inherited(for: pcId, appId: appId)
     }
 
     package func resolvedStreamSettings(
@@ -85,7 +85,7 @@ package final class SettingsStore {
         appId: String? = nil,
         includeLiveSession: Bool = true
     ) -> StreamQuickSettings {
-        streamSettings.resolvedStreamSettings(for: pcId, appId: appId, includeLiveSession: includeLiveSession)
+        streamSettings.layers.resolved(for: pcId, appId: appId, includeLive: includeLiveSession)
     }
 
     // MARK: - Intents
@@ -136,27 +136,27 @@ package final class SettingsStore {
     }
 
     package func updateGlobalStreamSettings(_ mutate: (inout StreamQuickSettings) -> Void) {
-        streamSettings.updateGlobalStreamSettings(mutate)
+        streamSettings.layers.updateGlobal(mutate)
     }
 
     package func resetGlobalStreamSettings() {
-        streamSettings.resetGlobalStreamSettings()
+        streamSettings.layers.resetGlobal()
     }
 
     package func updateQuickSettings(for pcId: String, _ mutate: (inout StreamQuickSettings) -> Void) {
-        streamSettings.updateQuickSettings(for: pcId, mutate)
+        streamSettings.layers.update(for: pcId, mutate)
     }
 
     package func resetQuickSettings(for pcId: String) {
-        streamSettings.resetQuickSettings(for: pcId)
+        streamSettings.layers.reset(for: pcId)
     }
 
     package func updatePerGameSparseSettings(for pcId: String, appId: String, _ mutate: (inout SparseStreamSettings) -> Void) {
-        streamSettings.updatePerGameSparseSettings(for: pcId, appId: appId, mutate)
+        streamSettings.layers.updateGame(for: pcId, appId: appId, mutate)
     }
 
     package func resetPerGameSettings(for pcId: String, appId: String) {
-        streamSettings.resetPerGameSettings(for: pcId, appId: appId)
+        streamSettings.layers.resetGame(for: pcId, appId: appId)
     }
 
     package func setControllerDbChecks(_ enabled: Bool) {

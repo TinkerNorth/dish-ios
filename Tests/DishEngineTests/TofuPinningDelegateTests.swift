@@ -22,14 +22,15 @@ final class TofuPinningDelegateTests: XCTestCase {
         try super.setUpWithError()
         satellite = try FakeSatellite()
         ports = try satellite.start()
-        defaultsName = "dish.test.\(UUID().uuidString)"
-        defaults = UserDefaults(suiteName: defaultsName)
+        let scratch = try TestDefaults.suite(self)
+        defaultsName = scratch.name
+        defaults = scratch.defaults
         store = ConnectionStore(defaults: defaults, keyStore: InMemoryKeyStore(), pins: CertPins(file: nil))
     }
 
     override func tearDown() {
-        satellite.stop()
-        defaults.removePersistentDomain(forName: defaultsName)
+        satellite?.stop()
+        TestDefaults.remove(defaultsName)
         super.tearDown()
     }
 

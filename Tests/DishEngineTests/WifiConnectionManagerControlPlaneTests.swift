@@ -7,6 +7,7 @@
 // the path-B approval loop end-to-end (G5/G6/G8/G11/G16/G17 wiring).
 
 import DishCore
+import DishTestSupport
 import XCTest
 @testable import DishEngine
 
@@ -27,8 +28,9 @@ final class WifiConnectionManagerControlPlaneTests: XCTestCase {
         satellite = try FakeSatellite()
         ports = try satellite.start()
         try satellite.requireHTTPSTransport()
-        defaultsName = "dish.test.\(UUID().uuidString)"
-        defaults = UserDefaults(suiteName: defaultsName)
+        let scratch = try TestDefaults.suite(self)
+        defaultsName = scratch.name
+        defaults = scratch.defaults
         keyStore = InMemoryKeyStore()
         store = ConnectionStore(defaults: defaults, keyStore: keyStore, pins: CertPins(file: nil))
         manager = WifiConnectionManager(store: store, deviceName: testDeviceName)
@@ -41,7 +43,7 @@ final class WifiConnectionManagerControlPlaneTests: XCTestCase {
             manager.disconnect(id: id)
         }
         satellite.stop()
-        defaults.removePersistentDomain(forName: defaultsName)
+        TestDefaults.remove(defaultsName)
         try await super.tearDown()
     }
 
@@ -66,20 +68,6 @@ final class WifiConnectionManagerControlPlaneTests: XCTestCase {
     private func prePair(keyHex: String = String(repeating: "1f", count: 32)) {
         satellite.pairingKeyHex = keyHex
         store.setSharedKey(keyHex, for: serverId)
-    }
-
-    private func waitUntil(
-        timeout: TimeInterval = 5,
-        _ predicate: () -> Bool
-    ) async -> Bool {
-        let deadline = Date().addingTimeInterval(timeout)
-        while Date() < deadline {
-            if predicate() {
-                return true
-            }
-            try? await Task.sleep(nanoseconds: 50_000_000)
-        }
-        return predicate()
     }
 
     private var failures: [ConnectionFailure] {

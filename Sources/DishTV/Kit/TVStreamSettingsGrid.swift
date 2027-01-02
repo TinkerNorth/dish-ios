@@ -49,16 +49,16 @@ package struct TVStreamSettingsGrid: View {
                 .font(DishFont.eyebrow)
                 .foregroundStyle(DishTheme.muted)
             LazyVGrid(columns: columns, spacing: DishSpace.s4) {
-                knobButton(.resolution, label: words.resolutionLabel, action: cycleResolution)
-                knobButton(.frameRate, label: words.frameRateLabel, action: cycleFrameRate)
-                knobButton(.hdr, label: words.hdrLabel, action: cycleHdr)
-                knobButton(.bitrate, label: words.bitrateLabel, action: cycleBitrate)
-                knobButton(.pacingMode, label: words.framePacingLabel, action: cyclePacing)
-                knobButton(.codec, label: words.codecLabel, action: cycleCodec)
-                knobButton(.color, label: words.colorLabel, action: cycleColor)
-                knobButton(.displayStrategy, label: words.displayStrategyLabel, action: cycleDisplayStrategy)
+                knobButton(.resolution, label: words.resolutionLabel)
+                knobButton(.frameRate, label: words.frameRateLabel)
+                knobButton(.hdr, label: words.hdrLabel)
+                knobButton(.bitrate, label: words.bitrateLabel)
+                knobButton(.pacingMode, label: words.framePacingLabel)
+                knobButton(.codec, label: words.codecLabel)
+                knobButton(.color, label: words.colorLabel)
+                knobButton(.displayStrategy, label: words.displayStrategyLabel)
                 if !isMoonlight {
-                    knobButton(.sessionMode, label: words.sessionModeLabel, action: cycleSessionMode)
+                    knobButton(.sessionMode, label: words.sessionModeLabel)
                 }
             }
             bitrateGuideSection
@@ -66,9 +66,9 @@ package struct TVStreamSettingsGrid: View {
                 .font(DishFont.eyebrow)
                 .foregroundStyle(DishTheme.muted)
             LazyVGrid(columns: columns, spacing: DishSpace.s4) {
-                knobButton(.audio, label: words.soundFormatLabel, action: cycleAudio)
+                knobButton(.audio, label: words.soundFormatLabel)
                 if !isMoonlight {
-                    knobButton(.soundStrategy, label: words.soundCaptureLabel, action: cycleSoundStrategy)
+                    knobButton(.soundStrategy, label: words.soundCaptureLabel)
                 }
             }
             if canReset {
@@ -94,14 +94,10 @@ package struct TVStreamSettingsGrid: View {
         }
     }
 
-    private func knobButton(
-        _ knob: StreamSettingKnob,
-        label: String,
-        action: @escaping @MainActor () -> Void
-    ) -> some View {
+    private func knobButton(_ knob: StreamSettingKnob, label: String) -> some View {
         let valueText = StreamSettingsFormatting.valueLabel(for: knob, in: current, words: words)
         let badge = badgeText(for: knob)
-        return Button(action: action) {
+        return Button { onUpdate(tvStreamSettingStep(knob, from: current, gate: gate)) } label: {
             HStack(spacing: DishSpace.s4) {
                 VStack(alignment: .leading, spacing: DishSpace.s1) {
                     Text(label)
@@ -130,70 +126,5 @@ package struct TVStreamSettingsGrid: View {
         let base = inherited ?? .defaults
         let inheritedText = StreamSettingsFormatting.valueLabel(for: knob, in: base, words: words)
         return (words.defaultWithInherited(inheritedText), DishTheme.muted)
-    }
-
-    private func cycleResolution() {
-        let next = nextCase(after: current.resolution, in: StreamResolutionPreset.allCases)
-        onUpdate { $0.resolution = next }
-    }
-
-    private func cycleFrameRate() {
-        let next = nextCase(after: current.frameRate, in: gate.allowedFrameRates)
-        onUpdate { $0.frameRate = next }
-    }
-
-    private func cycleHdr() {
-        let next = nextCase(after: current.hdr, in: gate.allowedHdrModes)
-        onUpdate { $0.hdr = next }
-    }
-
-    private func cycleBitrate() {
-        let next = nextCase(after: current.bitrate, in: StreamBitratePreset.allCases)
-        onUpdate {
-            $0.bitrate = next
-            $0.bitrateMbps = next.mbps
-        }
-    }
-
-    private func cyclePacing() {
-        let next = nextCase(after: current.pacingMode, in: StreamPacingMode.allCases)
-        onUpdate { $0.pacingMode = next }
-    }
-
-    private func cycleCodec() {
-        let next = nextCase(after: current.codec, in: gate.allowedCodecs)
-        onUpdate { $0.codec = next }
-    }
-
-    private func cycleColor() {
-        let next = nextCase(after: current.color, in: gate.allowedColorModes)
-        onUpdate { $0.color = next }
-    }
-
-    private func cycleAudio() {
-        let currentAudio = current.audio == .mute ? .auto : current.audio
-        let next = nextCase(after: currentAudio, in: StreamAudioPreset.selectableCases)
-        onUpdate { $0.audio = next }
-    }
-
-    private func cycleSoundStrategy() {
-        let next = nextCase(after: current.soundStrategy, in: StreamSoundStrategyPreset.allCases)
-        onUpdate { $0.soundStrategy = next }
-    }
-
-    private func cycleDisplayStrategy() {
-        let next = nextCase(after: current.displayStrategy, in: StreamDisplayStrategyPreset.allCases)
-        onUpdate { $0.displayStrategy = next }
-    }
-
-    private func cycleSessionMode() {
-        let next = nextCase(after: current.sessionMode, in: StreamSessionModePreset.allCases)
-        onUpdate { $0.sessionMode = next }
-    }
-
-    private func nextCase<T: Equatable>(after current: T, in all: [T]) -> T {
-        guard !all.isEmpty else { return current }
-        guard let idx = all.firstIndex(of: current) else { return all[0] }
-        return all[(idx + 1) % all.count]
     }
 }

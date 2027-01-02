@@ -13,10 +13,7 @@ package final class StreamSettingsReconfigurator {
     private let hardwareCaps: any HardwareCapabilitiesProviding
     private var libraryEtags: [String: String] = [:]
 
-    package init(
-        restGateway: any ScreenRestGateway,
-        hardwareCaps: any HardwareCapabilitiesProviding = SystemHardwareCapabilitiesProvider()
-    ) {
+    package init(restGateway: any ScreenRestGateway, hardwareCaps: any HardwareCapabilitiesProviding) {
         self.restGateway = restGateway
         self.hardwareCaps = hardwareCaps
     }

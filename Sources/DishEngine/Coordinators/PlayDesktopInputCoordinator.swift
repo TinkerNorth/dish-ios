@@ -13,7 +13,6 @@ package final class PlayDesktopInputCoordinator {
     package let hardwareInput = HardwareKeyboardMouseInput()
     package let desktopVirtualMouse: DesktopVirtualMouseDriver
     let sessionInputModes = StateSource<[String: SessionInputMode]>(initial: [:])
-    let desktopTouchStyleSource = StateSource<DesktopTouchStyle>(initial: .trackpad)
 
     private let pads: ControllerStack
     private let network: NetworkStack
@@ -40,18 +39,8 @@ package final class PlayDesktopInputCoordinator {
         wireDesktopVirtualMouse()
     }
 
-    var desktopTouchStyle: DesktopTouchStyle {
-        desktopTouchStyleSource.state
-    }
-
     var activePictureStreamPcId: String? {
         network.moonlight.activeVideoHostId ?? screen.activePicturePcId
-    }
-
-    func setDesktopTouchStyle(_ style: DesktopTouchStyle) {
-        guard desktopTouchStyleSource.state != style else { return }
-        desktopTouchStyleSource.updateState { _ in style }
-        playOverlay.noteInteraction()
     }
 
     func sessionInputMode(for pcId: String) -> SessionInputMode {
@@ -140,6 +129,35 @@ package final class PlayDesktopInputCoordinator {
     func toggleSessionInputMode(for pcId: String? = nil) {
         guard let targetId = pcId ?? activePictureStreamPcId else { return }
         setSessionInputMode(sessionInputMode(for: targetId).toggled, for: targetId)
+    }
+
+    func perform(_ intent: DesktopInputIntent) {
+        switch intent {
+        case let .keyboard(down, hidUsage, modifiers):
+            sendDesktopKeyboard(down: down, hidUsage: hidUsage, modifiers: modifiers)
+        case let .text(text):
+            sendDesktopText(text)
+        case let .pointerAbs(xNorm, yNorm, buttons):
+            sendDesktopPointerAbs(xNorm: xNorm, yNorm: yNorm, buttons: buttons)
+        case let .pointerRel(dx, dy, buttons, scrollV, scrollH):
+            sendDesktopPointerRel(dx: dx, dy: dy, buttons: buttons, scrollV: scrollV, scrollH: scrollH)
+        case let .touch(contacts):
+            sendDesktopTouch(contacts)
+        case let .pen(event):
+            sendDesktopPen(event)
+        case .toggleSessionInputMode:
+            toggleSessionInputMode()
+        case .startHardware:
+            startHardwareKeyboardMouse()
+        case .stopHardware:
+            stopHardwareKeyboardMouse()
+        case let .setHardwareOverlayVisible(visible):
+            setHardwareOverlayVisible(visible)
+        case let .setTvOverlayOrShellFocused(focused):
+            setTvOverlayOrShellFocused(focused)
+        case let .setVirtualMouseKeyboardHandler(handler):
+            setDesktopVirtualMouseKeyboardHandler(handler)
+        }
     }
 
     func sendDesktopKeyboard(down: Bool, hidUsage: UInt16, modifiers: UInt8 = 0, to pcId: String? = nil) {

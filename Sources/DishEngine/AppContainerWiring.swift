@@ -18,12 +18,16 @@ struct DomainCoordinators {
     let discovery: DiscoveryCoordinator
     let connections: ConnectionsCoordinator
     let pairing: PairingCoordinator
+    let moonlightHosts: MoonlightHostCoordinator
     let custom: CustomConnectionCoordinator
+    let addresses: ConnectionAddressEditor
+    let routes: PadRoutingCoordinator
     let binding: BindingApplyCoordinator
     let bindingMemory: BindingMemoryCoordinator
     let inventory: ControllerInventoryCoordinator
     let desktopInput: PlayDesktopInputCoordinator
     let surface: PlaySurfaceCoordinator
+    let controlModes: PlayControlModeCoordinator
     let screenOrchestrator: PlayScreenOrchestrator
     let setup: SetupWizardCoordinator
     let diagnostics: DiagnosticsAndReportCoordinator
@@ -37,6 +41,8 @@ struct CoreContainerInputs {
     let appearance: AppearancePreferenceStore
     let device: DevicePreferenceStore
     let streaming: StreamingPreferenceStore
+    let streamSettings: StreamSettingsStores
+    let padArrange: PadArrangeStore
     let clock: ClockSource
     let localNetwork: any LocalNetworkAccess
     let pads: ControllerStack
@@ -58,10 +64,12 @@ private struct CoreCoordinatorSet {
     let discovery: DiscoveryCoordinator
     let connections: ConnectionsCoordinator
     let pairing: PairingCoordinator
+    let moonlightHosts: MoonlightHostCoordinator
     let custom: CustomConnectionCoordinator
+    let addresses: ConnectionAddressEditor
+    let routes: PadRoutingCoordinator
     let binding: BindingApplyCoordinator
     let desktopInput: PlayDesktopInputCoordinator
-    let surfaceDeps: PlaySurfaceDependencies
 }
 
 @MainActor
@@ -70,38 +78,27 @@ private func makeCoreCoordinators(_ inputs: CoreContainerInputs) -> CoreCoordina
     let library = GameLibraryCoordinator(screen: inputs.screen, network: inputs.network)
     let discovery = DiscoveryCoordinator(onboarding: inputs.onboarding, localNetwork: inputs.localNetwork, network: inputs.network)
     let connections = ConnectionsCoordinator(network: inputs.network, onboarding: inputs.onboarding, screen: inputs.screen)
-    let pairing = PairingCoordinator(network: inputs.network, screen: inputs.screen, device: inputs.device)
-    let binding = BindingApplyCoordinator(pads: inputs.pads, network: inputs.network, applyBudgetTicker: inputs.seams.applyBudgetTicker)
-    let desktopInput = makeDesktopInputCoordinator(inputs)
-    let surfaceDeps = makePlaySurfaceDependencies(
-        inputs: inputs,
-        streamSettings: streamSettings,
-        library: library,
-        desktopInput: desktopInput
-    )
-    let wol = WakeOnLanCoordinator(
-        network: inputs.network,
-        quickSettings: streamSettings.quickSettings,
-        wakeSender: inputs.seams.wakeSender
-    )
-    let custom = CustomConnectionCoordinator(
-        network: inputs.network,
+    let pairing = PairingCoordinator(network: inputs.network, device: inputs.device)
+    let routes = PadRoutingCoordinator(pads: inputs.pads, network: inputs.network)
+    let binding = BindingApplyCoordinator(
         pads: inputs.pads,
-        connections: connections,
-        pairing: pairing,
-        pasteboard: inputs.seams.pasteboard
+        network: inputs.network,
+        routes: routes,
+        applyBudgetTicker: inputs.seams.applyBudgetTicker
     )
     return CoreCoordinatorSet(
         streamSettings: streamSettings,
         library: library,
-        wol: wol,
+        wol: makeWakeCoordinator(inputs),
         discovery: discovery,
         connections: connections,
         pairing: pairing,
-        custom: custom,
+        moonlightHosts: MoonlightHostCoordinator(network: inputs.network, screen: inputs.screen, pairing: pairing, routes: routes),
+        custom: makeCustomConnectionCoordinator(inputs, connections: connections, pairing: pairing),
+        addresses: makeAddressEditor(inputs, connections: connections, routes: routes),
+        routes: routes,
         binding: binding,
-        desktopInput: desktopInput,
-        surfaceDeps: surfaceDeps
+        desktopInput: makeDesktopInputCoordinator(inputs)
     )
 }
 
@@ -110,6 +107,7 @@ func buildDomainCoordinators(_ inputs: CoreContainerInputs) -> DomainCoordinator
     let seams = inputs.seams
     seams.reachability.start()
     let core = makeCoreCoordinators(inputs)
+    let controlModes = PlayControlModeCoordinator(pads: inputs.pads, hub: inputs.network.hub, padArrange: inputs.padArrange)
     let lowPower = LowPowerWatch(ticker: seams.lowPowerTicker)
     let dimDrift = DimDriftWatch(ticker: seams.dimDriftTicker)
     let tips = SupportTipsCoordinator(tips: inputs.tips)
@@ -131,17 +129,59 @@ func buildDomainCoordinators(_ inputs: CoreContainerInputs) -> DomainCoordinator
         discovery: core.discovery,
         connections: core.connections,
         pairing: core.pairing,
+        moonlightHosts: core.moonlightHosts,
         custom: core.custom,
+        addresses: core.addresses,
+        routes: core.routes,
         binding: core.binding,
         bindingMemory: BindingMemoryCoordinator(pads: inputs.pads, network: inputs.network, binding: core.binding),
         inventory: makeInventoryCoordinator(inputs),
         desktopInput: core.desktopInput,
-        surface: PlaySurfaceCoordinator(dependencies: core.surfaceDeps, playGraceTicker: seams.playGraceTicker),
-        screenOrchestrator: PlayScreenOrchestrator(dependencies: core.surfaceDeps),
+        surface: makePlaySurfaceCoordinator(inputs),
+        controlModes: controlModes,
+        screenOrchestrator: makePlayScreenOrchestrator(inputs, core: core, controlModes: controlModes),
         setup: makeSetupCoordinator(inputs),
         diagnostics: makeDiagnosticsCoordinator(inputs),
         supportTips: tips,
         lifecycle: lifecycle
+    )
+}
+
+@MainActor
+private func makeWakeCoordinator(_ inputs: CoreContainerInputs) -> WakeOnLanCoordinator {
+    WakeOnLanCoordinator(
+        network: inputs.network,
+        quickSettings: inputs.streamSettings.perPc,
+        wakeSender: inputs.seams.wakeSender
+    )
+}
+
+@MainActor
+private func makeCustomConnectionCoordinator(
+    _ inputs: CoreContainerInputs,
+    connections: ConnectionsCoordinator,
+    pairing: PairingCoordinator
+) -> CustomConnectionCoordinator {
+    CustomConnectionCoordinator(
+        network: inputs.network,
+        connections: connections,
+        pairing: pairing,
+        probe: inputs.network.hostAutoProbe
+    )
+}
+
+@MainActor
+private func makeAddressEditor(
+    _ inputs: CoreContainerInputs,
+    connections: ConnectionsCoordinator,
+    routes: PadRoutingCoordinator
+) -> ConnectionAddressEditor {
+    ConnectionAddressEditor(
+        network: inputs.network,
+        pads: inputs.pads,
+        connections: connections,
+        routes: routes,
+        pasteboard: inputs.seams.pasteboard
     )
 }
 
@@ -178,25 +218,18 @@ private func makeSetupCoordinator(_ inputs: CoreContainerInputs) -> SetupWizardC
 
 @MainActor
 private func makeStreamSettingsCoordinator(_ inputs: CoreContainerInputs) -> StreamSettingsCoordinator {
-    let seams = inputs.seams
-    let ephemeral = UserDefaults.isolated(suite: "dish.streamsettings.ephemeral")
-    return StreamSettingsCoordinator(
-        globalStreamSettings: seams.globalStreamSettings ?? GlobalStreamSettingsStore(defaults: ephemeral),
-        quickSettings: seams.quickSettings ?? StreamQuickSettingsStore(defaults: ephemeral),
-        perGameStreamSettings: seams.perGameStreamSettings ?? PerGameStreamSettingsStore(defaults: ephemeral),
+    StreamSettingsCoordinator(
+        layers: StreamSettingsLayers(stores: inputs.streamSettings),
         screen: inputs.screen,
         network: inputs.network,
-        debounceTicker: seams.streamDebounceTicker
+        hardwareCaps: inputs.seams.hardwareCaps,
+        audioOutput: inputs.seams.audioOutput,
+        debounceTicker: inputs.seams.streamDebounceTicker
     )
 }
 
 @MainActor
-private func makePlaySurfaceDependencies(
-    inputs: CoreContainerInputs,
-    streamSettings: StreamSettingsCoordinator,
-    library: GameLibraryCoordinator,
-    desktopInput: PlayDesktopInputCoordinator
-) -> PlaySurfaceDependencies {
+private func makePlaySurfaceCoordinator(_ inputs: CoreContainerInputs) -> PlaySurfaceCoordinator {
     let onScreen = OnScreenPad(
         feed: inputs.pads.source.processor.feed(for: onScreenSlotId),
         ticker: inputs.resendTicker,
@@ -207,19 +240,34 @@ private func makePlaySurfaceDependencies(
         device: inputs.seams.deviceBattery,
         processor: inputs.pads.source.processor
     )
-    return PlaySurfaceDependencies(
+    let dependencies = PlaySurfaceCoordinator.Dependencies(
         onScreen: onScreen,
         onScreenBattery: battery,
-        padArrange: inputs.seams.padArrange ?? PadArrangeStore(),
+        padArrange: inputs.padArrange,
         pads: inputs.pads,
+        network: inputs.network,
+        screen: inputs.screen
+    )
+    return PlaySurfaceCoordinator(dependencies: dependencies, playGraceTicker: inputs.seams.playGraceTicker)
+}
+
+@MainActor
+private func makePlayScreenOrchestrator(
+    _ inputs: CoreContainerInputs,
+    core: CoreCoordinatorSet,
+    controlModes: PlayControlModeCoordinator
+) -> PlayScreenOrchestrator {
+    let dependencies = PlayScreenOrchestrator.Dependencies(
         network: inputs.network,
         screen: inputs.screen,
         playOverlay: inputs.playOverlay,
         streaming: inputs.streaming,
-        streamSettings: streamSettings,
-        library: library,
-        desktopInput: desktopInput
+        streamSettings: core.streamSettings,
+        library: core.library,
+        desktopInput: core.desktopInput
     )
+    let audio = PlayAudioCoordinator(network: inputs.network, screen: inputs.screen, playOverlay: inputs.playOverlay)
+    return PlayScreenOrchestrator(dependencies: dependencies, audio: audio, controlModes: controlModes)
 }
 
 @MainActor

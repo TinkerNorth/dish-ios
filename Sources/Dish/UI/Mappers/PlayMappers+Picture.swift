@@ -221,12 +221,7 @@ func defaultControlMode(for screen: PlayScreen, picture: ActivePictureFacts) -> 
     switch screen {
     case .gamepad: .gamepad
     case .mouse, .touchpad: .trackpad
-    case .picture:
-        if picture.sessionInputMode == .desktop {
-            picture.desktopTouchStyle == .directTouch ? .directTouch : .trackpad
-        } else {
-            .none
-        }
+    case .picture: picture.sessionInputMode == .desktop ? .trackpad : .none
     }
 }
 
@@ -241,8 +236,7 @@ private func resolvePictureControlMode(
     if activeScreen == .gamepad {
         return .gamepad
     }
-    guard picture.sessionInputMode == .desktop else { return .none }
-    return picture.desktopTouchStyle == .directTouch ? .directTouch : .trackpad
+    return picture.sessionInputMode == .desktop ? .trackpad : .none
 }
 
 private func isTelemetryCondensed(picture: ActivePictureFacts, window: WindowFacts) -> Bool {

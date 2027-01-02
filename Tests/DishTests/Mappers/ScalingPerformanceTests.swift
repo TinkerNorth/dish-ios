@@ -12,9 +12,7 @@ import XCTest
 final class ScalingPerformanceTests: XCTestCase {
 
     func testPadArrangeDraftDefersPersistenceUntilDragAndSliderEnd() throws {
-        let suiteName = "com.tinkernorth.dish.tests.scaling.\(UUID().uuidString)"
-        let defaults = try XCTUnwrap(UserDefaults(suiteName: suiteName))
-        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let defaults = try TestDefaults.fresh(self)
         let store = PadArrangeStore(defaults: defaults)
         var draft = PadArrangeDraft()
         let base = store.arrangement(skin: .xbox, orientation: .landscape).layout(for: .leftStick)

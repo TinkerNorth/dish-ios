@@ -21,7 +21,7 @@ final class ContainerScreenHostBridge: ScreenHostBridge {
     }
 
     func resolvedSettings(for pcId: String, appId: String?) -> StreamQuickSettings {
-        owner?.coordinators.streamSettings.resolvedStreamSettings(for: pcId, appId: appId) ?? .defaults
+        owner?.coordinators.streamSettings.layers.resolved(for: pcId, appId: appId) ?? .defaults
     }
 
     func autoBindUnboundControllers(to pcId: String) -> [String] {
@@ -30,7 +30,7 @@ final class ContainerScreenHostBridge: ScreenHostBridge {
 
     func pictureSessionEnded(for pcId: String) {
         owner?.coordinators.streamSettings.clearLiveSessionOverrides(for: pcId)
-        owner?.coordinators.screenOrchestrator.clearSessionControlModes(for: pcId)
+        owner?.coordinators.controlModes.endSession(on: pcId)
     }
 
     func resetPlayOverlay() {

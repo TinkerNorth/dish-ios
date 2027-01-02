@@ -63,16 +63,18 @@ final class MapperPurityTests: XCTestCase {
     }
 
     func testMappersAvoidUninjectedDateCalls() throws {
-        let defaultParam = try NSRegularExpression(pattern: #":\s*Date\s*=\s*Date\(\)"#)
+        let date = try NSRegularExpression(
+            pattern: #"\bDate\s*\(\s*\)|\bDate\s*\.\s*(?:now|init)\b|\bDate\s*\(\s*timeIntervalSinceNow|\bCFAbsoluteTimeGetCurrent\b"#
+        )
+        let defaultParameter = try NSRegularExpression(pattern: #"^(?!.*\b(?:let|var)\b).*\w\s*:\s*Date\s*=\s*Date\(\)"#)
         var offenders: [String] = []
         for file in mapperFiles {
             let lines = try RepoFiles.offendingLines(in: file) { line in
-                guard Self.isCode(line), line.contains("Date()") else { return false }
-                return !Self.matches(defaultParam, line)
+                Self.isCode(line) && Self.matches(date, line) && !Self.matches(defaultParameter, line)
             }
             offenders.append(contentsOf: lines)
         }
-        XCTAssertEqual(offenders, [], "inject `now: Date` into mappers instead of calling Date() in the body")
+        XCTAssertEqual(offenders, [], "inject `now: Date` into mappers instead of reading the clock in the body")
     }
 
     func testMappersPerformNoPlatformIO() throws {

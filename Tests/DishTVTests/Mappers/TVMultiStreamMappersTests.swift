@@ -215,6 +215,14 @@ final class TVMultiStreamMappersTests: XCTestCase {
 
     // MARK: - Join drawer
 
+    func testFocusLandsOnJoinStreamUnlessARefusedJoinOffersAScreenToFallBackTo() {
+        XCTAssertEqual(tvMultiStreamJoinInitialFocus(facts: MultiStreamFacts(enabled: true)), .join)
+        let refused = MultiStreamConflictNotice(code: "STREAM_LIMIT_REACHED", message: "")
+        XCTAssertEqual(tvMultiStreamJoinInitialFocus(facts: MultiStreamFacts(enabled: true, joinConflict: refused)), .join)
+        let withFallback = MultiStreamConflictNotice(code: "STREAM_LIMIT_REACHED", message: "", fallbackAttachDisplayId: "main")
+        XCTAssertEqual(tvMultiStreamJoinInitialFocus(facts: MultiStreamFacts(enabled: true, joinConflict: withFallback)), .fallbackJoin)
+    }
+
     func testTheJoinDrawerIsTitledForItsPCAndAttachesToTheFirstJoinableScreen() {
         let facts = MultiStreamFacts(
             enabled: true,
@@ -313,5 +321,11 @@ final class TVMultiStreamMappersTests: XCTestCase {
         XCTAssertEqual(conflict("SOMETHING_NEW", message: "The PC said no").conflictMessage, "The PC said no")
         XCTAssertEqual(conflict("SOMETHING_NEW").conflictMessage, words.couldntShowTheScreen)
         XCTAssertEqual(conflict("SOMETHING_NEW").conflictFallbackDisplayId, "main")
+    }
+
+    func testTenthsAreWrittenWithOneDecimalInTheLocalesOwnMark() {
+        XCTAssertEqual(tvFormatTenths(12.34, locale: Locale(identifier: "en_US")), "12.3")
+        XCTAssertEqual(tvFormatTenths(12.34, locale: Locale(identifier: "de_DE")), "12,3")
+        XCTAssertEqual(tvFormatTenths(5, locale: Locale(identifier: "en_US")), "5.0")
     }
 }

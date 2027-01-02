@@ -239,3 +239,16 @@ package func attemptNotice(_ failure: ConnectionFailure?, live: LinkState) -> Co
     case .unstable, .stale, .saved, .ready: failure
     }
 }
+
+/// Prefill fields for editing an existing connection's saved host and ports.
+package struct ConnectionAddressInfo: Equatable {
+    package let kind: ConnectionKind
+    package let address: String
+    package let udpPort: String
+
+    package init(kind: ConnectionKind, address: String, udpPort: String) {
+        self.kind = kind
+        self.address = address
+        self.udpPort = udpPort
+    }
+}

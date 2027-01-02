@@ -18,15 +18,3 @@ package final class InertPasteboard: Pasteboard {
 
     package func copy(_: String) {}
 }
-
-/// A pasteboard that keeps what it was asked to copy, for the tests.
-@MainActor
-package final class RecordedPasteboard: Pasteboard {
-    package private(set) var copies: [String] = []
-
-    package init() {}
-
-    package func copy(_ text: String) {
-        copies.append(text)
-    }
-}

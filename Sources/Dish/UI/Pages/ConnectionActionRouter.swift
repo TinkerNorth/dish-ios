@@ -59,13 +59,6 @@ struct ConnectionActionRouter {
 
     private func openEditAddress(id: String) {
         guard let info = connectionsStore.connectionAddressInfo(id: id) else { return }
-        let transport: CustomConnectionTransport = info.kind == .moonlight ? .moonlight : .satellite
-        let prefill = CustomConnectionPrefill(
-            transport: transport,
-            address: info.address,
-            udpPort: info.udpPort,
-            editingConnectionId: id
-        )
-        navigation.send(.openSheet(.addByAddressPrefilled(prefill)))
+        navigation.send(.openSheet(.addByAddressPrefilled(editAddressPrefill(id: id, info: info))))
     }
 }

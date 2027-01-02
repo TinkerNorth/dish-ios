@@ -15,7 +15,9 @@ package final class ConnectionsStore {
     @ObservationIgnored private let connections: ConnectionsCoordinator
     @ObservationIgnored private let discovery: DiscoveryCoordinator
     @ObservationIgnored private let pairing: PairingCoordinator
+    @ObservationIgnored private let moonlightHosts: MoonlightHostCoordinator
     @ObservationIgnored private let custom: CustomConnectionCoordinator
+    @ObservationIgnored private let addresses: ConnectionAddressEditor
     @ObservationIgnored private let wol: WakeOnLanCoordinator
     @ObservationIgnored private let lifecycle: AppLifecycleCoordinator
     @ObservationIgnored private let onboarding: OnboardingPreferenceStore
@@ -25,7 +27,9 @@ package final class ConnectionsStore {
         connections: ConnectionsCoordinator,
         discovery: DiscoveryCoordinator,
         pairing: PairingCoordinator,
+        moonlightHosts: MoonlightHostCoordinator,
         custom: CustomConnectionCoordinator,
+        addresses: ConnectionAddressEditor,
         wol: WakeOnLanCoordinator,
         lifecycle: AppLifecycleCoordinator,
         onboarding: OnboardingPreferenceStore,
@@ -34,7 +38,9 @@ package final class ConnectionsStore {
         self.connections = connections
         self.discovery = discovery
         self.pairing = pairing
+        self.moonlightHosts = moonlightHosts
         self.custom = custom
+        self.addresses = addresses
         self.wol = wol
         self.lifecycle = lifecycle
         self.onboarding = onboarding
@@ -106,7 +112,7 @@ package final class ConnectionsStore {
     }
 
     package var moonlightFacts: MoonlightFacts {
-        pairing.moonlightFacts
+        moonlightHosts.facts
     }
 
     package var wakingPcIds: Set<String> {
@@ -124,7 +130,7 @@ package final class ConnectionsStore {
     }
 
     package func connectionAddressInfo(id: String) -> ConnectionAddressInfo? {
-        custom.connectionAddressInfo(id: id)
+        addresses.info(id: id)
     }
 
     package func pcPowerFacts(for pcId: String) -> PcPowerFacts {
@@ -235,12 +241,12 @@ package extension ConnectionsStore {
     }
 
     func copyConnectionAddress(_ id: String) {
-        custom.copyAddress(of: id)
+        addresses.copyAddress(of: id)
     }
 
     @discardableResult
     func updateConnectionAddress(id: String, address: String, udpPort: String = "") -> String? {
-        custom.updateConnectionAddress(id: id, address: address, udpPort: udpPort)
+        addresses.update(id: id, address: address, udpPort: udpPort)
     }
 
     // MARK: - Wake-on-LAN & Moonlight Intents
@@ -258,11 +264,11 @@ package extension ConnectionsStore {
     }
 
     func performMoonlight(_ action: MoonlightRowAction, hostId: String) {
-        pairing.performMoonlight(action, hostId: hostId)
+        moonlightHosts.perform(action, hostId: hostId)
     }
 
     func pickMoonlightApp(_ hostId: String, appId: String) {
-        pairing.pickMoonlightApp(hostId, appId: appId)
+        moonlightHosts.pickApp(hostId, appId: appId)
     }
 
     func cancelMoonlightPairing(_ hostId: String) {

@@ -11,21 +11,12 @@ import SwiftUI
 /// `Start new screen` (with honest disabled reason when unavailable + Windows
 /// shared-focus note), and Admin-only confirmed `Take over`.
 package struct TVMultiStreamJoinDrawer: View {
-    private enum JoinFocus: Hashable {
-        case fallbackJoin
-        case join
-        case physical(String)
-        case startNew
-        case takeOver
-        case cancel
-    }
-
     let pcId: String
     let appId: String?
     let onDismiss: @MainActor () -> Void
 
     @Environment(PlaySessionStore.self) private var playStore
-    @FocusState private var focused: JoinFocus?
+    @FocusState private var focused: TVMultiStreamJoinFocus?
     @State private var confirmTakeOver = false
 
     private let words = L10n.app
@@ -230,8 +221,7 @@ package struct TVMultiStreamJoinDrawer: View {
     }
 
     private func appear() {
-        let hasFallback = playStore.multiStreamFacts(for: pcId).joinConflict?.fallbackAttachDisplayId != nil
-        focused = hasFallback ? .fallbackJoin : .join
+        focused = tvMultiStreamJoinInitialFocus(facts: playStore.multiStreamFacts(for: pcId))
         playStore.performMultiStream(.refreshHostDisplays, on: pcId)
         playStore.performMultiStream(.refreshStreamsRoster, on: pcId)
     }

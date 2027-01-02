@@ -29,7 +29,7 @@ package final class SteamBluetoothPads {
         feedback: PadFeedback,
         makeRadio: @escaping SteamRadioFactory = { CoreBluetoothRadio(events: $0, queue: $1) },
         clock: (any SteamClock)? = nil,
-        batteryTicker: any Ticker = TimerTicker(),
+        batteryTicker: any Ticker,
         deviceBattery: any DeviceBattery = InertDeviceBattery()
     ) {
         let queue = ThreadRole.input.queue(label: "com.tinkernorth.dish.input.steam", qos: .userInteractive)

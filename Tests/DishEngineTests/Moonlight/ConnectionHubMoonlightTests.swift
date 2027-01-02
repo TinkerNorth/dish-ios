@@ -22,8 +22,9 @@ final class ConnectionHubMoonlightTests: XCTestCase {
 
     override func setUp() async throws {
         try await super.setUp()
-        suite = "dish.test.\(UUID().uuidString)"
-        defaults = UserDefaults(suiteName: suite)
+        let scratch = try TestDefaults.suite(self)
+        suite = scratch.name
+        defaults = scratch.defaults
         store = ConnectionStore(defaults: defaults, keyStore: InMemoryKeyStore(), pins: CertPins(file: nil))
         wifi = WifiConnectionManager(store: store, deviceName: testDeviceName)
         moonlight = MoonlightConnectionManager(
@@ -37,7 +38,7 @@ final class ConnectionHubMoonlightTests: XCTestCase {
     }
 
     override func tearDown() async throws {
-        defaults.removePersistentDomain(forName: suite)
+        TestDefaults.remove(suite)
         try await super.tearDown()
     }
 

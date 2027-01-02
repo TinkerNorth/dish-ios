@@ -29,6 +29,11 @@ final class PackageGraphTests: XCTestCase {
             } ?? []
         }
 
+        var path: String? {
+            guard let start = body.range(of: "path: \"") else { return nil }
+            return String(body[start.upperBound...].prefix { $0 != "\"" })
+        }
+
         var treatsWarningsAsErrors: Bool {
             body.contains("swiftSettings: warningsAreErrors")
         }
@@ -186,5 +191,46 @@ final class PackageGraphTests: XCTestCase {
         XCTAssertTrue(project.contains("  DishTVTopShelf:\n    type: app-extension"), "project.yml declares the Top Shelf extension")
         XCTAssertTrue(project.contains("  DishTVUITests:\n    type: bundle.ui-testing"), "project.yml declares the tvOS UI test bundle")
         XCTAssertTrue(project.contains("        - DishTVUITests\n"), "the DishTVApp scheme lists DishTVUITests")
+    }
+
+    /// Every production module declared in `Package.swift` under `Sources/`
+    /// appears in the module map of `docs/ARCHITECTURE.md` and the "Where code
+    /// goes" table of `CONTRIBUTING.md`.
+    func testTheDocumentsMapEveryProductionModuleOfThePackage() throws {
+        let modules = Set(blocks.filter { $0.path?.hasPrefix("Sources/") == true }.map(\.name))
+        XCTAssertGreaterThanOrEqual(modules.count, 8, "the sweep must see every production module in Package.swift")
+        for (doc, heading) in [("docs/ARCHITECTURE.md", "## The module map"), ("CONTRIBUTING.md", "## Where code goes")] {
+            let section = try Self.section(of: RepoFiles.read(doc), after: heading)
+            let mapped = Self.modulesNamedInTable(of: section)
+            let missing = modules.subtracting(mapped).sorted()
+            XCTAssertEqual(missing, [], "\(doc) (\(heading)) must map every production module declared in Package.swift")
+        }
+        let sample = "| `DishCore` | core |\n| `DishEngine` | engine |\n"
+        XCTAssertEqual(Self.modulesNamedInTable(of: sample), ["DishCore", "DishEngine"])
+    }
+
+    private static func section(of document: String, after heading: String) throws -> String {
+        let start = try XCTUnwrap(document.range(of: heading), "\(heading) not found")
+        let rest = document[start.upperBound...]
+        let end = rest.range(of: "\n## ")?.lowerBound ?? rest.endIndex
+        return String(rest[..<end])
+    }
+
+    private static func modulesNamedInTable(of section: String) -> Set<String> {
+        let cell = try? NSRegularExpression(pattern: #"`([A-Z]\w+)`"#)
+        var found: Set<String> = []
+        for line in section.split(separator: "\n") where line.hasPrefix("|") {
+            let columns = line.split(separator: "|", omittingEmptySubsequences: false)
+            for col in columns.dropFirst().prefix(2) {
+                let text = String(col)
+                let matches = cell?.matches(in: text, range: NSRange(text.startIndex..., in: text)) ?? []
+                for match in matches {
+                    if let range = Range(match.range(at: 1), in: text) {
+                        found.insert(String(text[range]))
+                    }
+                }
+            }
+        }
+        return found
     }
 }

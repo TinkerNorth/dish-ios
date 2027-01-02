@@ -12,6 +12,8 @@ import XCTest
 /// 4. Cross-extension non-private mutable stored `var` cap (`<= 4` on multi-file classes).
 /// 5. Domain-named files only (zero `+D<n>`, `+Round<n>`, `+Dish<n>`, `+Phase<n>`, `+StreamDomainSplit`).
 /// 6. The six `@Observable` UI stores hold `<= 12` flat stored properties each (`ERR-R4-17`).
+/// 7. A coordinator's file holds `<= 360` lines and a UI store's `<= 300`; the composition root
+///    holds `<= 14` stored properties in `<= 280` lines.
 final class TypeSizeAndEncapsulationTests: XCTestCase {
 
     /// SwiftLint-bounded (`file_length <= 500`) real-time hot-path classes (`ERR-R4-14`).
@@ -113,6 +115,35 @@ final class TypeSizeAndEncapsulationTests: XCTestCase {
         XCTAssertEqual(empty, [], "the scanner must see what each store holds")
         let offenders = stores.filter { $0.value.storedProps > 12 }.map { "\($0.key): \($0.value.storedProps) stored props" }.sorted()
         XCTAssertEqual(offenders, [], "a UI store holds at most 12 coordinators and seams; split its domain instead of widening it")
+    }
+
+    func testCoordinatorsStoresAndTheRootStayWithinTheirLineTargets() throws {
+        let budgets = [
+            ("Sources/DishEngine/Coordinators", 360),
+            ("Sources/DishEngine/UIState", 300)
+        ]
+        var offenders: [String] = []
+        for (directory, budget) in budgets {
+            let files = RepoFiles.swiftFiles(under: directory)
+            XCTAssertFalse(files.isEmpty, "the scan must read \(directory)")
+            for file in files {
+                let lines = try Self.lineCount(of: file)
+                if lines > budget {
+                    offenders.append("\(file): \(lines) lines > \(budget)")
+                }
+            }
+        }
+        XCTAssertEqual(offenders, [], "a file past its target holds a second concern: give that concern a type of its own")
+
+        let root = "Sources/DishEngine/AppContainer.swift"
+        XCTAssertLessThanOrEqual(try Self.lineCount(of: root), 280, "the root composes; what it builds belongs to the part it is built for")
+        let rootProps = try XCTUnwrap(TypeScanner.scan(under: "Sources/DishEngine")["AppContainer"]).storedProps
+        XCTAssertGreaterThan(rootProps, 0, "the scanner must see what the root holds")
+        XCTAssertLessThanOrEqual(rootProps, 14, "the root holds its parts and its six stores, nothing of a domain")
+    }
+
+    private static func lineCount(of file: String) throws -> Int {
+        try RepoFiles.read(file).split(separator: "\n", omittingEmptySubsequences: false).dropLast().count
     }
 
     func testMultiFileClassesRespectCrossExtensionMutableStateCap() throws {
@@ -312,128 +343,5 @@ private enum TypeScanner {
             }
         }
         return delta
-    }
-}
-
-private enum SwiftLexStripper {
-    static func strip(_ source: String) -> String {
-        let chars = Array(source)
-        let count = chars.count
-        var out: [Character] = []
-        out.reserveCapacity(count)
-        var idx = 0
-        while idx < count {
-            if chars[idx] == "/", idx + 1 < count, chars[idx + 1] == "/" {
-                idx = skipLineComment(chars, from: idx)
-            } else if chars[idx] == "/", idx + 1 < count, chars[idx + 1] == "*" {
-                idx = skipBlockComment(chars, from: idx, into: &out)
-            } else if chars[idx] == "#", let next = skipRawString(chars, from: idx, into: &out) {
-                idx = next
-            } else if chars[idx] == "\"", idx + 2 < count, chars[idx + 1] == "\"", chars[idx + 2] == "\"" {
-                idx = skipMultilineString(chars, from: idx, into: &out)
-            } else if chars[idx] == "\"" {
-                idx = skipString(chars, from: idx, into: &out)
-            } else {
-                out.append(chars[idx])
-                idx += 1
-            }
-        }
-        return String(out)
-    }
-
-    private static func skipLineComment(_ chars: [Character], from start: Int) -> Int {
-        var idx = start
-        while idx < chars.count, chars[idx] != "\n" {
-            idx += 1
-        }
-        return idx
-    }
-
-    private static func skipBlockComment(_ chars: [Character], from start: Int, into out: inout [Character]) -> Int {
-        var idx = start + 2
-        var depth = 1
-        while idx < chars.count, depth > 0 {
-            if chars[idx] == "/", idx + 1 < chars.count, chars[idx + 1] == "*" {
-                depth += 1
-                idx += 2
-            } else if chars[idx] == "*", idx + 1 < chars.count, chars[idx + 1] == "/" {
-                depth -= 1
-                idx += 2
-            } else {
-                if chars[idx] == "\n" {
-                    out.append("\n")
-                }
-                idx += 1
-            }
-        }
-        return idx
-    }
-
-    private static func skipMultilineString(_ chars: [Character], from start: Int, into out: inout [Character]) -> Int {
-        var idx = start + 3
-        while idx + 2 < chars.count {
-            if chars[idx] == "\"", chars[idx + 1] == "\"", chars[idx + 2] == "\"" {
-                idx += 3
-                break
-            }
-            if chars[idx] == "\n" {
-                out.append("\n")
-            }
-            idx += 1
-        }
-        out.append("\"")
-        out.append("\"")
-        return idx
-    }
-
-    private static func skipRawString(_ chars: [Character], from start: Int, into out: inout [Character]) -> Int? {
-        var idx = start
-        while idx < chars.count, chars[idx] == "#" {
-            idx += 1
-        }
-        let hashes = idx - start
-        guard idx < chars.count, chars[idx] == "\"" else { return nil }
-        idx += 1
-        while idx < chars.count {
-            if chars[idx] == "\"", matchesHashes(chars, from: idx + 1, count: hashes) {
-                idx += 1 + hashes
-                break
-            }
-            if chars[idx] == "\n" {
-                out.append("\n")
-            }
-            idx += 1
-        }
-        out.append("\"")
-        out.append("\"")
-        return idx
-    }
-
-    private static func matchesHashes(_ chars: [Character], from start: Int, count: Int) -> Bool {
-        guard start + count <= chars.count else { return false }
-        for offset in 0 ..< count where chars[start + offset] != "#" {
-            return false
-        }
-        return true
-    }
-
-    private static func skipString(_ chars: [Character], from start: Int, into out: inout [Character]) -> Int {
-        var idx = start + 1
-        while idx < chars.count, chars[idx] != "\"" {
-            if chars[idx] == "\\", idx + 1 < chars.count {
-                idx += 2
-            } else {
-                if chars[idx] == "\n" {
-                    out.append("\n")
-                }
-                idx += 1
-            }
-        }
-        if idx < chars.count {
-            idx += 1
-        }
-        out.append("\"")
-        out.append("\"")
-        return idx
     }
 }

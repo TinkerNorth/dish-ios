@@ -31,15 +31,16 @@ package struct TVShellView: View {
 
     package var body: some View {
         let isStreaming = playStore.hasActivePictureStream
+        let layers = tvShellLayers(isStreaming: isStreaming, toast: shell.toast)
         ZStack(alignment: .bottom) {
             rootTabView
-                .opacity(isStreaming ? 0 : 1)
-                .allowsHitTesting(!isStreaming)
-                .disabled(isStreaming)
-            if isStreaming {
+                .opacity(layers.tabsOpacity)
+                .allowsHitTesting(layers.tabsEnabled)
+                .disabled(!layers.tabsEnabled)
+            if layers.showsPlayCover {
                 TVPlayCover()
             }
-            if let toast = shell.toast, !isStreaming {
+            if let toast = layers.toast {
                 TVToastBanner(
                     toast: toast,
                     onUndo: { slotIds in
@@ -191,11 +192,12 @@ package struct TVShellView: View {
         defer { playStore.consumeScreenEvent(envelope.id) }
         switch envelope.event {
         case let .controllersAutoBound(_, pcName, slotIds):
-            let names = controllersStore.controllerNames(for: slotIds)
-            let msg = names.count == 1
-                ? words.controllerBoundToPC(names[0], pcName)
-                : words.controllersBoundToPC(names.count, pcName)
-            shell.showToast(TVToastMessage(message: msg, undoTitle: words.undo, undoSlotIds: slotIds))
+            let message = tvControllersAutoBoundMessage(
+                names: controllersStore.controllerNames(for: slotIds),
+                pcName: pcName,
+                words: words
+            )
+            shell.showToast(TVToastMessage(message: message, undoTitle: words.undo, undoSlotIds: slotIds))
         case let .soundEnded(_, pcName, reason):
             shell.showToast(TVToastMessage(message: tvSoundEndedMessage(pcName: pcName, reason: reason, words: words)))
         case let .multiStreamFailed(pcId, code, fallbackDisplayId, _):

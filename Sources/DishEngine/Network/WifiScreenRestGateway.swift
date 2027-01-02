@@ -155,22 +155,6 @@ package final class WifiScreenRestGateway: ScreenRestGateway {
         return response
     }
 
-    package func startScreenTargetsPolling(
-        for pcId: String,
-        intervalNs: UInt64 = 2_000_000_000,
-        onUpdate: @escaping @MainActor (ScreenTargetsResponse) -> Void
-    ) -> Task<Void, Never> {
-        Task { [weak self] in
-            while !Task.isCancelled {
-                guard let self else { return }
-                let response = await fetchScreenTargets(for: pcId)
-                guard !Task.isCancelled else { return }
-                onUpdate(response)
-                try? await Task.sleep(nanoseconds: intervalNs)
-            }
-        }
-    }
-
     package func fetchScreenLibrary(
         for pcId: String,
         ifNoneMatch: String? = nil,

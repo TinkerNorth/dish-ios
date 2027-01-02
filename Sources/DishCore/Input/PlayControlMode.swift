@@ -33,12 +33,6 @@ package enum PadStickBehavior: String, Codable, Equatable, Hashable, Sendable, C
     case fixedAnchored
 }
 
-/// Hybrid overlay density preset (`Full pad + mouse` vs `Left stick + mouse`).
-package enum HybridPreset: String, Codable, Equatable, Hashable, Sendable, CaseIterable {
-    case fullPadAndMouse
-    case leftStickAndMouse
-}
-
 /// Canonical opacity bounds for superimposed touch overlays (`D-108`, errata §1.1).
 package enum OverlayOpacityBounds {
     package static let minOpacity = 0.15

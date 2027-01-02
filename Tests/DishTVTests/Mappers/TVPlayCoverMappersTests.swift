@@ -42,6 +42,15 @@ final class TVPlayCoverMappersTests: XCTestCase {
         XCTAssertEqual(tvPlayCoverChromeState(picture: ActivePictureFacts(), overlay: PlayOverlayFacts(), words: words).pcId, "")
     }
 
+    func testTheTelemetryOverlayShowsForThePCOfAStreamThatHasItOn() {
+        func hudPcId(_ picture: ActivePictureFacts) -> String? {
+            tvPlayCoverChromeState(picture: picture, overlay: PlayOverlayFacts(), words: words).telemetryHudPcId
+        }
+        XCTAssertEqual(hudPcId(ActivePictureFacts(pcId: "pc-1", telemetryHudEnabled: true)), "pc-1")
+        XCTAssertNil(hudPcId(ActivePictureFacts(pcId: "pc-1", telemetryHudEnabled: false)), "the overlay is off")
+        XCTAssertNil(hudPcId(ActivePictureFacts(telemetryHudEnabled: true)), "no stream to measure")
+    }
+
     func testTheSwitchAppStripIsNotABlockingSubmenuAndEveryOtherSubmenuIs() {
         let strip = PlayOverlayFacts(isOverlayVisible: true, stack: stack(.openSubmenu(.switchApp, from: .switchApp)))
         let withStrip = tvPlayCoverChromeState(picture: hades, overlay: strip, words: words)
@@ -218,6 +227,7 @@ final class TVPlayCoverMappersTests: XCTestCase {
         let close = PlayOverlayConfirmation.closeApp(appId: "a", appName: "Celeste")
         XCTAssertEqual(message(close), paragraph(words.closeAppConfirmBody, words.closeAppStopsEverywhereNote))
         XCTAssertEqual(message(close, viewers: 1), paragraph(words.closeAppConfirmBody, words.closeAppStopsEverywhereNote))
+        XCTAssertEqual(message(close, viewers: 2), words.closesAppForAllViewers("Celeste", 2), "two viewers are several")
         XCTAssertEqual(message(close, viewers: 3), words.closesAppForAllViewers("Celeste", 3))
         XCTAssertEqual(message(.forceCloseApp(appId: "a", appName: "Celeste")), words.unsavedProgressWillBeLost("Celeste"))
         XCTAssertEqual(message(.discardPendingChanges), words.discardPendingChangesMessage)

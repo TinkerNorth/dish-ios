@@ -6,7 +6,7 @@ import XCTest
 
 /// What the Apple TV views draw is decided in `Sources/DishTV/Mappers`, and
 /// every decision made there is tested: each mapper file has its suite under
-/// `Tests/DishTVTests/Mappers`, and each `package func` a view can call is
+/// `Tests/DishTVTests/Mappers`, and each function another file can call is
 /// named by at least one test.
 final class TVMapperCoverageTests: XCTestCase {
 
@@ -21,16 +21,40 @@ final class TVMapperCoverageTests: XCTestCase {
         XCTAssertEqual(missing, [], "a mapper file X.swift is tested in \(Self.suites)/XTests.swift")
     }
 
-    func testEveryPackageMapperFunctionIsNamedByATest() throws {
-        let declaration = try NSRegularExpression(pattern: #"^package func (\w+)"#, options: .anchorsMatchLines)
-        let declared = try Set(RepoFiles.swiftFiles(under: Self.mappers).flatMap { file in
-            try ViewSweep.captures(declaration, group: 1, in: RepoFiles.read(file))
-        })
+    /// The top-level functions of `source` that another file can call:
+    /// every one that is not `private` or `fileprivate`, whatever else it
+    /// says before `func`.
+    private static func callableFunctions(in source: String) throws -> [String] {
+        let declaration = try NSRegularExpression(
+            pattern: #"^(?!(?:[\w@()]+ )*(?:private|fileprivate) )(?:[\w@()]+ )*func (\w+)"#,
+            options: .anchorsMatchLines
+        )
+        return ViewSweep.captures(declaration, group: 1, in: source)
+    }
+
+    func testEveryMapperFunctionAnotherFileCanCallIsNamedByATest() throws {
+        let declared = try Set(RepoFiles.swiftFiles(under: Self.mappers).flatMap { try Self.callableFunctions(in: RepoFiles.read($0)) })
         XCTAssertGreaterThan(declared.count, 60, "the sweep must find the mapper functions")
         let tests = try RepoFiles.swiftFiles(under: "Tests/DishTVTests").map(RepoFiles.read).joined(separator: "\n")
         let unnamed = try declared.sorted().filter { name in
             try !ViewSweep.matches(NSRegularExpression(pattern: #"\b"# + name + #"\b"#), tests)
         }
-        XCTAssertEqual(unnamed, [], "every package func under \(Self.mappers) is named by a test under Tests/DishTVTests")
+        XCTAssertEqual(unnamed, [], "every function under \(Self.mappers) that is not private is named by a test under Tests/DishTVTests")
+    }
+
+    func testAFunctionIsCountedWhateverItsAccessUnlessItIsPrivate() throws {
+        let source = """
+        package func packaged() {}
+        func plain() {}
+        public func open() {}
+        @MainActor package func isolated() {}
+        private func hidden() {}
+        fileprivate func fileOnly() {}
+        @MainActor private func hiddenToo() {}
+        struct Holder {
+            func member() {}
+        }
+        """
+        XCTAssertEqual(try Self.callableFunctions(in: source), ["packaged", "plain", "open", "isolated"])
     }
 }

@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Dish contributors.
 
 import DishCore
+import DishTestSupport
 import Foundation
 import XCTest
 @testable import DishEngine
@@ -17,6 +18,8 @@ final class SatelliteModelFixture {
     let keyStore = InMemoryKeyStore()
     let network: NetworkStack
     let container: AppContainer
+    /// The Local Network seam's recording, when the fixture was asked for one.
+    let recordedLocalNetwork: RecordedLocalNetworkAccess?
     /// The low-power countdown's ticks, in the test's hands.
     let lowPowerTicker = ManualTicker()
     private(set) var events: [ConnectionEvent] = []
@@ -44,9 +47,11 @@ final class SatelliteModelFixture {
         )
         network = TestNetwork.stack(defaults: defaults, lan: [server], keyStore: keyStore)
         source = FakeControllerSource(slots: pads)
-        let access: any LocalNetworkAccess = switch localNetwork {
-        case .bonjour: BonjourLocalNetworkAccess(wifi: network.wifi)
-        case .recorded: RecordedLocalNetworkAccess()
+        let recorded = localNetwork == .recorded ? RecordedLocalNetworkAccess() : nil
+        recordedLocalNetwork = recorded
+        let access: any LocalNetworkAccess = switch recorded {
+        case let recorded?: recorded
+        case nil: BonjourLocalNetworkAccess(wifi: network.wifi)
         }
         var seams = AppContainerSeams()
         seams.lowPowerTicker = lowPowerTicker
@@ -55,6 +60,8 @@ final class SatelliteModelFixture {
             appearance: AppearancePreferenceStore(defaults: defaults),
             device: DevicePreferenceStore(defaults: defaults),
             streaming: StreamingPreferenceStore(defaults: defaults),
+            streamSettings: StreamSettingsStores(defaults: defaults),
+            padArrange: PadArrangeStore(defaults: defaults),
             clock: ClockSource(ticker: ManualTicker(), now: Date.init),
             localNetwork: access,
             pads: ControllerStack(source: source, defaults: defaults),
@@ -108,17 +115,10 @@ final class SatelliteModelFixture {
         return await waitUntil { !self.network.wifi.isScanning && self.network.wifi.localNetworkDenied != nil }
     }
 
-    /// Polls every 20 ms; the default is generous because a fresh CI runner
-    /// spends seconds on its first session, and a pass costs no waiting.
+    /// Delegates to `DishTestSupport.waitUntil` with a generous default for
+    /// cold CI runners; a pass returns immediately.
     func waitUntil(timeout: TimeInterval = 20, _ predicate: () -> Bool) async -> Bool {
-        let deadline = Date().addingTimeInterval(timeout)
-        while Date() < deadline {
-            if predicate() {
-                return true
-            }
-            try? await Task.sleep(nanoseconds: 20_000_000)
-        }
-        return predicate()
+        await DishTestSupport.waitUntil(timeout: timeout, predicate)
     }
 
     func tearDown() {

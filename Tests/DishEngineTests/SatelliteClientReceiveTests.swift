@@ -3,6 +3,7 @@
 
 import Darwin
 import DishCore
+import DishTestSupport
 import XCTest
 @testable import DishEngine
 
@@ -29,10 +30,7 @@ final class SatelliteClientReceiveTests: XCTestCase {
             counter: 1
         )
         XCTAssertTrue(DataPlaneTestHelpers.send(rumble, from: fd, to: clientAddress))
-        let deadline = Date().addingTimeInterval(5)
-        while recorder.actuations.isEmpty, Date() < deadline {
-            RunLoop.current.run(until: Date().addingTimeInterval(0.01))
-        }
+        _ = waitUntilOnRunLoop(timeout: 5) { !recorder.actuations.isEmpty }
         XCTAssertEqual(recorder.actuations, [.rumble("pad-0", strong: 30000, weak: 10000, durationMs: 500)])
     }
 

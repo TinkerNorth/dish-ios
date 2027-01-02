@@ -618,13 +618,13 @@ hosts under `Play/` (`TVPlayInputHost.swift`, `TVPlayInputPolicy.swift`,
 | V6 | Narrow stores observed | an `@Environment(Type.self)` of any type but the six stores (`ConnectionsStore`, `ControllersStore`, `DiagnosticsStore`, `LibraryStore`, `PlaySessionStore`, `SettingsStore`) and `NavigationStore`, with `TVShellState` beside them under `Sources/DishTV`; `@Bindable`, `@ObservedObject`, `@StateObject` and `@EnvironmentObject` anywhere | every file under `Sources/Dish` and `Sources/DishTV` |
 | V7 | No engine objects | `localNetwork.`, `preferences.`, `onboarding.`, `appearance.`, `device.`, `streaming.`, `setupSource.`, `stores.`, `screen.`, `wifi.`, `moonlight.`, `hub.`, `container.`, `coordinators.`, `network.`, `diagnostics.`, `diagnosticsLog.`, `mediaHost.`, `multiStream.`, `restGateway.`, `closeWatch.`, `castController.`, `reconfigurator.`, `settings.`, `pads.`, `input.`, `store.` | every view |
 | V8 | A store is facts and intents | `<store>.<name>` where `<name>` is neither a fact (a `var` its `Sources/DishEngine/UIState/<Store>.swift` declares) nor an intent (a `func` of it); a store under a second name (`let store = libraryStore`, a capture list that renames it) | every file that holds a store |
-| V9 | No decision on a store | `if` / `guard` / `switch` over a store fact, a ternary on one, a lookup (`.first`, `.filter`, `.contains`, `.isEmpty`, `.count`, `.map`) on one; an intent's answer is the engine's decision and passes | every file that holds a store |
+| V9 | No decision on a store | `if` / `guard` / `while` / `switch` / `where`, a ternary, a comparison or a collection lookup on a store fact, whether read off the store, bound to a local, iterated in a loop, or handed in as a parameter or property typed as an engine read model (struct or enum; events such as `ScreenEventEnvelope` excluded); an intent's answer is the engine's decision and passes | every view and every file that holds a store |
 | V10 | No token picked | a ternary between `DishTheme` / `DishFont` tokens or `Color.clear` | pages |
 | V11 | No boolean rules | `&&`, `\|\|` | pages, and every other file that holds a store |
 | V12 | No fallback words | `??`, `.isEmpty ?` | pages, and every other file that holds a store |
 | V13 | No window traits | `@Environment(\.horizontalSizeClass)`, `@Environment(\.verticalSizeClass)`, `userInterfaceIdiom` | every file under `Sources/Dish` but the scene and its seams (`DishScene.swift`, `Scene/`, `ShellEnvironment.swift`); a page takes `windowFacts` from the environment and hands it to its mapper |
 | V14 | A page reads its narrow slice | `shellFacts` or `screenPlayFacts` named by a view or declared by a store; `homePlayCardsFacts` in `TVShellView`; `playOverlayFacts` in Home / PC Detail pages | every view, and the six stores under `Sources/DishEngine/UIState` |
-| V15 | Store-member budget | more than 20 distinct `<store>.<member>` accesses in one file; a file above the budget is recorded at its count in `StoreUsePurityTests` and may only shrink (`PlayActionRouter.swift`, 26) | every file that holds a store |
+| V15 | Store-member budget | more than 20 distinct `<store>.<member>` accesses in one file; no file stands above the budget, and one that ever does is recorded at its count in `StoreUsePurityTests` and may only shrink | every file that holds a store |
 
 "Pages" are every view but the components, which own their states (K2): the
 kit of each library (`Sources/Dish/UI/Kit/`, `Sources/DishTV/Kit/`) and
@@ -649,8 +649,10 @@ stores): the views, and the action routers the pages build
 finds a store by its type in every file of `Sources/Dish` and
 `Sources/DishTV` outside the scene seams and the mappers, so a call moved from
 a view into a router is still read by V8, V9, V11, V12 and V15. Under V15 a
-router is counted on its own, like a view, with the same budget of 20;
-`PlayActionRouter` stands recorded at 26 and may only shrink. A page reports
+router is counted on its own, like a view, with the same budget of 20, and
+none stands above it: the Arrange editor over a play screen reads its two
+stores itself (`PlayPadArrangeEditor`), as the controller page's sheet does,
+instead of through the play router. A page reports
 its appearance (`pageAppeared`, `pageDisappeared`) through a store it reads
 for its own facts, and no file holds a store for that report alone.
 

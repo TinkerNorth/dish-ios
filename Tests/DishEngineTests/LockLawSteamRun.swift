@@ -4,6 +4,7 @@
 #if LOCK_STATS
 import Darwin
 import DishCore
+import DishTestSupport
 import Foundation
 import XCTest
 @testable import DishEngine
@@ -65,11 +66,7 @@ struct LockLawSteamRun {
         radio.servicesFound(pad)
         radio.characteristicsFound(pad, [input, report, rumble])
         radio.notify(TritonReportBytes.state(reportId: 0x45).value, from: pad)
-        let giveUp = Date().addingTimeInterval(2)
-        while pads.slots.isEmpty, Date() < giveUp {
-            RunLoop.main.run(until: Date().addingTimeInterval(0.01))
-        }
-        XCTAssertFalse(pads.slots.isEmpty, "the pad is claimed")
+        XCTAssertTrue(waitUntilOnRunLoop(timeout: 2) { !pads.slots.isEmpty }, "the pad is claimed")
         pads.links.queue.sync {}
         return radio
     }

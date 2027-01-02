@@ -11,14 +11,10 @@ import Foundation
 @MainActor
 package final class AppContainer {
     package let onboarding: OnboardingPreferenceStore
-    package let localNetwork: any LocalNetworkAccess
     package let pads: ControllerStack
     package let network: NetworkStack
     package let screen: ScreenSessionManager
     package let playOverlay: PlayOverlayController
-    package let diagnostics: DiagnosticsSource
-    package let diagnosticsLog: DiagnosticsLogStore
-    package let controllerDb: ControllerDbStore
 
     package let playStore: PlaySessionStore
     package let connectionsStore: ConnectionsStore
@@ -34,6 +30,8 @@ package final class AppContainer {
         appearance: AppearancePreferenceStore,
         device: DevicePreferenceStore,
         streaming: StreamingPreferenceStore,
+        streamSettings: StreamSettingsStores,
+        padArrange: PadArrangeStore,
         clock: ClockSource,
         localNetwork: any LocalNetworkAccess,
         pads: ControllerStack,
@@ -45,24 +43,21 @@ package final class AppContainer {
         seams: AppContainerSeams = AppContainerSeams()
     ) {
         self.onboarding = onboarding
-        self.localNetwork = localNetwork
         self.pads = pads
         self.network = network
         let hostBridge = ContainerScreenHostBridge()
-        let screenMgr = ScreenSessionManager(wifi: network.wifi, hostBridge: hostBridge, nowPlaying: seams.nowPlaying)
-        let overlay = PlayOverlayController()
-        let log = DiagnosticsLogStore()
+        let screenMgr = Self.makeScreen(wifi: network.wifi, hostBridge: hostBridge, seams: seams)
+        let overlay = PlayOverlayController(ticker: seams.overlayTicker)
         screen = screenMgr
         playOverlay = overlay
-        diagnostics = seams.diagnostics
-        diagnosticsLog = log
-        self.controllerDb = controllerDb
 
         let inputs = CoreContainerInputs(
             onboarding: onboarding,
             appearance: appearance,
             device: device,
             streaming: streaming,
+            streamSettings: streamSettings,
+            padArrange: padArrange,
             clock: clock,
             localNetwork: localNetwork,
             pads: pads,
@@ -73,7 +68,7 @@ package final class AppContainer {
             controllerDb: controllerDb,
             screen: screenMgr,
             playOverlay: overlay,
-            diagnosticsLog: log,
+            diagnosticsLog: DiagnosticsLogStore(),
             seams: seams
         )
         let coords = buildDomainCoordinators(inputs)
@@ -87,7 +82,22 @@ package final class AppContainer {
         diagnosticsStore = uiStores.diagnostics
         hostBridge.owner = self
         wireDomainCoordinators(coords, network: network, screen: screenMgr, playOverlay: overlay)
-        startCoordinators()
+        startCoordinators(controllerDb: controllerDb)
+    }
+
+    private static func makeScreen(
+        wifi: WifiConnectionManager,
+        hostBridge: ContainerScreenHostBridge,
+        seams: AppContainerSeams
+    ) -> ScreenSessionManager {
+        ScreenSessionManager(
+            wifi: wifi,
+            hostBridge: hostBridge,
+            nowPlaying: seams.nowPlaying,
+            audioOutput: seams.audioOutput,
+            hardwareCaps: seams.hardwareCaps,
+            makeTicker: seams.makeTicker
+        )
     }
 
     private struct UIStores {
@@ -106,6 +116,7 @@ package final class AppContainer {
                 playOverlay: inputs.playOverlay,
                 surface: coords.surface,
                 orchestrator: coords.screenOrchestrator,
+                controlModes: coords.controlModes,
                 desktopInput: coords.desktopInput,
                 streamSettings: coords.streamSettings,
                 lifecycle: coords.lifecycle
@@ -114,7 +125,9 @@ package final class AppContainer {
                 connections: coords.connections,
                 discovery: coords.discovery,
                 pairing: coords.pairing,
+                moonlightHosts: coords.moonlightHosts,
                 custom: coords.custom,
+                addresses: coords.addresses,
                 wol: coords.wol,
                 lifecycle: coords.lifecycle,
                 onboarding: inputs.onboarding,
@@ -140,7 +153,7 @@ package final class AppContainer {
         )
     }
 
-    private func startCoordinators() {
+    private func startCoordinators(controllerDb: ControllerDbStore) {
         DishSignpost.interval("AppContainer.startCoordinators") {
             let c = coordinators
             c.inventory.applyStoredDeadzones()
@@ -149,7 +162,7 @@ package final class AppContainer {
             c.binding.followAttachedPads()
             c.connections.followReaching()
             c.diagnostics.wireDiagnostics()
-            c.pairing.wireMoonlight()
+            c.moonlightHosts.wireMoonlight()
             c.discovery.observeDiscoveryGate()
             c.bindingMemory.observeBindingMemory()
             c.bindingMemory.restoreStandingBindings()
@@ -159,11 +172,6 @@ package final class AppContainer {
             controllerDb.resume()
         }
     }
-
-    private static let moonlightIdentityQueue = DispatchQueue(
-        label: "com.tinkernorth.dish.moonlight-identity",
-        qos: .utility
-    )
 }
 
 package extension AppContainer {
@@ -171,10 +179,10 @@ package extension AppContainer {
         defaults: UserDefaults,
         clock: ClockSource = ClockSource(ticker: TimerTicker(), now: Date.init),
         localNetwork: (any LocalNetworkAccess)? = nil,
-        keyStore: any KeyStore = KeychainKeyStore(),
-        pins: CertPins = CertPins.defaultPins(),
-        networkOptions: NetworkStack.Options = .live,
-        tips: any TipStore = StoreKitTipStore(),
+        keyStore: any KeyStore,
+        pins: CertPins,
+        networkOptions: NetworkStack.Options,
+        tips: any TipStore,
         controllerSource: (any ControllerSource)? = nil,
         motionSensor: any MotionSensor = defaultMotionSensor(),
         resendTicker: any Ticker = TimerTicker(),
@@ -187,22 +195,24 @@ package extension AppContainer {
         seams: AppContainerSeams = AppContainerSeams()
     ) {
         let device = DevicePreferenceStore(defaults: defaults)
-        let network = NetworkStack(defaults: defaults, keyStore: keyStore, pins: pins, options: networkOptions) {
-            wireDeviceName(device.state, on: deviceKind)
-        }
-        let source = controllerSource ?? GameControllerInput(deviceBattery: seams.deviceBattery)
+        let deviceName = { @MainActor in wireDeviceName(device.state, on: deviceKind) }
+        let network = NetworkStack(
+            defaults: defaults,
+            keyStore: keyStore,
+            pins: pins,
+            options: networkOptions,
+            makeTicker: seams.makeTicker,
+            deviceName: deviceName
+        )
+        let source = controllerSource ?? GameControllerInput(batteryTicker: TimerTicker(), deviceBattery: seams.deviceBattery)
         let steam = SteamBluetoothPads(
             processor: source.processor,
             feedback: source.feedback,
             makeRadio: steamRadio,
             clock: steamClock,
+            batteryTicker: TimerTicker(),
             deviceBattery: seams.deviceBattery
         )
-        var resolvedSeams = seams
-        resolvedSeams.padArrange = resolvedSeams.padArrange ?? PadArrangeStore(defaults: defaults)
-        resolvedSeams.globalStreamSettings = resolvedSeams.globalStreamSettings ?? GlobalStreamSettingsStore(defaults: defaults)
-        resolvedSeams.quickSettings = resolvedSeams.quickSettings ?? StreamQuickSettingsStore(defaults: defaults)
-        resolvedSeams.perGameStreamSettings = resolvedSeams.perGameStreamSettings ?? PerGameStreamSettingsStore(defaults: defaults)
         let db = ControllerDbStore(
             cache: controllerDbCache ?? ControllerDbCache(directory: privateControllerDbFolder()),
             gateway: controllerDbGateway,
@@ -214,6 +224,8 @@ package extension AppContainer {
             appearance: AppearancePreferenceStore(defaults: defaults),
             device: device,
             streaming: StreamingPreferenceStore(defaults: defaults),
+            streamSettings: StreamSettingsStores(defaults: defaults),
+            padArrange: PadArrangeStore(defaults: defaults),
             clock: clock,
             localNetwork: localNetwork ?? BonjourLocalNetworkAccess(wifi: network.wifi),
             pads: ControllerStack(source: source, defaults: defaults, steam: steam),
@@ -222,54 +234,14 @@ package extension AppContainer {
             motionSensor: motionSensor,
             resendTicker: resendTicker,
             controllerDb: db,
-            seams: resolvedSeams
+            seams: seams
         )
-        Self.mintMoonlightIdentity(into: network)
+        network.mintMoonlightIdentity()
     }
 
     var onHostForgotten: (@MainActor (String) -> Void)? {
         get { coordinators.connections.onHostForgotten }
         set { coordinators.connections.onHostForgotten = newValue }
-    }
-
-    var onScreen: OnScreenPad {
-        coordinators.surface.onScreen
-    }
-
-    var padArrange: PadArrangeStore {
-        coordinators.surface.padArrange
-    }
-
-    var globalStreamSettings: GlobalStreamSettingsStore {
-        coordinators.streamSettings.globalStreamSettings
-    }
-
-    var quickSettings: StreamQuickSettingsStore {
-        coordinators.streamSettings.quickSettings
-    }
-
-    var perGameStreamSettings: PerGameStreamSettingsStore {
-        coordinators.streamSettings.perGameStreamSettings
-    }
-
-    var hardwareInput: HardwareKeyboardMouseInput {
-        coordinators.desktopInput.hardwareInput
-    }
-
-    var desktopVirtualMouse: DesktopVirtualMouseDriver {
-        coordinators.desktopInput.desktopVirtualMouse
-    }
-
-    var reachability: any NetworkReachability {
-        coordinators.reachability
-    }
-
-    var lowPower: LowPowerWatch {
-        coordinators.lowPower
-    }
-
-    var dimDrift: DimDriftWatch {
-        coordinators.dimDrift
     }
 
     func enteredInactive() {
@@ -282,32 +254,6 @@ package extension AppContainer {
 
     func enteredForeground() {
         coordinators.lifecycle.enteredForeground()
-    }
-
-    /// Stops all live timers, continuous LAN discovery, input hooks, and watches
-    /// so `AppContainer` and its coordinators deallocate cleanly with zero leaks.
-    func shutdown() {
-        coordinators.streamSettings.cancelDebouncedQuickSettings()
-        coordinators.binding.cancelApplyWatch()
-        coordinators.custom.cancelCustomConnection()
-        coordinators.surface.closePlay()
-        coordinators.desktopInput.stopHardwareKeyboardMouse()
-        playOverlay.resetForSessionEnd()
-        coordinators.lifecycle.shutdown()
-    }
-
-    private static func mintMoonlightIdentity(into network: NetworkStack) {
-        guard let gateway = network.moonlightGateway else { return }
-        let manager = network.moonlight
-        moonlightIdentityQueue.async { [weak manager, weak gateway] in
-            guard manager != nil, gateway != nil,
-                  let identity = MoonlightIdentityStore.loadOrCreate(),
-                  let liveManager = manager, let liveGateway = gateway else { return }
-            Task { @MainActor in
-                liveManager.adoptIdentity(identity)
-                liveGateway.adoptIdentity(identity)
-            }
-        }
     }
 }
 

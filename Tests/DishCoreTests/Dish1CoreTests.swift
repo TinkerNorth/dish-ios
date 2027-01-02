@@ -110,6 +110,21 @@ final class Dish1CoreTests: XCTestCase {
         XCTAssertEqual(parseHostAddress("192.168.1.50:99999"), .invalid(.invalidPort))
     }
 
+    func testAnAddressIsShownForEditingTheWayItIsTyped() {
+        XCTAssertEqual(formatEditableAddress(host: "192.168.1.50", port: 9443, defaultPort: 9443), "192.168.1.50")
+        XCTAssertEqual(formatEditableAddress(host: "livingroom.local", port: 9444, defaultPort: 9443), "livingroom.local:9444")
+        XCTAssertEqual(formatEditableAddress(host: "fd00::1", port: 9443, defaultPort: 9443), "[fd00::1]")
+        XCTAssertEqual(formatEditableAddress(host: "[fd00::1]", port: 9445, defaultPort: 9443), "[fd00::1]:9445")
+        XCTAssertEqual(
+            parseHostAddress(formatEditableAddress(host: "fd00::1", port: 9445, defaultPort: 9443)),
+            .valid(ParsedHostAddress(host: "fd00::1", httpPort: 9445, udpPort: nil, isIPv6: true)),
+            "what the field shows parses back to the same host and port"
+        )
+
+        XCTAssertEqual(moonlightAddress(from: "  10.0.0.9\n"), "10.0.0.9")
+        XCTAssertNil(moonlightAddress(from: " \n"))
+    }
+
     func testFiveCanonicalPadSkinsAndArrangementClamping() {
         XCTAssertEqual(PadSkin.allCases.count, 5)
         XCTAssertTrue(PadSkin.playStation.hasLightbar)

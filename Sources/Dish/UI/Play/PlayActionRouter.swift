@@ -5,21 +5,15 @@ import DishCore
 import DishEngine
 
 /// The Play surface's actions on iPhone and iPad, each an intent on
-/// `PlaySessionStore` or `ControllersStore` or an event to navigation. It
-/// holds stores, so the store rules read it as they read a view
-/// (`StoreUsePurityTests`).
+/// `PlaySessionStore` or an event to navigation. It holds a store, so the
+/// store rules read it as they read a view (`StoreUsePurityTests`).
 @MainActor
 struct PlayActionRouter {
     let playStore: PlaySessionStore
-    let controllersStore: ControllersStore
     let navigation: NavigationStore
 
-    func makeActions(
-        skin: PadSkin,
-        orientation: PadArrangeOrientation,
-        picture: ActivePictureFacts
-    ) -> PlayActions {
-        var result = makeCorePlayActions(skin: skin, orientation: orientation, picture: picture)
+    func makeActions(picture: ActivePictureFacts) -> PlayActions {
+        var result = makeCorePlayActions(picture: picture)
         wireDesktopAndQuickSettings(&result)
         result.overlaySheets = makeOverlaySheetActions(pcId: picture.pcId)
         return result
@@ -27,7 +21,6 @@ struct PlayActionRouter {
 
     private func wireDesktopAndQuickSettings(_ result: inout PlayActions) {
         result.toggleInputMode = { playStore.performDesktopInput(.toggleSessionInputMode) }
-        result.setDesktopTouchStyle = { playStore.performDesktopInput(.setTouchStyle($0)) }
         result.switchPictureApp = playStore.switchActivePictureApp
         result.sendDesktopKey = { playStore.performDesktopInput(.keyboard(down: $0, hidUsage: $1, modifiers: $2)) }
         result.sendDesktopText = { playStore.performDesktopInput(.text($0)) }
@@ -39,52 +32,25 @@ struct PlayActionRouter {
         result.sendDesktopPen = { playStore.performDesktopInput(.pen($0)) }
         result.updateViewportTransform = { playStore.updatePictureViewportTransform(zoom: $0, panX: $1, panY: $2) }
         result.updateQuickSettings = { playStore.performQuickSettings(.update($0)) }
-        result.resetQuickSettings = { playStore.performQuickSettings(.resetAll) }
-        result.saveSessionForGame = { playStore.performQuickSettings(.saveForCurrentGame) }
-        result.saveSessionForPc = { playStore.performQuickSettings(.saveForCurrentPc) }
         result.applyDiagnosticFix = playStore.applyActivePictureDiagnosticFix
         result.noteOverlayInteraction = { playStore.performOverlay(.noteInteraction) }
     }
 
-    private func makeCorePlayActions(
-        skin: PadSkin,
-        orientation: PadArrangeOrientation,
-        picture: ActivePictureFacts
-    ) -> PlayActions {
+    private func makeCorePlayActions(picture: ActivePictureFacts) -> PlayActions {
         PlayActions(
             pad: { playStore.onScreenPad($0) },
             touch: { playStore.onScreenTouch($0) },
             tap: playStore.tapOnScreenTouchpad,
             stop: { navigation.send(.closePlay) },
-            selectSkin: controllersStore.setPadSkin,
-            updateCluster: { cluster, layout in
-                controllersStore.updatePadCluster(
-                    skin: skin,
-                    orientation: orientation,
-                    cluster: cluster,
-                    offsetX: layout.offsetX,
-                    offsetY: layout.offsetY,
-                    scale: layout.scale,
-                    visible: layout.visible
-                )
-            },
-            resetArrangement: { controllersStore.resetPadArrange(skin: skin, orientation: orientation) },
-            setOverlayOpacity: playStore.setPlayOverlayOpacity,
-            setStickBehavior: playStore.setPadStickBehavior,
-            setPadHaptics: playStore.setPadHapticsEnabled,
-            setHybridPreset: playStore.setPadHybridPreset,
             selectControlMode: { selectControlMode($0, picture: picture) },
             reconnect: playStore.reconnectPlayTarget,
-            selectScreen: { navigation.send(.openPlay($0)) },
-            togglePictureSound: playStore.togglePicturePlaySound,
             toggleTelemetryHud: playStore.cyclePictureTelemetryHudMode,
             closePictureApp: playStore.closeActivePictureApp,
             forceClosePictureApp: playStore.forceCloseActivePictureApp,
             dismissStillRunning: playStore.dismissActiveStillRunningNotice,
             toggleOverlay: { playStore.performOverlay(.toggle) },
             summonOverlay: { playStore.performOverlay(.summon(initialFocus: nil)) },
-            dismissOverlay: { playStore.performOverlay(.dismiss) },
-            setOverlayPaused: { playStore.performOverlay(.setOverlayPaused($0)) }
+            dismissOverlay: { playStore.performOverlay(.dismiss) }
         )
     }
 
@@ -108,7 +74,6 @@ struct PlayActionRouter {
             closeSubmenu: { playStore.performOverlay(.closeSubmenu($0)) },
             openConfirmation: { playStore.performOverlay(.openConfirmation($0)) },
             dismissConfirmation: { playStore.performOverlay(.dismissConfirmation) },
-            popOverlayBack: { playStore.performOverlay(.popBack(summonWhenEmpty: false)) },
             saveVideoForGame: { playStore.performQuickSettings(.saveVideoForCurrentGame) },
             saveVideoForPc: { playStore.performQuickSettings(.saveVideoForCurrentPc) },
             resetVideoQuickSettings: { playStore.performQuickSettings(.resetVideo) },
@@ -119,9 +84,7 @@ struct PlayActionRouter {
     }
 
     private func selectControlMode(_ mode: PlayControlMode, picture: ActivePictureFacts) {
-        if let pcId = picture.pcId {
-            playStore.rememberPlayControlMode(mode, for: pcId, appId: picture.appId)
-        }
+        playStore.rememberPlayControlMode(mode, for: picture)
         navigation.send(.openPlay(mode.showsGamepad ? .gamepad : .picture))
     }
 }

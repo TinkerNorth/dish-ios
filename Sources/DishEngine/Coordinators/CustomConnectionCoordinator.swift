@@ -5,22 +5,9 @@ import DishCore
 import DishKernel
 import Foundation
 
-/// Prefill fields for editing an existing connection's saved host and ports.
-package struct ConnectionAddressInfo: Equatable {
-    package let kind: ConnectionKind
-    package let address: String
-    package let udpPort: String
-
-    package init(kind: ConnectionKind, address: String, udpPort: String) {
-        self.kind = kind
-        self.address = address
-        self.udpPort = udpPort
-    }
-}
-
 /// Layer-3 non-`@Observable` coordinator owning Custom Connection (`AddByAddressSheet`)
-/// Satellite/Moonlight manual add, parallel `< 800 ms` `HostAutoProbe`, address editing
-/// & migration, and setup custom-host completion tracking.
+/// Satellite/Moonlight manual add, parallel `< 800 ms` `HostAutoProbe`, and setup
+/// custom-host completion tracking.
 @MainActor
 package final class CustomConnectionCoordinator {
     struct CustomState: Equatable {
@@ -36,10 +23,9 @@ package final class CustomConnectionCoordinator {
     let stateSource = StateSource<CustomState>(initial: CustomState())
 
     private let network: NetworkStack
-    private let pads: ControllerStack
     private let connections: ConnectionsCoordinator
     private let pairing: PairingCoordinator
-    private let pasteboard: any Pasteboard
+    private let probe: HostAutoProbe
     private var pendingCustomSatelliteId: String?
     private var customMoonlightTask: Task<Void, Never>?
     private var pendingSetupCustomConnectionId: String?
@@ -49,22 +35,18 @@ package final class CustomConnectionCoordinator {
     struct Hooks {
         var isOnSetupDestinationStep: (@MainActor () -> Bool)?
         var onAdvanceSetup: (@MainActor (String, ConnectionKind) -> Void)?
-        var onClearLastDesired: (@MainActor () -> Void)?
-        var onRefreshRouting: (@MainActor () -> Void)?
     }
 
     package init(
         network: NetworkStack,
-        pads: ControllerStack,
         connections: ConnectionsCoordinator,
         pairing: PairingCoordinator,
-        pasteboard: any Pasteboard
+        probe: HostAutoProbe
     ) {
         self.network = network
-        self.pads = pads
         self.connections = connections
         self.pairing = pairing
-        self.pasteboard = pasteboard
+        self.probe = probe
     }
 
     func wire(_ configure: (inout Hooks) -> Void) {
@@ -77,70 +59,6 @@ package final class CustomConnectionCoordinator {
 
     var hasCustomMoonlightTaskForTesting: Bool {
         customMoonlightTask != nil
-    }
-
-    func copyAddress(of id: String) {
-        guard let info = connectionAddressInfo(id: id) else { return }
-        pasteboard.copy(info.address)
-    }
-
-    func connectionAddressInfo(id: String) -> ConnectionAddressInfo? {
-        if ConnectionHub.isMoonlight(id) {
-            guard let host = network.moonlight.rememberedHost(id: id) else { return nil }
-            let formatted = formatEditableAddress(
-                host: host.address,
-                port: Int(host.httpPort),
-                defaultPort: Int(MoonlightProtocol.httpPort)
-            )
-            return ConnectionAddressInfo(kind: .moonlight, address: formatted, udpPort: "")
-        }
-        guard let server = network.wifi.rememberedServer(id: id)?.toDiscovered() ?? network.wifi.knownServer(id) else {
-            return nil
-        }
-        let formatted = formatEditableAddress(host: server.ip, port: server.httpPort, defaultPort: defaultSatelliteClientPort)
-        let udp = server.udpPort == defaultSatelliteUdpPort ? "" : String(server.udpPort)
-        return ConnectionAddressInfo(kind: .satellite, address: formatted, udpPort: udp)
-    }
-
-    @discardableResult
-    func updateConnectionAddress(id: String, address: String, udpPort: String = "") -> String? {
-        if ConnectionHub.isMoonlight(id) {
-            guard let normalized = moonlightAddress(from: address),
-                  case let .valid(parsed) = parseHostAddress(normalized) else { return nil }
-            let port = parsed.httpPort.map { UInt16(truncatingIfNeeded: $0) } ?? MoonlightProtocol.httpPort
-            guard let nextId = network.moonlight.updateRememberedAddress(id: id, address: parsed.host, httpPort: port) else {
-                return nil
-            }
-            if nextId != id {
-                network.hub.migrateMoonlightHostId(from: id, to: nextId)
-                pads.perPcEmulation.migrateConnection(from: id, to: nextId)
-            }
-            connections.clearNotice(id)
-            connections.clearNotice(nextId)
-            hooks.onClearLastDesired?()
-            hooks.onRefreshRouting?()
-            network.moonlight.retrySessions()
-            return nextId
-        }
-        guard let manual = DiscoveredServer.manual(from: address, udpPortText: udpPort),
-              let nextId = network.wifi.updateRememberedAddress(
-                  id: id,
-                  ip: manual.ip,
-                  httpPort: manual.httpPort,
-                  pairPort: manual.pairPort,
-                  udpPort: manual.udpPort
-              ) else
-        {
-            return nil
-        }
-        if nextId != id {
-            network.hub.migrateSatelliteId(from: id, to: nextId)
-            pads.perPcEmulation.migrateConnection(from: id, to: nextId)
-        }
-        connections.clearNotice(id)
-        connections.clearNotice(nextId)
-        hooks.onRefreshRouting?()
-        return nextId
     }
 
     var addedByAddressFact: AddedByAddressFact? {
@@ -323,24 +241,22 @@ extension CustomConnectionCoordinator {
     ) async -> HostProtocolKind? {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return nil }
-        if forcedProtocol == .satellite {
-            return addByAddress(trimmed, udpPort: udpPort) ? .satellite : nil
-        }
-        if forcedProtocol == .moonlight || forcedProtocol == .punktfunk {
-            return connectCustomMoonlight(trimmed) ? forcedProtocol : nil
+        if let named = customConnectRoute(forced: forcedProtocol) {
+            return connect(trimmed, udpPort: udpPort, by: named)
         }
         guard case let .valid(parsed) = parseHostAddress(trimmed) else { return nil }
-        let host = parsed.host
         let explicitPort = parsed.httpPort.map { UInt16(truncatingIfNeeded: $0) }
-        let result = await makeLiveHostAutoProbe().probe(host: host, explicitPort: explicitPort)
-        guard let winner = result.preferred else {
-            return addByAddress(trimmed, udpPort: udpPort) ? .satellite : nil
-        }
-        switch winner.protocolKind {
+        let result = await probe.probe(host: parsed.host, explicitPort: explicitPort)
+        return connect(trimmed, udpPort: udpPort, by: customConnectRoute(probed: result.preferred?.protocolKind))
+    }
+
+    /// The protocol the PC was added as; nil when its address could not be taken.
+    private func connect(_ address: String, udpPort: String, by route: CustomConnectRoute) -> HostProtocolKind? {
+        switch route {
         case .satellite:
-            return addByAddress(trimmed, udpPort: udpPort) ? .satellite : nil
-        case .moonlight, .punktfunk:
-            return connectCustomMoonlight(trimmed) ? winner.protocolKind : nil
+            addByAddress(address, udpPort: udpPort) ? .satellite : nil
+        case let .moonlight(kind):
+            connectCustomMoonlight(address) ? kind : nil
         }
     }
 
@@ -413,31 +329,4 @@ extension CustomConnectionCoordinator {
             $0.ip == manual.ip && $0.httpPort == manual.httpPort && $0.udpPort == manual.udpPort
         }?.toDiscovered()
     }
-
-    private func makeLiveHostAutoProbe() -> HostAutoProbe {
-        let http = network.wifi.http
-        let moonlight = network.moonlight
-        return HostAutoProbe(
-            satelliteProbe: { host, port in
-                let caps = await http.getCapabilities(ip: host, port: Int(port))
-                guard caps.reachable else { return nil }
-                return AutoProbeHit(
-                    protocolKind: .satellite,
-                    softwareKind: .satellite,
-                    address: host,
-                    port: port,
-                    hostname: host
-                )
-            },
-            moonlightProbe: { host, port in
-                await moonlight.probeEndpoint(host: host, port: port)
-            }
-        )
-    }
-}
-
-private func formatEditableAddress(host: String, port: Int, defaultPort: Int) -> String {
-    let displayHost = (host.contains(":") && !host.hasPrefix("[")) ? "[\(host)]" : host
-    guard port != defaultPort else { return displayHost }
-    return "\(displayHost):\(port)"
 }

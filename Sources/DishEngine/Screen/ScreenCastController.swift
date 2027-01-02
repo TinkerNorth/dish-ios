@@ -10,14 +10,23 @@ import Observation
 @MainActor
 @Observable
 package final class ScreenCastController {
+    package static let targetPollSeconds: TimeInterval = 2
+
+    private struct TargetPoll {
+        let ticker: any Ticker
+        var request: Task<Void, Never>?
+    }
+
     package private(set) var preferredDestinationByPc: [String: String] = [:]
     package private(set) var castOverlayModeByPc: [String: CastOverlayMode] = [:]
 
     @ObservationIgnored private let restGateway: any ScreenRestGateway
-    @ObservationIgnored private var targetPollTasks: [String: Task<Void, Never>] = [:]
+    @ObservationIgnored private let makeTicker: TickerFactory
+    @ObservationIgnored private var targetPolls: [String: TargetPoll] = [:]
 
-    package init(restGateway: any ScreenRestGateway) {
+    package init(restGateway: any ScreenRestGateway, makeTicker: @escaping TickerFactory) {
         self.restGateway = restGateway
+        self.makeTicker = makeTicker
     }
 
     package func setPreferredDestination(_ target: String, on pcId: String) {
@@ -39,18 +48,41 @@ package final class ScreenCastController {
         onUpdate: @escaping @MainActor (ScreenTargetsResponse) -> Void
     ) {
         cancelTargetPolling(for: pcId)
-        targetPollTasks[pcId] = restGateway.startScreenTargetsPolling(for: pcId, onUpdate: onUpdate)
+        let ticker = makeTicker()
+        targetPolls[pcId] = TargetPoll(ticker: ticker)
+        askForTargets(of: pcId, then: ticker, onUpdate: onUpdate)
+    }
+
+    /// One ask, and the next one `targetPollSeconds` after its answer.
+    private func askForTargets(
+        of pcId: String,
+        then ticker: any Ticker,
+        onUpdate: @escaping @MainActor (ScreenTargetsResponse) -> Void
+    ) {
+        targetPolls[pcId]?.request = Task { [weak self] in
+            guard let self else { return }
+            let response = await restGateway.fetchScreenTargets(for: pcId)
+            guard !Task.isCancelled else { return }
+            onUpdate(response)
+            guard !Task.isCancelled else { return }
+            ticker.start(every: Self.targetPollSeconds) { [weak self, weak ticker] in
+                guard let self, let ticker else { return }
+                ticker.stop()
+                askForTargets(of: pcId, then: ticker, onUpdate: onUpdate)
+            }
+        }
     }
 
     package func cancelTargetPolling(for pcId: String) {
-        targetPollTasks.removeValue(forKey: pcId)?.cancel()
+        guard let poll = targetPolls.removeValue(forKey: pcId) else { return }
+        poll.request?.cancel()
+        poll.ticker.stop()
     }
 
     package func cancelAllTargetPolling() {
-        for task in targetPollTasks.values {
-            task.cancel()
+        for pcId in Array(targetPolls.keys) {
+            cancelTargetPolling(for: pcId)
         }
-        targetPollTasks.removeAll()
     }
 
     package func evictDeadTarget(

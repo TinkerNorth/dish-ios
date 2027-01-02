@@ -117,10 +117,6 @@ package final class AppLifecycleCoordinator {
         sessionProjector.sessionFacts
     }
 
-    var liveSessions: [SessionFact] {
-        sessionProjector.liveSessions
-    }
-
     var liveSessionsWithoutLatency: [SessionFact] {
         sessionProjector.liveSessionsWithoutLatency
     }
@@ -310,20 +306,6 @@ package final class AppLifecycleCoordinator {
         } else {
             deps.diagnostics.stop()
         }
-    }
-
-    func shutdown() {
-        deps.clock.stop()
-        deps.dimDrift.stop()
-        deps.lowPower.rest()
-        deps.diagnostics.stop()
-        deps.reachability.stop()
-        deps.localNetwork.pauseWatch()
-        deps.controllerDb.pause()
-        deps.pads.steam.stop()
-        deps.network.wifi.stopContinuousDiscovery()
-        deps.network.moonlight.stopContinuousDiscovery()
-        deps.network.moonlight.cancelScan()
     }
 
     private lazy var sessionProjector = LiveSessionProjector(

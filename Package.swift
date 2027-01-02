@@ -85,6 +85,13 @@ let package = Package(
             path: "Sources/DishTV",
             swiftSettings: warningsAreErrors
         ),
+        // Shared helpers every test target can import without duplicating
+        // wait loops across suites. Imports Foundation only.
+        .target(
+            name: "DishTestSupport",
+            path: "Tests/Support/DishTestSupport",
+            swiftSettings: warningsAreErrors
+        ),
         .testTarget(
             name: "DishCoreTests",
             dependencies: ["DishCore"],
@@ -100,20 +107,20 @@ let package = Package(
         ),
         .testTarget(
             name: "DishEngineTests",
-            dependencies: ["DishCore", "DishEngine", "DishKernel"],
+            dependencies: ["DishCore", "DishEngine", "DishKernel", "DishTestSupport"],
             path: "Tests/DishEngineTests",
             exclude: ["Fixtures"],
             swiftSettings: warningsAreErrors
         ),
         .testTarget(
             name: "DishTests",
-            dependencies: ["Dish", "DishSharedUI", "DishCore", "DishEngine", "DishTokens"],
+            dependencies: ["Dish", "DishSharedUI", "DishCore", "DishEngine", "DishTokens", "DishTestSupport"],
             path: "Tests/DishTests",
             swiftSettings: warningsAreErrors
         ),
         .testTarget(
             name: "DishTVTests",
-            dependencies: ["DishTV", "DishSharedUI", "DishCore", "DishEngine", "DishTokens"],
+            dependencies: ["DishTV", "DishSharedUI", "DishCore", "DishEngine", "DishTokens", "DishTestSupport"],
             path: "Tests/DishTVTests",
             swiftSettings: warningsAreErrors
         ),

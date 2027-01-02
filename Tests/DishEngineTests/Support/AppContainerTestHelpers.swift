@@ -41,7 +41,7 @@ extension AppContainer {
     }
 
     var routing: InputRouting {
-        coordinators.binding.routing
+        coordinators.routes.routing
     }
 
     var attemptNotices: StateSource<[String: ConnectionFailure]> {
@@ -73,7 +73,7 @@ extension AppContainer {
     }
 
     var lastMoonlightEvent: MoonlightConnectionEvent? {
-        coordinators.pairing.lastMoonlightEvent
+        coordinators.moonlightHosts.lastEvent
     }
 
     var addingCustomMoonlight: Bool {
@@ -101,7 +101,7 @@ extension AppContainer {
     }
 
     var onScreenCapabilities: ControllerCapabilities {
-        coordinators.surface.onScreenCapabilities
+        coordinators.surface.facts.onScreenCapabilities
     }
 
     func slotConfirmed(connectionId: String, slotId: String) {
@@ -125,19 +125,19 @@ extension AppContainer {
     }
 
     func disconnectMoonlightHost(_ hostId: String) {
-        coordinators.pairing.disconnectMoonlightHost(hostId)
+        coordinators.moonlightHosts.disconnect(hostId)
     }
 
     func forgetMoonlightHost(_ hostId: String) {
-        coordinators.pairing.forgetMoonlightHost(hostId)
+        coordinators.moonlightHosts.forget(hostId)
     }
 
     func setMoonlightApp(_ hostId: String, appId: String, appName: String) {
-        coordinators.pairing.setMoonlightApp(hostId, appId: appId, appName: appName)
+        coordinators.moonlightHosts.setApp(hostId, appId: appId, appName: appName)
     }
 
     func hasActiveLiveSessionOverrides(for pcId: String) -> Bool {
-        coordinators.streamSettings.hasActiveLiveSessionOverrides(for: pcId)
+        coordinators.streamSettings.layers.hasLive(for: pcId)
     }
 
     var activePictureStreamPcId: String? {
@@ -145,11 +145,7 @@ extension AppContainer {
     }
 
     func perPcSparseSettings(for pcId: String) -> SparseStreamSettings {
-        coordinators.streamSettings.perPcSparseSettings(for: pcId)
-    }
-
-    func updatePerPcSparseSettings(for pcId: String, _ mutate: (inout SparseStreamSettings) -> Void) {
-        coordinators.streamSettings.updatePerPcSparseSettings(for: pcId, mutate)
+        coordinators.streamSettings.layers.sparse(for: pcId)
     }
 
     func sessionInputMode(for pcId: String) -> SessionInputMode {
@@ -170,35 +166,6 @@ extension AppContainer {
 
     func hasDualProtocolPeer(for pcId: String) -> Bool {
         coordinators.wol.hasDualProtocolPeer(for: pcId)
-    }
-
-    func scanMoonlightHosts() {
-        coordinators.pairing.scanMoonlightHosts()
-    }
-
-    func leftMoonlightHosts() {
-        coordinators.pairing.leftMoonlightHosts()
-    }
-
-    @discardableResult
-    func addMoonlightHost(_ text: String) -> Bool {
-        coordinators.pairing.addMoonlightHost(text)
-    }
-
-    func setMoonlightEmulatedType(slotId: String, _ type: Int?) {
-        coordinators.pairing.setMoonlightEmulatedType(slotId: slotId, type)
-    }
-
-    func setPlayRumble(_ on: Bool) {
-        coordinators.surface.setPlayRumble(on)
-    }
-
-    func setPlayMotion(_ on: Bool) {
-        coordinators.surface.setPlayMotion(on)
-    }
-
-    func setPlayEmulateAs(_ pad: EmulatedPad) {
-        coordinators.surface.setPlayEmulateAs(pad)
     }
 
     func openGamepad() {

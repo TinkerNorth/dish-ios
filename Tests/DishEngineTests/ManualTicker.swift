@@ -10,6 +10,7 @@ final class ManualTicker: Ticker {
     private(set) var starts: [TimeInterval] = []
     private(set) var stops = 0
     private var tick: (@MainActor () -> Void)?
+    private var startWaiters: [CheckedContinuation<Void, Never>] = []
 
     var running: Bool {
         tick != nil
@@ -18,6 +19,15 @@ final class ManualTicker: Ticker {
     func start(every seconds: TimeInterval, _ tick: @escaping @MainActor () -> Void) {
         starts.append(seconds)
         self.tick = tick
+        let waiters = startWaiters
+        startWaiters = []
+        waiters.forEach { $0.resume() }
+    }
+
+    /// Suspends until the ticker is running: at once when it already is.
+    func started() async {
+        guard !running else { return }
+        await withCheckedContinuation { startWaiters.append($0) }
     }
 
     func stop() {

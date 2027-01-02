@@ -28,6 +28,19 @@ final class AddressMappersTests: XCTestCase {
         AddedByAddressFact(id: "wifi:192.168.1.50:9876", reaching: reaching, failure: failure)
     }
 
+    func testEditingAnAddressOpensTheSheetOnTheConnectionsOwnTransportAndValues() {
+        let satellite = ConnectionAddressInfo(kind: .satellite, address: "192.168.1.24:9555", udpPort: "9900")
+        XCTAssertEqual(
+            editAddressPrefill(id: "den-1", info: satellite),
+            CustomConnectionPrefill(transport: .satellite, address: "192.168.1.24:9555", udpPort: "9900", editingConnectionId: "den-1")
+        )
+        let moonlight = ConnectionAddressInfo(kind: .moonlight, address: "192.168.1.40", udpPort: "")
+        XCTAssertEqual(
+            editAddressPrefill(id: "host-1", info: moonlight),
+            CustomConnectionPrefill(transport: .moonlight, address: "192.168.1.40", udpPort: "", editingConnectionId: "host-1")
+        )
+    }
+
     func testTheSheetAsksForAnAddressAndNamesTheDefaultPort() {
         let state = sheet()
         XCTAssertEqual(state.title, "Custom connection")
