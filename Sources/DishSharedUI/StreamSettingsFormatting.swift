@@ -334,22 +334,18 @@ package enum GameLibraryFormatting {
         return words.minutes(minutes)
     }
 
-    /// Formats install size in bytes using `ByteCountFormatter`.
+    /// Formats install size in bytes using `ByteCountFormatStyle`.
     package static func formattedDiskSize(bytes: Int64?) -> String? {
         guard let bytes, bytes > 0 else { return nil }
-        let formatter = ByteCountFormatter()
-        formatter.countStyle = .file
-        formatter.allowedUnits = [.useMB, .useGB, .useTB]
-        return formatter.string(fromByteCount: bytes)
+        return bytes.formatted(.byteCount(style: .file, allowedUnits: [.mb, .gb, .tb]))
     }
 
-    /// Formats last-played Unix timestamp cleanly via `RelativeDateTimeFormatter`.
+    /// Formats last-played Unix timestamp via cached `RelativeDateTimeFormatter`
+    /// so deterministic `now` injection works cleanly in unit tests.
     package static func formattedLastPlayed(epochSeconds: Double?, now: Date = Date()) -> String? {
         guard let epochSeconds, epochSeconds > 0 else { return nil }
         let date = Date(timeIntervalSince1970: epochSeconds)
-        let formatter = RelativeDateTimeFormatter()
-        formatter.unitsStyle = .full
-        return formatter.localizedString(for: date, relativeTo: now)
+        return CachedFormatters.relativeFull(locale: .current).localizedString(for: date, relativeTo: now)
     }
 }
 

@@ -186,6 +186,23 @@ final class D103D104EngineTests: XCTestCase {
         XCTAssertEqual(app.art?.hero?.etag, "\"h1\"")
     }
 
+    func testScreenAppDtoDecodesIso8601TimestampsWithAndWithoutFractionalSeconds() throws {
+        let json = """
+        {
+          "apps": [
+            { "id": "whole", "name": "Whole", "lastPlayed": "2026-11-19T21:04:11Z" },
+            { "id": "frac", "name": "Frac", "lastPlayed": "2026-11-19T21:04:11.500Z" },
+            { "id": "bad", "name": "Bad", "lastPlayed": "not-a-timestamp" }
+          ]
+        }
+        """
+        let decoded = try JSONDecoder().decode(ScreenLibraryResponse.self, from: Data(json.utf8))
+        XCTAssertEqual(decoded.apps.count, 3)
+        XCTAssertEqual(try XCTUnwrap(decoded.apps[0].lastPlayed), 1_795_122_251, accuracy: 0.001)
+        XCTAssertEqual(try XCTUnwrap(decoded.apps[1].lastPlayed), 1_795_122_251.5, accuracy: 0.001)
+        XCTAssertNil(decoded.apps[2].lastPlayed)
+    }
+
     func testLiveQuickSettingsWriteRequestEmitsAutoResetsAndTopLevelSessionModeEvenForDefaults() throws {
         let write = ScreenWriteRequest(
             keep: 99,

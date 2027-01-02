@@ -132,6 +132,22 @@ final class ControllerDbMappersTests: XCTestCase {
         XCTAssertEqual(controllerDbLines(Self.bundled).last, FactLine(key: "Last check", value: "Not checked yet"))
     }
 
+    func testDiagnosticsWithACheckFormatsDateAndTimeInZone() throws {
+        let utc = try XCTUnwrap(TimeZone(identifier: "UTC"))
+        let status = ControllerDbStatus(
+            bundledVersion: 1,
+            activeVersion: 1,
+            source: .bundled,
+            checksEnabled: true,
+            lastCheckAtMs: 1_795_122_251_000,
+            lastCheckResult: .upToDate
+        )
+        let line = try XCTUnwrap(controllerDbLines(status, locale: Locale(identifier: "en_US"), timeZone: utc).last)
+        XCTAssertEqual(line.key, "Last check")
+        XCTAssertTrue(line.value.hasPrefix("Up to date · "))
+        XCTAssertTrue(line.value.contains("2026"))
+    }
+
     // MARK: - Settings
 
     func testSettingsOffersTheSwitchInThePolicysWordsAndCheckNow() {

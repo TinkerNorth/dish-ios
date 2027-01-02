@@ -150,12 +150,14 @@ func controllerDbLines(
     ]
 }
 
-/// The result, then the moment in the locale's medium date and short time.
+/// The result, then the moment in the locale's abbreviated date and shortened time.
 private func lastCheckLine(_ status: ControllerDbStatus, locale: Locale, timeZone: TimeZone, words: L10n) -> String {
     let result = lastCheckText(status, words: words)
     guard let atMs = status.lastCheckAtMs else { return result }
-    let formatter = CachedFormatters.mediumDateShortTime(locale: locale, timeZone: timeZone)
-    return dotted(result, formatter.string(from: Date(timeIntervalSince1970: Double(atMs) / 1000)))
+    var calendar = locale.calendar
+    calendar.timeZone = timeZone
+    let style = Date.FormatStyle(date: .abbreviated, time: .shortened, locale: locale, calendar: calendar)
+    return dotted(result, Date(timeIntervalSince1970: Double(atMs) / 1000).formatted(style))
 }
 
 // MARK: - Settings
