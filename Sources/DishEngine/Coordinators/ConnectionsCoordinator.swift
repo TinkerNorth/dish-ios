@@ -96,9 +96,12 @@ package final class ConnectionsCoordinator {
         let moonlightRows = (heardMl + manualMl).filter { !pairedMl.contains($0.id) }
             .map { foundMoonlightFact($0, heard: heardMlIds.contains($0.id)) }
 
-        return (satelliteRows + moonlightRows).sorted {
-            let order = $0.name.localizedCaseInsensitiveCompare($1.name)
-            return order != .orderedSame ? order == .orderedAscending : ($0.kind != $1.kind ? $0.kind == .satellite : $0.id < $1.id)
+        return (satelliteRows + moonlightRows).sorted { lhs, rhs in
+            if lhs.state.isOffline != rhs.state.isOffline {
+                return !lhs.state.isOffline
+            }
+            let order = lhs.name.localizedCaseInsensitiveCompare(rhs.name)
+            return order != .orderedSame ? order == .orderedAscending : (lhs.kind != rhs.kind ? lhs.kind == .satellite : lhs.id < rhs.id)
         }
     }
 

@@ -116,7 +116,13 @@ package final class KeychainKeyStore: KeyStore {
         add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
         var status = SecItemAdd(add as CFDictionary, nil)
         if status == errSecDuplicateItem {
-            status = SecItemUpdate(baseQuery(for: id) as CFDictionary, [kSecValueData as String: payload] as CFDictionary)
+            status = SecItemUpdate(
+                baseQuery(for: id) as CFDictionary,
+                [
+                    kSecValueData as String: payload,
+                    kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+                ] as CFDictionary
+            )
         }
         if status == errSecSuccess {
             cache.withLock { state in

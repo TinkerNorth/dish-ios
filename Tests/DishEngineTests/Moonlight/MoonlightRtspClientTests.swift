@@ -106,6 +106,25 @@ final class MoonlightRtspClientTests: XCTestCase {
         XCTAssertEqual(MoonlightRtspClient.reading(overflowHead, closed: false), .done(nil))
         let overCapRaw = Data(repeating: 0x41, count: MoonlightRtspClient.maxResponseBytes + 1)
         XCTAssertEqual(MoonlightRtspClient.reading(overCapRaw, closed: false), .done(nil))
+
+        let negativeHead = Data("RTSP/1.0 200 OK\r\nCSeq: 1\r\nContent-length: -4\r\n\r\n".utf8)
+        XCTAssertEqual(MoonlightRtspClient.reading(negativeHead, closed: false), .done(nil))
+        let nonNumericHead = Data("RTSP/1.0 200 OK\r\nCSeq: 1\r\nContent-length: bogus\r\n\r\n".utf8)
+        XCTAssertEqual(MoonlightRtspClient.reading(nonNumericHead, closed: false), .done(nil))
+        let truncatedBody = Data("RTSP/1.0 200 OK\r\nCSeq: 1\r\nContent-length: 10\r\n\r\nhi".utf8)
+        XCTAssertEqual(MoonlightRtspClient.reading(truncatedBody, closed: false), .incomplete)
+        XCTAssertEqual(MoonlightRtspClient.reading(truncatedBody, closed: true), .done(nil))
+
+        // Split multi-byte UTF-8 sequence in SDP body must wait for completion instead of failing mid-stream.
+        let sdpBytes = Data("v=0\r\ns=caf\u{00E9}\r\n".utf8)
+        let utf8Head = Data("RTSP/1.0 200 OK\r\nCSeq: 2\r\nContent-length: \(sdpBytes.count)\r\n\r\n".utf8)
+        let splitAtMultiByte = utf8Head + sdpBytes.prefix(sdpBytes.count - 3)
+        XCTAssertEqual(MoonlightRtspClient.reading(splitAtMultiByte, closed: false), .incomplete)
+        if case let .done(parsed?) = MoonlightRtspClient.reading(utf8Head + sdpBytes, closed: false) {
+            XCTAssertTrue(parsed.payload.contains("caf\u{00E9}"))
+        } else {
+            XCTFail("expected complete UTF-8 SDP response")
+        }
     }
 
     func testOversizedRtspReplyIsRejectedOverLoopback() async throws {

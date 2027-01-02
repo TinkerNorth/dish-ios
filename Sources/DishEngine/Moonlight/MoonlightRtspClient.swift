@@ -53,31 +53,38 @@ final class MoonlightRtspClient: Sendable {
     }
 
     /// The reply once its head is in and its body is complete: by the length
-    /// the host named, or by the hang-up. A declared length over the cap is
-    /// rejected immediately on the head alone, before buffering 64 KiB.
+    /// the host named, or by the hang-up. A declared length over the cap,
+    /// negative, non-numeric, or truncated on EOF is rejected immediately;
+    /// full body UTF-8 decoding waits until the body is complete so split
+    /// multi-byte SDP sequences never fail mid-stream.
     static func reading(_ received: Data, closed: Bool) -> HostExchange<MoonlightRtspResponse?>.Reading {
         guard received.count <= maxResponseBytes else { return .done(nil) }
-        let hasHeadEnd = received.range(of: Data("\r\n\r\n".utf8)) != nil
-            || received.range(of: Data("\n\n".utf8)) != nil
-        guard hasHeadEnd else {
+        let headSeparator = received.range(of: Data("\r\n\r\n".utf8)) ?? received.range(of: Data("\n\n".utf8))
+        guard let headSeparator else {
             return received.count >= maxResponseBytes ? .done(nil) : .incomplete
+        }
+        guard let headText = String(bytes: received[..<headSeparator.upperBound], encoding: .utf8),
+              let headResponse = MoonlightRtspResponse.parse(headText) else
+        {
+            return .done(nil)
+        }
+        let bodyBytes = received[headSeparator.upperBound...]
+        if let rawLength = headResponse.option("Content-length")?.trimmingCharacters(in: .whitespaces), !rawLength.isEmpty {
+            guard let length = Int(rawLength), length >= 0, length <= maxResponseBytes else {
+                return .done(nil)
+            }
+            if bodyBytes.count < length {
+                return closed ? .done(nil) : .incomplete
+            }
+        } else if !closed {
+            return .incomplete
         }
         guard let text = String(bytes: received, encoding: .utf8),
               let response = MoonlightRtspResponse.parse(text) else
         {
             return .done(nil)
         }
-        if let rawLength = response.option("Content-length")?.trimmingCharacters(in: .whitespaces), !rawLength.isEmpty {
-            if let length = Int(rawLength) {
-                if length > maxResponseBytes {
-                    return .done(nil)
-                }
-            } else if rawLength.allSatisfy({ $0.isASCII && $0.isNumber }) {
-                return .done(nil)
-            }
-        }
-        let bodyIsIn = response.contentLength().map { response.payload.utf8.count >= $0 } ?? false
-        return bodyIsIn || closed ? .done(response) : .incomplete
+        return .done(response)
     }
 
     /// The whole handshake in the steps' order; nil at the first step the host

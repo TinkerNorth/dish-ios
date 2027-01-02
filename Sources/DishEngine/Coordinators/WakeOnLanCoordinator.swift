@@ -149,7 +149,7 @@ package final class WakeOnLanCoordinator {
     func deduplicatedDiscoveredHosts() -> [DeduplicatedHost] {
         var candidates: [DiscoveredHostCandidate] = []
         for server in network.wifi.discoveredServers {
-            let paired = network.wifi.rememberedServers.contains { $0.id == server.id }
+            let paired = network.hub.summary(server.id)?.record == .paired
             candidates.append(DiscoveredHostCandidate(
                 id: server.id,
                 name: server.name,

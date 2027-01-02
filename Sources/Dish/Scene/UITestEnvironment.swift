@@ -30,18 +30,18 @@ struct UITestHarness {
            let data = raw.data(using: .utf8),
            let seeds = try? JSONDecoder().decode([SeedServer].self, from: data)
         {
-            return fromSeededSatellites(seeds, environment: environment, defaults: defaults)
+            return makeHarness(seeds: seeds, environment: environment, defaults: defaults)
         }
         guard environment["DISH_UI_TEST_PAIRING_KEYS"] != nil
             || environment["DISH_UI_TEST_SUPPRESS_AUTORECONNECT"] == "1" else
         {
             return nil
         }
-        return fromPairingKeysOnly(environment: environment, defaults: defaults)
+        return makeHarness(seeds: [], environment: environment, defaults: defaults)
     }
 
-    private static func fromSeededSatellites(
-        _ seeds: [SeedServer],
+    private static func makeHarness(
+        seeds: [SeedServer],
         environment: [String: String],
         defaults: UserDefaults
     ) -> UITestHarness {
@@ -76,28 +76,7 @@ struct UITestHarness {
             networkOptions: NetworkStack.Options(
                 approvalPolling: WifiConnectionManager.ApprovalPolling(intervalMs: 250, timeoutMs: 120_000),
                 discovery: discovery,
-                autoReconnect: environment["DISH_UI_TEST_SUPPRESS_AUTORECONNECT"] != "1"
-            ),
-            closeWatchSeconds: environment["DISH_UI_TEST_CLOSE_WATCH_SECONDS"].flatMap(TimeInterval.init),
-            overlayHideSeconds: environment["DISH_UI_TEST_OVERLAY_HIDE_SECONDS"].flatMap(TimeInterval.init)
-        )
-    }
-
-    private static func fromPairingKeysOnly(
-        environment: [String: String],
-        defaults: UserDefaults
-    ) -> UITestHarness {
-        let testDefaults = makeIsolatedDefaults(environment: environment, argumentSource: defaults)
-        let keyStore = parseKeyStore(environment["DISH_UI_TEST_PAIRING_KEYS"])
-        let pinFile = FileManager.default.temporaryDirectory
-            .appendingPathComponent("dish-ui-test-pins-\(UUID().uuidString).json")
-        return UITestHarness(
-            defaults: testDefaults,
-            keyStore: keyStore,
-            pins: CertPins(file: pinFile),
-            networkOptions: NetworkStack.Options(
-                discovery: .live,
-                liveMoonlightDiscovery: true,
+                liveMoonlightDiscovery: false,
                 autoReconnect: environment["DISH_UI_TEST_SUPPRESS_AUTORECONNECT"] != "1"
             ),
             closeWatchSeconds: environment["DISH_UI_TEST_CLOSE_WATCH_SECONDS"].flatMap(TimeInterval.init),

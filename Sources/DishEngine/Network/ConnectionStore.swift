@@ -298,6 +298,13 @@ package final class ConnectionStore {
         keyStore.setPairingKeyHex(keyHex, for: id)
     }
 
+    /// Returns all live Satellite pairing key ids when the backing `KeyStore`
+    /// can list them, or `nil` on a transient Keychain error so callers never
+    /// demote paired PCs on transient read failures.
+    func confirmedPairingKeyIds() -> Set<String>? {
+        keyStore.pairingKeyIds().map(Set.init)
+    }
+
     /// Only the key goes (a terminal 401, a close-notify `unpaired`): the row
     /// stays so it can read "Needs pairing".
     func forgetKey(for id: String) {

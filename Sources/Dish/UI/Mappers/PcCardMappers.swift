@@ -327,9 +327,16 @@ private func pcCardActions(_ connection: ConnectionFact, paired: Bool, words: L1
     if connection.notice == .dishUpdateRequired {
         return [makePcAction(.update, words.updateDish, DishSymbol.external, .prominent, .updateDish)]
     }
-    if !paired || connection.state == .needsPairing {
+    if !paired {
+        if case .offline = connection.state {
+            return []
+        }
         let emphasis: CardActionEmphasis = connection.notice == .identityChanged ? .tonal : .prominent
-        return [makePcAction(.pair, paired ? words.repair : words.pair, RowActionSymbol.pair, emphasis, .pair(serverId: connection.id))]
+        return [makePcAction(.pair, words.pair, RowActionSymbol.pair, emphasis, .pair(serverId: connection.id))]
+    }
+    if connection.state == .needsPairing {
+        let emphasis: CardActionEmphasis = connection.notice == .identityChanged ? .tonal : .prominent
+        return [makePcAction(.pair, words.repair, RowActionSymbol.pair, emphasis, .pair(serverId: connection.id))]
     }
     switch connection.state {
     case .online: return onlinePcActions(connection, words: words)

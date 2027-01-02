@@ -97,19 +97,41 @@ final class SatellitePairingGaps {
     @ObservationIgnored private let store: ConnectionStore
     @ObservationIgnored private var lastAdoptedIds: Set<String> = []
 
-    init(store: ConnectionStore) {
+    init(store: ConnectionStore, remembered: [RememberedWifi] = [], confirmedKeyIds: Set<String>? = nil) {
         self.store = store
         persistedRefusals = store.refusals
+        reconcileKeys(for: remembered, confirmedKeyIds: confirmedKeyIds)
     }
 
     var all: [String: PairingGap] {
         persistedRefusals.reduce(into: live) { $0[$1] = .refused }
     }
 
-    func refreshPersisted() {
+    func refreshPersisted(for remembered: [RememberedWifi]) {
         let stored = store.refusals
         if stored != persistedRefusals {
             persistedRefusals = stored
+        }
+        reconcileKeys(for: remembered)
+    }
+
+    /// Seeds `.noKey(answered: false)` for remembered Satellites confirmed to
+    /// hold no key in `KeyStore`, clears stale `.noKey` markers once a key is
+    /// stored, and leaves everything untouched when `KeyStore` cannot list keys.
+    func reconcileKeys(for remembered: [RememberedWifi], confirmedKeyIds: Set<String>? = nil) {
+        guard let keyIds = confirmedKeyIds ?? store.confirmedPairingKeyIds() else { return }
+        let rememberedIds = Set(remembered.map(\.id))
+        for id in rememberedIds {
+            if persistedRefusals.contains(id) || keyIds.contains(id) {
+                if live[id] != nil {
+                    live.removeValue(forKey: id)
+                }
+            } else if live[id] == nil {
+                live[id] = .noKey(answered: false)
+            }
+        }
+        for id in Array(live.keys) where !rememberedIds.contains(id) {
+            live.removeValue(forKey: id)
         }
     }
 

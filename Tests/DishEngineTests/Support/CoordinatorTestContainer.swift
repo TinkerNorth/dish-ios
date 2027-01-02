@@ -120,6 +120,7 @@ extension NetworkStack {
     /// (`setSessionState`), with no client behind it.
     func poolSatellite(_ machineId: String) -> WifiConnection {
         let server = TestNetwork.satellite(machineId)
+        wifi.store.setSharedKey(String(repeating: "a1", count: 32), for: server.id)
         wifi.store.remember(server)
         wifi.refreshRemembered()
         return wifi.pooledConnection(for: server)

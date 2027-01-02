@@ -148,11 +148,27 @@ final class ConnectionsCoordinatorTests: XCTestCase {
             httpPort: Int(fixture.ports.rest),
             source: .manual
         )
+        fixture.network.wifi.store.setSharedKey(String(repeating: "a1", count: 32), for: remembered.id)
         fixture.network.wifi.store.remember(remembered)
         fixture.network.wifi.refreshRemembered()
         XCTAssertTrue(fixture.container.connectionsStore.addByAddress("127.0.0.1:\(fixture.ports.rest)", udpPort: "\(port)"))
         XCTAssertEqual(fixture.container.shellFacts.found, [])
         XCTAssertEqual(fixture.container.shellFacts.paired.map(\.id), [remembered.id])
+    }
+
+    func testFoundFactsSortLiveDiscoveredPcsBeforeOfflineBackupRestoredPcs() {
+        let offlineBackup = DiscoveredServer(name: "Alpha Backup PC", ip: "192.0.2.40", udpPort: 9876, machineId: "alpha-backup")
+        fixture.network.wifi.store.remember(offlineBackup)
+        fixture.network.wifi.refreshRemembered()
+
+        let liveServer = DiscoveredServer(name: "Zeta Live PC", ip: "192.0.2.50", udpPort: 9876, machineId: "zeta-live")
+        fixture.network.wifi.discoveredServers = [liveServer]
+
+        XCTAssertEqual(
+            fixture.container.shellFacts.found.map(\.name),
+            ["Zeta Live PC", "Alpha Backup PC"],
+            "live discovered PCs must sort ahead of offline backup-restored unpaired PCs"
+        )
     }
 
     func testAPCThatScanAndAddressBothNameIsListedOnce() async {

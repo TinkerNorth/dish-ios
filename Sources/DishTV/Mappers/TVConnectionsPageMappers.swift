@@ -80,10 +80,16 @@ private func tvPairedConnectionRow(_ pc: ConnectionFact, words: L10n) -> TVConne
 }
 
 private func tvFoundConnectionRow(_ pc: ConnectionFact, words: L10n) -> TVConnectionsPageState.FoundRow {
-    TVConnectionsPageState.FoundRow(
+    let baseDetail = tvConnectionDetail(pc, words: words)
+    let detail: String = if case .offline = pc.state {
+        [words.offline, baseDetail].joined(separator: lineSeparator)
+    } else {
+        baseDetail
+    }
+    return TVConnectionsPageState.FoundRow(
         id: pc.id,
         name: tvConnectionRowName(pc),
-        detail: tvConnectionDetail(pc, words: words),
+        detail: detail,
         actionTitle: pc.activePairingPin != nil ? words.showCode : words.pair
     )
 }

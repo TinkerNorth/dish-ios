@@ -66,13 +66,15 @@ package final class WifiConnectionManager: SatellitePairingHost, SatelliteSessio
         discovery: DiscoveryPaths,
         now: @escaping @MainActor () -> Date = Date.init,
         tickIntervalNs: UInt64 = 1_000_000_000,
+        confirmedPairingKeyIds: Set<String>? = nil,
         makeTicker: @escaping TickerFactory
     ) {
         let authCtx = SatelliteAuthContext(store: store, deviceName: deviceName)
         let grants = store.makeScreenGrantStore()
         let sync = SatelliteSlotSyncCoordinator(auth: authCtx)
+        let initialRemembered = store.remembered()
         auth = authCtx
-        gapStore = SatellitePairingGaps(store: store)
+        gapStore = SatellitePairingGaps(store: store, remembered: initialRemembered, confirmedKeyIds: confirmedPairingKeyIds)
         screenGrants = grants
         slotSync = sync
         discoveryCoordinator = SatelliteDiscoveryCoordinator(discovery: discovery, store: store)
@@ -81,9 +83,9 @@ package final class WifiConnectionManager: SatellitePairingHost, SatelliteSessio
         reconnectScheduler = SatelliteReconnectScheduler(store: store, now: now, makeTicker: makeTicker)
         self.now = now
         self.tickIntervalNs = tickIntervalNs
-        rememberedServers = store.remembered()
-        rememberedById = Dictionary(rememberedServers.map { ($0.id, $0) }) { first, _ in first }
-        store.warmKeyCache(ids: rememberedServers.map(\.id))
+        rememberedServers = initialRemembered
+        rememberedById = Dictionary(initialRemembered.map { ($0.id, $0) }) { first, _ in first }
+        store.warmKeyCache(ids: initialRemembered.map(\.id))
         wireCollaborators()
     }
 
@@ -147,7 +149,7 @@ package final class WifiConnectionManager: SatellitePairingHost, SatelliteSessio
         if rows != rememberedServers {
             rememberedServers = rows
         }
-        gapStore.refreshPersisted()
+        gapStore.refreshPersisted(for: rememberedServers)
     }
 
     func notePairingGap(_ gap: PairingGap, for id: String) {

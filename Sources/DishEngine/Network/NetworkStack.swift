@@ -105,6 +105,7 @@ package struct NetworkStack {
                 store: store,
                 deviceName: deviceName,
                 options: options,
+                confirmedPairingKeyIds: settled.confirmedPairingKeyIds,
                 makeTicker: makeTicker
             ),
             moonlight: moonlight,
@@ -117,6 +118,7 @@ package struct NetworkStack {
         store: ConnectionStore,
         deviceName: @escaping @MainActor () -> String,
         options: Options,
+        confirmedPairingKeyIds: Set<String>?,
         makeTicker: @escaping TickerFactory
     ) -> WifiConnectionManager {
         let wifi = WifiConnectionManager(
@@ -124,6 +126,7 @@ package struct NetworkStack {
             deviceName: deviceName,
             approvalPolling: options.approvalPolling,
             discovery: options.discovery,
+            confirmedPairingKeyIds: confirmedPairingKeyIds,
             makeTicker: makeTicker
         )
         wifi.reconnectScheduler.autoReconnectEnabled = options.autoReconnect

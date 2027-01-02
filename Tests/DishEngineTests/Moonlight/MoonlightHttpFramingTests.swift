@@ -171,4 +171,18 @@ final class MoonlightHttpFramingTests: XCTestCase {
             .failure(.payloadTooLarge)
         )
     }
+
+    func testTransferEncodingMustBeStrictlyChunked() {
+        func framing(for header: String) -> MoonlightHttpFraming.Framing {
+            MoonlightHttpFraming.framing(
+                MoonlightHttpFraming.Head(status: 200, headers: ["transfer-encoding": header], bodyStart: 0)
+            )
+        }
+
+        XCTAssertEqual(framing(for: "chunked"), .chunked)
+        XCTAssertEqual(framing(for: "  CHUNKED  "), .chunked)
+        for bad in ["gzip, chunked", "deflate, chunked", "chunked, gzip", "chunked, chunked", "x-chunked", "gzip", "", "chunked,"] {
+            XCTAssertEqual(framing(for: bad), .invalid(.malformed), "Transfer-Encoding '\(bad)' must be rejected as malformed")
+        }
+    }
 }

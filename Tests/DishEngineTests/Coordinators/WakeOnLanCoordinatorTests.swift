@@ -186,6 +186,24 @@ final class WakeOnLanCoordinatorTests: XCTestCase {
         XCTAssertEqual(hosts.count, 2, "the desk PC's two protocols are one row")
     }
 
+    func testUnpairedOrRefusedSatelliteDoesNotOutrankPairedMoonlightHostInDeduplication() throws {
+        let rig = try makeRig()
+        let pairedHost = rig.rememberMoonlightPeer()
+        rig.network.wifi.discoveredServers = [rig.satellite]
+        rig.network.moonlight.discoveredHosts = [pairedHost]
+
+        // Keyless remembered Satellite (backup-restored) must not outrank paired Moonlight host.
+        let keylessDedup = rig.wol.deduplicatedDiscoveredHosts()
+        XCTAssertEqual(keylessDedup.map(\.id), [pairedHost.id])
+        XCTAssertEqual(keylessDedup.first?.activeProtocol, .moonlight)
+
+        // Explicitly refused Satellite must also not outrank paired Moonlight host.
+        rig.network.wifi.handleTerminalAuth(rig.satellite.id, loud: false)
+        let refusedDedup = rig.wol.deduplicatedDiscoveredHosts()
+        XCTAssertEqual(refusedDedup.map(\.id), [pairedHost.id])
+        XCTAssertEqual(refusedDedup.first?.activeProtocol, .moonlight)
+    }
+
     func testSleepIsNotAskedOfAMoonlightHostOrOfAPCThisDeviceHoldsNoKeyFor() throws {
         let rig = try makeRig()
         let host = rig.rememberMoonlightPeer()

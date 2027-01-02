@@ -423,4 +423,71 @@ final class ConnectionsLinkRecordMappersTests: XCTestCase {
         XCTAssertEqual(unpairedCard.mark, .dot(DishTheme.muted))
         XCTAssertEqual(unpairedCard.fix?.title, "Pair")
     }
+
+    func testOfflineFoundPcCollapsesActionBar() {
+        let offlineBackupPc = ConnectionFact(
+            id: "mid:backup-offline",
+            name: "Alpha Backup PC",
+            address: "192.168.1.40",
+            kind: .satellite,
+            state: .offline(lastSeen: nil),
+            record: .unpaired
+        )
+        let card = pcCardState(offlineBackupPc, now: FactsFixture.now, paired: false)
+        XCTAssertEqual(card.statusText, "Offline")
+        XCTAssertNil(card.fix)
+        XCTAssertEqual(card.actionsBar, [], "P30: offline found PC collapses its action bar on phones")
+    }
+
+    func testDeduplicationPreservesOfflineBackupRestoredPc() {
+        let offlineBackupPc = ConnectionFact(
+            id: "mid:backup-offline",
+            name: "Alpha Backup PC",
+            address: "192.168.1.40",
+            kind: .satellite,
+            state: .offline(lastSeen: nil),
+            record: .unpaired
+        )
+        let livePc = ConnectionFact(
+            id: "mid:live",
+            name: "Zeta Live PC",
+            address: "192.168.1.50",
+            kind: .satellite,
+            state: .needsPairing,
+            record: .unpaired
+        )
+        let deduplicated = [makeDeduplicatedHost(livePc)]
+        let facts = ConnectionsFacts(
+            paired: [],
+            found: [livePc, offlineBackupPc],
+            scanning: false,
+            localNetwork: .allowed,
+            localNetworkPrimed: true,
+            now: FactsFixture.now
+        )
+        let page = connectionsPageState(facts: facts, settingsURL: nil, deduplicated: deduplicated)
+        guard case let .list(list) = page.content else {
+            return XCTFail("expected connections list")
+        }
+        XCTAssertEqual(
+            list.found?.cards.map(\.id),
+            [livePc.id, offlineBackupPc.id],
+            "dedup of live hosts must preserve offline backup-restored unpaired PCs"
+        )
+    }
+
+    private func makeDeduplicatedHost(_ fact: ConnectionFact) -> DeduplicatedHost {
+        DeduplicatedHost(
+            id: fact.id,
+            name: fact.name,
+            ip: fact.address,
+            normalizedMac: nil,
+            activeProtocol: .satellite,
+            activeSoftware: .satellite,
+            activeId: fact.id,
+            availableProtocols: [.satellite],
+            candidates: [],
+            isPaired: false
+        )
+    }
 }

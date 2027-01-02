@@ -361,4 +361,26 @@ final class TVMappersLinkRecordTests: XCTestCase {
         XCTAssertTrue(lanes[2].tiles.allSatisfy { !$0.isEnabled })
         XCTAssertEqual(lanes[2].headerAction, .pair(pcId: "pc-refused"))
     }
+
+    func testFoundRowShowsOfflineStatusForOfflineBackupRestoredPc() {
+        let offlineFound = ConnectionFact(
+            id: "mid:offline-found",
+            name: "Desk PC",
+            address: "192.168.1.55",
+            kind: .satellite,
+            state: .offline(lastSeen: nil),
+            record: .unpaired
+        )
+        let facts = ConnectionsFacts(
+            paired: [],
+            found: [offlineFound],
+            scanning: false,
+            localNetwork: .allowed,
+            localNetworkPrimed: true,
+            now: Date(timeIntervalSince1970: 1_700_000_000)
+        )
+        let page = tvConnectionsPageState(facts: facts, deduplicated: [], words: L10n.app)
+        XCTAssertEqual(page.found.count, 1)
+        XCTAssertTrue(page.found[0].detail.hasPrefix(L10n.app.offline), "offline found row on tvOS must surface Offline")
+    }
 }

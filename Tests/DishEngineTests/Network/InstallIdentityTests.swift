@@ -162,6 +162,23 @@ final class InstallIdentityTests: XCTestCase {
         let guarded = InstallIdentity.effectiveKeyStore(standing: settled.standing, backing: keyStore)
         XCTAssertNil(guarded.pairingKeyHex(for: "mid:desk"), ".mixed must never present copied keys")
         XCTAssertFalse(guarded.setPairingKeyHex("ff", for: "mid:desk"))
+
+        // Unreadable Keychain (pairingKeyIds() == nil) during renewal must defer without clearing UserDefaults.
+        defaults.set(["mid:desk"], forKey: ConnectionStore.refusalsKey)
+        let deferred = InstallIdentity(
+            defaults: defaults,
+            identityStore: identityStore,
+            pairingKeyIds: { nil },
+            removePairingKey: { _ in true },
+            hasMoonlightIdentity: { false },
+            removeMoonlightIdentity: { true }
+        ).settle()
+        XCTAssertEqual(deferred.standing, .mixed)
+        XCTAssertEqual(
+            defaults.stringArray(forKey: ConnectionStore.refusalsKey),
+            ["mid:desk"],
+            "transient Keychain unreadability must not prematurely clear UserDefaults"
+        )
     }
 
     func testSameDeviceReinstallKeepsKeychainIdentity() throws {

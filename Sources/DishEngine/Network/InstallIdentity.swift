@@ -156,6 +156,20 @@ package struct InstallIdentity {
         package let standing: Standing
         package let deviceId: String
         package let moonlightUniqueId: String
+        /// Live Satellite pairing key ids confirmed at startup (nil when Keychain refused listing).
+        package let confirmedPairingKeyIds: Set<String>?
+
+        package init(
+            standing: Standing,
+            deviceId: String,
+            moonlightUniqueId: String,
+            confirmedPairingKeyIds: Set<String>? = nil
+        ) {
+            self.standing = standing
+            self.deviceId = deviceId
+            self.moonlightUniqueId = moonlightUniqueId
+            self.confirmedPairingKeyIds = confirmedPairingKeyIds
+        }
     }
 
     static let markKey = "install_identity_mark"
@@ -210,9 +224,11 @@ package struct InstallIdentity {
         let kcMoonlightId = identityStore.readMoonlightUniqueId()
         let legacyDeviceId = defaults.string(forKey: ConnectionStore.legacyDeviceIdKey)
         let legacyMoonlightId = defaults.string(forKey: MoonlightHostStore.legacyUniqueIdKey)
+        let listedPairingKeyIds = pairingKeyIds()
+        let confirmedKeyIds = listedPairingKeyIds.map(Set.init)
         let hasRememberedTrust = !ConnectionStore.rememberedRows(from: defaults).isEmpty
             || MoonlightHostStore.hasPairedHost(in: defaults)
-        let hasDeviceKeychainTrust = !(pairingKeyIds() ?? []).isEmpty || hasMoonlightIdentity()
+        let hasDeviceKeychainTrust = !(listedPairingKeyIds ?? []).isEmpty || hasMoonlightIdentity()
 
         let snapshot = InstallIdentitySnapshot(
             recordedMark: defaults.string(forKey: Self.markKey),
@@ -225,35 +241,42 @@ package struct InstallIdentity {
         )
         switch resolveInstallIdentityVerdict(snapshot) {
         case .keep:
-            return keepExisting(deviceId: kcDeviceId, moonlightId: kcMoonlightId)
+            return keepExisting(deviceId: kcDeviceId, moonlightId: kcMoonlightId, confirmedKeyIds: confirmedKeyIds)
         case .migrateFromLegacy:
             return migrate(
                 kcDeviceId: kcDeviceId,
                 kcMoonlightId: kcMoonlightId,
                 legacyDeviceId: legacyDeviceId,
-                legacyMoonlightId: legacyMoonlightId
+                legacyMoonlightId: legacyMoonlightId,
+                confirmedKeyIds: confirmedKeyIds
             )
         case .mintFresh:
-            return mintAndPersist()
+            return mintAndPersist(confirmedKeyIds: confirmedKeyIds)
         case .renew:
-            return renewIdentity()
+            return renewIdentity(listedPairingKeyIds: listedPairingKeyIds)
         }
     }
 
-    private func keepExisting(deviceId: String?, moonlightId: String?) -> Settled {
+    private func keepExisting(deviceId: String?, moonlightId: String?, confirmedKeyIds: Set<String>?) -> Settled {
         let resolvedDevice = deviceId ?? mintDeviceId()
         let resolvedMoonlight = moonlightId ?? mintMoonlightId()
         defaults.set(installIdentityMark(deviceId: resolvedDevice), forKey: Self.markKey)
         defaults.removeObject(forKey: ConnectionStore.legacyDeviceIdKey)
         defaults.removeObject(forKey: MoonlightHostStore.legacyUniqueIdKey)
-        return Settled(standing: .own, deviceId: resolvedDevice, moonlightUniqueId: resolvedMoonlight)
+        return Settled(
+            standing: .own,
+            deviceId: resolvedDevice,
+            moonlightUniqueId: resolvedMoonlight,
+            confirmedPairingKeyIds: confirmedKeyIds
+        )
     }
 
     private func migrate(
         kcDeviceId: String?,
         kcMoonlightId: String?,
         legacyDeviceId: String?,
-        legacyMoonlightId: String?
+        legacyMoonlightId: String?,
+        confirmedKeyIds: Set<String>?
     ) -> Settled {
         let targetDevice = isValidSatelliteDeviceId(kcDeviceId)
             ? (kcDeviceId ?? mintDeviceId())
@@ -273,10 +296,15 @@ package struct InstallIdentity {
         if devicePersisted, moonlightPersisted {
             defaults.set(installIdentityMark(deviceId: targetDevice), forKey: Self.markKey)
         }
-        return Settled(standing: .own, deviceId: targetDevice, moonlightUniqueId: targetMoonlight)
+        return Settled(
+            standing: .own,
+            deviceId: targetDevice,
+            moonlightUniqueId: targetMoonlight,
+            confirmedPairingKeyIds: confirmedKeyIds
+        )
     }
 
-    private func mintAndPersist() -> Settled {
+    private func mintAndPersist(confirmedKeyIds: Set<String>?) -> Settled {
         let freshDevice = mintDeviceId()
         let freshMoonlight = mintMoonlightId()
         let devicePersisted = identityStore.writeDeviceId(freshDevice)
@@ -284,18 +312,24 @@ package struct InstallIdentity {
         if devicePersisted, moonlightPersisted {
             defaults.set(installIdentityMark(deviceId: freshDevice), forKey: Self.markKey)
         }
-        return Settled(standing: .own, deviceId: freshDevice, moonlightUniqueId: freshMoonlight)
+        return Settled(
+            standing: .own,
+            deviceId: freshDevice,
+            moonlightUniqueId: freshMoonlight,
+            confirmedPairingKeyIds: confirmedKeyIds
+        )
     }
 
-    private func renewIdentity() -> Settled {
+    private func renewIdentity(listedPairingKeyIds: [String]?) -> Settled {
+        guard let ids = listedPairingKeyIds else {
+            Self.log.error("backup restore detected; Keychain unreadable, deferring renewal and blocking trust")
+            return Settled(standing: .mixed, deviceId: mintDeviceId(), moonlightUniqueId: mintMoonlightId(), confirmedPairingKeyIds: [])
+        }
         ConnectionStore.clearDeviceBoundState(from: defaults)
         MoonlightHostStore.clearDeviceBoundState(from: defaults)
-        guard let ids = pairingKeyIds(),
-              ids.allSatisfy(removePairingKey),
-              removeMoonlightIdentity() else
-        {
+        guard ids.allSatisfy(removePairingKey), removeMoonlightIdentity() else {
             Self.log.error("backup restore detected; Keychain kept prior secrets, blocking trust and retrying next launch")
-            return Settled(standing: .mixed, deviceId: mintDeviceId(), moonlightUniqueId: mintMoonlightId())
+            return Settled(standing: .mixed, deviceId: mintDeviceId(), moonlightUniqueId: mintMoonlightId(), confirmedPairingKeyIds: [])
         }
         let freshDevice = mintDeviceId()
         let freshMoonlight = mintMoonlightId()
@@ -305,6 +339,6 @@ package struct InstallIdentity {
             defaults.set(installIdentityMark(deviceId: freshDevice), forKey: Self.markKey)
         }
         Self.log.notice("backup restore detected; renewed device identity cleanly")
-        return Settled(standing: .own, deviceId: freshDevice, moonlightUniqueId: freshMoonlight)
+        return Settled(standing: .own, deviceId: freshDevice, moonlightUniqueId: freshMoonlight, confirmedPairingKeyIds: [])
     }
 }

@@ -222,4 +222,70 @@ final class HostLinkStateTests: XCTestCase {
         let pruned = await waitUntil { !manager2.isDiscovered(manualHost.id) }
         XCTAssertTrue(pruned, "D4: offline manual unpaired host must be pruned on fresh scan")
     }
+
+    func testBackupRestoredKeylessSatelliteStandsInFoundOnColdStartWithoutDialingAndTransientKeychainErrorNeverDemotes() throws {
+        let defaults = try TestDefaults.fresh(self)
+        let identityStore = InMemoryInstallIdentityStore()
+        let desk = DiscoveredServer(name: "Alpha Desk", ip: "192.0.2.30", udpPort: 9876, machineId: "desk-cold")
+        let preStore = ConnectionStore(defaults: defaults, keyStore: InMemoryKeyStore(), pins: CertPins(file: nil))
+        preStore.remember(desk)
+
+        // Cold start with confirmed-empty KeyStore (e.g. backup restore): unpaired before autoReconnectAll ever runs.
+        let network = NetworkStack(
+            defaults: defaults,
+            keyStore: InMemoryKeyStore(),
+            pins: CertPins(file: nil),
+            identityStore: identityStore,
+            options: .isolated,
+            makeTicker: { ManualTicker() },
+            deviceName: { "Phone" }
+        )
+        let coordinator = ConnectionsCoordinator(
+            network: network,
+            onboarding: OnboardingPreferenceStore(defaults: defaults),
+            screen: ScreenSessionManager.quiet()
+        )
+        XCTAssertEqual(network.hub.summary(desk.id)?.record, .unpaired)
+        XCTAssertTrue(coordinator.pairedFacts.isEmpty, "backup-restored keyless PC must never start in Paired")
+        XCTAssertEqual(coordinator.foundFacts.map(\.id), [desk.id])
+
+        // Live discovered PCs sort ahead of offline backup-restored unpaired PCs regardless of alphabet.
+        let liveServer = DiscoveredServer(name: "Zeta Live", ip: "192.0.2.31", udpPort: 9876, machineId: "zeta-live")
+        network.wifi.discoveredServers = [liveServer]
+        XCTAssertEqual(coordinator.foundFacts.map(\.id), [liveServer.id, desk.id])
+
+        // autoReconnectAll must skip it without pooling or flashing Connecting.
+        network.wifi.autoReconnectAll()
+        XCTAssertNil(network.wifi.connections[desk.id], "keyless remembered PC must not be dialed on autoReconnectAll")
+
+        // Transient Keychain listing failure (pairingKeyIds() == nil) on same device must never demote a remembered PC.
+        let transient = NetworkStack(
+            defaults: defaults,
+            keyStore: UnreadableKeyStore(),
+            pins: CertPins(file: nil),
+            identityStore: identityStore,
+            options: .isolated,
+            makeTicker: { ManualTicker() },
+            deviceName: { "Phone" }
+        )
+        XCTAssertEqual(transient.hub.summary(desk.id)?.record, .paired)
+    }
+}
+
+private struct UnreadableKeyStore: KeyStore {
+    func pairingKeyHex(for _: String) -> String? {
+        nil
+    }
+
+    func setPairingKeyHex(_: String, for _: String) -> Bool {
+        false
+    }
+
+    func removePairingKey(for _: String) -> Bool {
+        false
+    }
+
+    func pairingKeyIds() -> [String]? {
+        nil
+    }
 }

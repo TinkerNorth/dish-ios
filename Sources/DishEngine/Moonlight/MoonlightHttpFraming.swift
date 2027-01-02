@@ -107,8 +107,11 @@ enum MoonlightHttpFraming {
     }
 
     static func framing(_ head: Head) -> Framing {
-        if head.headers["transfer-encoding"]?.lowercased().contains("chunked") == true {
-            return .chunked
+        if let rawTransferEncoding = head.headers["transfer-encoding"] {
+            let codings = rawTransferEncoding
+                .split(separator: ",", omittingEmptySubsequences: false)
+                .map { $0.trimmingCharacters(in: .whitespaces).lowercased() }
+            return codings == ["chunked"] ? .chunked : .invalid(.malformed)
         }
         if let rawLength = head.headers["content-length"] {
             let trimmed = rawLength.trimmingCharacters(in: .whitespaces)

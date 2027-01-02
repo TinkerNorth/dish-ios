@@ -15,6 +15,13 @@ package enum ConnectionState: Equatable {
     /// `lastSeen` is nil when the PC was never reached from this install.
     case offline(lastSeen: Date?)
     case needsPairing
+
+    package var isOffline: Bool {
+        if case .offline = self {
+            return true
+        }
+        return false
+    }
 }
 
 /// What a satellite can carry right now, from its capabilities probe:

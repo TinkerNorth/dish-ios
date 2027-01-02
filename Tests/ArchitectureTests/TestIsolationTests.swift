@@ -129,6 +129,29 @@ final class TestIsolationTests: XCTestCase {
         }
     }
 
+    func testUITestHarnessesNeverReachLiveDiscoveryOrKeychain() throws {
+        let iosHarness = try RepoFiles.read("Sources/Dish/Scene/UITestEnvironment.swift")
+        let tvScene = try RepoFiles.read("Sources/DishTV/DishTVScene.swift")
+        let tvHarnessRange = try XCTUnwrap(tvScene.range(of: "private struct TVUITestHarness"))
+        let tvHarness = String(tvScene[tvHarnessRange.lowerBound...])
+        let harnesses = [
+            ("Sources/Dish/Scene/UITestEnvironment.swift", iosHarness),
+            ("Sources/DishTV/DishTVScene.swift#TVUITestHarness", tvHarness)
+        ]
+        let forbidden = [
+            #"\bdiscovery\s*:\s*\.live\b"#,
+            #"\bDiscoveryPaths\s*\.\s*live\b"#,
+            #"\bNetworkStack\s*\.\s*Options\s*\.\s*live\b"#,
+            #"\bliveMoonlightDiscovery\s*:\s*true\b"#,
+            Self.testLiveKeychain
+        ].joined(separator: "|")
+        XCTAssertEqual(
+            try Self.places(of: forbidden, in: harnesses),
+            [],
+            "UI test harnesses must stay isolated from live Bonjour discovery and the simulator Keychain"
+        )
+    }
+
     func testEveryTestTargetCarriesTheSameHelperAndItRemovesWhatItMakes() throws {
         let helpers = try Self.testSources().filter { $0.path.hasSuffix(Self.helperSuffix) }
         XCTAssertEqual(
