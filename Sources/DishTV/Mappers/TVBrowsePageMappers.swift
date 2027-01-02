@@ -284,7 +284,8 @@ package func tvConnectionDetailPageState(
     let pc = paired.first { $0.id == pcId } ?? found.first { $0.id == pcId }
     let screen = homeCards.pcs.first { $0.id == pcId }
     let title = pc.map { $0.name.isEmpty ? $0.address : $0.name } ?? words.pc
-    let baseStatus = pc.map { tvConnectionStatus($0, words: words) } ?? (words.offline, DishTheme.muted, false)
+    let baseStatus: (text: String, color: Color, online: Bool) =
+        pc.map { tvConnectionStatus($0, words: words) } ?? (text: words.offline, color: DishTheme.muted, online: false)
     let wakePhase: PcWakePhase = power.wakePhase != .idle ? power.wakePhase : (pc?.wakePhase ?? .idle)
     let resolvedStatus = tvResolvedLaneStatus(wakePhase: wakePhase, pcName: title, screen: nil, base: baseStatus, words: words)
     let primaryLabel = tvResolvePlayCta(screen: screen, appId: nil, words: words)
