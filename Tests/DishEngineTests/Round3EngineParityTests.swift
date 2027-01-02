@@ -206,17 +206,17 @@ final class Round3EngineParityTests: XCTestCase {
         processor.route(recorder.route)
         let feed = processor.feed(for: "pad-1")
 
-        let overlayCount = AtomicCounter()
-        let modeCount = AtomicCounter()
+        let overlayCount = Locked<UInt64>(0)
+        let modeCount = Locked<UInt64>(0)
         feed.setPlayChordCallbacks(PlayChordCallbacks(
-            onOverlayChord: { overlayCount.increment() },
-            onModeToggleChord: { modeCount.increment() }
+            onOverlayChord: { overlayCount.mutate { $0 += 1 } },
+            onModeToggleChord: { modeCount.mutate { $0 += 1 } }
         ))
         feed.setOwnershipMode(.playGameWithChords)
 
         let chord = GamepadReport(buttons: OverlayChordDetector.chordMask | WireButton.faceA.bit)
         feed.publish(chord, nowNs: 1_000_000)
-        XCTAssertEqual(overlayCount.current(), 1)
+        XCTAssertEqual(overlayCount.get(), 1)
         XCTAssertEqual(recorder.reports.last?.report.buttons, WireButton.faceA.bit)
         feed.publish(.released, nowNs: 2_000_000)
 

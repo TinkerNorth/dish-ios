@@ -21,6 +21,10 @@ struct PictureCommandOverlay: View {
     let state: PictureOverlayState
     let actions: PlayActions
 
+    @Environment(\.scenePhase) private var scenePhase
+    @State private var holdState = PlayOverlayHoldState()
+    @FocusState private var focusedControl: PlayOverlayControlID?
+
     private var activeSubmenu: PlayOverlaySubmenu? {
         state.playOverlayStack.activeSubmenu
     }
@@ -87,6 +91,27 @@ struct PictureCommandOverlay: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("play.commandOverlay")
+        .onChange(of: focusedControl) { _, next in
+            holdState.setFocusedControl(next)
+        }
+        .onChange(of: holdState.hoverHeld) { _, active in
+            actions.setOverlayHold(.hover, active)
+        }
+        .onChange(of: holdState.keyboardFocusHeld) { _, active in
+            actions.setOverlayHold(.keyboardFocus, active)
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase != .active {
+                releaseOverlayHolds()
+            }
+        }
+        .onDisappear(perform: releaseOverlayHolds)
+    }
+
+    private func releaseOverlayHolds() {
+        holdState.clearAll()
+        actions.setOverlayHold(.hover, false)
+        actions.setOverlayHold(.keyboardFocus, false)
     }
 
     private var rosterSheetContent: some View {
@@ -182,6 +207,7 @@ private extension PictureCommandOverlay {
                     Label(viewersTitle, systemImage: DishSymbol.viewers)
                 }
                 .buttonStyle(OverlayActionButtonStyle(fill: DishTheme.surfaceFloating, ink: DishTheme.onSurface))
+                .focused($focusedControl, equals: .viewers)
                 .accessibilityIdentifier("play.overlay.viewers")
             }
             if let soundBadge = state.topSoundBadge {
@@ -189,6 +215,7 @@ private extension PictureCommandOverlay {
                     Label(soundBadge.title, systemImage: soundBadge.symbol)
                 }
                 .buttonStyle(OverlayActionButtonStyle(fill: DishTheme.warningFill, ink: DishTheme.warning))
+                .focused($focusedControl, equals: .soundBadge)
                 .accessibilityIdentifier("play.overlay.soundBadge")
             }
             Spacer(minLength: DishSpace.s4)
@@ -201,9 +228,11 @@ private extension PictureCommandOverlay {
                     .overlay(Circle().strokeBorder(DishTheme.outlineStrong, lineWidth: DishSize.contrastStroke))
             }
             .buttonStyle(.round)
+            .focused($focusedControl, equals: .dismiss)
             .accessibilityLabel(Text(state.dismissTitle))
             .accessibilityIdentifier("play.overlay.dismiss")
         }
+        .onHover { holdState.setTopBarHovered($0) }
     }
 
     var bottomTwoRowDock: some View {
@@ -228,6 +257,7 @@ private extension PictureCommandOverlay {
             y: DishTheme.floatingShadow.y
         )
         .frame(maxWidth: DishSize.floatingBarMaxWidth)
+        .onHover { holdState.setDockHovered($0) }
     }
 
     var controlsRow: some View {
@@ -243,6 +273,7 @@ private extension PictureCommandOverlay {
                         Label(moveTitle, systemImage: DishSymbol.moveScreen)
                     }
                     .buttonStyle(OverlayActionButtonStyle(fill: DishTheme.surfaceDim, ink: DishTheme.onSurface))
+                    .focused($focusedControl, equals: .moveScreen)
                     .accessibilityIdentifier("play.overlay.moveScreen")
                 }
                 if !state.switchableApps.isEmpty {
@@ -282,6 +313,7 @@ private extension PictureCommandOverlay {
             Label(state.resumeTitle, systemImage: DishSymbol.resume)
         }
         .buttonStyle(OverlayActionButtonStyle(fill: DishTheme.primary, ink: DishTheme.onPrimary))
+        .focused($focusedControl, equals: .resume)
         .accessibilityIdentifier("play.overlay.resume")
     }
 
@@ -290,6 +322,7 @@ private extension PictureCommandOverlay {
             Label(state.leaveStreamTitle, systemImage: DishSymbol.leaveStream)
         }
         .buttonStyle(OverlayActionButtonStyle(fill: DishTheme.surfaceDim, ink: DishTheme.onSurface))
+        .focused($focusedControl, equals: .leaveStream)
         .accessibilityHint(Text(state.leaveStreamHint))
         .accessibilityIdentifier("play.overlay.leaveStream")
     }
@@ -299,6 +332,7 @@ private extension PictureCommandOverlay {
             Label(confirm.confirm, systemImage: DishSymbol.closeApp)
         }
         .buttonStyle(OverlayActionButtonStyle(fill: DishTheme.errorDim, ink: DishTheme.error))
+        .focused($focusedControl, equals: .closeApp)
         .accessibilityHint(Text(state.closeAppHint))
         .accessibilityIdentifier("play.overlay.closeApp")
     }
@@ -308,6 +342,7 @@ private extension PictureCommandOverlay {
             Label(state.telemetryTitle, systemImage: DishSymbol.telemetry)
         }
         .buttonStyle(OverlayActionButtonStyle(fill: state.telemetryFill, ink: state.telemetryInk))
+        .focused($focusedControl, equals: .telemetry)
         .accessibilityAddTraits(state.telemetryOn ? .isSelected : [])
         .accessibilityIdentifier("play.overlay.telemetry")
     }
@@ -318,6 +353,7 @@ private extension PictureCommandOverlay {
         }
         .buttonStyle(OverlayActionButtonStyle(fill: state.soundFill, ink: state.soundInk))
         .disabled(state.soundDisabled)
+        .focused($focusedControl, equals: .sound)
         .accessibilityIdentifier("play.overlay.sound")
     }
 
@@ -326,6 +362,7 @@ private extension PictureCommandOverlay {
             Label(state.controlsTitle, systemImage: DishSymbol.controls)
         }
         .buttonStyle(OverlayActionButtonStyle(fill: DishTheme.surfaceDim, ink: DishTheme.onSurface))
+        .focused($focusedControl, equals: .controls)
         .popover(isPresented: submenuBinding(.controls)) {
             PictureControlsPopover(
                 modes: state.controlModes,
@@ -344,6 +381,7 @@ private extension PictureCommandOverlay {
             Label(state.inputModeTitle, systemImage: state.inputModeSymbol)
         }
         .buttonStyle(OverlayActionButtonStyle(fill: state.inputModeFill, ink: state.inputModeInk))
+        .focused($focusedControl, equals: .inputMode)
         .accessibilityIdentifier("play.overlay.inputMode")
     }
 
@@ -352,6 +390,7 @@ private extension PictureCommandOverlay {
             Label(state.keyboardTitle, systemImage: DishSymbol.keyboard)
         }
         .buttonStyle(OverlayActionButtonStyle(fill: DishTheme.surfaceDim, ink: DishTheme.onSurface))
+        .focused($focusedControl, equals: .keyboard)
         .accessibilityIdentifier("play.overlay.keyboard")
     }
 
@@ -360,6 +399,7 @@ private extension PictureCommandOverlay {
             Label(state.qualityTitle, systemImage: DishSymbol.quality)
         }
         .buttonStyle(OverlayActionButtonStyle(fill: DishTheme.surfaceDim, ink: DishTheme.onSurface))
+        .focused($focusedControl, equals: .quickSettings)
         .accessibilityIdentifier("play.overlay.quality")
     }
 
@@ -368,6 +408,7 @@ private extension PictureCommandOverlay {
             Label(state.switchAppTitle, systemImage: DishSymbol.switchApp)
         }
         .buttonStyle(OverlayActionButtonStyle(fill: DishTheme.surfaceDim, ink: DishTheme.onSurface))
+        .focused($focusedControl, equals: .switchApp)
         .popover(isPresented: submenuBinding(.switchApp)) {
             SwitchAppPopover(apps: state.switchableApps, selectApp: selectSwitchApp)
                 .preferredColorScheme(.dark)

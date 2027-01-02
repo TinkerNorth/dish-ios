@@ -177,6 +177,29 @@ final class PadFeedbackTests: XCTestCase {
         XCTAssertEqual(other.actuations, [.rumble("ble:pad", strong: 1, weak: 2, durationMs: 3)], "one hop, to the queue that owns it")
         XCTAssertEqual(own.actuations, [.rumble("gc:pad", strong: 4, weak: 5, durationMs: 6)])
     }
+
+    func testStopRumbleStopsActiveSlotWithoutAllocatingUnknownSlotsAndStopAllStopsEveryKnownSlot() {
+        let recorder = RecordingActuators()
+        let feedback = PadFeedback(actuators: recorder, queue: DispatchSerialQueue(label: "test.feedback"))
+
+        feedback.stopRumble(for: "never-used")
+        feedback.queue.sync {}
+        XCTAssertTrue(recorder.actuations.isEmpty, "stopping an unused slot allocates no pad and sends no actuation")
+
+        feedback.pad(for: "pad-a").post(rumbleStrong: 20000, weak: 10000, durationMs: 1000)
+        feedback.pad(for: "pad-b").post(rumbleStrong: 15000, weak: 5000, durationMs: 1000)
+        feedback.queue.sync {}
+
+        feedback.stopRumble(for: "pad-a")
+        feedback.queue.sync {}
+        XCTAssertEqual(recorder.actuations.last, .rumble("pad-a", strong: 0, weak: 0, durationMs: 0))
+
+        feedback.stopAllRumble()
+        feedback.queue.sync {}
+        let stops = recorder.actuations.suffix(2)
+        XCTAssertTrue(stops.contains(.rumble("pad-a", strong: 0, weak: 0, durationMs: 0)))
+        XCTAssertTrue(stops.contains(.rumble("pad-b", strong: 0, weak: 0, durationMs: 0)))
+    }
 }
 
 /// Actuators that signal when a rumble arrives and note the thread it ran on.

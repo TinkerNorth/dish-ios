@@ -196,6 +196,9 @@ func pcCardStatus(
         let line = [words.pairingInProgress, pin].joined(separator: lineSeparator)
         return PcStatusSummary(mark: .busy, text: line, color: DishTheme.primary, fix: nil)
     }
+    if let wakeSummary = wakeCardStatus(connection, words: words) {
+        return wakeSummary
+    }
     if connection.notice != nil || connection.backendUnavailable {
         return PcStatusSummary(
             mark: connectionMark(connection),
@@ -316,8 +319,34 @@ private enum PcCardActionId: String {
     case reconnect
     case cancel
     case connect
+    case wake
     case mouse
     case disconnect
+}
+
+private func wakeCardStatus(_ connection: ConnectionFact, words: L10n) -> PcStatusSummary? {
+    switch connection.state {
+    case .offline:
+        break
+    case .connecting:
+        guard connection.wakePhase.isWaking else { return nil }
+    case .online, .unsteady, .needsPairing:
+        return nil
+    }
+    switch connection.wakePhase {
+    case .idle:
+        return nil
+    case let .waking(stillWaiting):
+        let text = stillWaiting ? dotted(words.wakingStatus, words.stillWaitingForPc) : words.wakingStatus
+        return PcStatusSummary(mark: .busy, text: text, color: DishTheme.muted, fix: nil)
+    case .timedOut:
+        return PcStatusSummary(
+            mark: .dot(DishTheme.error),
+            text: words.pcDidNotWake(connectionTitle(connection)),
+            color: DishTheme.error,
+            fix: nil
+        )
+    }
 }
 
 private func pcCardActions(_ connection: ConnectionFact, paired: Bool, words: L10n) -> [PcCardActionButton] {
@@ -341,9 +370,30 @@ private func pcCardActions(_ connection: ConnectionFact, paired: Bool, words: L1
     switch connection.state {
     case .online: return onlinePcActions(connection, words: words)
     case .unsteady: return [makePcAction(.reconnect, words.reconnect, DishSymbol.rescan, .prominent, .reconnect(id: connection.id))]
-    case .connecting: return [makePcAction(.cancel, words.cancel, DishSymbol.close, .tonal, .cancel(id: connection.id))]
-    case .offline: return [makePcAction(.connect, words.connect, RowActionSymbol.connect, .prominent, .connect(id: connection.id))]
+    case .connecting:
+        let cancelAction: ConnectionRowAction = connection.wakePhase.isWaking
+            ? .cancelWake(id: connection.id)
+            : .cancel(id: connection.id)
+        return [makePcAction(.cancel, words.cancel, DishSymbol.close, .tonal, cancelAction)]
+    case .offline: return offlinePcActions(connection, words: words)
     case .needsPairing: return []
+    }
+}
+
+private func offlinePcActions(_ connection: ConnectionFact, words: L10n) -> [PcCardActionButton] {
+    switch connection.wakePhase {
+    case .waking:
+        return [makePcAction(.cancel, words.cancel, DishSymbol.close, .tonal, .cancelWake(id: connection.id))]
+    case .timedOut:
+        return [makePcAction(.wake, words.tryAgain, DishSymbol.wake, .prominent, .wake(id: connection.id))]
+    case .idle:
+        if connection.hasLearnedMac {
+            return [
+                makePcAction(.wake, words.wakePcAction, DishSymbol.wake, .prominent, .wake(id: connection.id)),
+                makePcAction(.connect, words.connect, RowActionSymbol.connect, .tonal, .connect(id: connection.id))
+            ]
+        }
+        return [makePcAction(.connect, words.connect, RowActionSymbol.connect, .prominent, .connect(id: connection.id))]
     }
 }
 

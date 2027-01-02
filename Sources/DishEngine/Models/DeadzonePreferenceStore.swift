@@ -14,6 +14,7 @@ package final class DeadzonePreferenceStore {
 
     private let defaults: UserDefaults
     private let source: StateSource<[String: DeadzoneSetting]>
+    private let corruptSlots: Set<String>
 
     package var state: [String: DeadzoneSetting] {
         source.state
@@ -21,7 +22,9 @@ package final class DeadzonePreferenceStore {
 
     package init(defaults: UserDefaults) {
         self.defaults = defaults
-        source = StateSource(initial: Self.read(defaults))
+        let loaded = Self.read(defaults)
+        corruptSlots = loaded.corruptSlots
+        source = StateSource(initial: loaded.values)
     }
 
     package func zones(for slotId: String) -> DeadzoneSetting {
@@ -30,26 +33,35 @@ package final class DeadzonePreferenceStore {
 
     package func setZones(_ zones: DeadzoneSetting, for slotId: String) {
         guard state[slotId] != zones else { return }
-        defaults.set(zones.storedJson, forKey: Self.keyPrefix + slotId)
+        if !corruptSlots.contains(slotId) {
+            defaults.set(zones.storedJson, forKey: Self.keyPrefix + slotId)
+        }
         var next = state
         next[slotId] = zones
         source.setState(next)
     }
 
     package func reset(_ slotId: String) {
-        defaults.removeObject(forKey: Self.keyPrefix + slotId)
+        if !corruptSlots.contains(slotId) {
+            defaults.removeObject(forKey: Self.keyPrefix + slotId)
+        }
         var next = state
         next.removeValue(forKey: slotId)
         source.setState(next)
     }
 
-    private static func read(_ defaults: UserDefaults) -> [String: DeadzoneSetting] {
+    private static func read(_ defaults: UserDefaults) -> (values: [String: DeadzoneSetting], corruptSlots: Set<String>) {
         let stored = defaults.dictionaryRepresentation().filter { $0.key.hasPrefix(keyPrefix) }
         var all: [String: DeadzoneSetting] = [:]
+        var corrupt: Set<String> = []
         for (key, value) in stored {
             let slotId = String(key.dropFirst(keyPrefix.count))
-            all[slotId] = DeadzoneSetting(storedJson: value as? String)
+            if let decoded = DeadzoneSetting(storedJson: value as? String) {
+                all[slotId] = decoded
+            } else {
+                corrupt.insert(slotId)
+            }
         }
-        return all
+        return (all, corrupt)
     }
 }

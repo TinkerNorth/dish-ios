@@ -107,20 +107,20 @@ final class MoonlightControlSession: Sendable {
     /// `onEvent` delivery in arrival order without blocking the ENet thread.
     let eventQueue = ThreadRole.moonlightUdp.queue(label: "dish.moonlight.events", qos: .userInteractive)
     let commandRing = LockFreeObjectRing<EnetCommand>(capacity: commandRingCapacity)
-    let sequencesClaimed = AtomicCounter()
-    let sending = AtomicBool(false)
+    let sequencesClaimed = Atomic<UInt64>(0)
+    let sending = Atomic<Bool>(false)
     let stateWord = Atomic<Int>(State.idle.rawValue)
-    let cachedRoundTripMs = AtomicInt(-1)
+    let cachedRoundTripMs = Atomic<Int>(-1)
     let acksSentWord = Atomic<Int>(0)
     let retransmitsWord = Atomic<Int>(0)
     let unknownCommandsWord = Atomic<Int>(0)
     let disconnectReasonBox = WaitFreeBox<DisconnectReasonBox>(nil, name: "moonlight.disconnectReason")
 
-    let loopStarted = AtomicBool(false)
-    let loopStopped = AtomicBool(false)
+    let loopStarted = Atomic<Bool>(false)
+    let loopStopped = Atomic<Bool>(false)
     let loopSleeping = Atomic<Bool>(false)
-    let tickQueued = AtomicBool(false)
-    let loopThreadId = AtomicWord(0)
+    let tickQueued = Atomic<Bool>(false)
+    let loopThreadId = Atomic<Int64>(0)
     let loopDrained = DispatchGroup()
     /// Lifetime-owned wake pipe allocated in `init` and closed ONLY in `deinit`
     /// after the ENet thread exits (zero fd use-after-close).
@@ -184,7 +184,7 @@ final class MoonlightControlSession: Sendable {
     }
 
     var roundTripMs: Int64? {
-        let ms = cachedRoundTripMs.get()
+        let ms = cachedRoundTripMs.load(ordering: .acquiring)
         return ms >= 0 ? Int64(ms) : nil
     }
 
@@ -199,7 +199,7 @@ final class MoonlightControlSession: Sendable {
 
     /// Sends CONNECT and waits for VERIFY_CONNECT, retransmitting until the deadline.
     func connect() async -> Bool {
-        guard !loopStopped.get() else { return false }
+        guard !loopStopped.load(ordering: .acquiring) else { return false }
         ensureLoopStarted()
         return await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
             if !enqueueCommand(EnetCommand(.connect(continuation))) {
@@ -310,7 +310,7 @@ final class MoonlightControlSession: Sendable {
     }
 
     func seal(_ plaintext: Data) -> Data? {
-        let seq = UInt32(truncatingIfNeeded: sequencesClaimed.incrementAndGet() &- 1)
+        let seq = UInt32(truncatingIfNeeded: sequencesClaimed.wrappingAdd(1, ordering: .acquiringAndReleasing).oldValue)
         return cipher.seal(seq, plaintext)
     }
 
@@ -323,35 +323,37 @@ final class MoonlightControlSession: Sendable {
     }
 
     private func received(_ datagram: Data) {
-        guard !loopStopped.get() else { return }
+        guard !loopStopped.load(ordering: .acquiring) else { return }
         _ = enqueueCommand(EnetCommand(.datagram(datagram)))
     }
 
     private func sendPlaintext(_ plaintext: Data) {
-        guard sending.get(), !loopStopped.get(), let sealed = seal(plaintext) else { return }
+        guard sending.load(ordering: .acquiring), !loopStopped.load(ordering: .acquiring), let sealed = seal(plaintext) else { return }
         _ = enqueueCommand(EnetCommand(.sendOne(sealed)))
     }
 
     private func sendPlaintextPair(_ first: Data, _ second: Data) {
-        guard sending.get(), !loopStopped.get(), let firstSealed = seal(first), let secondSealed = seal(second) else { return }
+        guard sending.load(ordering: .acquiring),
+              !loopStopped.load(ordering: .acquiring),
+              let firstSealed = seal(first),
+              let secondSealed = seal(second) else { return }
         _ = enqueueCommand(EnetCommand(.sendPair(firstSealed, secondSealed)))
     }
 
     var isOnLoopThread: Bool {
-        let tid = loopThreadId.load()
+        let tid = loopThreadId.load(ordering: .acquiring)
         return tid != 0 && tid == Int64(pthread_mach_thread_np(pthread_self()))
     }
 
     private func ensureLoopStarted() {
-        guard !loopStarted.getAndSet(true) else { return }
+        guard !loopStarted.exchange(true, ordering: .acquiringAndReleasing) else { return }
         loopDrained.enter()
         let drained = loopDrained
-        let threadIdWord = loopThreadId
         let thread = Thread { [weak self] in
             ThreadRole.send.enterThread()
-            threadIdWord.store(Int64(pthread_mach_thread_np(pthread_self())))
+            self?.loopThreadId.store(Int64(pthread_mach_thread_np(pthread_self())), ordering: .releasing)
             defer {
-                threadIdWord.store(0)
+                self?.loopThreadId.store(0, ordering: .releasing)
                 drained.leave()
             }
             self?.runEnetLoop()
@@ -362,7 +364,7 @@ final class MoonlightControlSession: Sendable {
     }
 
     func waitForLoopDrain() {
-        guard loopStarted.get(), !isOnLoopThread else { return }
+        guard loopStarted.load(ordering: .acquiring), !isOnLoopThread else { return }
         if loopDrained.wait(timeout: .now()) == .success {
             return
         }
@@ -389,14 +391,14 @@ final class MoonlightControlSession: Sendable {
 extension MoonlightControlSession {
     /// Graceful teardown: TERMINATION, then the ENet disconnect, then the socket.
     func stop() {
-        let firstStop = !loopStopped.getAndSet(true)
+        let firstStop = !loopStopped.exchange(true, ordering: .acquiringAndReleasing)
         guard firstStop else {
             waitForLoopDrain()
             return
         }
-        let termination = sending.get() ? seal(MoonlightInput.termination()) : nil
-        sending.set(false)
-        if loopStarted.get() {
+        let termination = sending.load(ordering: .acquiring) ? seal(MoonlightInput.termination()) : nil
+        sending.store(false, ordering: .releasing)
+        if loopStarted.load(ordering: .acquiring) {
             _ = enqueueCommand(EnetCommand(.stop(termination: termination)))
             wakeLoop()
             waitForLoopDrain()
@@ -410,11 +412,11 @@ extension MoonlightControlSession {
     /// wakes ENet immediately, offloading loop drain and socket close to a serial
     /// background queue so `@MainActor` never stalls up to `enetJoinSeconds`.
     func stopAsync() {
-        let firstStop = !loopStopped.getAndSet(true)
+        let firstStop = !loopStopped.exchange(true, ordering: .acquiringAndReleasing)
         guard firstStop else { return }
-        let termination = sending.get() ? seal(MoonlightInput.termination()) : nil
-        sending.set(false)
-        let hadLoop = loopStarted.get()
+        let termination = sending.load(ordering: .acquiring) ? seal(MoonlightInput.termination()) : nil
+        sending.store(false, ordering: .releasing)
+        let hadLoop = loopStarted.load(ordering: .acquiring)
         if hadLoop {
             _ = enqueueCommand(EnetCommand(.stop(termination: termination)))
             wakeLoop()
@@ -431,7 +433,7 @@ extension MoonlightControlSession {
 
     /// Test helper draining all commands already enqueued on the ENet thread.
     func flushEnetForTesting(timeoutSeconds: Double = 5.0) {
-        guard loopStarted.get(), !loopStopped.get(), !isOnLoopThread else { return }
+        guard loopStarted.load(ordering: .acquiring), !loopStopped.load(ordering: .acquiring), !isOnLoopThread else { return }
         let group = DispatchGroup()
         group.enter()
         if enqueueCommand(EnetCommand(.flush(group))) {
@@ -455,9 +457,11 @@ extension MoonlightControlSession {
 
     /// Heartbeat tick (`ThreadRole.heartbeat`): ZERO locks, coalesced via `tickQueued`.
     func tick() {
-        guard sending.get(), !loopStopped.get(), !tickQueued.getAndSet(true) else { return }
+        guard sending.load(ordering: .acquiring),
+              !loopStopped.load(ordering: .acquiring),
+              !tickQueued.exchange(true, ordering: .acquiringAndReleasing) else { return }
         if !enqueueCommand(EnetCommand(.tick)) {
-            tickQueued.set(false)
+            tickQueued.store(false, ordering: .releasing)
         }
     }
 }

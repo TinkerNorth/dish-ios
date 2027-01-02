@@ -4,6 +4,45 @@
 import DishCore
 import Foundation
 
+/// Narrow per-PC power & dual-protocol capabilities bundle for detail pages.
+package struct PcPowerFacts: Equatable {
+    package let hasLearnedMac: Bool
+    package let wakePhase: PcWakePhase
+    package let hasDualProtocolPeer: Bool
+
+    package var isWaking: Bool {
+        wakePhase.isWaking
+    }
+
+    package var isStillWaiting: Bool {
+        wakePhase.isStillWaiting
+    }
+
+    package var isTimedOut: Bool {
+        wakePhase.isTimedOut
+    }
+
+    package init(
+        hasLearnedMac: Bool = false,
+        wakePhase: PcWakePhase = .idle,
+        hasDualProtocolPeer: Bool = false
+    ) {
+        self.hasLearnedMac = hasLearnedMac
+        self.wakePhase = wakePhase
+        self.hasDualProtocolPeer = hasDualProtocolPeer
+    }
+
+    package init(
+        hasLearnedMac: Bool = false,
+        isWaking: Bool,
+        hasDualProtocolPeer: Bool = false
+    ) {
+        self.hasLearnedMac = hasLearnedMac
+        wakePhase = isWaking ? .waking(stillWaiting: false) : .idle
+        self.hasDualProtocolPeer = hasDualProtocolPeer
+    }
+}
+
 /// Where a PC stands with this iPhone, every step of the way: being
 /// reached for, up, faltering, resting, or waiting for a PIN.
 package enum ConnectionState: Equatable {
@@ -81,6 +120,10 @@ package struct ConnectionFact: Equatable, Identifiable {
     package let ready: Bool
     /// Active Path B pairing code while waiting for operator approval on this PC.
     package let activePairingPin: String?
+    /// Active or timed-out D-116 Wake-on-LAN phase for this PC.
+    package let wakePhase: PcWakePhase
+    /// True when Dish has learned a Wake-on-LAN MAC address for this PC.
+    package let hasLearnedMac: Bool
 
     package init(
         id: String,
@@ -104,7 +147,9 @@ package struct ConnectionFact: Equatable, Identifiable {
         backendUnavailable: Bool = false,
         takenOver: Bool = false,
         ready: Bool = false,
-        activePairingPin: String? = nil
+        activePairingPin: String? = nil,
+        wakePhase: PcWakePhase = .idle,
+        hasLearnedMac: Bool = false
     ) {
         self.id = id
         self.name = name
@@ -129,6 +174,8 @@ package struct ConnectionFact: Equatable, Identifiable {
         self.takenOver = takenOver
         self.ready = ready
         self.activePairingPin = activePairingPin
+        self.wakePhase = wakePhase
+        self.hasLearnedMac = hasLearnedMac
     }
 
     /// True when Open mouse is available on this connection: Satellite online,

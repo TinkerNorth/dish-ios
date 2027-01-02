@@ -29,7 +29,7 @@ final class SatelliteClientRekeyTests: XCTestCase {
             counter: 10
         ))
         XCTAssertNotNil(client.heartbeatAckSnapshot())
-        XCTAssertEqual(client.sessionCloseReason.get(), Int(CloseReason.replaced.rawValue))
+        XCTAssertEqual(client.sessionCloseReason.load(ordering: .acquiring), Int(CloseReason.replaced.rawValue))
         return client
     }
 
@@ -47,8 +47,8 @@ final class SatelliteClientRekeyTests: XCTestCase {
 
         XCTAssertEqual(client.sendCounter, 0)
         XCTAssertNil(client.heartbeatAckSnapshot())
-        XCTAssertEqual(client.sessionCloseReason.get(), -1)
-        XCTAssertTrue(client.connectionAlive.get())
+        XCTAssertEqual(client.sessionCloseReason.load(ordering: .acquiring), -1)
+        XCTAssertTrue(client.connectionAlive.load(ordering: .acquiring))
         XCTAssertEqual(client.latencySnapshot().samples, 0)
     }
 

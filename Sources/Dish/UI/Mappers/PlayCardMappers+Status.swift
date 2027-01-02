@@ -40,7 +40,32 @@ func resolvePlayCardStatus(_ pc: PcScreenFact, connection: ConnectionFact?, word
     return resolveLiveStatus(pc, words: words)
 }
 
+private func resolveWakePlayStatus(_ pc: PcScreenFact, phase: PcWakePhase, words: L10n) -> ResolvedPlayStatus? {
+    switch phase {
+    case .idle:
+        return nil
+    case let .waking(stillWaiting):
+        let text = stillWaiting ? words.stillWaitingForPc : words.wakingStatus
+        return fixStatus(
+            mark: .busy,
+            text: text,
+            color: DishTheme.muted,
+            fix: makeFix("cancelWake", words.cancel, DishSymbol.close, .tonal, pc.pcName, .cancelWake(pcId: pc.id))
+        )
+    case .timedOut:
+        return fixStatus(
+            mark: .cross(DishTheme.error),
+            text: words.pcDidNotWake(pc.pcName),
+            color: DishTheme.error,
+            fix: makeFix("retryWake", words.tryAgain, DishSymbol.wake, .prominent, pc.pcName, .wakePc(pcId: pc.id))
+        )
+    }
+}
+
 private func resolveUnreachableStatus(_ pc: PcScreenFact, connection: ConnectionFact?, words: L10n) -> ResolvedPlayStatus {
+    if let wakePhase = connection?.wakePhase, let wake = resolveWakePlayStatus(pc, phase: wakePhase, words: words) {
+        return wake
+    }
     if let notice = pc.notice {
         return resolveFailureStatus(notice, pcId: pc.id, pcName: pc.pcName, words: words)
     }
@@ -61,24 +86,36 @@ private func resolveUnreachableStatus(_ pc: PcScreenFact, connection: Connection
         )
     }
     if pc.linkState == .connecting || pc.linkState == .ready {
-        let status = if pc.pendingAppId != nil {
-            PlayCardStatusState(mark: .busy, text: words.screenStarting, textColor: DishTheme.muted, soundOffSuffix: nil)
-        } else if pc.linkState == .connecting {
-            PlayCardStatusState(mark: .busy, text: words.connecting, textColor: DishTheme.muted, soundOffSuffix: nil)
-        } else {
-            PlayCardStatusState(mark: .ring(DishTheme.muted), text: words.notConnected, textColor: DishTheme.muted, soundOffSuffix: nil)
-        }
-        return ResolvedPlayStatus(
-            status: status,
-            tilesEnabled: true,
-            soundOffEverywhere: false,
-            fixButton: nil,
-            fixMenuItem: nil,
-            showStreamActions: false,
-            streamActionsDisabled: true
+        return resolveConnectingOrReadyStatus(pc, words: words)
+    }
+    if connection?.hasLearnedMac == true {
+        return fixStatus(
+            mark: .ring(DishTheme.muted),
+            text: words.offline,
+            color: DishTheme.muted,
+            fix: makeFix("wake", words.wakePcAction, DishSymbol.wake, .prominent, pc.pcName, .wakePc(pcId: pc.id))
         )
     }
     return blockedLiveStatus(mark: .ring(DishTheme.muted), text: words.offline, color: DishTheme.muted)
+}
+
+private func resolveConnectingOrReadyStatus(_ pc: PcScreenFact, words: L10n) -> ResolvedPlayStatus {
+    let status = if pc.pendingAppId != nil {
+        PlayCardStatusState(mark: .busy, text: words.screenStarting, textColor: DishTheme.muted, soundOffSuffix: nil)
+    } else if pc.linkState == .connecting {
+        PlayCardStatusState(mark: .busy, text: words.connecting, textColor: DishTheme.muted, soundOffSuffix: nil)
+    } else {
+        PlayCardStatusState(mark: .ring(DishTheme.muted), text: words.notConnected, textColor: DishTheme.muted, soundOffSuffix: nil)
+    }
+    return ResolvedPlayStatus(
+        status: status,
+        tilesEnabled: true,
+        soundOffEverywhere: false,
+        fixButton: nil,
+        fixMenuItem: nil,
+        showStreamActions: false,
+        streamActionsDisabled: true
+    )
 }
 
 private func resolveFailureStatus(_ failure: ConnectionFailure, pcId: String, pcName: String, words: L10n) -> ResolvedPlayStatus {

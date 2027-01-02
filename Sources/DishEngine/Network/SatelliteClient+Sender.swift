@@ -72,14 +72,14 @@ extension SatelliteClient {
             }
             let action = lifecycleLock.withLock { state -> Action in
                 guard !state.permanentlyClosed else { return .closed }
-                if sendRunning.get() {
+                if sendRunning.load(ordering: .acquiring) {
                     return .alreadyRunning
                 }
-                if senderActive.get() {
+                if senderActive.load(ordering: .acquiring) {
                     return .waitDrain
                 }
-                senderActive.set(true)
-                sendRunning.set(true)
+                senderActive.store(true, ordering: .releasing)
+                sendRunning.store(true, ordering: .releasing)
                 sendDrained.enter()
                 return .spawn
             }
@@ -99,14 +99,12 @@ extension SatelliteClient {
 
     private func spawnSenderThread() {
         let drained = sendDrained
-        let threadIdWord = sendThreadId
-        let activeFlag = senderActive
         let thread = Thread { [weak self] in
             ThreadRole.send.enterThread()
-            threadIdWord.store(Int64(pthread_mach_thread_np(pthread_self())))
+            self?.sendThreadId.store(Int64(pthread_mach_thread_np(pthread_self())), ordering: .releasing)
             defer {
-                threadIdWord.store(0)
-                activeFlag.set(false)
+                self?.sendThreadId.store(0, ordering: .releasing)
+                self?.senderActive.store(false, ordering: .releasing)
                 drained.leave()
             }
             self?.runSenderLoop()
@@ -117,7 +115,7 @@ extension SatelliteClient {
     }
 
     func signalSenderLoopStop() {
-        sendRunning.set(false)
+        sendRunning.store(false, ordering: .releasing)
         wakeSender()
     }
 
@@ -137,7 +135,7 @@ extension SatelliteClient {
     /// Cold/test helper waiting until all packets enqueued before this call
     /// have been sealed and handed to `sendDatagram`.
     package func flushSends(timeoutSeconds: Double = 2.0) {
-        guard sendRunning.get(), !isOnSendThread else { return }
+        guard sendRunning.load(ordering: .acquiring), !isOnSendThread else { return }
         let targetPos = txRing.enqueuedCount
         let group = DispatchGroup()
         group.enter()
@@ -175,7 +173,7 @@ extension SatelliteClient {
             return
         }
         wakeSender()
-        guard waitForApply, let done = event.done, sendRunning.get(), !isOnSendThread else { return }
+        guard waitForApply, let done = event.done, sendRunning.load(ordering: .acquiring), !isOnSendThread else { return }
         blockingRegion("satellite.sendControlWait")
         _ = done.wait(timeout: .now() + senderJoinSeconds)
     }
@@ -191,7 +189,7 @@ extension SatelliteClient {
         var pendingFlushes: [(targetPos: Int, done: DispatchGroup)] = []
 
         withUnsafeTemporaryAllocation(byteCount: ProtocolConstants.udpDatagramMaxBytes, alignment: 16) { datagram in
-            while sendRunning.get() {
+            while sendRunning.load(ordering: .acquiring) {
                 autoreleasepool {
                     drainControlEvents(
                         generation: &activeGeneration,
@@ -208,7 +206,7 @@ extension SatelliteClient {
                         counter: &activeCounter
                     )
                     completeSatisfiedFlushes(&pendingFlushes)
-                    guard sendRunning.get() else { return }
+                    guard sendRunning.load(ordering: .acquiring) else { return }
                     if txRing.hasPending || sendControlRing.hasPending {
                         return
                     }
@@ -284,10 +282,10 @@ extension SatelliteClient {
         target = update.target
         if let placed = update.placedCounter {
             counter = placed
-            sendCounterWord.store(Int64(bitPattern: placed))
+            sendCounterWord.store(Int64(bitPattern: placed), ordering: .releasing)
         } else if update.resetCounter {
             counter = 0
-            sendCounterWord.store(0)
+            sendCounterWord.store(0, ordering: .releasing)
         }
         done?.leave()
     }
@@ -299,7 +297,7 @@ extension SatelliteClient {
         target: SendTarget?,
         counter: inout UInt64
     ) {
-        while sendRunning.get() {
+        while sendRunning.load(ordering: .acquiring) {
             if sendControlRing.hasPending {
                 break
             }
@@ -308,11 +306,11 @@ extension SatelliteClient {
                 let nextSeq = counter &+ 1
                 guard counter < UInt64(UInt32.max), nextSeq <= UInt64(UInt32.max) else {
                     counter = UInt64(UInt32.max)
-                    sendCounterWord.store(Int64(bitPattern: counter))
+                    sendCounterWord.store(Int64(bitPattern: counter), ordering: .releasing)
                     return
                 }
                 counter = nextSeq
-                sendCounterWord.store(Int64(bitPattern: counter))
+                sendCounterWord.store(Int64(bitPattern: counter), ordering: .releasing)
                 let wireCounter = UInt32(nextSeq)
                 let box = UnsafeMutableRawBufferPointer(rebasing: datagram[ProtocolConstants.headerSize...])
                 guard let sealed = try? SessionCrypto.seal(
@@ -348,7 +346,7 @@ extension SatelliteClient {
 
     private func sleepUntilWoken() {
         senderSleeping.store(true, ordering: .sequentiallyConsistent)
-        if txRing.hasPending || sendControlRing.hasPending || !sendRunning.get() {
+        if txRing.hasPending || sendControlRing.hasPending || !sendRunning.load(ordering: .acquiring) {
             senderSleeping.store(false, ordering: .sequentiallyConsistent)
             return
         }

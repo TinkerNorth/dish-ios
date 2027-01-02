@@ -66,46 +66,33 @@ struct HomePage: View {
 
     private func actPlay(_ action: PlayCardAction) {
         switch action {
-        case let .openPcDetail(id):
-            navigation.send(.push(.pcDetail(id: id)))
-        case let .openGameLibrary(pcId):
-            navigation.send(.push(.gameLibrary(pcId: pcId)))
-        case let .openGameDetail(pcId, appId):
-            navigation.send(.openSheet(.gameDetail(pcId: pcId, appId: appId)))
-        case let .closeApp(pcId, appId):
-            playStore.performScreen(.closeApp(appId), on: pcId)
-        case let .pressTile(pcId, appId, cardStaysInView):
-            if case let .openJoinChoice(joinPcId, joinAppId) = playStore.requestPlay(
-                appId: appId,
-                on: pcId,
-                cardStaysInView: cardStaysInView
-            ) {
-                navigation.send(.openSheet(.multiStreamJoin(pcId: joinPcId, appId: joinAppId)))
-            }
-        case let .showHere(pcId):
-            if case let .openJoinChoice(joinPcId, joinAppId) = playStore.requestPlay(appId: nil, on: pcId) {
-                navigation.send(.openSheet(.multiStreamJoin(pcId: joinPcId, appId: joinAppId)))
-            }
-        case let .joinStream(pcId):
-            navigation.send(.openSheet(.multiStreamJoin(pcId: pcId, appId: nil)))
-        case let .soundHere(pcId, enabled):
-            playStore.performScreen(.setSoundHere(enabled), on: pcId)
-        case let .soundWithScreen(pcId):
-            playStore.performScreen(.setSoundWithPicture, on: pcId)
-        case let .stop(pcId):
-            playStore.performScreen(.stopStreaming, on: pcId)
-        case let .reconnect(pcId):
-            connectionsStore.reconnect(pcId)
-        case let .pairAgain(pcId):
-            navigation.send(.openSheet(.pair(serverId: pcId)))
-        case let .openDestination(pcId):
-            navigation.send(.openSheet(.playDestination(pcId: pcId)))
-        case let .openCastRemote(pcId):
-            navigation.send(.openSheet(.castRemote(pcId: pcId)))
+        case let .openPcDetail(id): navigation.send(.push(.pcDetail(id: id)))
+        case let .openGameLibrary(pcId): navigation.send(.push(.gameLibrary(pcId: pcId)))
+        case let .openGameDetail(pcId, appId): navigation.send(.openSheet(.gameDetail(pcId: pcId, appId: appId)))
+        case let .closeApp(pcId, appId): playStore.performScreen(.closeApp(appId), on: pcId)
+        case let .pressTile(pcId, appId, stays): requestPlayAndRoute(appId: appId, on: pcId, cardStaysInView: stays)
+        case let .showHere(pcId): requestPlayAndRoute(appId: nil, on: pcId, cardStaysInView: false)
+        case let .joinStream(pcId): navigation.send(.openSheet(.multiStreamJoin(pcId: pcId, appId: nil)))
+        case let .soundHere(pcId, enabled): playStore.performScreen(.setSoundHere(enabled), on: pcId)
+        case let .soundWithScreen(pcId): playStore.performScreen(.setSoundWithPicture, on: pcId)
+        case let .stop(pcId): playStore.performScreen(.stopStreaming, on: pcId)
+        case let .reconnect(pcId): connectionsStore.reconnect(pcId)
+        case let .wakePc(pcId): connectionsStore.wakePc(pcId)
+        case let .cancelWake(pcId): connectionsStore.cancelWake(pcId)
+        case let .pairAgain(pcId): navigation.send(.openSheet(.pair(serverId: pcId)))
+        case let .openDestination(pcId): navigation.send(.openSheet(.playDestination(pcId: pcId)))
+        case let .openCastRemote(pcId): navigation.send(.openSheet(.castRemote(pcId: pcId)))
         case .updateDish:
             if let url = DishLinks.website {
                 openURL(url)
             }
+        }
+    }
+
+    private func requestPlayAndRoute(appId: String?, on pcId: String, cardStaysInView: Bool) {
+        let result = playStore.requestPlay(appId: appId, on: pcId, cardStaysInView: cardStaysInView)
+        if case let .openJoinChoice(joinPcId, joinAppId) = result {
+            navigation.send(.openSheet(.multiStreamJoin(pcId: joinPcId, appId: joinAppId)))
         }
     }
 

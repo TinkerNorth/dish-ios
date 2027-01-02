@@ -23,7 +23,7 @@ final class ControllersStoreTests: XCTestCase {
             container.controllersStore.controllersFacts.apply,
             ApplyFact(slotId: "ghost-1", connectionId: first, progress: .failed(.padGone))
         )
-        let applyInvalidated = AtomicBool(false)
+        let applyInvalidated = Locked(false)
         withObservationTracking {
             _ = container.controllersStore.controllersFacts.apply
         } onChange: {

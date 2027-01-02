@@ -5,6 +5,7 @@ import CryptoKit
 import Darwin
 import DishCore
 import Foundation
+import Synchronization
 
 /// Lock-free dynamic toggle payload delivered via `Mailbox` to `mediaReceive`
 /// when `videoHere` or `audioHere` changes on the same `stream.id`.
@@ -90,14 +91,14 @@ struct MediaLoopConfig: Sendable {
 
 /// Lock-free atomic descriptor metadata published from `GET /api/screen`
 /// updates and read by the D-95 telemetry HUD with zero mutexes.
-struct ScreenDescriptorAtomics: Sendable {
-    private let codecWord = AtomicWord(0)
-    private let displayModeWord = AtomicWord(0)
-    private let strategyWord = AtomicWord(0)
-    private let soundStrategyWord = AtomicWord(0)
-    private let refreshHzWord = AtomicWord(0)
-    private let softwareEncoderWord = AtomicWord(0)
-    private let streamHdrWord = AtomicWord(0)
+struct ScreenDescriptorAtomics: ~Copyable, Sendable {
+    private let codecWord = Atomic<Int64>(0)
+    private let displayModeWord = Atomic<Int64>(0)
+    private let strategyWord = Atomic<Int64>(0)
+    private let soundStrategyWord = Atomic<Int64>(0)
+    private let refreshHzWord = Atomic<Int64>(0)
+    private let softwareEncoderWord = Atomic<Int64>(0)
+    private let streamHdrWord = Atomic<Int64>(0)
 
     func publish(
         from stream: ScreenStreamDto,
@@ -115,25 +116,25 @@ struct ScreenDescriptorAtomics: Sendable {
         let swEncoder = stream.telemetry?.softwareEncoder ?? hostScreen?.softwareEncoder ?? false
         let hdr10 = (stream.video?.isHdr10 ?? false) || (stream.telemetry?.hdr == "hdr10")
 
-        codecWord.storeRelaxed(Self.encodeCodecWord(codecStr))
-        displayModeWord.storeRelaxed(Self.encodeStrategyWord(displayModeStr))
-        strategyWord.storeRelaxed(Self.encodeStrategyWord(strategyStr))
-        soundStrategyWord.storeRelaxed(Self.encodeSoundStrategyWord(soundStr))
-        refreshHzWord.storeRelaxed(Int64(max(0, refreshHz)))
-        softwareEncoderWord.storeRelaxed(swEncoder ? 1 : 0)
-        streamHdrWord.store(hdr10 ? 1 : 0)
+        codecWord.store(Self.encodeCodecWord(codecStr), ordering: .relaxed)
+        displayModeWord.store(Self.encodeStrategyWord(displayModeStr), ordering: .relaxed)
+        strategyWord.store(Self.encodeStrategyWord(strategyStr), ordering: .relaxed)
+        soundStrategyWord.store(Self.encodeSoundStrategyWord(soundStr), ordering: .relaxed)
+        refreshHzWord.store(Int64(max(0, refreshHz)), ordering: .relaxed)
+        softwareEncoderWord.store(swEncoder ? 1 : 0, ordering: .relaxed)
+        streamHdrWord.store(hdr10 ? 1 : 0, ordering: .releasing)
     }
 
     func read(encoderName: String?) -> ScreenTelemetryMetadata {
-        let streamHdr = streamHdrWord.load() != 0
+        let streamHdr = streamHdrWord.load(ordering: .acquiring) != 0
         return ScreenTelemetryMetadata(
-            codec: Self.decodeCodecWord(codecWord.loadRelaxed()),
-            displayMode: Self.decodeStrategyWord(displayModeWord.loadRelaxed()),
-            strategyActive: Self.decodeStrategyWord(strategyWord.loadRelaxed()),
-            soundStrategyActive: Self.decodeSoundStrategyWord(soundStrategyWord.loadRelaxed()),
-            virtualRefreshHz: Int(refreshHzWord.loadRelaxed()),
+            codec: Self.decodeCodecWord(codecWord.load(ordering: .relaxed)),
+            displayMode: Self.decodeStrategyWord(displayModeWord.load(ordering: .relaxed)),
+            strategyActive: Self.decodeStrategyWord(strategyWord.load(ordering: .relaxed)),
+            soundStrategyActive: Self.decodeSoundStrategyWord(soundStrategyWord.load(ordering: .relaxed)),
+            virtualRefreshHz: Int(refreshHzWord.load(ordering: .relaxed)),
             encoderName: encoderName,
-            softwareEncoder: softwareEncoderWord.loadRelaxed() != 0,
+            softwareEncoder: softwareEncoderWord.load(ordering: .relaxed) != 0,
             streamHdr10: streamHdr
         )
     }

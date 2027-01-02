@@ -91,7 +91,7 @@ final class AppLifecycleCoordinatorLowPowerTests: XCTestCase {
         let again = await fixture.waitUntil { self.ticker.running }
         XCTAssertTrue(again)
         let conn = try XCTUnwrap(fixture.network.wifi.get(fixture.serverId))
-        try XCTUnwrap(conn.client).missedAcks.set(ProtocolConstants.heartbeatMissNotResponding)
+        try XCTUnwrap(conn.client).missedAcks.store(ProtocolConstants.heartbeatMissNotResponding, ordering: .releasing)
         conn.aliveTick()
         let rested = await fixture.waitUntil { !self.ticker.running }
         XCTAssertTrue(rested, "a PC that stopped responding is something to see, not to dim")

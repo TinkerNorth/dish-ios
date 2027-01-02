@@ -13,6 +13,48 @@
 import DishCore
 import Foundation
 import Observation
+import Synchronization
+
+/// Four inline packed 64-bit `MoonlightRumbleMix` words owned by a Moonlight
+/// host's serial `moonlightUdp` feedback path (zero per-slot class allocations).
+final class MoonlightRumbleMixes: Sendable {
+    private let mix0 = Atomic<Int64>(0)
+    private let mix1 = Atomic<Int64>(0)
+    private let mix2 = Atomic<Int64>(0)
+    private let mix3 = Atomic<Int64>(0)
+
+    func loadRelaxed(controller: Int) -> Int64 {
+        switch controller {
+        case 0: mix0.load(ordering: .relaxed)
+        case 1: mix1.load(ordering: .relaxed)
+        case 2: mix2.load(ordering: .relaxed)
+        case 3: mix3.load(ordering: .relaxed)
+        default: 0
+        }
+    }
+
+    func storeRelaxed(_ value: Int64, controller: Int) {
+        switch controller {
+        case 0: mix0.store(value, ordering: .relaxed)
+        case 1: mix1.store(value, ordering: .relaxed)
+        case 2: mix2.store(value, ordering: .relaxed)
+        case 3: mix3.store(value, ordering: .relaxed)
+        default: break
+        }
+    }
+
+    func resetAll() {
+        mix0.store(0, ordering: .relaxed)
+        mix1.store(0, ordering: .relaxed)
+        mix2.store(0, ordering: .relaxed)
+        mix3.store(0, ordering: .relaxed)
+    }
+}
+
+private final class TelemetryTickState: Sendable {
+    let count = Atomic<Int64>(0)
+    let lastSentRtt = Atomic<Int>(-1)
+}
 
 /// The live session as the connection drives it: the control session in production.
 protocol MoonlightLiveSession: MoonlightPadSending {
@@ -76,7 +118,7 @@ final class MoonlightConnection: Identifiable {
     private nonisolated let idrSessionBox = WaitFreeBox<MoonlightControlSession>(nil, name: "moonlight.idrSession")
     /// Per-pad packed 64-bit `MoonlightRumbleMix` words owned by the host's
     /// serial `moonlightUdp` feedback path, zeroed on teardown and slot changes.
-    nonisolated let rumbleMixes: [AtomicWord] = (0 ..< MoonlightProtocol.maxPads).map { _ in AtomicWord() }
+    nonisolated let rumbleMixes = MoonlightRumbleMixes()
 
     /// Rumble, trigger rumble and the lamp for the pad a host event names;
     /// handed from the main actor to the transport's single serial queue
@@ -239,15 +281,11 @@ final class MoonlightConnection: Identifiable {
     }
 
     func resetAllRumbleMixes() {
-        for word in rumbleMixes {
-            word.storeRelaxed(0)
-        }
+        rumbleMixes.resetAll()
     }
 
     private func resetRumbleMix(controller: UInt8) {
-        let index = Int(controller)
-        guard index >= 0, index < rumbleMixes.count else { return }
-        rumbleMixes[index].storeRelaxed(0)
+        rumbleMixes.storeRelaxed(0, controller: Int(controller))
     }
 
     func pad(for slotId: String) -> MoonlightPadTable.Pad? {
@@ -310,15 +348,14 @@ final class MoonlightConnection: Identifiable {
     /// queue, and a closure formed in an isolated method would assert the
     /// main actor there and trap. Mirrors ENet RTT into `telemetry` at 1 Hz.
     private nonisolated static func ticking(_ session: any MoonlightLiveSession, owner: MoonlightConnection) -> @Sendable () -> Void {
-        let tickCount = AtomicWord(0)
-        let lastSentRtt = AtomicInt(-1)
+        let state = TelemetryTickState()
         return { [weak owner] in
             session.tick()
-            let count = tickCount.fetchAdd(1) &+ 1
+            let count = state.count.wrappingAdd(1, ordering: .acquiringAndReleasing).newValue
             guard count % Int64(Self.telemetryTickStride) == 0 else { return }
             let rtt = session.roundTripMs.map(Int.init) ?? -1
-            guard lastSentRtt.get() != rtt else { return }
-            lastSentRtt.set(rtt)
+            guard state.lastSentRtt.load(ordering: .acquiring) != rtt else { return }
+            state.lastSentRtt.store(rtt, ordering: .releasing)
             let oneWayMs: Double? = rtt >= 0 ? (Double(rtt) / 2.0 * 10).rounded() / 10 : nil
             Task { @MainActor [weak owner] in
                 owner?.telemetry.update(oneWayMs)

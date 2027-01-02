@@ -348,10 +348,13 @@ package func bundleInstant(_ ms: Int64) -> String {
 
 /// `dish-diagnostics-<app>-<yyyyMMdd-HHmmss>.json`, the moment in `timeZone`.
 package func diagnosticsFileName(app: String, atMs: Int64, timeZone: TimeZone) -> String {
-    let formatter = DateFormatter()
-    formatter.locale = Locale(identifier: "en_US_POSIX")
-    formatter.timeZone = timeZone
-    formatter.dateFormat = "yyyyMMdd-HHmmss"
-    let stamp = formatter.string(from: Date(timeIntervalSince1970: Double(atMs) / 1000))
+    let hour = Date.FormatStyle.Symbol.VerbatimHour.twoDigits(clock: .twentyFourHour, hourCycle: .zeroBased)
+    let format = Date.VerbatimFormatStyle(
+        format: "\(year: .padded(4))\(month: .twoDigits)\(day: .twoDigits)-\(hour: hour)\(minute: .twoDigits)\(second: .twoDigits)",
+        locale: Locale(identifier: "en_US_POSIX"),
+        timeZone: timeZone,
+        calendar: Calendar(identifier: .gregorian)
+    )
+    let stamp = Date(timeIntervalSince1970: Double(atMs) / 1000).formatted(format)
     return "dish-diagnostics-\(app)-\(stamp).json"
 }

@@ -37,6 +37,25 @@ package actor PadActuators: FeedbackActuators {
         }
     }
 
+    /// Stops and shuts down every controller and Taptic haptic engine on teardown (`X-21`).
+    package nonisolated func shutdownAll() {
+        queue.async {
+            self.assumeIsolated { actuators in
+                for rumbler in actuators.rumblers.values {
+                    rumbler.shutdown()
+                }
+                for triggerRumbler in actuators.triggerRumblers.values {
+                    triggerRumbler.shutdown()
+                }
+                actuators.rumblers.removeAll()
+                actuators.triggerRumblers.removeAll()
+                actuators.phone?.shutdown()
+                actuators.phone = nil
+                actuators.controllers.removeAll()
+            }
+        }
+    }
+
     /// The queue's half: a different controller under the slot drops the
     /// old one's engines.
     private func store(_ identity: ObjectIdentifier?, for slotId: String) {
@@ -54,11 +73,24 @@ package actor PadActuators: FeedbackActuators {
     // MARK: - The feedback queue's actuators
 
     /// The on-screen controller rumbles the iPhone; a pad its own motors.
+    /// Zero stop commands never lazily start a fresh haptic engine.
     package nonisolated func rumble(_ slotId: String, strong: UInt16, weak: UInt16, durationMs: UInt16) {
         guard slotId != onScreenSlotId else {
-            return assumeIsolated { $0.phoneRumbler()?.apply(strong: strong, weak: weak, durationMs: durationMs) }
+            return assumeIsolated { actuators in
+                if strong == 0, weak == 0 {
+                    actuators.phone?.apply(strong: 0, weak: 0, durationMs: 0)
+                    return
+                }
+                actuators.phoneRumbler()?.apply(strong: strong, weak: weak, durationMs: durationMs)
+            }
         }
-        assumeIsolated { $0.rumbler(for: slotId)?.apply(left: strong, right: weak, durationMs: durationMs) }
+        assumeIsolated { actuators in
+            if strong == 0, weak == 0 {
+                actuators.rumblers[slotId]?.apply(left: 0, right: 0, durationMs: 0)
+                return
+            }
+            actuators.rumbler(for: slotId)?.apply(left: strong, right: weak, durationMs: durationMs)
+        }
     }
 
     package nonisolated func triggerRumble(_ slotId: String, left: UInt16, right: UInt16, durationMs: UInt16) {

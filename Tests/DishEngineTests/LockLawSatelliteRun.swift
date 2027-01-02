@@ -6,6 +6,7 @@ import CryptoKit
 import Darwin
 import DishCore
 import Foundation
+import Synchronization
 import XCTest
 @testable import DishEngine
 
@@ -53,8 +54,8 @@ struct LockLawSatelliteRun {
         feedback.queue.sync {}
         return LockLawSatelliteRun(
             snapshot: lockStatsSnapshot(),
-            uplinks: traffic.uplinks.current(),
-            downlinks: traffic.downlinks.current(),
+            uplinks: traffic.uplinks.load(ordering: .acquiring),
+            downlinks: traffic.downlinks.load(ordering: .acquiring),
             actuations: actuators.actuations.count,
             latencySamples: samples
         )
@@ -98,13 +99,13 @@ struct LockLawSatelliteRun {
         startThread {
             defer { group.leave() }
             guard let client = DataPlaneTestHelpers.receiveSender(fd: fd) else { return }
-            traffic.uplinks.increment()
+            traffic.uplinks.wrappingAdd(1, ordering: .relaxed)
             for counter in 1 ... UInt32(SatelliteRun.downlinks) {
                 if DataPlaneTestHelpers.send(downlink(counter), from: fd, to: client) {
-                    traffic.downlinks.increment()
+                    traffic.downlinks.wrappingAdd(1, ordering: .relaxed)
                 }
                 if DataPlaneTestHelpers.receiveSender(fd: fd) != nil {
-                    traffic.uplinks.increment()
+                    traffic.uplinks.wrappingAdd(1, ordering: .relaxed)
                 }
                 Thread.sleep(forTimeInterval: SatelliteRun.downlinkSeconds)
             }
@@ -126,8 +127,8 @@ struct LockLawSatelliteRun {
 
 /// What crossed the loopback, counted on the satellite's thread.
 private final class LoopbackTraffic: Sendable {
-    let uplinks = AtomicCounter()
-    let downlinks = AtomicCounter()
+    let uplinks = Atomic<UInt64>(0)
+    let downlinks = Atomic<UInt64>(0)
 }
 
 /// The run's shape: long enough for many main-actor ticks, heartbeats and

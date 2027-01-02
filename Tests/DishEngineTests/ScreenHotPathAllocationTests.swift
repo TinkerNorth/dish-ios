@@ -320,6 +320,12 @@ final class ScreenHotPathAllocationTests: XCTestCase {
     }
 }
 
+private final class HdrPairingCheckState: Sendable {
+    let done = Atomic<Bool>(false)
+    let torn = Atomic<UInt64>(0)
+    let taken = Atomic<UInt64>(0)
+}
+
 private extension ScreenHotPathAllocationTests {
 
     func verifyAtomicHdr10Pairing(
@@ -329,20 +335,18 @@ private extension ScreenHotPathAllocationTests {
     ) throws {
         let sdrAddr = Int(bitPattern: Unmanaged.passUnretained(sdrBuf).toOpaque())
         let hdrAddr = Int(bitPattern: Unmanaged.passUnretained(hdrTaggedBuf).toOpaque())
-        let done = AtomicBool(false)
-        let torn = AtomicCounter()
-        let taken = AtomicCounter()
+        let state = HdrPairingCheckState()
         let group = DispatchGroup()
         group.enter()
         let reader = Thread {
             defer { group.leave() }
-            while !done.get() {
+            while !state.done.load(ordering: .acquiring) {
                 if let frame = mailbox.takeLatestFrame() {
-                    taken.increment()
+                    state.taken.wrappingAdd(1, ordering: .relaxed)
                     let addr = Int(bitPattern: Unmanaged.passUnretained(frame.buffer).toOpaque())
                     let expectedHdr = (addr == hdrAddr)
                     if (addr != sdrAddr && addr != hdrAddr) || frame.isHdr10 != expectedHdr {
-                        torn.increment()
+                        state.torn.wrappingAdd(1, ordering: .relaxed)
                     }
                 }
             }
@@ -355,11 +359,11 @@ private extension ScreenHotPathAllocationTests {
                 mailbox.post(hdrTaggedBuf, isHdr10: true)
             }
         }
-        done.set(true)
+        state.done.store(true, ordering: .releasing)
         XCTAssertEqual(group.wait(timeout: .now() + 10), .success)
         mailbox.clear()
-        XCTAssertEqual(torn.current(), 0, "tagged pointer exchange must never produce a torn (buffer, isHdr10) pair")
-        XCTAssertGreaterThan(taken.current(), 0)
+        XCTAssertEqual(state.torn.load(ordering: .acquiring), 0, "tagged pointer exchange must never produce a torn (buffer, isHdr10) pair")
+        XCTAssertGreaterThan(state.taken.load(ordering: .acquiring), 0)
     }
 
     static func makePixelBuffer(format: OSType) throws -> CVPixelBuffer {

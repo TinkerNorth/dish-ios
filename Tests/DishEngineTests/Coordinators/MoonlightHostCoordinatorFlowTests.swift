@@ -262,6 +262,7 @@ final class MoonlightHostCoordinatorFlowTests: XCTestCase {
     }
 
     func testBackgroundingStopsAHostSessionAndTheForegroundOpensItAgain() async {
+        model.onboarding.markLocalNetworkPrimed()
         model.controllersStore.bind(slotId: "ds", to: host.id)
         await moonlight.awaitQuiet()
         XCTAssertEqual(moonlight.get(host.id)?.phase, .streaming)

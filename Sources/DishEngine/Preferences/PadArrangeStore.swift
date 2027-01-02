@@ -26,31 +26,40 @@ package final class PadArrangeStore {
     package private(set) var hapticsEnabled: Bool
     package private(set) var controlModeByApp: [String: PlayControlMode]
     @ObservationIgnored private let defaults: UserDefaults?
+    @ObservationIgnored private var layoutsCorrupt = false
+    @ObservationIgnored private var appModesCorrupt = false
 
     package init(defaults: UserDefaults? = nil) {
         self.defaults = defaults
-        if let data = defaults?.data(forKey: Self.layoutsKey),
-           let decoded = try? JSONDecoder().decode([String: PadSkinArrangement].self, from: data)
-        {
-            layouts = Self.migrateLegacyKeys(decoded)
-        } else {
-            layouts = [:]
-        }
+        let loadedLayouts = Self.loadLayouts(from: defaults)
+        layouts = loadedLayouts.values
+        layoutsCorrupt = loadedLayouts.corrupt
         skinOverride = defaults?.string(forKey: Self.skinKey).flatMap(PadSkin.init(rawValue:))
-        if let stored = defaults?.object(forKey: Self.opacityKey) as? Double {
-            overlayOpacity = OverlayOpacityBounds.clamp(stored)
-        } else {
-            overlayOpacity = OverlayOpacityBounds.defaultOpacity
-        }
+        overlayOpacity = (defaults?.object(forKey: Self.opacityKey) as? Double).map(OverlayOpacityBounds.clamp)
+            ?? OverlayOpacityBounds.defaultOpacity
         stickBehavior = defaults?.string(forKey: Self.stickBehaviorKey)
             .flatMap(PadStickBehavior.init(rawValue:)) ?? .floatingTethered
         hapticsEnabled = (defaults?.object(forKey: Self.hapticsKey) as? Bool) ?? true
-        if let data = defaults?.data(forKey: Self.appModesKey),
-           let decoded = try? JSONDecoder().decode([String: PlayControlMode].self, from: data)
-        {
-            controlModeByApp = decoded
-        } else {
-            controlModeByApp = [:]
+        let loadedModes = Self.loadAppModes(from: defaults)
+        controlModeByApp = loadedModes.values
+        appModesCorrupt = loadedModes.corrupt
+    }
+
+    private static func loadLayouts(from defaults: UserDefaults?) -> (values: [String: PadSkinArrangement], corrupt: Bool) {
+        guard let defaults else { return ([:], false) }
+        switch PersistedJsonStore.loadData([String: PadSkinArrangement].self, from: defaults, forKey: layoutsKey) {
+        case let .loaded(decoded): return (migrateLegacyKeys(decoded), false)
+        case .missing: return ([:], false)
+        case .corrupt: return ([:], true)
+        }
+    }
+
+    private static func loadAppModes(from defaults: UserDefaults?) -> (values: [String: PlayControlMode], corrupt: Bool) {
+        guard let defaults else { return ([:], false) }
+        switch PersistedJsonStore.loadData([String: PlayControlMode].self, from: defaults, forKey: appModesKey) {
+        case let .loaded(decoded): return (decoded, false)
+        case .missing: return ([:], false)
+        case .corrupt: return ([:], true)
         }
     }
 
@@ -80,8 +89,39 @@ package final class PadArrangeStore {
     package func setRememberedControlMode(_ mode: PlayControlMode, forAppKey appKey: String) {
         guard !appKey.isEmpty, controlModeByApp[appKey] != mode else { return }
         controlModeByApp[appKey] = mode
-        if let data = try? JSONEncoder().encode(controlModeByApp) {
-            defaults?.set(data, forKey: Self.appModesKey)
+        persistAppModes()
+    }
+
+    package func forgetPc(_ pcId: String) {
+        let prefix = "\(pcId)::"
+        let before = controlModeByApp.count
+        controlModeByApp = controlModeByApp.filter { !$0.key.hasPrefix(prefix) }
+        guard controlModeByApp.count != before else { return }
+        persistAppModes()
+    }
+
+    package func migratePcId(from oldId: String, to newId: String) {
+        guard oldId != newId else { return }
+        let oldPrefix = "\(oldId)::"
+        let matching = controlModeByApp.filter { $0.key.hasPrefix(oldPrefix) }
+        guard !matching.isEmpty else { return }
+        for (key, mode) in matching {
+            let suffix = String(key.dropFirst(oldPrefix.count))
+            let newKey = "\(newId)::\(suffix)"
+            controlModeByApp.removeValue(forKey: key)
+            if controlModeByApp[newKey] == nil {
+                controlModeByApp[newKey] = mode
+            }
+        }
+        persistAppModes()
+    }
+
+    private func persistAppModes() {
+        guard !appModesCorrupt, let defaults else { return }
+        if controlModeByApp.isEmpty {
+            defaults.removeObject(forKey: Self.appModesKey)
+        } else if let data = try? JSONEncoder().encode(controlModeByApp) {
+            defaults.set(data, forKey: Self.appModesKey)
         }
     }
 
@@ -119,9 +159,8 @@ package final class PadArrangeStore {
     }
 
     private func persistLayouts() {
-        if let data = try? JSONEncoder().encode(layouts) {
-            defaults?.set(data, forKey: Self.layoutsKey)
-        }
+        guard !layoutsCorrupt, let data = try? JSONEncoder().encode(layouts) else { return }
+        defaults?.set(data, forKey: Self.layoutsKey)
     }
 
     private static func slotKey(skin: PadSkin, orientation: PadArrangeOrientation) -> String {

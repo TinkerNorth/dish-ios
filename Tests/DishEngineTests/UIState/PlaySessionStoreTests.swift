@@ -34,7 +34,7 @@ final class PlaySessionStoreTests: XCTestCase {
         let container = try makeCoordinatorTestContainer(defaults: TestDefaults.fresh(self))
         let surface = container.coordinators.surface.facts
         let pad = SatelliteModelFixture.pad.id
-        let aimInvalidated = AtomicBool(false)
+        let aimInvalidated = Locked(false)
         withObservationTracking {
             _ = surface.phoneSurface(on: pad)
         } onChange: {
@@ -65,8 +65,8 @@ final class PlaySessionStoreTests: XCTestCase {
             for: fixture.serverId
         )
 
-        let playFactsInvalidated = AtomicBool(false)
-        let leafInvalidated = AtomicBool(false)
+        let playFactsInvalidated = Locked(false)
+        let leafInvalidated = Locked(false)
         let playStore = fixture.container.playStore
         withObservationTracking {
             _ = (playStore.homePlayCardsFacts, playStore.activePictureFacts, playStore.playOverlayFacts)

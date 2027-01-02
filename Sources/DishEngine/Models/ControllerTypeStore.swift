@@ -17,6 +17,7 @@ package final class ControllerTypeStore {
 
     private let defaults: UserDefaults
     private let source: StateSource<[String: EmulatedPad]>
+    private let corruptOnDisk: Bool
 
     package var state: [String: EmulatedPad] {
         source.state
@@ -24,8 +25,17 @@ package final class ControllerTypeStore {
 
     package init(defaults: UserDefaults) {
         self.defaults = defaults
-        let stored = defaults.dictionary(forKey: Self.typesKey) ?? [:]
-        source = StateSource(initial: stored.compactMapValues { ($0 as? String).flatMap(emulatedPad(storedWord:)) })
+        switch PersistedJsonStore.loadDictionary(from: defaults, forKey: Self.typesKey) {
+        case let .loaded(stored):
+            corruptOnDisk = false
+            source = StateSource(initial: stored.compactMapValues(emulatedPad(storedWord:)))
+        case .missing:
+            corruptOnDisk = false
+            source = StateSource(initial: [:])
+        case .corrupt:
+            corruptOnDisk = true
+            source = StateSource(initial: [:])
+        }
     }
 
     package func typeFor(_ slotId: String) -> EmulatedPad? {
@@ -48,7 +58,9 @@ package final class ControllerTypeStore {
     }
 
     private func write(_ types: [String: EmulatedPad]) {
-        defaults.set(types.mapValues(storedWord), forKey: Self.typesKey)
+        if !corruptOnDisk {
+            defaults.set(types.mapValues(storedWord), forKey: Self.typesKey)
+        }
         source.setState(types)
     }
 }

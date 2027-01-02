@@ -101,12 +101,12 @@ package final class ScreenAudioPlayer: Sendable {
     let inputChannelsWord: Atomic<Int>
     let outputChannelsWord: Atomic<Int>
     let hardwareBurstFramesWord = Atomic<Int>(240)
-    let isForegroundStream = AtomicBool(true)
-    let unitPlaying = AtomicBool(false)
+    let isForegroundStream = Atomic<Bool>(true)
+    let unitPlaying = Atomic<Bool>(false)
     let producerState = Atomic<Int>(ProducerState.closed)
     let controlEpoch = Atomic<Int>(0)
-    let running = AtomicBool(false)
-    private let everStarted = AtomicBool(false)
+    let running = Atomic<Bool>(false)
+    private let everStarted = Atomic<Bool>(false)
     private let producerDrainReadFd: Int32
     private let producerDrainWriteFd: Int32
     let downmixScratchAddress: Int
@@ -134,9 +134,9 @@ package final class ScreenAudioPlayer: Sendable {
     }
 
     deinit {
-        running.set(false)
+        running.store(false, ordering: .releasing)
         controlEpoch.wrappingAdd(1, ordering: .acquiringAndReleasing)
-        if everStarted.get() {
+        if everStarted.load(ordering: .acquiring) {
             performStopOnControlThread()
         }
         if let scratchPtr = UnsafeMutablePointer<Float>(bitPattern: downmixScratchAddress) {
@@ -156,7 +156,7 @@ package final class ScreenAudioPlayer: Sendable {
     }
 
     package var isRunning: Bool {
-        running.get()
+        running.load(ordering: .acquiring)
     }
 
     package var isProducerPaused: Bool {
@@ -172,7 +172,7 @@ package final class ScreenAudioPlayer: Sendable {
     }
 
     package func setForegroundStream(_ foreground: Bool) {
-        isForegroundStream.set(foreground)
+        isForegroundStream.store(foreground, ordering: .releasing)
     }
 
     /// Lock-free producer write into `ring`, rejecting channel mismatches
@@ -217,26 +217,26 @@ package final class ScreenAudioPlayer: Sendable {
 package extension ScreenAudioPlayer {
     @discardableResult
     func start(channels: Int? = nil, enableHardwareOutput: Bool = true) -> Bool {
-        everStarted.set(true)
+        everStarted.store(true, ordering: .releasing)
         let desired = Self.sanitizedChannels(channels ?? activeChannels)
         let epoch = controlEpoch.wrappingAdd(1, ordering: .acquiringAndReleasing).newValue
-        let outcome = AtomicBool(false)
+        let outcome = StartOutcomeLatch()
         runSerializedOnControlQueue {
             let started = self.performStart(
                 channels: desired,
                 enableHardwareOutput: enableHardwareOutput,
                 expectedEpoch: epoch
             )
-            outcome.set(started)
+            outcome.started.store(started, ordering: .releasing)
         }
-        return outcome.get()
+        return outcome.started.load(ordering: .acquiring)
     }
 
     func startAsync(channels: Int? = nil, enableHardwareOutput: Bool = true) {
-        everStarted.set(true)
+        everStarted.store(true, ordering: .releasing)
         let desired = Self.sanitizedChannels(channels ?? activeChannels)
         let epoch = controlEpoch.wrappingAdd(1, ordering: .acquiringAndReleasing).newValue
-        running.set(true)
+        running.store(true, ordering: .releasing)
         screenAudioControlQueue.async {
             self.startWithBoundedRetry(
                 channels: desired,
@@ -259,7 +259,7 @@ package extension ScreenAudioPlayer {
         }
         guard controlEpoch.load(ordering: .acquiring) == expectedEpoch else { return }
         if enableHardwareOutput, retryStep < Self.retryBackoffMs.count {
-            running.set(true)
+            running.store(true, ordering: .releasing)
             let delayMs = Self.retryBackoffMs[retryStep]
             screenAudioControlQueue.asyncAfter(deadline: .now() + .milliseconds(delayMs)) { [weak self] in
                 self?.startWithBoundedRetry(
@@ -271,14 +271,14 @@ package extension ScreenAudioPlayer {
             }
             return
         }
-        running.set(false)
+        running.store(false, ordering: .releasing)
         onSystemAudioStop()
     }
 
     func stop() {
-        running.set(false)
+        running.store(false, ordering: .releasing)
         controlEpoch.wrappingAdd(1, ordering: .acquiringAndReleasing)
-        guard everStarted.get() else {
+        guard everStarted.load(ordering: .acquiring) else {
             ring.reset()
             return
         }
@@ -288,7 +288,7 @@ package extension ScreenAudioPlayer {
     }
 
     func stopAsync() {
-        running.set(false)
+        running.store(false, ordering: .releasing)
         controlEpoch.wrappingAdd(1, ordering: .acquiringAndReleasing)
         screenAudioControlQueue.async {
             self.performStopOnControlThread()
@@ -323,14 +323,14 @@ package extension ScreenAudioPlayer {
         outputChannelsWord.store(channels, ordering: .releasing)
         ring.reconfigure(channels: channels)
         guard controlEpoch.load(ordering: .acquiring) == expectedEpoch else {
-            running.set(false)
+            running.store(false, ordering: .releasing)
             return false
         }
         if enableHardwareOutput, !startAudioOutputUnlocked(requestedChannels: channels, expectedEpoch: expectedEpoch) {
-            running.set(false)
+            running.store(false, ordering: .releasing)
             return false
         }
-        running.set(true)
+        running.store(true, ordering: .releasing)
         producerState.store(ProducerState.open, ordering: .releasing)
         return true
     }
@@ -394,6 +394,10 @@ extension ScreenAudioPlayer {
             drainProducerWakePipe()
         }
     }
+}
+
+private final class StartOutcomeLatch: Sendable {
+    let started = Atomic<Bool>(false)
 }
 
 private let screenAudioControlQueueKey = DispatchSpecificKey<UInt8>()

@@ -139,4 +139,55 @@ final class PlayOverlayControllerTests: XCTestCase {
         controller.dismiss()
         XCTAssertFalse(controller.isOverlayVisible)
     }
+
+    func testHoverKeyboardFocusAndConfirmationPauseAndResumeAutoHideTimer() {
+        let ticker = ManualTicker()
+        let controller = PlayOverlayController(ticker: ticker, autoHideDuration: 4, isActivePicture: { true })
+
+        controller.summon(initialFocus: .resume)
+        XCTAssertTrue(ticker.running, "summoned overlay arms 4 s auto-hide")
+
+        controller.setHold(.hover, active: true)
+        XCTAssertFalse(ticker.running, "pointer hover pauses auto-hide")
+        controller.setHold(.keyboardFocus, active: true)
+        controller.setHold(.hover, active: false)
+        XCTAssertFalse(ticker.running, "keyboard focus keeps auto-hide paused after pointer leaves")
+        controller.setHold(.keyboardFocus, active: false)
+        XCTAssertTrue(ticker.running, "clearing all holds re-arms auto-hide")
+
+        controller.openConfirmation(.closeApp(appId: "hades", appName: "Hades"))
+        XCTAssertFalse(ticker.running, "open confirmation pauses auto-hide")
+        controller.dismissConfirmation()
+        XCTAssertTrue(controller.isOverlayVisible)
+        XCTAssertTrue(ticker.running, "dismissing confirmation resumes auto-hide")
+
+        controller.setHold(.modalSheet, active: true)
+        XCTAssertFalse(ticker.running, "link-lost modal pauses auto-hide")
+        controller.setHold(.modalSheet, active: false)
+        XCTAssertTrue(ticker.running)
+
+        ticker.fire()
+        XCTAssertFalse(controller.isOverlayVisible, "auto-hide dismisses once unheld timer expires")
+    }
+
+    func testClearTransientHoldsAndSceneDeactivationReleaseHoverAndFocusWhileKeepingVoiceOver() throws {
+        let container = try makeCoordinatorTestContainer(defaults: TestDefaults.fresh(self))
+        container.playOverlay.bindActivePicture { true }
+        container.playOverlay.summon(initialFocus: .soundBadge)
+        container.playOverlay.setHold(.hover, active: true)
+        container.playOverlay.setHold(.keyboardFocus, active: true)
+        container.playOverlay.setVoiceOverActive(true)
+
+        container.playOverlay.clearTransientHolds()
+        XCTAssertEqual(container.playOverlay.stack.holds, [.voiceOver])
+
+        container.playOverlay.setHold(.hover, active: true)
+        container.playOverlay.setHold(.keyboardFocus, active: true)
+        container.enteredInactive()
+        XCTAssertEqual(container.playOverlay.stack.holds, [.voiceOver], "enteredInactive releases stale transient holds")
+
+        container.playOverlay.setHold(.hover, active: true)
+        container.enteredBackground()
+        XCTAssertEqual(container.playOverlay.stack.holds, [.voiceOver], "enteredBackground releases stale transient holds")
+    }
 }

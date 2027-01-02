@@ -148,12 +148,57 @@ package func tvCloseAppConfirmMessage(
     return words.closeAppConfirmBody
 }
 
+package func tvEffectiveWakePhase(pc: ConnectionFact, wakingPcIds: Set<String>) -> PcWakePhase {
+    if pc.wakePhase != .idle {
+        return pc.wakePhase
+    }
+    return wakingPcIds.contains(pc.id) ? .waking(stillWaiting: false) : .idle
+}
+
+package func tvResolvedLaneStatus(
+    wakePhase: PcWakePhase,
+    pcName: String,
+    screen: PcScreenFact?,
+    base: (text: String, color: Color, online: Bool),
+    words: L10n
+) -> (text: String, color: Color) {
+    if !base.online {
+        switch wakePhase {
+        case let .waking(stillWaiting):
+            return (stillWaiting ? words.stillWaitingForPc : words.wakingStatus, DishTheme.muted)
+        case .timedOut:
+            return (words.pcDidNotWake(pcName), DishTheme.error)
+        case .idle:
+            break
+        }
+    }
+    let live = tvLaneLiveStatus(screen: screen, words: words)
+    return (live?.text ?? base.text, live?.color ?? base.color)
+}
+
 package func tvResolveLaneHeaderAction(
     pc: ConnectionFact,
     screen: PcScreenFact?,
     moonlightRunning: Bool,
     hasMac: Bool,
     waking: Bool
+) -> TVLaneHeaderAction? {
+    let phase: PcWakePhase = pc.wakePhase != .idle ? pc.wakePhase : (waking ? .waking(stillWaiting: false) : .idle)
+    return tvResolveLaneHeaderAction(
+        pc: pc,
+        screen: screen,
+        moonlightRunning: moonlightRunning,
+        hasMac: hasMac,
+        wakePhase: phase
+    )
+}
+
+package func tvResolveLaneHeaderAction(
+    pc: ConnectionFact,
+    screen: PcScreenFact?,
+    moonlightRunning: Bool,
+    hasMac: Bool,
+    wakePhase: PcWakePhase
 ) -> TVLaneHeaderAction? {
     if case .needsPairing = pc.state {
         return .pair(pcId: pc.id)
@@ -162,7 +207,14 @@ package func tvResolveLaneHeaderAction(
         return .pair(pcId: pc.id)
     }
     if case .offline = pc.state {
-        return hasMac ? .wake(pcId: pc.id, waking: waking) : .reconnect(pcId: pc.id)
+        switch wakePhase {
+        case .waking: return .cancelWake(pcId: pc.id)
+        case .timedOut: return .retryWake(pcId: pc.id)
+        case .idle: return hasMac ? .wake(pcId: pc.id, waking: false) : .reconnect(pcId: pc.id)
+        }
+    }
+    if case .connecting = pc.state, case .waking = wakePhase {
+        return .cancelWake(pcId: pc.id)
     }
     let placement = screen?.state?.video.placement ?? .none
     let isV8 = tvIsMultiStreamPc(screen)

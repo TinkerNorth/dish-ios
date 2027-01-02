@@ -23,6 +23,7 @@ private struct TVPendingDiscardActions {
 /// - Bluetooth keyboard overlay sync (`NAV-TVOS-10`) and deterministic banner focus (`NAV-TVOS-12`).
 package struct TVPlayCover: View {
     @Environment(PlaySessionStore.self) private var playStore
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOverEnabled
 
     @FocusState private var focusTarget: TVPlayFocusTarget?
     @State private var modeSwitchActive = false
@@ -80,6 +81,9 @@ package struct TVPlayCover: View {
         .onDisappear(perform: handleDisappear)
         .onChange(of: chrome.chromeKey, initial: true) { _, key in
             syncChromeOwnership(key)
+        }
+        .onChange(of: voiceOverEnabled, initial: true) { _, active in
+            playStore.performOverlay(.setVoiceOverActive(active))
         }
         .onChange(of: modeSwitchActive) { _, switching in
             playStore.performOverlay(.setHold(.modeSwitch, active: switching))

@@ -197,7 +197,17 @@ final class TVMultiStreamMappersTests: XCTestCase {
             tvResolveLaneHeaderAction(pc: pc(state), screen: screenFact, moonlightRunning: moonlightRunning, hasMac: hasMac, waking: waking)
         }
         XCTAssertEqual(action(.needsPairing, screen { $0.video = self.onSelf }), .pair(pcId: "pc-1"))
-        XCTAssertEqual(action(.offline(lastSeen: nil), hasMac: true, waking: true), .wake(pcId: "pc-1", waking: true))
+        XCTAssertEqual(action(.offline(lastSeen: nil), hasMac: true, waking: true), .cancelWake(pcId: "pc-1"))
+        XCTAssertEqual(
+            tvResolveLaneHeaderAction(
+                pc: pc(.offline(lastSeen: nil)),
+                screen: nil,
+                moonlightRunning: false,
+                hasMac: true,
+                wakePhase: .timedOut
+            ),
+            .retryWake(pcId: "pc-1")
+        )
         XCTAssertEqual(action(.offline(lastSeen: nil), hasMac: true), .wake(pcId: "pc-1", waking: false))
         XCTAssertEqual(action(.offline(lastSeen: nil)), .reconnect(pcId: "pc-1"))
 

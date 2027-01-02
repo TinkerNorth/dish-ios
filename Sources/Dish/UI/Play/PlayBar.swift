@@ -106,6 +106,7 @@ struct PlayActions {
     var updateQuickSettings: @MainActor (@escaping (inout StreamQuickSettings) -> Void) -> Void
     var applyDiagnosticFix: @MainActor (StreamDiagnosticFix) -> Void
     var noteOverlayInteraction: @MainActor () -> Void = {}
+    var setOverlayHold: @MainActor (OverlayAutoHideHold, Bool) -> Void = { _, _ in }
     var overlaySheets = PlayOverlaySheetActions()
 
     init(

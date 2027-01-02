@@ -75,12 +75,23 @@ Preferences are stored with `UserDefaults` in the app's preferences domain
 | `onboarding_welcome_completed` | Whether the welcome was finished or skipped | Showing the setup cover on its own only once |
 | `local_network_primed` | Whether the setup walk has explained the Local Network question (dish-mac's key) | Keeping the Connections tab from looking for PCs as it opens, which is what makes iOS ask, until that explanation was seen; your own scan counts as the question asked |
 | `feature_motion_enabled`, `feature_rumble_enabled`, `feature_touchpad_enabled`, `feature_lightbar_mode` | Settings › Forwarded features: three switches, on by default, and `followGame` or `off` (the desktops' keys) | Whether Dish sends motion and the touchpad to the PC and acts on rumble and the light bar, above each controller's own switches |
+| `motion_preferences`, `rumble_preferences`, `touchpad_preferences`, `lightbar_preferences`, `trigger_effects_preferences`, `player_leds_preferences` | Per-controller on/off switches as JSON lists of `{slotId, enabled}` rows | Each controller's individual feature switches on the controller page |
+| `emulated_type_preferences` | Per-controller "Emulate as" pick (`dualsense`, `dualshock4`, `xbox`, `switchpro` or `dualsenseedge`) | Remembering what virtual controller each pad emulates |
+| `per_pc_emulated_pad` | Last emulated pad chosen for each `(controller, PC)` pair | Preselecting "Last used on `<PC>`" in the binding editor; Forget This PC erases that PC's entries |
+| `controller_custom_names` | Custom name you gave a controller, keyed by slot id | Showing your chosen name for that controller across the app |
+| `remembered_controllers_v1` | Previously seen physical controllers (id, name, family and hardware capability flags) | Showing remembered controllers and their standing bindings while detached |
 | `deadzone:<controller id>` | A controller's stick and trigger dead zones as `{"s":…,"t":…}`, once you changed them (the desktops' shape) | The controller page's Dead zones; Reset to defaults erases it |
 | `steam_bluetooth_enabled` | Settings › Steam Controllers › Read over Bluetooth: a switch, off by default | Whether Dish uses Bluetooth at all; while it is off the app makes no Bluetooth request and iOS never asks |
 | `controller_db_check_enabled` | Settings › Controller database › Check for controller updates automatically: a switch, on by default (dish-mac's key) | Whether the app checks `dish.tinkernorth.com` for a newer controller list; while it is off the app sends that site nothing (section 2.4) |
 | `controller_db_last_check_utc_ms`, `controller_db_last_check_result` | When the last controller database check ran and how it ended (`upToDate`, `updated`, `offline`, `invalid` or `off`) | Settings' and Diagnostics' line under the switch, and the diagnostics file |
 | `controller_db_manifest_etag` | The `ETag` the website gave the last manifest it served | Sent back as `If-None-Match`, so an unchanged list costs one small answer; it names the file's version, not you |
 | `touchpad_mode_preferences` | Each Steam Controller's trackpad pick (`stick`, `ds4` or `off`), once you chose one (dish-mac's key and words) | What a Steam Controller's trackpads are on the controller page; a Steam Controller is known by the identifier iOS gives this app for it |
+| `pad_arrange_layouts_v1`, `pad_skin_override_v1`, `pad_overlay_opacity_v1`, `pad_stick_behavior_v1`, `pad_haptics_enabled_v1` | Custom on-screen gamepad cluster positions, chosen skin, opacity, stick mode and touch haptics toggle | Drawing and feeling the on-screen gamepad the way you arranged it |
+| `pad_control_mode_by_app_v1` | Last touch/gamepad control mode chosen per `(PC, app)` | Restoring your preferred touch controls for each app; Forget This PC erases that PC's entries |
+| `play_telemetry_hud_enabled`, `play_telemetry_hud_mode` | Whether the opt-in live telemetry HUD is shown during play and its size (`compact` or `full`) | Remembering your HUD preference across play sessions |
+| `global_stream_settings_v1`, `stream_quick_settings_v1`, `per_game_stream_settings_v1` | Global, per-PC and per-game video/audio streaming preferences (resolution, frame rate, bitrate, codec, HDR, colour, audio) | Applying your streaming defaults and per-PC/per-game overrides; Forget This PC erases that PC's per-PC and per-game overrides |
+| `tips_hidden` | Flag hiding in-app setup tips | Remembering when tips are hidden (also used during automated UI tests) |
+| `dish.tv.topshelf.snapshot.v1` | Compact recent-PCs and recent-apps snapshot in the Apple TV App Group (`group.com.tinkernorth.dish`) | Rendering the Apple TV Top Shelf carousel; updated and pruned when a PC is forgotten |
 
 Beside them, for the PCs you pair:
 
@@ -94,18 +105,23 @@ Beside them, for the PCs you pair:
 | `satellite_refusals_v1` | `UserDefaults` | Ids of remembered PCs that explicitly refused this device (`NOT_PAIRED` or `BAD_PROOF`) | Keeping a refused PC in `Needs pairing` across restarts until you pair again or Forget This PC; cleared on backup restore |
 | `screen_grants_v1` | `UserDefaults` | Whether a paired PC has granted screen and sound, and the last list of app ids, kinds and names that PC offered | Showing Play cards and app tiles on Home while a PC is not connected yet; Forget This PC erases it |
 | The pairing key | The Keychain, readable after the first unlock and never moved to another device (`com.tinkernorth.dish.ios.pairing-key`) | One 32-byte key per paired PC, which the PC handed over when you paired | Proving to that PC that this iPhone is the one you paired; the traffic itself is encrypted under a fresh key per session derived from it |
-| The certificate pins | `Application Support/Dish/cert-pins.json` in the app's container | Each PC's address and the SHA-256 fingerprint of the certificate it showed the first time; a Moonlight host's under `moonlight:<address>`, replaced by the one a pairing proves | Refusing a later certificate that differs, so nothing else on your network can pretend to be your PC (trust on first use) |
+| The certificate pins | `Application Support/Dish/cert-pins.json` in the app's container (iOS/iPadOS) or the Keychain (`com.tinkernorth.dish.cert-pins` / `tofu-pins`, Apple TV) | Each PC's address and the SHA-256 fingerprint of the certificate it showed the first time; a Moonlight host's under `moonlight:<address>`, replaced by the one a pairing proves | Refusing a later certificate that differs, so nothing else on your network can pretend to be your PC (trust on first use) |
+| Offline game artwork cache | `Caches/AppArt/` in the app's container | Validated cover/hero artwork images and ETags downloaded from paired PCs | Rendering game and app library artwork offline; Forget This PC evicts every cached image for that PC |
 | `moonlight_host_list` | `UserDefaults` | Each Moonlight host you added or paired with: its name, address, HTTP and HTTPS ports, the id it answers with, the app and the controller type picked for it, and whether it accepted this iPhone | Pairing with and starting sessions on those hosts |
 | `moonlight_binding_list` | `UserDefaults` | Which controller is bound to which Moonlight host, and the type it is plugged in as | Forgetting a host's bindings with it |
 | `moonlight_uniqueid` | The Keychain, readable after the first unlock and never moved to another device (`com.tinkernorth.dish.ios.device-identity`) | A random sixteen-character id made on first use, not derived from the device | The name a Moonlight host files this iPhone under; never copies in a backup to another device |
 | The controller database | `Application Support/Dish/controllers-v1/` in the app's container | The newest controller list the app downloaded, its strings in each language and the manifest that vouches for them; never written while the switch is off | Naming the Steam Controllers Dish reads over Bluetooth and the issues known for them; the copy built into the app is used until a newer one has been downloaded and checked |
 | The Moonlight identity | The Keychain, labelled "Dish Moonlight client key" and "Dish Moonlight client certificate", readable after the first unlock and never moved to another device | An RSA key and the self-signed certificate around it, made once | Presented to every Moonlight host on every connection: it is how a host recognises the iPhone it paired with |
 
-Forget This PC removes that PC's row, key, pin and last sighting, after
-telling the PC to drop this iPhone. Forgetting a Moonlight host removes its
-record, its bindings and its pin, after closing the app a live session of
-yours started on it; the protocol has no way to unpair, so the host keeps its
-own record of this iPhone until you remove it there. The setup walk keeps your answers in
+Forget This PC removes that PC's row, key, pin, last sighting, screen grants,
+refusals, bindings, per-PC and per-game stream settings, per-PC emulated-pad
+picks, remembered per-app control modes and cached artwork (`Caches/AppArt/`),
+after telling the PC to drop this iPhone. Forgetting a Moonlight host removes
+its record, its bindings, its pin, its per-PC and per-game stream settings,
+its per-PC emulated-pad picks, its remembered per-app control modes and its
+cached artwork, after closing the app a live session of yours started on it;
+the protocol has no way to unpair, so the host keeps its own record of this
+iPhone until you remove it there. The setup walk keeps your answers in
 memory while it is open. No database or log is written by the app, beside
 the controller database it downloads (above), the diagnostics file it writes
 when you tap Preview file or Continue in Mail on Report a problem (section 2.5), and TipKit's own store: Apple's TipKit framework keeps, in the app's container,

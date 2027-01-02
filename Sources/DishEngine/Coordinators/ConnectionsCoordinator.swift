@@ -33,6 +33,8 @@ package final class ConnectionsCoordinator {
         var onForgetSatellite: (@MainActor (String) -> Void)?
         var onDisconnectMoonlight: (@MainActor (String) -> Void)?
         var onForgetMoonlight: (@MainActor (String) -> Void)?
+        var readWakePhase: (@MainActor (String) -> PcWakePhase)?
+        var readHasLearnedMac: (@MainActor (String) -> Bool)?
     }
 
     package init(
@@ -295,7 +297,9 @@ private extension ConnectionsCoordinator {
                 && (conn?.capabilitiesBackendAvailable == false || conn?.activeBusClosed == true),
             takenOver: takenOver,
             ready: row.live == .ready,
-            activePairingPin: activeAwaitingPin(for: row.id)
+            activePairingPin: activeAwaitingPin(for: row.id),
+            wakePhase: hooks.readWakePhase?(row.id) ?? .idle,
+            hasLearnedMac: hooks.readHasLearnedMac?(row.id) ?? false
         )
     }
 

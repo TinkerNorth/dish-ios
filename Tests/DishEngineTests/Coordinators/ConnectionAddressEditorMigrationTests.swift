@@ -30,7 +30,14 @@ final class ConnectionAddressEditorMigrationTests: XCTestCase {
     func testUpdateConnectionAddressMigratesSatelliteTLSPinAndPreservesKey() throws {
         let (container, _, _, _) = try makeContainer()
         let store = container.network.wifi.store
-        let den = DiscoveredServer(name: "Den PC", ip: "192.168.1.24", udpPort: 9876, httpPort: 9443, machineId: "den-1")
+        let den = DiscoveredServer(
+            name: "Den PC",
+            ip: "192.168.1.24",
+            udpPort: 9876,
+            httpPort: 9443,
+            machineId: "den-1",
+            macAddress: "AA:BB:CC:DD:EE:FF"
+        )
         store.remember(den)
         store.setSharedKey(String(repeating: "ab", count: 32), for: den.id)
         store.setCertPin(host: "192.168.1.24", fingerprintHex: "deadbeef")
@@ -39,6 +46,7 @@ final class ConnectionAddressEditorMigrationTests: XCTestCase {
         let portOnly = container.connectionsStore.updateConnectionAddress(id: den.id, address: "192.168.1.24:9555", udpPort: "9900")
         XCTAssertEqual(portOnly, den.id)
         XCTAssertEqual(store.certPin(host: "192.168.1.24"), "deadbeef", "port-only edit leaves TLS pin untouched")
+        XCTAssertEqual(store.remembered().first(where: { $0.id == den.id })?.macAddress, "AA:BB:CC:DD:EE:FF")
         XCTAssertEqual(container.connectionsStore.connectionAddressInfo(id: den.id)?.address, "192.168.1.24:9555")
         XCTAssertEqual(container.connectionsStore.connectionAddressInfo(id: den.id)?.udpPort, "9900")
 
@@ -47,6 +55,7 @@ final class ConnectionAddressEditorMigrationTests: XCTestCase {
         XCTAssertEqual(store.certPin(host: "192.168.1.99"), "deadbeef", "IP move migrates TLS pin cleanly")
         XCTAssertNil(store.certPin(host: "192.168.1.24"))
         XCTAssertEqual(store.sharedKey(for: den.id), String(repeating: "ab", count: 32))
+        XCTAssertEqual(store.remembered().first(where: { $0.id == den.id })?.macAddress, "AA:BB:CC:DD:EE:FF")
         XCTAssertEqual(container.connectionsStore.connectionAddressInfo(id: den.id)?.address, "192.168.1.99")
     }
 

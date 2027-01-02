@@ -44,9 +44,11 @@ private final class HeldKeysBitmask: Sendable {
     }
 }
 
-/// Lock-free atomic mouse button bitmask shared by `GCMouse` callbacks.
+/// Lock-free atomic mouse button bitmask and overlay visibility latch shared by
+/// `GCKeyboard` and `GCMouse` callbacks.
 private final class AtomicButtonMask: Sendable {
     private let bits = Atomic<UInt32>(0)
+    let overlayVisible = Atomic<Bool>(false)
 
     func load() -> UInt8 {
         UInt8(truncatingIfNeeded: bits.load(ordering: .relaxed))
@@ -99,8 +101,11 @@ package final class HardwareKeyboardMouseInput {
     package var onToggleOverlayChord: (@Sendable () -> Void)?
     package var onEscapePressed: (@Sendable () -> Void)?
     package var onPeripheralChanged: (@MainActor () -> Void)?
-    package let overlayVisibleWord = AtomicBool(false)
     package let targetBox: WaitFreeBox<DesktopInputTarget>
+
+    package var isOverlayVisible: Bool {
+        buttonMask.overlayVisible.load(ordering: .acquiring)
+    }
 
     private var active = false
     private var observers: [NSObjectProtocol] = []
@@ -169,8 +174,7 @@ package final class HardwareKeyboardMouseInput {
     }
 
     package func setOverlayVisible(_ visible: Bool) {
-        let wasVisible = overlayVisibleWord.get()
-        overlayVisibleWord.set(visible)
+        let wasVisible = buttonMask.overlayVisible.exchange(visible, ordering: .acquiringAndReleasing)
         if visible, !wasVisible {
             releaseAllHeldKeys()
             releaseAllHeldMouseButtons()
@@ -200,7 +204,7 @@ package final class HardwareKeyboardMouseInput {
             on: keyboardInput,
             box: targetBox,
             keys: heldKeys,
-            overlayFlag: overlayVisibleWord,
+            mask: buttonMask,
             callback: onKeyEvent,
             toggleChord: onToggleOverlayChord,
             escapePressed: onEscapePressed
@@ -211,7 +215,7 @@ package final class HardwareKeyboardMouseInput {
         on keyboardInput: GCKeyboardInput,
         box: WaitFreeBox<DesktopInputTarget>,
         keys: HeldKeysBitmask,
-        overlayFlag: AtomicBool,
+        mask: AtomicButtonMask,
         callback: (@Sendable (KeyCallbackEvent) -> Void)?,
         toggleChord: (@Sendable () -> Void)?,
         escapePressed: (@Sendable () -> Void)?
@@ -219,7 +223,7 @@ package final class HardwareKeyboardMouseInput {
         keyboardInput.keyChangedHandler = { input, _, keyCode, pressed in
             let usage = UInt16(truncatingIfNeeded: keyCode.rawValue)
             let mods = Self.modifiersMask(from: input)
-            let overlayOpen = overlayFlag.get()
+            let overlayOpen = mask.overlayVisible.load(ordering: .acquiring)
             if overlayOpen {
                 if pressed, usage == hidUsageEscape {
                     Self.drainHeld(keys: keys, box: box)
@@ -280,7 +284,6 @@ private extension HardwareKeyboardMouseInput {
             on: mouseInput,
             mask: buttonMask,
             box: targetBox,
-            overlayFlag: overlayVisibleWord,
             callback: onMouseEvent
         )
     }
@@ -289,20 +292,19 @@ private extension HardwareKeyboardMouseInput {
         on mouseInput: GCMouseInput,
         mask: AtomicButtonMask,
         box: WaitFreeBox<DesktopInputTarget>,
-        overlayFlag: AtomicBool,
         callback: (@Sendable (MouseCallbackEvent) -> Void)?
     ) {
         mouseInput.mouseMovedHandler = { _, deltaX, deltaY in
-            guard !overlayFlag.get() else { return }
+            guard !mask.overlayVisible.load(ordering: .acquiring) else { return }
             let buttons = mask.load()
             let dx = Int16(clamping: Int(deltaX.rounded()))
             let dy = Int16(clamping: Int((-deltaY).rounded()))
             box.withValue { $0?.sendPointerRel(dx: dx, dy: dy, buttons: buttons, scrollV: 0, scrollH: 0) }
             callback?(MouseCallbackEvent(dx: dx, dy: dy, scrollV: 0, scrollH: 0, buttons: buttons))
         }
-        installMouseButtonHandlers(mouseInput, mask: mask, box: box, overlayFlag: overlayFlag, callback: callback)
+        installMouseButtonHandlers(mouseInput, mask: mask, box: box, callback: callback)
         mouseInput.scroll.valueChangedHandler = { _, xVal, yVal in
-            guard !overlayFlag.get() else { return }
+            guard !mask.overlayVisible.load(ordering: .acquiring) else { return }
             let buttons = mask.load()
             let sv = Int16(clamping: Int((yVal * Float(ProtocolConstants.scrollUnitsPerNotch)).rounded()))
             let sh = Int16(clamping: Int((xVal * Float(ProtocolConstants.scrollUnitsPerNotch)).rounded()))
@@ -316,7 +318,6 @@ private extension HardwareKeyboardMouseInput {
         _ mouseInput: GCMouseInput,
         mask: AtomicButtonMask,
         box: WaitFreeBox<DesktopInputTarget>,
-        overlayFlag: AtomicBool,
         callback: (@Sendable (MouseCallbackEvent) -> Void)?
     ) {
         let pairs: [(GCControllerButtonInput?, UInt8)] = [
@@ -327,7 +328,7 @@ private extension HardwareKeyboardMouseInput {
             (mouseInput.auxiliaryButtons?.dropFirst().first, ProtocolConstants.pointerButtonX2)
         ]
         for (button, bit) in pairs {
-            bindMouseButton(button, bit: bit, mask: mask, box: box, overlayFlag: overlayFlag, callback: callback)
+            bindMouseButton(button, bit: bit, mask: mask, box: box, callback: callback)
         }
     }
 
@@ -336,7 +337,6 @@ private extension HardwareKeyboardMouseInput {
         bit: UInt8,
         mask: AtomicButtonMask,
         box: WaitFreeBox<DesktopInputTarget>,
-        overlayFlag: AtomicBool,
         callback: (@Sendable (MouseCallbackEvent) -> Void)?
     ) {
         button?.pressedChangedHandler = { _, _, pressed in
@@ -345,7 +345,6 @@ private extension HardwareKeyboardMouseInput {
                 pressed: pressed,
                 mask: mask,
                 box: box,
-                overlayFlag: overlayFlag,
                 callback: callback
             )
         }
@@ -370,10 +369,9 @@ private extension HardwareKeyboardMouseInput {
         pressed: Bool,
         mask: AtomicButtonMask,
         box: WaitFreeBox<DesktopInputTarget>,
-        overlayFlag: AtomicBool,
         callback: (@Sendable (MouseCallbackEvent) -> Void)?
     ) {
-        guard !overlayFlag.get() else { return }
+        guard !mask.overlayVisible.load(ordering: .acquiring) else { return }
         let buttons = mask.update(bit: bit, pressed: pressed)
         box.withValue { $0?.sendPointerRel(dx: 0, dy: 0, buttons: buttons, scrollV: 0, scrollH: 0) }
         callback?(MouseCallbackEvent(dx: 0, dy: 0, scrollV: 0, scrollH: 0, buttons: buttons))

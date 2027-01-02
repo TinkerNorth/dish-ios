@@ -133,7 +133,7 @@ final class UdpControlTransport: MoonlightControlTransport, Sendable {
     /// The receive queue's own: the handler it took from the mail.
     private let handler = ReaderHeld<DatagramHandlerBox>()
     private let fdState = AtomicUdpFdState()
-    private let closing = AtomicBool(false)
+    private let closing = Atomic<Bool>(false)
     private let lifecycle = TrackedLock(LifecycleState(), "moonlight.udpLifecycle")
 
     init(
@@ -158,9 +158,9 @@ final class UdpControlTransport: MoonlightControlTransport, Sendable {
     /// UDP socket; returns `false` if resolution, socket setup, or concurrent
     /// `close()` prevents installation.
     func start() async -> Bool {
-        guard !closing.get(),
+        guard !closing.load(ordering: .acquiring),
               let target = await SendTarget.resolveAsync(host: address, udpPort: port),
-              !closing.get(),
+              !closing.load(ordering: .acquiring),
               let fd = Self.openConnectedUdpSocket(target: target) else { return false }
         let source = DispatchSource.makeReadSource(fileDescriptor: fd, queue: queue)
         source.setEventHandler { [weak self] in
@@ -171,7 +171,7 @@ final class UdpControlTransport: MoonlightControlTransport, Sendable {
             stateBox.markSourceCancelledAndCloseIfDrained()
         }
         let installed = lifecycle.withLock { state -> Bool in
-            guard !state.closed, !closing.get() else { return false }
+            guard !state.closed, !closing.load(ordering: .acquiring) else { return false }
             fdState.install(fd: fd)
             state.readSource = source
             return true
@@ -202,7 +202,7 @@ final class UdpControlTransport: MoonlightControlTransport, Sendable {
     /// atomically, and defers cancelling the read source briefly so the host's
     /// ACK to our final `TERMINATION` does not bounce with ICMP Port Unreachable.
     func close() {
-        closing.set(true)
+        closing.store(true, ordering: .releasing)
         fdState.markClosing()
         let source = lifecycle.withLock { state -> (any DispatchSourceRead)? in
             state.closed = true
@@ -225,7 +225,7 @@ final class UdpControlTransport: MoonlightControlTransport, Sendable {
                     if count <= 0 {
                         break
                     }
-                    if !closing.get() {
+                    if !closing.load(ordering: .acquiring) {
                         deliver(Data(bytes: base, count: count))
                     }
                 }
@@ -298,8 +298,8 @@ final class MoonlightMediaPinger: Sendable {
     private let payload: String
     private let queue = DispatchQueue(label: "dish.moonlight.media-ping", qos: .utility)
     private let state = TrackedLock(State(), "moonlight.mediaPinger")
-    private let sequence = AtomicWord()
-    private let sent = AtomicCounter()
+    private let sequence = Atomic<Int64>(0)
+    private let sent = Atomic<UInt64>(0)
 
     /// The lanes the SETUPs named; a port the host did not name gets none.
     init(address: String, videoPort: UInt16?, audioPort: UInt16?, payload: String) {
@@ -318,7 +318,7 @@ final class MoonlightMediaPinger: Sendable {
     }
 
     var pingsSent: Int {
-        Int(sent.current())
+        Int(sent.load(ordering: .acquiring))
     }
 
     /// Opens non-blocking BSD UDP sockets on the pinger's serial queue and sends
@@ -396,7 +396,7 @@ final class MoonlightMediaPinger: Sendable {
             return current.lanes.map(\.fd)
         }
         guard let fds else { return }
-        let number = UInt32(truncatingIfNeeded: sequence.fetchAdd(1))
+        let number = UInt32(truncatingIfNeeded: sequence.wrappingAdd(1, ordering: .acquiringAndReleasing).oldValue)
         let datagram = MoonlightMediaPing.usable(payload)
             ? MoonlightMediaPing.ssPing(payload: payload, sequence: number)
             : MoonlightMediaPing.legacy
@@ -406,7 +406,7 @@ final class MoonlightMediaPinger: Sendable {
                 _ = Darwin.send(fd, base, raw.count, MSG_DONTWAIT)
             }
         }
-        sent.increment()
+        sent.wrappingAdd(1, ordering: .relaxed)
     }
 
     private static func discardIncoming(fd: Int32) {

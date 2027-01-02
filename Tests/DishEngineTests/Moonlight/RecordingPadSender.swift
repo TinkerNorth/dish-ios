@@ -3,6 +3,7 @@
 
 import DishCore
 import Foundation
+import Synchronization
 @testable import DishEngine
 
 /// Records what a link sends, in order, from any thread.
@@ -56,8 +57,8 @@ class RecordingPadSender: MoonlightPadSending, @unchecked Sendable {
 /// A recording sender that also plays the live session: it counts the
 /// clock's ticks and remembers being stopped.
 final class RecordingLiveSession: RecordingPadSender, MoonlightLiveSession, @unchecked Sendable {
-    private let tickCount = AtomicInt(0)
-    private let stoppedFlag = AtomicBool(false)
+    private let tickCount = Atomic<Int>(0)
+    private let stoppedFlag = Atomic<Bool>(false)
 
     var roundTripMs: Int64? {
         7
@@ -68,18 +69,18 @@ final class RecordingLiveSession: RecordingPadSender, MoonlightLiveSession, @unc
     }
 
     var ticks: Int {
-        tickCount.get()
+        tickCount.load(ordering: .acquiring)
     }
 
     var stopped: Bool {
-        stoppedFlag.get()
+        stoppedFlag.load(ordering: .acquiring)
     }
 
     func tick() {
-        _ = tickCount.incrementAndGet()
+        tickCount.wrappingAdd(1, ordering: .acquiringAndReleasing)
     }
 
     func stop() {
-        stoppedFlag.set(true)
+        stoppedFlag.store(true, ordering: .releasing)
     }
 }

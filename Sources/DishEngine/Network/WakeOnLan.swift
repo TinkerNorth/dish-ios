@@ -8,22 +8,18 @@ import Network
 
 /// Injectable Wake-on-LAN sender seam keeping sockets out of pure coordinators.
 package protocol WakePacketSending: Sendable {
-    func wakeAndWait(
-        macAddress: String,
-        lastKnownIp: String?,
-        isAwake: @escaping @Sendable () async -> Bool
-    ) async -> Bool
+    @discardableResult
+    func sendMagicPacket(macAddress: String, lastKnownIp: String?) async -> Bool
 }
 
 package struct LiveWakePacketSender: WakePacketSending, Sendable {
     package init() {}
 
-    package func wakeAndWait(
-        macAddress: String,
-        lastKnownIp: String?,
-        isAwake: @escaping @Sendable () async -> Bool
-    ) async -> Bool {
-        await WakeOnLan.wakeAndWait(macAddress: macAddress, lastKnownIp: lastKnownIp, isAwake: isAwake)
+    @discardableResult
+    package func sendMagicPacket(macAddress: String, lastKnownIp: String?) async -> Bool {
+        await Task.detached(priority: .userInitiated) {
+            WakeOnLan.send(macAddress: macAddress, lastKnownIp: lastKnownIp)
+        }.value
     }
 }
 
@@ -31,22 +27,19 @@ package struct LiveWakePacketSender: WakePacketSending, Sendable {
 package struct InertWakePacketSender: WakePacketSending, Sendable {
     package init() {}
 
-    package func wakeAndWait(
-        macAddress _: String,
-        lastKnownIp _: String?,
-        isAwake _: @escaping @Sendable () async -> Bool
-    ) async -> Bool {
-        false
+    @discardableResult
+    package func sendMagicPacket(macAddress _: String, lastKnownIp _: String?) async -> Bool {
+        true
     }
 }
 
-/// Zero-config Wake-on-LAN (`D-101`): builds canonical 102-byte magic packets
+/// Zero-config Wake-on-LAN (`D-101`, `D-116`): builds canonical 102-byte magic packets
 /// (6 × `0xFF` + 16 × 6-byte MAC) and broadcasts over UDP ports 9 and 7 to
 /// both `255.255.255.255` and the PC's `/24` subnet broadcast address.
 package enum WakeOnLan {
     package static let magicPacketBytes = 102
     package static let defaultPorts: [UInt16] = [9, 7]
-    package static let wakeAndPlayTimeoutSeconds: TimeInterval = 35.0
+    package static let wakeAndPlayTimeoutSeconds: TimeInterval = WakeSessionMachine.timeoutSeconds
     package static let wakePollIntervalNs: UInt64 = 1_000_000_000
 
     /// Builds a 102-byte Wake-on-LAN magic packet from any valid MAC format
@@ -115,7 +108,7 @@ package enum WakeOnLan {
     }
 
     /// Sends WoL magic packets and polls `isAwake` for up to `timeoutSeconds`
-    /// (default 35 s for D-101 Wake-and-Play), returning true as soon as the PC
+    /// (default 90 s for D-116 Wake-on-LAN), returning true as soon as the PC
     /// comes online.
     package static func wakeAndWait(
         macAddress: String,

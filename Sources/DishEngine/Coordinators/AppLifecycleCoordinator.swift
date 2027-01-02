@@ -56,6 +56,7 @@ package final class AppLifecycleCoordinator {
         var onClearAddedByAddressNotice: (@MainActor () -> Void)?
         var onCancelCustomConnection: (@MainActor () -> Void)?
         var onNoteOverlayInteraction: (@MainActor () -> Void)?
+        var onClearTransientOverlayHolds: (@MainActor () -> Void)?
     }
 
     init(dependencies: AppLifecycleDependencies) {
@@ -189,6 +190,8 @@ package final class AppLifecycleCoordinator {
     func enteredInactive() {
         deps.discovery.isSceneActive = false
         deps.pads.source.processor.zeroAndSendAll()
+        deps.pads.source.feedback.stopAllRumble()
+        hooks.onClearTransientOverlayHolds?()
         deps.localNetwork.pauseWatch()
         deps.discovery.syncContinuousDiscovery()
     }
@@ -196,6 +199,8 @@ package final class AppLifecycleCoordinator {
     func enteredBackground(onNetworkDone: (@MainActor () -> Void)? = nil) {
         deps.discovery.isSceneActive = false
         deps.pads.source.processor.zeroAndSendAll()
+        deps.pads.source.feedback.stopAllRumble()
+        hooks.onClearTransientOverlayHolds?()
         deps.localNetwork.pauseWatch()
         deps.discovery.syncContinuousDiscovery()
         let keptSoundIds = deps.screen.enteredBackground()
@@ -206,16 +211,16 @@ package final class AppLifecycleCoordinator {
 
     func enteredForeground() {
         deps.discovery.isSceneActive = true
-        deps.network.wifi.resumeInForeground()
-        deps.network.moonlight.resumeInForeground()
-        deps.screen.enteredForeground()
-        deps.controllerDb.resume()
-        if deps.localNetwork.status == .denied {
+        if deps.onboarding.state.localNetworkPrimed {
+            deps.network.wifi.resumeInForeground()
+            deps.network.moonlight.resumeInForeground()
             deps.localNetwork.resumeWatchIfDenied()
-            if deps.onboarding.state.localNetworkPrimed {
+            if deps.localNetwork.status == .denied {
                 deps.localNetwork.scan()
             }
         }
+        deps.screen.enteredForeground()
+        deps.controllerDb.resume()
         deps.discovery.syncContinuousDiscovery()
     }
 

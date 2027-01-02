@@ -54,7 +54,7 @@ extension PadFeed {
         }
         let outcome = filterPlayChords(filtered, nowNs: nowNs)
         guard !rawSuppressed else {
-            if filtered != .released, !desktopActivityArmed.getAndSet(true) {
+            if filtered != .released, !desktopActivityArmed.exchange(true, ordering: .acquiringAndReleasing) {
                 chordCallbacks.withValue { $0?.onDesktopActivity() }
             }
             return

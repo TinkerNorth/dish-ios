@@ -91,7 +91,7 @@ package final class FormatDescriptionMailbox: Sendable {
 /// ALWAYS wake the off-main RT Metal thread immediately with ZERO fd
 /// use-after-close across render-driver restarts or teardowns.
 /// Lock-free HDR10 static display luminance metadata packed into a
-/// single 64-bit `AtomicWord` (`maxDisplayLuminance`, `minDisplayLuminance`,
+/// single 64-bit `Atomic<Int64>` (`maxDisplayLuminance`, `minDisplayLuminance`,
 /// `maxContentLightLevel`, `maxFrameAverageLightLevel`) so `ThreadRole.mediaReceive`
 /// and `ThreadRole.render` exchange display luminance with zero locks/allocs.
 package struct HdrLuminanceMetadata: Equatable, Sendable {
@@ -146,9 +146,9 @@ package final class PictureFrameMailbox: Sendable {
     private static let hdr10Bit: Int64 = 1
     private static let pointerMask: Int64 = ~1
 
-    private let slot = AtomicWord(0)
-    private let publishedCount = AtomicWord(0)
-    private let hdrMetadataWord = AtomicWord(0)
+    private let slot = Atomic<Int64>(0)
+    private let publishedCount = Atomic<Int64>(0)
+    private let hdrMetadataWord = Atomic<Int64>(0)
     private let wakeReadFd: Int32
     private let wakeWriteFd: Int32
 
@@ -159,7 +159,7 @@ package final class PictureFrameMailbox: Sendable {
     }
 
     deinit {
-        releaseBuffer(slot.exchange(0))
+        releaseBuffer(slot.exchange(0, ordering: .acquiringAndReleasing))
         if wakeWriteFd >= 0 {
             Darwin.close(wakeWriteFd)
         }
@@ -198,9 +198,9 @@ package final class PictureFrameMailbox: Sendable {
         let rawBits = Int64(Int(bitPattern: Unmanaged.passRetained(buffer).toOpaque()))
         precondition((rawBits & Self.hdr10Bit) == 0, "CVPixelBuffer pointer must be aligned")
         let tagged = rawBits | (isHdr10 ? Self.hdr10Bit : 0)
-        let replaced = slot.exchange(tagged)
+        let replaced = slot.exchange(tagged, ordering: .acquiringAndReleasing)
         releaseBuffer(replaced)
-        publishedCount.fetchAddRelaxed(1)
+        publishedCount.wrappingAdd(1, ordering: .relaxed)
         signalRenderWake()
     }
 
@@ -213,7 +213,7 @@ package final class PictureFrameMailbox: Sendable {
     /// Takes ownership of the newest `CVPixelBuffer` together with its atomically
     /// paired HDR10 flag in a single exchange.
     package func takeLatestFrame() -> (buffer: CVPixelBuffer, isHdr10: Bool)? {
-        let tagged = slot.exchange(0)
+        let tagged = slot.exchange(0, ordering: .acquiringAndReleasing)
         let pointerBits = Int(tagged & Self.pointerMask)
         guard let raw = UnsafeRawPointer(bitPattern: pointerBits) else { return nil }
         let buffer = Unmanaged<CVPixelBuffer>.fromOpaque(raw).takeRetainedValue()
@@ -226,34 +226,34 @@ package final class PictureFrameMailbox: Sendable {
 
     /// True when the currently pending frame slot carries the HDR10 tag bit.
     package var isLatestHdr10: Bool {
-        (slot.loadRelaxed() & Self.hdr10Bit) != 0
+        (slot.load(ordering: .relaxed) & Self.hdr10Bit) != 0
     }
 
     /// Stores HDR10 static mastering luminance metadata atomically (zero locks).
     package func setHdrMetadata(_ metadata: HdrLuminanceMetadata?) {
-        hdrMetadataWord.store(metadata?.pack() ?? 0)
+        hdrMetadataWord.store(metadata?.pack() ?? 0, ordering: .releasing)
         signalRenderWake()
     }
 
     /// Lock-free packed mastering luminance word for render-thread change detection.
     package var hdrMetadataRawWord: Int64 {
-        hdrMetadataWord.load()
+        hdrMetadataWord.load(ordering: .acquiring)
     }
 
     /// Lock-free read of the current HDR10 mastering luminance metadata.
     package func currentHdrMetadata() -> HdrLuminanceMetadata? {
-        HdrLuminanceMetadata.unpack(hdrMetadataWord.load())
+        HdrLuminanceMetadata.unpack(hdrMetadataWord.load(ordering: .acquiring))
     }
 
     /// Drops any pending frame immediately (called on stream teardown).
     package func clear() {
-        releaseBuffer(slot.exchange(0))
-        hdrMetadataWord.store(0)
+        releaseBuffer(slot.exchange(0, ordering: .acquiringAndReleasing))
+        hdrMetadataWord.store(0, ordering: .releasing)
     }
 
     /// Monotonic count of frames posted since creation (diagnostic/test helper).
     package var framesPosted: Int64 {
-        publishedCount.loadRelaxed()
+        publishedCount.load(ordering: .relaxed)
     }
 
     private func releaseBuffer(_ tagged: Int64) {

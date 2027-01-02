@@ -40,12 +40,12 @@ extension WifiConnection {
             return .sessionEnded
         }
         tickSnapshotsAndRekey(live)
-        let closeReason = live.sessionCloseReason.get()
+        let closeReason = live.sessionCloseReason.load(ordering: .acquiring)
         if closeReason >= 0 {
             readRuntime(\.hooks).onClose(UInt8(truncatingIfNeeded: closeReason))
             return .sessionEnded
         }
-        guard live.connectionAlive.get() else {
+        guard live.connectionAlive.load(ordering: .acquiring) else {
             readRuntime(\.hooks).onDead()
             return .sessionEnded
         }
@@ -56,7 +56,7 @@ extension WifiConnection {
     }
 
     private func flipLiveOrFaltering(_ live: SatelliteClient) {
-        let faltering = live.missedAcks.get() >= ProtocolConstants.heartbeatMissNotResponding
+        let faltering = live.missedAcks.load(ordering: .acquiring) >= ProtocolConstants.heartbeatMissNotResponding
         let want: SessionState = faltering ? .faltering : .live
         if state != want, hasLiveSession {
             setSessionState(want)
@@ -94,7 +94,7 @@ extension WifiConnection {
         if nextOther != otherSlots {
             otherSlots = nextOther
         }
-        let refused = live.pointerRefused.get()
+        let refused = live.pointerRefused.load(ordering: .acquiring)
         if refused != pointerRefused {
             pointerRefused = refused
         }

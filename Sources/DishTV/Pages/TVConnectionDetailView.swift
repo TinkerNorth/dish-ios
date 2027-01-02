@@ -108,12 +108,18 @@ package struct TVConnectionDetailView: View {
                     .accessibilityIdentifier("tv.pcDetail.sleep")
                 }
             } else {
-                if state.hasLearnedMac {
+                if let cancelTitle = state.wakeCancelTitle {
+                    Button { connectionsStore.cancelWake(pcId) } label: {
+                        Label(cancelTitle, systemImage: DishSymbol.close)
+                    }
+                    .buttonStyle(TVActionButtonStyle(emphasis: .tonal))
+                    .accessibilityIdentifier("tv.pcDetail.cancelWake")
+                }
+                if let wakeTitle = state.wakeActionTitle {
                     Button { connectionsStore.wakePc(pcId) } label: {
-                        Label(state.waking ? words.wakingPcStatus : words.wakePcAction, systemImage: DishSymbol.wake)
+                        Label(wakeTitle, systemImage: DishSymbol.wake)
                     }
                     .buttonStyle(TVActionButtonStyle(emphasis: .filled))
-                    .disabled(state.waking)
                     .accessibilityIdentifier("tv.pcDetail.wake")
                 }
                 Button(words.connect) { connectionsStore.connect(pcId) }

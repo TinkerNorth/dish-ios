@@ -117,15 +117,15 @@ final class VideoToolboxDecoderTests: XCTestCase {
     func testVideoToolboxDecoderDrainsAndDropsStaleCallbacksOnInvalidate() throws {
         let encodedFrames = try Self.encodeTwoH264AnnexBFrames(width: 320, height: 240)
         let mailbox = PictureFrameMailbox()
-        let lateCount = AtomicCounter()
-        let invalidated = AtomicBool(false)
+        let lateCount = Locked<UInt64>(0)
+        let invalidated = Locked(false)
 
         let decoder = VideoToolboxDecoder(
             codec: .h264,
             mailbox: mailbox,
             onDecoded: { _ in
                 if invalidated.get() {
-                    lateCount.increment()
+                    lateCount.mutate { $0 += 1 }
                 }
             },
             onFatalError: {}
@@ -136,7 +136,7 @@ final class VideoToolboxDecoderTests: XCTestCase {
         invalidated.set(true)
         mailbox.clear()
         Thread.sleep(forTimeInterval: 0.05)
-        XCTAssertEqual(lateCount.current(), 0, "invalidate must drain async frames so no late callback fires")
+        XCTAssertEqual(lateCount.get(), 0, "invalidate must drain async frames so no late callback fires")
         XCTAssertNil(mailbox.takeLatest(), "no stale pixel buffer may post after invalidate + clear")
     }
 

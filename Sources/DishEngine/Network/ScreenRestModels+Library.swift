@@ -232,8 +232,10 @@ package struct ScreenAppDto: Decodable, Equatable, Sendable, Identifiable {
             return value
         }
         if let text = try? container.decodeIfPresent(String.self, forKey: key), !text.isEmpty {
-            let parser = ISO8601DateFormatter()
-            if let date = parser.date(from: text) {
+            if let date = try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse(text) {
+                return date.timeIntervalSince1970
+            }
+            if let date = try? Date.ISO8601FormatStyle().parse(text) {
                 return date.timeIntervalSince1970
             }
         }

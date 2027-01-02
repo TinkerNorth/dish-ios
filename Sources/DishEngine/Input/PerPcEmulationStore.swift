@@ -14,10 +14,26 @@ package final class PerPcEmulationStore {
 
     package private(set) var entries: [String: String]
     @ObservationIgnored private let defaults: UserDefaults?
+    @ObservationIgnored private let corruptOnDisk: Bool
 
     package init(defaults: UserDefaults? = nil) {
         self.defaults = defaults
-        entries = defaults?.dictionary(forKey: Self.key) as? [String: String] ?? [:]
+        guard let defaults else {
+            corruptOnDisk = false
+            entries = [:]
+            return
+        }
+        switch PersistedJsonStore.loadDictionary(from: defaults, forKey: Self.key) {
+        case let .loaded(decoded):
+            corruptOnDisk = false
+            entries = decoded
+        case .missing:
+            corruptOnDisk = false
+            entries = [:]
+        case .corrupt:
+            corruptOnDisk = true
+            entries = [:]
+        }
     }
 
     package func remembered(slotId: String, connectionId: String) -> EmulatedPad? {
@@ -37,12 +53,12 @@ package final class PerPcEmulationStore {
 
     package func remember(_ pad: EmulatedPad, slotId: String, connectionId: String) {
         entries[Self.pairKey(slotId: slotId, connectionId: connectionId)] = Self.encode(pad)
-        defaults?.set(entries, forKey: Self.key)
+        persist()
     }
 
     package func forget(slotId: String, connectionId: String) {
         entries.removeValue(forKey: Self.pairKey(slotId: slotId, connectionId: connectionId))
-        defaults?.set(entries, forKey: Self.key)
+        persist()
     }
 
     package func forgetAll(slotId: String) {
@@ -50,7 +66,15 @@ package final class PerPcEmulationStore {
         let before = entries.count
         entries = entries.filter { !$0.key.hasPrefix(prefix) }
         guard entries.count != before else { return }
-        defaults?.set(entries, forKey: Self.key)
+        persist()
+    }
+
+    package func forgetConnection(_ connectionId: String) {
+        let suffix = "|\(connectionId)"
+        let before = entries.count
+        entries = entries.filter { !$0.key.hasSuffix(suffix) }
+        guard entries.count != before else { return }
+        persist()
     }
 
     package func migrateConnection(from oldId: String, to newId: String) {
@@ -69,6 +93,11 @@ package final class PerPcEmulationStore {
         }
         guard changed else { return }
         entries = next
+        persist()
+    }
+
+    private func persist() {
+        guard !corruptOnDisk else { return }
         defaults?.set(entries, forKey: Self.key)
     }
 

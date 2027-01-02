@@ -72,7 +72,7 @@ final class Dish1EngineTests: XCTestCase {
         client.flushSends()
         XCTAssertEqual(captured.withLock(\.count), 0, "gated on mouseControlGranted")
 
-        client.mouseControlGranted.set(true)
+        client.mouseControlGranted.store(true, ordering: .releasing)
         client.sendPointer(sample: sample, eventTimeMs: 100)
         client.flushSends()
         XCTAssertEqual(captured.withLock(\.count), 1)
@@ -109,7 +109,7 @@ final class Dish1EngineTests: XCTestCase {
             counter: 1
         )
         client.processIncoming(refusedPacket)
-        XCTAssertTrue(client.pointerRefused.get())
+        XCTAssertTrue(client.pointerRefused.load(ordering: .acquiring))
         let clearedPacket = try sealServerMessage(
             msgType: ProtocolConstants.msgPointerRefused,
             payload: Data([0]),
@@ -118,7 +118,7 @@ final class Dish1EngineTests: XCTestCase {
             counter: 2
         )
         client.processIncoming(clearedPacket)
-        XCTAssertFalse(client.pointerRefused.get())
+        XCTAssertFalse(client.pointerRefused.load(ordering: .acquiring))
         XCTAssertEqual(observed.withLock { $0 }, [true, false])
     }
 

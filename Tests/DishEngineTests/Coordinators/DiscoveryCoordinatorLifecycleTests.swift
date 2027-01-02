@@ -56,13 +56,21 @@ private final class LifecycleCounter: Sendable {
 @MainActor
 private final class ScriptedAccess: LocalNetworkAccess {
     var status: LocalNetworkStatus
+    private(set) var scans = 0
+    private(set) var watchResumes = 0
 
     init(status: LocalNetworkStatus) {
         self.status = status
     }
 
     func ask() {}
-    func scan() {}
+    func scan() {
+        scans += 1
+    }
+
+    func resumeWatchIfDenied() {
+        watchResumes += 1
+    }
 }
 
 @MainActor
@@ -280,6 +288,49 @@ final class DiscoveryCoordinatorLifecycleTests: XCTestCase {
         model.enteredBackground()
         XCTAssertFalse(access.isWatchRunning, "LocalNetworkWatch must stop immediately on background")
         XCTAssertEqual(watch.stops, 2)
+    }
+
+    func testEnteredForegroundIsGuardedOnLocalNetworkPrimed() throws {
+        let defaults = try TestDefaults.fresh(self)
+        let keyStore = InMemoryKeyStore()
+        let remembered = TestNetwork.satellite("den")
+        let preStore = ConnectionStore(defaults: defaults, keyStore: keyStore, pins: CertPins(file: nil))
+        preStore.remember(remembered)
+        keyStore.setPairingKeyHex(String(repeating: "2e", count: 32), for: remembered.id)
+
+        let access = ScriptedAccess(status: .denied)
+        let model = makeModel(defaults: defaults, keyStore: keyStore, access: access)
+
+        model.enteredForeground()
+        XCTAssertNil(model.network.wifi.get(remembered.id), "unprimed foreground must not touch LAN")
+        XCTAssertEqual(access.scans, 0, "unprimed foreground must not scan even when denied")
+        XCTAssertEqual(access.watchResumes, 0, "unprimed foreground must not arm Bonjour watch")
+
+        model.onboarding.markLocalNetworkPrimed()
+        model.enteredForeground()
+        XCTAssertNotNil(model.network.wifi.get(remembered.id), "primed foreground resumes remembered hosts")
+        XCTAssertEqual(access.watchResumes, 1, "primed foreground resumes watch")
+        XCTAssertEqual(access.scans, 1, "primed foreground re-scans when denied")
+        model.network.wifi.disconnect(id: remembered.id)
+    }
+
+    func testEnteredForegroundAfterPrimerRestoresWatchPermissionWhenStatusIsUnknown() throws {
+        let defaults = try TestDefaults.fresh(self)
+        let wifi = WifiConnectionManager(
+            store: ConnectionStore(defaults: defaults, keyStore: InMemoryKeyStore(), pins: CertPins(file: nil)),
+            deviceName: testDeviceName,
+            discovery: .scripted([])
+        )
+        let watch = ScriptedWatch()
+        let access = BonjourLocalNetworkAccess(wifi: wifi, watch: watch)
+        let model = makeModel(defaults: defaults, access: access, wifiOverride: wifi)
+
+        model.onboarding.markLocalNetworkPrimed()
+        XCTAssertEqual(access.status, .unknown)
+        model.enteredInactive()
+        model.enteredForeground()
+        wifi.onLocalNetworkDenied?()
+        XCTAssertTrue(access.isWatchRunning, "foreground after inactive must re-enable watchAllowed even when status was unknown")
     }
 
     func testMoonlightScanningIsIncludedInIsScanningOrDiscovering() throws {

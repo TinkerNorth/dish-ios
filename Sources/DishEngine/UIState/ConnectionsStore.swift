@@ -191,8 +191,6 @@ package extension ConnectionsStore {
         await discovery.refreshConnections()
     }
 
-    // MARK: - Pairing & Custom Connection Intents
-
     func beginPairing(serverId: String) {
         pairing.beginPairing(serverId: serverId)
     }
@@ -228,11 +226,7 @@ package extension ConnectionsStore {
         custom.probeAndConnectHost(address: address, udpPort: udpPort, prefillPin: prefillPin)
     }
 
-    func probeAndConnectHost(
-        _ text: String,
-        udpPort: String = "",
-        forcedProtocol: HostProtocolKind? = nil
-    ) async -> HostProtocolKind? {
+    func probeAndConnectHost(_ text: String, udpPort: String = "", forcedProtocol: HostProtocolKind? = nil) async -> HostProtocolKind? {
         await custom.probeAndConnectHost(text, udpPort: udpPort, forcedProtocol: forcedProtocol)
     }
 
@@ -249,10 +243,12 @@ package extension ConnectionsStore {
         addresses.update(id: id, address: address, udpPort: udpPort)
     }
 
-    // MARK: - Wake-on-LAN & Moonlight Intents
-
     func wakePc(_ pcId: String) {
         wol.wakePc(pcId)
+    }
+
+    func cancelWake(_ pcId: String) {
+        wol.cancelWake(pcId)
     }
 
     func wakeAndPlay(pcId: String, appId: String) {

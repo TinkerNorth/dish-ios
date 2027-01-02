@@ -17,13 +17,12 @@ package final class PadFeed: Sendable {
     package let deviceId: String
     package let record = PadRecord()
     /// The pad's dead zones, packed: written by the main actor.
-    private let deadzones = AtomicWord()
+    private let deadzones = Atomic<Int64>(0)
     private let routeMail = Mailbox<RouteBox>()
     private let motionRouteMail = Mailbox<RouteBox>()
     private let touchRouteMail = Mailbox<RouteBox>()
     private let lentTouchRouteMail = Mailbox<RouteBox>()
-    private let lastInputMs: AtomicInt
-    private let sent: AtomicCounter
+    private let counters: PadInputCounters
 
     /// Each publishing thread holds its own single-reader `ReaderHeld<RouteBox>`
     /// so button/stick reports (`ThreadRole.input`), phone motion (CoreMotion
@@ -33,11 +32,11 @@ package final class PadFeed: Sendable {
     private let motionRoute = ReaderHeld<RouteBox>()
     private let touchRoute = ReaderHeld<RouteBox>()
     private let lentTouchRoute = ReaderHeld<RouteBox>()
-    private let latchLow = AtomicWord()
-    private let latchHigh = AtomicWord()
-    private let latched = AtomicWord()
-    private let lastMotionNs = AtomicWord(noMotionYet)
-    private let fingers = AtomicWord()
+    private let latchLow = Atomic<Int64>(0)
+    private let latchHigh = Atomic<Int64>(0)
+    private let latched = Atomic<Int64>(0)
+    private let lastMotionNs = Atomic<Int64>(noMotionYet)
+    private let fingers = Atomic<Int64>(0)
     /// Packed `PadFeedOwnershipMode` word: bit 0 = play chords active,
     /// bit 1 = raw gamepad/motion/touchpad forwarding suppressed (`LH-XPLAT-10`).
     let playModeWord = Atomic<UInt64>(0)
@@ -48,7 +47,7 @@ package final class PadFeed: Sendable {
     /// Wait-free callback target notified strictly on rare chord trigger edges.
     let chordCallbacks = WaitFreeBox<PlayChordCallbacks>(nil, name: "input.playChords")
     /// Edge-latch waking `DesktopVirtualMouseDriver` once per neutral -> active transition (`N3`).
-    let desktopActivityArmed = AtomicBool(false)
+    let desktopActivityArmed = Atomic<Bool>(false)
 
     var isRawGamepadSuppressed: Bool {
         (playModeWord.load(ordering: .acquiring) & 2) != 0
@@ -58,16 +57,15 @@ package final class PadFeed: Sendable {
         (playModeWord.load(ordering: .acquiring) & 1) != 0
     }
 
-    package init(deviceId: String, lastInputMs: AtomicInt, sent: AtomicCounter) {
+    package init(deviceId: String, counters: PadInputCounters = PadInputCounters()) {
         self.deviceId = deviceId
-        self.lastInputMs = lastInputMs
-        self.sent = sent
+        self.counters = counters
     }
 
     // MARK: - The main actor's side
 
     package func useDeadzones(_ zones: GamepadInputProcessor.Deadzones) {
-        deadzones.store(zones.packed)
+        deadzones.store(zones.packed, ordering: .releasing)
     }
 
     package func setGamepadForwardingSuppressed(_ suppressed: Bool) {
@@ -93,7 +91,7 @@ package final class PadFeed: Sendable {
         case .suppressedForUi: 2
         }
         playModeWord.store(word, ordering: .releasing)
-        desktopActivityArmed.set(false)
+        desktopActivityArmed.store(false, ordering: .releasing)
         if (word & 1) == 0 {
             resetPlayChordState()
         }
@@ -117,9 +115,9 @@ package final class PadFeed: Sendable {
     /// Filter a full-state report through the dead zones, record it, stamp
     /// the moment, apply zero-leak Play chords when enabled, and send it.
     package func publish(_ state: GamepadReport, nowNs: UInt64 = uptimeNs()) {
-        let filtered = applyDeadzones(state, GamepadInputProcessor.Deadzones(packed: deadzones.loadRelaxed()))
+        let filtered = applyDeadzones(state, GamepadInputProcessor.Deadzones(packed: deadzones.load(ordering: .relaxed)))
         record.write(raw: state, filtered: filtered)
-        lastInputMs.set(Int(nowNs / 1_000_000))
+        counters.lastInputMs.store(Int(nowNs / 1_000_000), ordering: .releasing)
         publishFiltered(filtered, nowNs: nowNs)
     }
 
@@ -129,11 +127,13 @@ package final class PadFeed: Sendable {
     package func publishIfChanged(_ state: GamepadReport) {
         let low = state.packedLow
         let high = state.packedHigh
-        let repeated = latched.loadRelaxed() != 0 && latchLow.loadRelaxed() == low && latchHigh.loadRelaxed() == high
+        let repeated = latched.load(ordering: .relaxed) != 0
+            && latchLow.load(ordering: .relaxed) == low
+            && latchHigh.load(ordering: .relaxed) == high
         guard !repeated else { return }
-        latchLow.storeRelaxed(low)
-        latchHigh.storeRelaxed(high)
-        latched.storeRelaxed(1)
+        latchLow.store(low, ordering: .relaxed)
+        latchHigh.store(high, ordering: .relaxed)
+        latched.store(1, ordering: .relaxed)
         publish(state)
     }
 
@@ -169,9 +169,9 @@ package final class PadFeed: Sendable {
     /// Advance both fingers' ids for one sample and return the ids to stamp
     /// on the wire: each bumps on its finger's fresh contact.
     package func advanceTouchIds(finger0Active: Bool, finger1Active: Bool) -> (finger0: UInt8, finger1: UInt8) {
-        let previous = FingerContacts(packed: fingers.loadRelaxed())
+        let previous = FingerContacts(packed: fingers.load(ordering: .relaxed))
         let next = previous.advanced(finger0Active: finger0Active, finger1Active: finger1Active)
-        fingers.storeRelaxed(next.packed)
+        fingers.store(next.packed, ordering: .relaxed)
         return (next.finger0.id, next.finger1.id)
     }
 
@@ -184,7 +184,7 @@ package final class PadFeed: Sendable {
 
     func sendOnCurrentRoute(_ report: GamepadReport) {
         guard let route = currentRoute() else { return }
-        sent.increment()
+        counters.sent.wrappingAdd(1, ordering: .relaxed)
         route.sink.send(report, slot: route.slot)
     }
 
@@ -213,16 +213,16 @@ package final class PadFeed: Sendable {
     /// held back: the first one goes with a zero delta, and after it one per
     /// rate-limit window, never one whose clock did not advance.
     private func admitMotion(nowNs: UInt64) -> UInt32? {
-        let previous = lastMotionNs.loadRelaxed()
+        let previous = lastMotionNs.load(ordering: .relaxed)
         let now = Int64(bitPattern: nowNs)
         guard previous != noMotionYet else {
-            lastMotionNs.storeRelaxed(now)
+            lastMotionNs.store(now, ordering: .relaxed)
             return 0
         }
         guard now > previous else { return nil }
         let elapsedNs = UInt64(now - previous)
         guard elapsedNs >= GamepadInputProcessor.motionMinIntervalNs else { return nil }
-        lastMotionNs.storeRelaxed(now)
+        lastMotionNs.store(now, ordering: .relaxed)
         return UInt32(clamping: elapsedNs / 1000)
     }
 }

@@ -42,7 +42,7 @@ final class ConnectionsCoordinatorSessionTests: XCTestCase {
         let live = await fixture.connectPaired()
         XCTAssertTrue(live)
         let conn = try XCTUnwrap(fixture.network.wifi.get(fixture.serverId))
-        try XCTUnwrap(conn.client).missedAcks.set(ProtocolConstants.heartbeatMissNotResponding)
+        try XCTUnwrap(conn.client).missedAcks.store(ProtocolConstants.heartbeatMissNotResponding, ordering: .releasing)
         conn.aliveTick()
         XCTAssertEqual(fixture.container.shellFacts.session?.phase, .stoppedResponding)
     }
@@ -52,7 +52,7 @@ final class ConnectionsCoordinatorSessionTests: XCTestCase {
         XCTAssertTrue(live)
         let conn = try XCTUnwrap(fixture.network.wifi.get(fixture.serverId))
         let first = try XCTUnwrap(conn.client)
-        first.missedAcks.set(ProtocolConstants.heartbeatMissNotResponding)
+        first.missedAcks.store(ProtocolConstants.heartbeatMissNotResponding, ordering: .releasing)
         conn.aliveTick()
         fixture.container.connectionsStore.reconnectAllFailed()
         let again = await fixture.waitUntil { conn.state == .live && conn.client !== first }
@@ -76,6 +76,7 @@ final class ConnectionsCoordinatorSessionTests: XCTestCase {
     /// The foreground's silent sweep reaches for the same PC and shows no
     /// accessory: only the person's own reach does.
     func testASilentReconnectIsNotTheAccessorys() async {
+        fixture.container.onboarding.markLocalNetworkPrimed()
         let live = await fixture.connectPaired()
         XCTAssertTrue(live)
         fixture.container.controllersStore.bind(slotId: "pad", to: fixture.serverId)
@@ -99,7 +100,7 @@ final class ConnectionsCoordinatorSessionTests: XCTestCase {
         let applied = await fixture.waitUntil { self.fixture.container.bindingProgress == .done }
         XCTAssertTrue(applied)
         let conn = try XCTUnwrap(fixture.network.wifi.get(fixture.serverId))
-        try XCTUnwrap(conn.client).sessionCloseReason.set(Int(CloseReason.replaced.rawValue))
+        try XCTUnwrap(conn.client).sessionCloseReason.store(Int(CloseReason.replaced.rawValue), ordering: .releasing)
         conn.aliveTick()
         XCTAssertEqual(fixture.container.connectionsStore.sessionFacts.session?.phase, .failed(.sessionReplaced))
         XCTAssertEqual(fixture.container.connectionsStore.sessionFacts.session?.pcName, "Den PC")
@@ -115,6 +116,7 @@ final class ConnectionsCoordinatorSessionTests: XCTestCase {
     }
 
     func testTheBackgroundClosesEverySessionAndTheForegroundReachesForThem() async {
+        fixture.container.onboarding.markLocalNetworkPrimed()
         let live = await fixture.connectPaired()
         XCTAssertTrue(live)
         fixture.container.enteredBackground()

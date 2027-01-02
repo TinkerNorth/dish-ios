@@ -220,10 +220,17 @@ package actor SteamLinks: SteamRadioEvents, FeedbackActuators {
         running = false
         owner = nil
         for pad in Array(links.keys) {
+            stopRumbleIfRunning(on: pad)
             advance(pad, .released)
         }
         let closing = opened
         clock.after(ms: steamReleaseGraceMs) { [weak self] in self?.assumeIsolated { $0.letGo(closing) } }
+    }
+
+    private func stopRumbleIfRunning(on pad: UUID) {
+        guard let link = links[pad], case let .claimed(input) = link.stage,
+              input.model.plan.rumbles, link.rumble.running else { return }
+        sendRumble(link.rumble.command(strong: 0, weak: 0, durationMs: 0, nowMs: clock.nowMs()), to: pad)
     }
 
     private func letGo(_ closing: Int) {

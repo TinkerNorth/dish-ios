@@ -13,6 +13,7 @@ package final class GlobalStreamSettingsStore {
 
     private let defaults: UserDefaults
     private let source: StateSource<StreamQuickSettings>
+    private let corruptOnDisk: Bool
 
     package var settings: StreamQuickSettings {
         source.state
@@ -20,14 +21,17 @@ package final class GlobalStreamSettingsStore {
 
     package init(defaults: UserDefaults) {
         self.defaults = defaults
-        let initial: StreamQuickSettings = if let data = defaults.data(forKey: Self.storageKey),
-                                              let decoded = try? JSONDecoder().decode(StreamQuickSettings.self, from: data)
-        {
-            decoded
-        } else {
-            .defaults
+        switch PersistedJsonStore.loadData(StreamQuickSettings.self, from: defaults, forKey: Self.storageKey) {
+        case let .loaded(decoded):
+            corruptOnDisk = false
+            source = StateSource(initial: decoded)
+        case .missing:
+            corruptOnDisk = false
+            source = StateSource(initial: .defaults)
+        case .corrupt:
+            corruptOnDisk = true
+            source = StateSource(initial: .defaults)
         }
-        source = StateSource(initial: initial)
     }
 
     package func update(_ mutate: (inout StreamQuickSettings) -> Void) {
@@ -41,10 +45,12 @@ package final class GlobalStreamSettingsStore {
     package func reset() {
         guard source.state != .defaults else { return }
         source.updateState { _ in .defaults }
+        guard !corruptOnDisk else { return }
         defaults.removeObject(forKey: Self.storageKey)
     }
 
     private func persist() {
+        guard !corruptOnDisk else { return }
         if source.state == .defaults {
             defaults.removeObject(forKey: Self.storageKey)
             return

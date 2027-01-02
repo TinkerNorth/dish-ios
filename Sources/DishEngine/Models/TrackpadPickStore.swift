@@ -16,6 +16,7 @@ package final class TrackpadPickStore {
 
     private let defaults: UserDefaults
     private let source: StateSource<[String: TouchpadPick]>
+    private var corruptOnDisk = false
 
     package var state: [String: TouchpadPick] {
         source.state
@@ -23,7 +24,15 @@ package final class TrackpadPickStore {
 
     package init(defaults: UserDefaults) {
         self.defaults = defaults
-        source = StateSource(initial: Self.parse(defaults.string(forKey: Self.picksKey)))
+        switch PersistedJsonStore.loadString([LossyRow].self, from: defaults, forKey: Self.picksKey) {
+        case let .loaded(decoded):
+            source = StateSource(initial: Self.pairs(from: decoded))
+        case .missing:
+            source = StateSource(initial: [:])
+        case .corrupt:
+            corruptOnDisk = true
+            source = StateSource(initial: [:])
+        }
     }
 
     package func pick(for slotId: String) -> TouchpadPick? {
@@ -34,7 +43,9 @@ package final class TrackpadPickStore {
         guard state[slotId] != pick else { return }
         var next = state
         next[slotId] = pick
-        defaults.set(Self.rows(next), forKey: Self.picksKey)
+        if !corruptOnDisk {
+            defaults.set(Self.rows(next), forKey: Self.picksKey)
+        }
         source.setState(next)
     }
 
@@ -42,7 +53,9 @@ package final class TrackpadPickStore {
         guard state[slotId] != nil else { return }
         var next = state
         next.removeValue(forKey: slotId)
-        defaults.set(Self.rows(next), forKey: Self.picksKey)
+        if !corruptOnDisk {
+            defaults.set(Self.rows(next), forKey: Self.picksKey)
+        }
         source.setState(next)
     }
 
@@ -69,6 +82,10 @@ package final class TrackpadPickStore {
 
     static func parse(_ json: String?) -> [String: TouchpadPick] {
         guard let json, let decoded = try? JSONDecoder().decode([LossyRow].self, from: Data(json.utf8)) else { return [:] }
+        return pairs(from: decoded)
+    }
+
+    private static func pairs(from decoded: [LossyRow]) -> [String: TouchpadPick] {
         let pairs = decoded.compactMap { entry -> (String, TouchpadPick)? in
             guard let row = entry.value, !row.slotId.isEmpty, isValidTouchpadPickName(row.mode) else { return nil }
             return (row.slotId, TouchpadPick(wireName: row.mode))

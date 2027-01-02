@@ -34,7 +34,7 @@ extension MoonlightControlSession {
                 if keepRunning {
                     checkHandshakeProgress(&loop)
                     publishStats(from: loop.enet)
-                    if !commandRing.hasPending, !loopStopped.get() {
+                    if !commandRing.hasPending, !loopStopped.load(ordering: .acquiring) {
                         sleepUntilWoken(pollMs: loop.handshake != nil ? 25 : 100)
                     }
                 }
@@ -67,7 +67,7 @@ extension MoonlightControlSession {
             handleDatagram(datagram, loop: &loop)
             return true
         case .tick:
-            tickQueued.set(false)
+            tickQueued.store(false, ordering: .releasing)
             handleTick(&loop)
             return true
         case let .stop(termination):
@@ -104,7 +104,7 @@ extension MoonlightControlSession {
     private func handleDatagram(_ datagram: Data, loop: inout EnetLoopState) {
         let acks = loop.enet.onDatagram(datagram)
         if let rtt = loop.enet.roundTripMs {
-            cachedRoundTripMs.set(Int(rtt))
+            cachedRoundTripMs.store(Int(rtt), ordering: .releasing)
         }
         let payloads = loop.enet.takeReceived()
         if loop.state == .connecting, loop.enet.state == .connected || loop.enet.state == .disconnected {
@@ -183,7 +183,7 @@ extension MoonlightControlSession {
     private func enter(_ next: State, loop: inout EnetLoopState) {
         loop.state = next
         stateWord.store(next.rawValue, ordering: .releasing)
-        sending.set(next == .connected)
+        sending.store(next == .connected, ordering: .releasing)
     }
 
     private func publishStats(from enet: EnetClient) {
@@ -201,7 +201,7 @@ extension MoonlightControlSession {
 
     private func sleepUntilWoken(pollMs: Int32) {
         loopSleeping.store(true, ordering: .sequentiallyConsistent)
-        if commandRing.hasPending || loopStopped.get() {
+        if commandRing.hasPending || loopStopped.load(ordering: .acquiring) {
             loopSleeping.store(false, ordering: .sequentiallyConsistent)
             return
         }

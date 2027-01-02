@@ -127,6 +127,7 @@ package final class SlotPreferenceStore {
 
     private let defaults: UserDefaults
     private let source: StateSource<[String: SlotPreferences]>
+    private let corruptKeys: Set<String>
 
     package var state: [String: SlotPreferences] {
         source.state
@@ -134,7 +135,9 @@ package final class SlotPreferenceStore {
 
     package init(defaults: UserDefaults) {
         self.defaults = defaults
-        source = StateSource(initial: Self.read(defaults))
+        let loaded = Self.read(defaults)
+        corruptKeys = loaded.corruptKeys
+        source = StateSource(initial: loaded.values)
     }
 
     /// A controller never switched reads as all on.
@@ -162,7 +165,7 @@ package final class SlotPreferenceStore {
     }
 
     private func write(_ all: [String: SlotPreferences]) {
-        for (toggle, key) in Self.keys {
+        for (toggle, key) in Self.keys where !corruptKeys.contains(key) {
             defaults.set(Self.rows(all, toggle), forKey: key)
         }
     }
@@ -191,14 +194,22 @@ package final class SlotPreferenceStore {
         return data.flatMap { String(data: $0, encoding: .utf8) } ?? "[]"
     }
 
-    private static func read(_ defaults: UserDefaults) -> [String: SlotPreferences] {
+    private static func read(_ defaults: UserDefaults) -> (values: [String: SlotPreferences], corruptKeys: Set<String>) {
         var all: [String: SlotPreferences] = [:]
+        var corrupt: Set<String> = []
         for (toggle, key) in keys {
-            for (slotId, enabled) in parse(defaults.string(forKey: key)) {
-                all[slotId] = (all[slotId] ?? SlotPreferences()).with(toggle, enabled)
+            switch PersistedJsonStore.loadString([LossyRow].self, from: defaults, forKey: key) {
+            case let .loaded(decoded):
+                for (slotId, enabled) in validRows(from: decoded) {
+                    all[slotId] = (all[slotId] ?? SlotPreferences()).with(toggle, enabled)
+                }
+            case .missing:
+                break
+            case .corrupt:
+                corrupt.insert(key)
             }
         }
-        return all
+        return (all, corrupt)
     }
 
     /// The rows of one feature's list; anything but a list of
@@ -206,7 +217,11 @@ package final class SlotPreferenceStore {
     /// never discards valid siblings.
     static func parse(_ json: String?) -> [(String, Bool)] {
         guard let json, let decoded = try? JSONDecoder().decode([LossyRow].self, from: Data(json.utf8)) else { return [] }
-        return decoded.compactMap { entry -> (String, Bool)? in
+        return validRows(from: decoded)
+    }
+
+    private static func validRows(from decoded: [LossyRow]) -> [(String, Bool)] {
+        decoded.compactMap { entry -> (String, Bool)? in
             guard let row = entry.value, !row.slotId.isEmpty else { return nil }
             return (row.slotId, row.enabled)
         }

@@ -54,6 +54,7 @@ final class ScreenControlPlaneTests: XCTestCase {
     }
 
     func testBackgroundCloseDoesNotSuppressForegroundAutoReconnect() async {
+        fixture.container.onboarding.markLocalNetworkPrimed()
         let live = await fixture.connectPaired()
         XCTAssertTrue(live)
 

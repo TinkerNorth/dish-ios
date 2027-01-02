@@ -31,11 +31,17 @@ final class AppContainerHardwarePortTests: XCTestCase {
         XCTAssertEqual([plain.supportsAv1, plain.supportsHevc, plain.supportsChroma444], [false, false, false])
     }
 
-    func testFourFourFourIsOfferedOnlyWithBothDecoders() throws {
+    func testFourFourFourIsOfferedOnHevcOnlyDevicesWithoutAv1() throws {
         let hevcOnly = try makeContainer(hardware: FakeHardwareCaps(codecs: ["hevc", "h264"], av1: false, chroma444: true))
         let gate = hevcOnly.settingsStore.streamCapabilityGate(for: nil)
+        XCTAssertFalse(gate.supportsAv1)
         XCTAssertTrue(gate.supportsHevc)
-        XCTAssertFalse(gate.supportsChroma444)
+        XCTAssertTrue(gate.supportsChroma444, "M1/M2 iPads with HEVC 4:4:4 and no AV1 must be offered 4:4:4")
+
+        let h264Only = try makeContainer(hardware: FakeHardwareCaps(codecs: ["h264"], av1: false, chroma444: true))
+        let h264Gate = h264Only.settingsStore.streamCapabilityGate(for: nil)
+        XCTAssertFalse(h264Gate.supportsHevc)
+        XCTAssertFalse(h264Gate.supportsChroma444, "4:4:4 requires HEVC hardware decode")
     }
 
     func testTheScreenHearsTheSeamsSoundOutputAndDecoders() throws {

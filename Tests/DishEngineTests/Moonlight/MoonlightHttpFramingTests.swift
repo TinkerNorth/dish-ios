@@ -185,4 +185,49 @@ final class MoonlightHttpFramingTests: XCTestCase {
             XCTAssertEqual(framing(for: bad), .invalid(.malformed), "Transfer-Encoding '\(bad)' must be rejected as malformed")
         }
     }
+
+    func testStrictHeaderParsingAndChunkedTrailersRejectMalformedResponses() {
+        let cases: [(String, String)] = [
+            ("bad status", "RTSP/1.0 200 OK\r\n\r\n"),
+            ("obs-fold", "HTTP/1.1 200 OK\r\nX-A: one\r\n two\r\n\r\n"),
+            ("space before colon", "HTTP/1.1 200 OK\r\nTransfer-Encoding : chunked\r\n\r\n0\r\n\r\n"),
+            ("missing colon", "HTTP/1.1 200 OK\r\nBrokenHeader\r\n\r\n"),
+            ("conflicting content-length", "HTTP/1.1 200 OK\r\nContent-Length: 5\r\nContent-Length: 10\r\n\r\nhello"),
+            ("comma conflicting content-length", "HTTP/1.1 200 OK\r\nContent-Length: 5, 10\r\n\r\nhello"),
+            ("duplicate transfer-encoding", "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n"),
+            ("chunk missing CRLF", "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhelloXX0\r\n\r\n"),
+            ("empty chunk size with hex extension", "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n;a\r\n0123456789\r\n0\r\n\r\n"),
+            ("zero chunk missing final CRLF", "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n")
+        ]
+        for (label, raw) in cases {
+            XCTAssertEqual(
+                MoonlightHttpFraming.reading(Data(raw.utf8), closed: true),
+                .done(.malformed),
+                "malformed HTTP response '\(label)' must fail closed"
+            )
+        }
+
+        let lfHeadWithCrlfInBody = Data("HTTP/1.1 200 OK\nContent-Length: 8\n\nab\r\n\r\ncd".utf8)
+        XCTAssertEqual(
+            MoonlightHttpFraming.reading(lfHeadWithCrlfInBody, closed: false),
+            .done(MoonlightHttpReply(status: 200, body: "ab\r\n\r\ncd")),
+            "LF-only head delimiter must win over a later CRLF blank line inside the body"
+        )
+
+        let matchingDuplicateCl = Data("HTTP/1.1 200 OK\r\nContent-Length: 5\r\nContent-Length: 5\r\n\r\nhello".utf8)
+        XCTAssertEqual(
+            MoonlightHttpFraming.reading(matchingDuplicateCl, closed: false),
+            .done(MoonlightHttpReply(status: 200, body: "hello"))
+        )
+        let withTrailer = Data("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\r\nok\r\n0\r\nX-Check: 1\r\n\r\n".utf8)
+        XCTAssertEqual(
+            MoonlightHttpFraming.reading(withTrailer, closed: false),
+            .done(MoonlightHttpReply(status: 200, body: "ok"))
+        )
+        XCTAssertEqual(
+            MoonlightHttpFraming.reading(Data("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n".utf8), closed: false),
+            .incomplete,
+            "zero chunk waits for terminating blank line before completing"
+        )
+    }
 }

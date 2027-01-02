@@ -115,4 +115,15 @@ final class MoonlightXmlTests: XCTestCase {
         XCTAssertFalse(info?.hostname.contains("root:") ?? false)
         XCTAssertFalse(info?.hostname.contains("/bin") ?? false)
     }
+
+    func testNonRootAndTruncatedXmlPayloadsAreRejected() {
+        let html = "<html><body><h1>200 OK</h1></body></html>"
+        XCTAssertNil(MoonlightXml.status(html), "captive portal HTML must never pass as a Moonlight OK status")
+        XCTAssertNil(MoonlightXml.serverInfo(html))
+        XCTAssertNil(MoonlightXml.pairReply(html))
+        XCTAssertNil(MoonlightXml.launchReply(html))
+        XCTAssertEqual(MoonlightXml.appList(html), [])
+        XCTAssertNil(MoonlightXml.status("<root status_code=\"200\"><gamesession>1</gamesession>"))
+        XCTAssertNil(MoonlightXml.launchReply(""))
+    }
 }

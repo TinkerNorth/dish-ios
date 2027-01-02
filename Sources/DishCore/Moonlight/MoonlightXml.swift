@@ -114,7 +114,7 @@ package struct MoonlightLaunchReply: Equatable {
 
 package enum MoonlightXml {
     package static func status(_ xml: String) -> MoonlightStatus? {
-        guard let root = XmlElement.root(of: xml) else { return nil }
+        guard let root = moonlightRoot(xml) else { return nil }
         let code: Int = if let named = root.attributes["status_code"] {
             Int(named) ?? MoonlightStatus.unreadable
         } else {
@@ -124,7 +124,7 @@ package enum MoonlightXml {
     }
 
     package static func serverInfo(_ xml: String) -> MoonlightServerInfo? {
-        guard let root = XmlElement.root(of: xml) else { return nil }
+        guard let root = moonlightRoot(xml) else { return nil }
         let hostname = root.text("hostname") ?? ""
         let appVersion = root.text("appversion")
         let gfeVersion = root.text("GfeVersion")
@@ -168,7 +168,7 @@ package enum MoonlightXml {
     }
 
     package static func pairReply(_ xml: String) -> MoonlightPairReply? {
-        guard let root = XmlElement.root(of: xml) else { return nil }
+        guard let root = moonlightRoot(xml) else { return nil }
         return MoonlightPairReply(
             paired: root.int("paired") == 1,
             plainCert: root.text("plaincert"),
@@ -180,15 +180,20 @@ package enum MoonlightXml {
 
     /// Every `<App>` with an `<ID>`; the title may be empty.
     package static func appList(_ xml: String) -> [MoonlightApp] {
-        guard let root = XmlElement.root(of: xml) else { return [] }
+        guard let root = moonlightRoot(xml) else { return [] }
         return root.descendants(named: "App").compactMap { app in
             app.text("ID").map { MoonlightApp(id: $0, title: app.text("AppTitle") ?? "", hdrSupported: app.int("IsHdrSupported") == 1) }
         }
     }
 
     package static func launchReply(_ xml: String) -> MoonlightLaunchReply? {
-        guard let root = XmlElement.root(of: xml) else { return nil }
+        guard let root = moonlightRoot(xml) else { return nil }
         return MoonlightLaunchReply(gameSession: root.int("gamesession") ?? 0, sessionUrl: root.text("sessionUrl0"))
+    }
+
+    private static func moonlightRoot(_ xml: String) -> XmlElement? {
+        guard let root = XmlElement.root(of: xml), root.name == "root" else { return nil }
+        return root
     }
 }
 
@@ -210,7 +215,7 @@ final class XmlElement {
         let parser = XMLParser(data: Data(xml.utf8))
         parser.shouldResolveExternalEntities = false
         parser.delegate = builder
-        guard parser.parse() else { return nil }
+        guard parser.parse(), builder.isBalanced else { return nil }
         return builder.root
     }
 
@@ -247,6 +252,10 @@ private final class XmlTreeBuilder: NSObject, XMLParserDelegate {
     private(set) var root: XmlElement?
     private var stack: [XmlElement] = []
 
+    var isBalanced: Bool {
+        stack.isEmpty
+    }
+
     func parser(
         _ parser: XMLParser,
         didStartElement name: String,
@@ -264,6 +273,7 @@ private final class XmlTreeBuilder: NSObject, XMLParserDelegate {
     }
 
     func parser(_ parser: XMLParser, didEndElement name: String, namespaceURI: String?, qualifiedName: String?) {
+        guard !stack.isEmpty else { return }
         stack.removeLast()
     }
 

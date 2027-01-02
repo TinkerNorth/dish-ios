@@ -243,20 +243,30 @@ final class MoonlightHostStore {
     }
 
     private func readHosts() -> [RememberedMoonlightHost] {
-        guard let raw = defaults.data(forKey: Self.hostsKey) else { return [] }
-        return (try? JSONDecoder().decode([RememberedMoonlightHost].self, from: raw)) ?? []
+        switch PersistedJsonStore.loadData([RememberedMoonlightHost].self, from: defaults, forKey: Self.hostsKey) {
+        case let .loaded(hosts): hosts
+        case .missing, .corrupt: []
+        }
     }
 
     private func writeHosts(_ hosts: [RememberedMoonlightHost]) {
+        if case .corrupt = PersistedJsonStore.loadData([RememberedMoonlightHost].self, from: defaults, forKey: Self.hostsKey) {
+            return
+        }
         defaults.set(try? JSONEncoder().encode(hosts), forKey: Self.hostsKey)
     }
 
     private func readBindings() -> [RememberedMoonlightBinding] {
-        guard let raw = defaults.data(forKey: Self.bindingsKey) else { return [] }
-        return (try? JSONDecoder().decode([RememberedMoonlightBinding].self, from: raw)) ?? []
+        switch PersistedJsonStore.loadData([RememberedMoonlightBinding].self, from: defaults, forKey: Self.bindingsKey) {
+        case let .loaded(bindings): bindings
+        case .missing, .corrupt: []
+        }
     }
 
     private func writeBindings(_ bindings: [RememberedMoonlightBinding]) {
+        if case .corrupt = PersistedJsonStore.loadData([RememberedMoonlightBinding].self, from: defaults, forKey: Self.bindingsKey) {
+            return
+        }
         defaults.set(try? JSONEncoder().encode(bindings), forKey: Self.bindingsKey)
     }
 }

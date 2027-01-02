@@ -66,6 +66,11 @@ package struct MoonlightMediaConfig: Sendable {
     }
 }
 
+private final class PrivacyMuteRelay: Sendable {
+    let muted = Atomic<Bool>(false)
+    let callback = WaitFreeBox<MoonlightIdrCallbackBox>(nil, name: "moonlight.privacyMute")
+}
+
 /// Clean-room lock-free Moonlight RTP video (`47998`) + audio (`48000`) media
 /// receiver supporting both IPv4 and IPv6 sockets, feeding directly into
 /// `VideoToolboxDecoder` -> `PictureFrameMailbox` and `Opus5msDecoder` ->
@@ -88,14 +93,13 @@ package final class MoonlightMediaReceiver: Sendable {
         PictureFrameSource(frames: frameMailbox, cursor: cursorMailbox, viewport: viewportMailbox)
     }
 
-    let hdr10Enabled = AtomicBool(false)
+    let hdr10Enabled = Atomic<Bool>(false)
     private let audioPlayer: ScreenAudioPlayer
-    private let running = AtomicBool(false)
-    private let privacyMuted = AtomicBool(false)
-    private let fatalDecodeFlag = AtomicBool(false)
+    private let running = Atomic<Bool>(false)
+    private let privacyMute = PrivacyMuteRelay()
+    private let fatalDecodeFlag = Atomic<Bool>(false)
     private let completionRing = DecodeCompletionRing()
     private let idrRequestedCallback = Mailbox<MoonlightIdrCallbackBox>()
-    private let privacyMuteCallback = WaitFreeBox<MoonlightIdrCallbackBox>(nil, name: "moonlight.privacyMute")
     private let wakeReadFd: Int32
     private let wakeWriteFd: Int32
     private let drained = DispatchGroup()
@@ -104,11 +108,10 @@ package final class MoonlightMediaReceiver: Sendable {
         let frames = PictureFrameMailbox()
         frameMailbox = frames
         cursorMailbox = CursorStateMailbox(renderWakeMailbox: frames)
-        let privacyFlag = privacyMuted
-        let privacyBox = privacyMuteCallback
+        let relay = privacyMute
         audioPlayer = ScreenAudioPlayer(channels: 2, driftResamplingEnabled: true, onSystemAudioStop: {
-            privacyFlag.set(true)
-            privacyBox.withValue { $0?.callback() }
+            relay.muted.store(true, ordering: .releasing)
+            relay.callback.withValue { $0?.callback() }
         })
         let (readFd, writeFd) = openNonBlockingWakePipe()
         wakeReadFd = readFd
@@ -130,17 +133,17 @@ package final class MoonlightMediaReceiver: Sendable {
     }
 
     package func setOnLocalAudioPrivacyMute(_ callback: @escaping @Sendable () -> Void) {
-        privacyMuteCallback.store(MoonlightIdrCallbackBox(callback))
+        privacyMute.callback.store(MoonlightIdrCallbackBox(callback))
     }
 
     package var isLocalMuted: Bool {
-        audioPlayer.isLocalMuted || privacyMuted.get()
+        audioPlayer.isLocalMuted || privacyMute.muted.load(ordering: .acquiring)
     }
 
     package func setLocalMuted(_ muted: Bool) {
-        privacyMuted.set(false)
+        privacyMute.muted.store(false, ordering: .releasing)
         audioPlayer.setLocalMuted(muted)
-        if !muted, !audioPlayer.isRunning, running.get() {
+        if !muted, !audioPlayer.isRunning, running.load(ordering: .acquiring) {
             audioPlayer.startAsync(channels: audioPlayer.activeChannels, enableHardwareOutput: true)
         }
     }
@@ -150,7 +153,7 @@ package final class MoonlightMediaReceiver: Sendable {
     }
 
     package func setStreamHdr10(_ enabled: Bool) {
-        hdr10Enabled.set(enabled)
+        hdr10Enabled.store(enabled, ordering: .releasing)
         if !enabled {
             frameMailbox.setHdrMetadata(nil)
         }
@@ -161,7 +164,7 @@ package final class MoonlightMediaReceiver: Sendable {
     /// updates HDR10 flag and mastering luminance metadata atomically with zero
     /// locks or allocations so HDR10 <-> SDR switches cleanly mid-stream.
     package func setHdrMode(enabled: Bool, metadata: MoonlightHdrMetadata?) {
-        hdr10Enabled.set(enabled)
+        hdr10Enabled.store(enabled, ordering: .releasing)
         if enabled, let metadata {
             frameMailbox.setHdrMetadata(HdrLuminanceMetadata(
                 maxDisplayLuminance: metadata.maxDisplayLuminance,
@@ -177,23 +180,23 @@ package final class MoonlightMediaReceiver: Sendable {
 
     @discardableResult
     package func start(config: MoonlightMediaConfig) -> Bool {
-        guard !running.getAndSet(true) else { return false }
-        hdr10Enabled.set(config.hdr10)
-        fatalDecodeFlag.set(false)
+        guard !running.exchange(true, ordering: .acquiringAndReleasing) else { return false }
+        hdr10Enabled.store(config.hdr10, ordering: .releasing)
+        fatalDecodeFlag.store(false, ordering: .releasing)
         guard let videoAddr = Self.makeAddress(ip: config.hostIp, port: config.videoPort),
               let audioAddr = Self.makeAddress(ip: config.hostIp, port: config.audioPort),
               let videoFd = Self.openMediaUdpSocket(family: videoAddr.family) else
         {
-            running.set(false)
+            running.store(false, ordering: .releasing)
             return false
         }
         guard let audioFd = Self.openMediaUdpSocket(family: audioAddr.family) else {
             Darwin.close(videoFd)
-            running.set(false)
+            running.store(false, ordering: .releasing)
             return false
         }
         let channels = max(config.audioChannels, 2)
-        privacyMuted.set(false)
+        privacyMute.muted.store(false, ordering: .releasing)
         audioPlayer.setLocalMuted(config.startAudioMuted)
         audioPlayer.startAsync(channels: channels, enableHardwareOutput: config.enableAudioHardware)
         drainWakePipe()
@@ -225,7 +228,7 @@ package final class MoonlightMediaReceiver: Sendable {
 
     /// Synchronous teardown (for `deinit` and off-main callers).
     package func stop() {
-        let wasRunning = running.getAndSet(false)
+        let wasRunning = running.exchange(false, ordering: .acquiringAndReleasing)
         signalWake()
         if wasRunning {
             blockingRegion("moonlight.mediaJoin")
@@ -240,7 +243,7 @@ package final class MoonlightMediaReceiver: Sendable {
     /// Non-blocking teardown for `@MainActor` callers: signals the wake pipe
     /// immediately and joins the media thread on serial `moonlightMediaTeardownQueue`.
     package func stopAsync() {
-        let wasRunning = running.getAndSet(false)
+        let wasRunning = running.exchange(false, ordering: .acquiringAndReleasing)
         signalWake()
         audioPlayer.stopAsync()
         frameMailbox.clear()
@@ -305,7 +308,7 @@ package final class MoonlightMediaReceiver: Sendable {
             lastWindowNs: DispatchTime.now().uptimeNanoseconds,
             recvBuf: [UInt8](repeating: 0, count: Self.maxDatagramBytes)
         )
-        while running.get() {
+        while running.load(ordering: .acquiring) {
             autoreleasepool {
                 stepMediaLoop(context: context, state: &state)
             }
@@ -324,8 +327,8 @@ package final class MoonlightMediaReceiver: Sendable {
             onDecoded: { [completionRing] event in
                 completionRing.push(event)
             },
-            onFatalError: { [fatalDecodeFlag] in
-                fatalDecodeFlag.set(true)
+            onFatalError: { [weak self] in
+                self?.fatalDecodeFlag.store(true, ordering: .releasing)
             }
         )
     }
@@ -333,14 +336,14 @@ package final class MoonlightMediaReceiver: Sendable {
     private func stepMediaLoop(context: MoonlightLoopContext, state: inout MoonlightLoopMetrics) {
         let nowNs = DispatchTime.now().uptimeNanoseconds
         sendPingsIfDue(nowNs: nowNs, context: context, state: &state)
-        let desiredHdr = hdr10Enabled.get()
+        let desiredHdr = hdr10Enabled.load(ordering: .acquiring)
         if context.decoder.isStreamHdr10Enabled != desiredHdr {
             context.decoder.setStreamHdr10(desiredHdr)
         }
         if let fresh = idrRequestedCallback.take() {
             state.idrCallbackHeld = fresh
         }
-        if fatalDecodeFlag.getAndSet(false) {
+        if fatalDecodeFlag.exchange(false, ordering: .acquiringAndReleasing) {
             context.decoder.reset()
             state.idrCallbackHeld?.callback()
         }
@@ -387,7 +390,7 @@ private extension MoonlightMediaReceiver {
         if (pfds.2.revents & Int16(POLLIN)) != 0 {
             drainWakePipe()
         }
-        guard running.get() else { return }
+        guard running.load(ordering: .acquiring) else { return }
         if (pfds.0.revents & Int16(POLLIN)) != 0 {
             let idrCallback = state.idrCallbackHeld
             drainVideoSocket(

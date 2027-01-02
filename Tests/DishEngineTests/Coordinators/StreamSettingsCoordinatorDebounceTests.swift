@@ -121,7 +121,7 @@ final class StreamSettingsCoordinatorDebounceTests: XCTestCase {
     func testThePendingFactIsObserved() throws {
         let stage = try StreamSettingsStage.make(self)
 
-        let invalidated = AtomicBool(false)
+        let invalidated = Locked(false)
         withObservationTracking {
             _ = stage.settings.quickSettingsDebouncePending.state
         } onChange: {

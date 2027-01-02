@@ -3,6 +3,19 @@
 
 import DishCore
 import Foundation
+import Synchronization
+
+/// Lock-free input send & timestamp counters shared between
+/// `GamepadInputProcessor` and every `PadFeed` it owns.
+package final class PadInputCounters: Sendable {
+    /// When the last report left, on the uptime clock; the keep-awake window
+    /// reads it.
+    package let lastInputMs = Atomic<Int>(0)
+    /// Every report handed to a sink, for the telemetry's sends.
+    package let sent = Atomic<UInt64>(0)
+
+    package init() {}
+}
 
 /// The cold side of the pads' input: it makes a pad's feed when the pad
 /// attaches, keeps each pad's dead zones and the routes the main actor
@@ -32,11 +45,16 @@ package final class GamepadInputProcessor {
     nonisolated static let motionRateLimitHz: UInt64 = 250
     nonisolated static let motionMinIntervalNs: UInt64 = 1_000_000_000 / motionRateLimitHz
 
-    /// When the last report left, on the uptime clock; the keep-awake window
-    /// reads it.
-    package let lastInputMs = AtomicInt(0)
-    /// Every report handed to a sink, for the telemetry's sends.
-    package let sent = AtomicCounter()
+    /// Shared lock-free send count and last-input uptime timestamp.
+    package let counters = PadInputCounters()
+
+    package var sentCount: UInt64 {
+        counters.sent.load(ordering: .acquiring)
+    }
+
+    package var lastInputMsValue: Int {
+        counters.lastInputMs.load(ordering: .acquiring)
+    }
 
     private var feeds: [DeviceId: PadFeed] = [:]
     private var deadzones: [DeviceId: Deadzones] = [:]
@@ -58,7 +76,7 @@ package final class GamepadInputProcessor {
         if let feed = feeds[deviceId] {
             return feed
         }
-        let feed = PadFeed(deviceId: deviceId, lastInputMs: lastInputMs, sent: sent)
+        let feed = PadFeed(deviceId: deviceId, counters: counters)
         feed.useDeadzones(deadzones[deviceId] ?? untunedZones)
         feed.setOwnershipMode(ownershipMode)
         feed.setPlayChordCallbacks(playChordCallbacks)
@@ -177,7 +195,7 @@ package final class GamepadInputProcessor {
            filtered != .released,
            let route = resolve(deviceId)
         {
-            sent.increment()
+            counters.sent.wrappingAdd(1, ordering: .relaxed)
             route.sink.send(.released, slot: route.slot)
         }
         feed.post(route: nil)
@@ -196,7 +214,7 @@ package final class GamepadInputProcessor {
     package func zeroAndSendAll() {
         for deviceId in feeds.keys {
             guard let route = resolve(deviceId) else { continue }
-            sent.increment()
+            counters.sent.wrappingAdd(1, ordering: .relaxed)
             route.sink.send(.released, slot: route.slot)
         }
     }

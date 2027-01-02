@@ -12,7 +12,7 @@ import XCTest
 final class MoonlightControlSessionTests: XCTestCase, PlaysMoonlightHost {
 
     let rikey = moonlightHex("edf04a215c4fbea20934120c8480d855")
-    private let clock = AtomicInt(100_000)
+    private let clock = Locked(100_000)
     private var transport: FakeControlTransport!
     private let events = Locked<[MoonlightEvent]>([])
     private let closedCount = Locked(0)

@@ -152,7 +152,9 @@ private func makeWakeCoordinator(_ inputs: CoreContainerInputs) -> WakeOnLanCoor
     WakeOnLanCoordinator(
         network: inputs.network,
         quickSettings: inputs.streamSettings.perPc,
-        wakeSender: inputs.seams.wakeSender
+        wakeSender: inputs.seams.wakeSender,
+        ticker: inputs.seams.makeTicker(),
+        now: inputs.seams.now
     )
 }
 

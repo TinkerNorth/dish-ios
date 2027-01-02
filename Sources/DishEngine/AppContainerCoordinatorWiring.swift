@@ -50,50 +50,95 @@ private func wireConnectionsAndDiscovery(_ c: DomainCoordinators) {
         hooks.onSlotRefused = { [weak binding = c.binding] in binding?.slotRefused($0) }
         hooks.onSlotConfirmed = { [weak binding = c.binding] in binding?.slotConfirmed(connectionId: $0, slotId: $1) }
         hooks.onClientChanged = { [weak binding = c.binding] in binding?.clientChanged() }
-        hooks.onPoolChanged = { [weak routes = c.routes, weak discovery = c.discovery] in
+        hooks.onPoolChanged = { [weak routes = c.routes, weak discovery = c.discovery, weak wol = c.wol] in
             routes?.refresh()
             discovery?.syncContinuousDiscovery()
+            wol?.reconcileOnlineHosts()
         }
-        hooks.onLinksMoved = { [weak custom = c.custom, weak discovery = c.discovery] in
+        hooks.onLinksMoved = { [weak custom = c.custom, weak discovery = c.discovery, weak wol = c.wol] in
             custom?.resolvePendingCustomSatellites()
             discovery?.syncContinuousDiscovery()
+            wol?.reconcileOnlineHosts()
         }
         hooks.onAttemptFailed = { [weak custom = c.custom, weak binding = c.binding] id, failure in
             custom?.handleAttemptFailed(for: id)
             binding?.handleLinkFailed(for: id, failure: failure)
         }
         hooks.onDismissFailedApply = { [weak binding = c.binding] in binding?.dismissFailedApply(on: $0) }
-        hooks.onForgetSatellite = { [weak binding = c.binding, weak settings = c.streamSettings, weak routes = c.routes] id in
-            binding?.forgetApply(on: id)
-            settings?.removeAllSettings(for: id)
-            routes?.refresh()
-        }
+        hooks.onForgetSatellite = makeForgetSatelliteHook(c)
         hooks.onDisconnectMoonlight = { [weak hosts = c.moonlightHosts] in hosts?.disconnect($0) }
         hooks.onForgetMoonlight = { [weak hosts = c.moonlightHosts] in hosts?.forget($0) }
+        hooks.readWakePhase = { [weak wol = c.wol] in wol?.wakePhase(for: $0) ?? .idle }
+        hooks.readHasLearnedMac = { [weak wol = c.wol] in wol?.pcHasLearnedMac(for: $0) ?? false }
+    }
+}
+
+@MainActor
+private func makeForgetSatelliteHook(_ c: DomainCoordinators) -> (@MainActor (String) -> Void) {
+    let forgetCommon = makeForgetCommonHook(c)
+    return { [weak binding = c.binding, weak routes = c.routes] id in
+        binding?.forgetApply(on: id)
+        forgetCommon(id)
+        routes?.refresh()
+    }
+}
+
+@MainActor
+private func makeForgetMoonlightHook(_ c: DomainCoordinators) -> (@MainActor (String) -> Void) {
+    let forgetCommon = makeForgetCommonHook(c)
+    return { [weak binding = c.binding] id in
+        binding?.forgetApply(on: id)
+        forgetCommon(id)
+    }
+}
+
+@MainActor
+private func makeForgetCommonHook(_ c: DomainCoordinators) -> (@MainActor (String) -> Void) {
+    let forgetModes = makeForgetModesHook(c)
+    return { [weak settings = c.streamSettings, weak wol = c.wol] id in
+        settings?.removeAllSettings(for: id)
+        wol?.forgetPc(id)
+        forgetModes(id)
+    }
+}
+
+@MainActor
+private func makeForgetModesHook(_ c: DomainCoordinators) -> (@MainActor (String) -> Void) {
+    { [weak controlModes = c.controlModes, weak desktopInput = c.desktopInput] id in
+        controlModes?.forgetPc(id)
+        desktopInput?.clearExplicitSessionInputMode(for: id)
+    }
+}
+
+@MainActor
+private func makeAddressMigratedHook(_ c: DomainCoordinators) -> (@MainActor (String, String) -> Void) {
+    { [weak wol = c.wol, weak settings = c.streamSettings, weak controlModes = c.controlModes] oldId, newId in
+        wol?.migratePcId(from: oldId, to: newId)
+        settings?.migratePcId(from: oldId, to: newId)
+        controlModes?.migratePcId(from: oldId, to: newId)
     }
 }
 
 @MainActor
 private func wirePairingAndCustom(_ c: DomainCoordinators) {
+    c.addresses.onConnectionIdMigrated = makeAddressMigratedHook(c)
     c.pairing.wire { hooks in
         hooks.onMoonlightPaired = { [weak custom = c.custom] in custom?.handleMoonlightPaired(hostId: $0) }
         hooks.onSatellitePairingStarted = { [weak custom = c.custom] in custom?.handleSatellitePairingStarted(for: $0) }
         hooks.onPairingCancelled = { [weak custom = c.custom] in custom?.handlePairingCancelled(for: $0) }
     }
     c.moonlightHosts.wire { hooks in
-        hooks.onPoolChanged = { [weak routes = c.routes, weak discovery = c.discovery] in
+        hooks.onPoolChanged = { [weak routes = c.routes, weak discovery = c.discovery, weak wol = c.wol] in
             routes?.wireMoonlightFeedback()
             routes?.refresh()
             discovery?.syncContinuousDiscovery()
+            wol?.reconcileOnlineHosts()
         }
         hooks.onResolveLaunch = { [weak settings = c.streamSettings] hostId, appId in
             settings?.resolveMoonlightLaunchParameters(hostId: hostId, appId: appId) ?? (MoonlightStreamConfig(), false, false)
         }
         hooks.onClearLiveSessionOverrides = { [weak settings = c.streamSettings] in settings?.clearLiveSessionOverrides(for: $0) }
-        hooks.onForgetHost = { [weak binding = c.binding, weak settings = c.streamSettings] id in
-            binding?.forgetApply(on: id)
-            settings?.removeAllSettings(for: id)
-        }
+        hooks.onForgetHost = makeForgetMoonlightHook(c)
     }
     c.custom.wire { hooks in
         hooks.isOnSetupDestinationStep = { [weak setup = c.setup] in setup?.isOnDestinationStep ?? false }
@@ -186,6 +231,7 @@ private func wireScreenAndLifecycle(
         hooks.onClearAddedByAddressNotice = { [weak custom = c.custom] in custom?.clearAddedByAddressNotice() }
         hooks.onCancelCustomConnection = { [weak custom = c.custom] in custom?.cancelCustomConnection() }
         hooks.onNoteOverlayInteraction = { [weak playOverlay] in playOverlay?.noteInteraction() }
+        hooks.onClearTransientOverlayHolds = { [weak playOverlay] in playOverlay?.clearTransientHolds() }
     }
     let wifi = network.wifi
     wifi.onScreenGrantChanged = { [weak screen] pcId, granted, reason in

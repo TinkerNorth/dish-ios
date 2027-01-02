@@ -159,13 +159,18 @@ package struct TVHomeView: View {
     @ViewBuilder
     private func laneTrailingButton(_ action: TVLaneHeaderAction) -> some View {
         switch action {
-        case let .wake(pcId, waking):
-            Button { connectionsStore.wakePc(pcId) } label: {
-                Label(waking ? words.wakingPcStatus : words.wakePcAction, systemImage: DishSymbol.wake)
+        case let .wake(pcId, _):
+            laneIconButton(words.wakePcAction, symbol: DishSymbol.wake, emphasis: .tonal, id: "tv.home.wake.\(pcId)") {
+                connectionsStore.wakePc(pcId)
             }
-            .buttonStyle(TVActionButtonStyle(emphasis: .tonal, compact: true))
-            .disabled(waking)
-            .accessibilityIdentifier("tv.home.wake.\(pcId)")
+        case let .cancelWake(pcId):
+            laneIconButton(words.cancel, symbol: DishSymbol.close, emphasis: .tonal, id: "tv.home.cancelWake.\(pcId)") {
+                connectionsStore.cancelWake(pcId)
+            }
+        case let .retryWake(pcId):
+            laneIconButton(words.tryAgain, symbol: DishSymbol.wake, emphasis: .filled, id: "tv.home.retryWake.\(pcId)") {
+                connectionsStore.wakePc(pcId)
+            }
         case let .joinStream(pcId):
             laneIconButton(words.joinStreamAction, symbol: DishSymbol.viewers, emphasis: .filled, id: "tv.home.join.\(pcId)") {
                 shell.openMultiStreamJoin(pcId: pcId, appId: nil)

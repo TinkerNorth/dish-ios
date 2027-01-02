@@ -259,6 +259,7 @@ final class ConnectionsCoordinatorTests: XCTestCase {
     /// The foreground's silent sweep that fails leaves no notice: only an
     /// attempt the person made is worded.
     func testASilentReconnectLeavesNoNotice() async {
+        fixture.container.onboarding.markLocalNetworkPrimed()
         fixture.prePair()
         fixture.satellite.stop()
         fixture.container.enteredForeground()
@@ -276,7 +277,7 @@ final class ConnectionsCoordinatorTests: XCTestCase {
         fixture.container.controllersStore.bind(slotId: "pad", to: fixture.serverId)
         let conn = try XCTUnwrap(fixture.network.wifi.get(fixture.serverId))
         let first = try XCTUnwrap(conn.client)
-        first.missedAcks.set(ProtocolConstants.heartbeatMissNotResponding)
+        first.missedAcks.store(ProtocolConstants.heartbeatMissNotResponding, ordering: .releasing)
         conn.aliveTick()
         guard case let .unsteady(_, controllers) = fixture.container.connectionsStore.connectionsFacts.paired.first?.state else {
             return XCTFail("unsteady: \(String(describing: fixture.container.connectionsStore.connectionsFacts.paired.first?.state))")
@@ -319,7 +320,7 @@ final class ConnectionsCoordinatorTests: XCTestCase {
         let live = await fixture.connectPaired()
         XCTAssertTrue(live)
         let conn = try XCTUnwrap(fixture.network.wifi.get(fixture.serverId))
-        try XCTUnwrap(conn.client).sessionCloseReason.set(Int(CloseReason.replaced.rawValue))
+        try XCTUnwrap(conn.client).sessionCloseReason.store(Int(CloseReason.replaced.rawValue), ordering: .releasing)
         conn.aliveTick()
         XCTAssertEqual(fixture.container.connectionsStore.connectionsFacts.paired.first?.notice, .sessionReplaced)
         guard case .offline = fixture.container.connectionsStore.connectionsFacts.paired.first?.state else {
@@ -384,7 +385,7 @@ extension ConnectionsCoordinatorTests {
         XCTAssertTrue(live, "the session opens over REST")
         let conn = try XCTUnwrap(fixture.network.wifi.get(fixture.serverId))
         XCTAssertEqual(conn.latencySamples, 0, "no ack came back")
-        try XCTUnwrap(conn.client).connectionAlive.set(false)
+        try XCTUnwrap(conn.client).connectionAlive.store(false, ordering: .releasing)
         conn.aliveTick()
         XCTAssertEqual(fixture.container.connectionsStore.connectionsFacts.paired.first?.notice, .dataPathBlocked)
         guard case .unsteady = fixture.container.connectionsStore.connectionsFacts.paired.first?.state else {
@@ -417,7 +418,7 @@ extension ConnectionsCoordinatorTests {
         let connection = try XCTUnwrap(fixture.network.wifi.get(fixture.serverId))
         let occupied = await fixture.waitUntil(timeout: 8) { connection.otherSlots == 1 }
         XCTAssertTrue(occupied)
-        let changed = AtomicBool(false)
+        let changed = Locked(false)
         withObservationTracking {
             _ = fixture.container.connectionsStore.pairedConnectionsWithoutLatency
         } onChange: {

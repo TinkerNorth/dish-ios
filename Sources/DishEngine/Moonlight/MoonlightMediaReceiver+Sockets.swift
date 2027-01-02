@@ -68,7 +68,7 @@ extension MoonlightMediaReceiver {
             metrics.recvBuf.withUnsafeBytes { raw in
                 let slice = UnsafeRawBufferPointer(rebasing: raw[..<received])
                 reassembler.ingest(slice) { meta, accessUnit in
-                    let isHdr = hdr10Enabled.get()
+                    let isHdr = hdr10Enabled.load(ordering: .acquiring)
                     let rawUnit = UnsafeRawBufferPointer(accessUnit)
                     let ok = decoder.submit(
                         frame: meta.frameIndex,
@@ -120,7 +120,7 @@ extension MoonlightMediaReceiver {
             clientDecodeUs: Int(metrics.lastDecodeUs),
             fps: fps,
             bitrateBps: bps,
-            hdr10Active: hdr10Enabled.get()
+            hdr10Active: hdr10Enabled.load(ordering: .acquiring)
         ))
         metrics.lastWindowNs = nowNs
         metrics.fpsFrames = 0

@@ -21,7 +21,7 @@ struct MoonlightFeedbackRoute {
 /// delivered for as long as the actuator allows and a session that drops
 /// mid-buzz stops on its own. Each host receives immutable routing snapshots
 /// lock-free via `Mailbox` + `ReaderHeld` and folds per-pad rumble mixes in
-/// packed 64-bit `AtomicWord`s on its single serial transport queue.
+/// packed 64-bit `Atomic<Int64>` words on its single serial transport queue.
 @MainActor
 final class MoonlightFeedbackRouter {
     nonisolated static let rumbleHoldMs: UInt16 = 1500
@@ -46,9 +46,9 @@ final class MoonlightFeedbackRouter {
     private final class HostChannel: Sendable {
         let routesMail = Mailbox<RoutesBox>()
         let routesHeld = ReaderHeld<RoutesBox>()
-        let mixes: [AtomicWord]
+        let mixes: MoonlightRumbleMixes
 
-        init(mixes: [AtomicWord]) {
+        init(mixes: MoonlightRumbleMixes) {
             self.mixes = mixes
         }
 
@@ -139,9 +139,9 @@ final class MoonlightFeedbackRouter {
         fold: (MoonlightRumbleMix) -> MoonlightRumbleMix
     ) {
         guard controller < UInt16(MoonlightProtocol.maxPads), let slotId = link.slot(forController: controller) else { return }
-        let word = channel.mixes[Int(controller)]
-        let next = fold(unpackRumbleMix(word.loadRelaxed()))
-        word.storeRelaxed(packRumbleMix(next))
+        let idx = Int(controller)
+        let next = fold(unpackRumbleMix(channel.mixes.loadRelaxed(controller: idx)))
+        channel.mixes.storeRelaxed(packRumbleMix(next), controller: idx)
         let mixed = next.mixed
         guard let route = channel.currentRoutes()?.bySlot[slotId], ReturnPathRouting.shouldVibrate(flags: route.flags) else { return }
         route.pad.post(rumbleStrong: mixed.strong, weak: mixed.weak, durationMs: Self.rumbleHoldMs)

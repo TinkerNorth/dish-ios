@@ -157,24 +157,24 @@ final class D99ToD102AuditRegressionTests: XCTestCase {
     @MainActor
     func testPadFeedDesktopModeGateSuppressesRawGamepadForwarding() {
         let processor = GamepadInputProcessor()
-        let recorded = AtomicCounter()
+        let recorded = Locked<UInt64>(0)
         let sink = CountingInputSink(counter: recorded)
         processor.route { _ in Route(sink: sink, slot: 0, flags: ForwardingFlags()) }
         let feed = processor.feed(for: "pad-1")
 
         feed.publish(GamepadReport(buttons: 0x1000))
-        XCTAssertEqual(recorded.current(), 1)
+        XCTAssertEqual(recorded.get(), 1)
 
         processor.setGamepadForwardingSuppressed(true)
-        let countAfterZero = recorded.current()
+        let countAfterZero = recorded.get()
         XCTAssertEqual(countAfterZero, 2, "Entering Desktop Mode must send one neutral released frame")
 
         feed.publish(GamepadReport(buttons: 0x2000, lx: 15000))
-        XCTAssertEqual(recorded.current(), countAfterZero, "Raw gamepad inputs must not leak in Desktop Mode")
+        XCTAssertEqual(recorded.get(), countAfterZero, "Raw gamepad inputs must not leak in Desktop Mode")
 
         processor.setGamepadForwardingSuppressed(false)
         feed.publish(GamepadReport(buttons: 0x1000))
-        XCTAssertEqual(recorded.current(), countAfterZero + 1)
+        XCTAssertEqual(recorded.get(), countAfterZero + 1)
     }
 
     func testMoonlightDesktopInputTargetEmitsSimultaneousMultiButtonDiffs() {
@@ -196,7 +196,7 @@ final class D99ToD102AuditRegressionTests: XCTestCase {
             onEvent: { _ in },
             onClosed: {}
         )
-        session.sending.set(true)
+        session.sending.store(true, ordering: .releasing)
         let target = DesktopInputTarget(moonlight: session)
 
         target.sendPointerRel(dx: 0, dy: 0, buttons: ProtocolConstants.pointerButtonLeft, scrollV: 0, scrollH: 0)
@@ -385,14 +385,14 @@ private enum AuditTestBitstreams {
 }
 
 private final class CountingInputSink: PadSink {
-    let counter: AtomicCounter
+    let counter: Locked<UInt64>
 
-    init(counter: AtomicCounter) {
+    init(counter: Locked<UInt64>) {
         self.counter = counter
     }
 
     func send(_: GamepadReport, slot _: SlotIndex) {
-        counter.increment()
+        counter.mutate { $0 += 1 }
     }
 
     func send(_: MotionSample, timestampDeltaUs _: UInt32, slot _: SlotIndex) {}

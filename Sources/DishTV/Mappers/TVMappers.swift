@@ -32,6 +32,8 @@ package struct TVPlayTileItem: Equatable, Identifiable {
 /// `Return to stream`, `Leave stream`, `Stop casting`, `Stop`, `Connect`, `Pair`).
 package enum TVLaneHeaderAction: Equatable {
     case wake(pcId: String, waking: Bool)
+    case cancelWake(pcId: String)
+    case retryWake(pcId: String)
     case joinStream(pcId: String)
     case returnToStream(pcId: String)
     case leaveStream(pcId: String)
@@ -71,10 +73,10 @@ package func tvPlayLanes(
         let mlApps = pc.kind == .moonlight ? (moonlightAppsByPc[pc.id] ?? []) : []
         let pcName = pc.name.isEmpty ? pc.address : pc.name
         let status = tvConnectionStatus(pc, words: words)
-        let hasMac = macResolver(pc.id)
-        let isWaking = wakingPcIds.contains(pc.id)
+        let hasMac = macResolver(pc.id) || pc.hasLearnedMac
+        let wakePhase = tvEffectiveWakePhase(pc: pc, wakingPcIds: wakingPcIds)
         let isOffline = isConnectionOffline(pc.state)
-        let canWake = isOffline && hasMac && pc.record == .paired
+        let canWake = isOffline && hasMac && pc.record == .paired && wakePhase == .idle
         let tiles = tvLaneTiles(
             pc: pc,
             screen: screen,
@@ -89,15 +91,21 @@ package func tvPlayLanes(
             screen: screen,
             moonlightRunning: mlApps.contains(where: \.running),
             hasMac: hasMac,
-            waking: isWaking
+            wakePhase: wakePhase
         )
-        let liveStatus = isWaking ? nil : tvLaneLiveStatus(screen: screen, words: words)
+        let laneStatus = tvResolvedLaneStatus(
+            wakePhase: wakePhase,
+            pcName: pcName,
+            screen: screen,
+            base: status,
+            words: words
+        )
         return TVPlayLaneItem(
             id: pc.id,
             pcName: pcName,
             detail: tvConnectionDetail(pc, words: words),
-            statusText: isWaking ? words.wakingPcStatus : (liveStatus?.text ?? status.text),
-            statusColor: isWaking ? DishTheme.primary : (liveStatus?.color ?? status.color),
+            statusText: laneStatus.text,
+            statusColor: laneStatus.color,
             isOnline: status.online,
             tiles: tiles,
             headerAction: headerAction,

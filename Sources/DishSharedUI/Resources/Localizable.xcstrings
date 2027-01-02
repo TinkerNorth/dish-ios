@@ -139,6 +139,40 @@
         }
       }
     },
+    "%@ didn't wake up. Check Wake-on-LAN in BIOS or Windows network settings.": {
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ se nije probudio. Provjerite Wake-on-LAN u BIOS-u ili mrežnim postavkama Windowsa."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ ist nicht aufgewacht. Prüfen Sie Wake-on-LAN im BIOS oder in den Windows-Netzwerkeinstellungen."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ no se despertó. Comprueba Wake-on-LAN en la BIOS o en la configuración de red de Windows."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ ne s’est pas réveillé. Vérifiez Wake-on-LAN dans le BIOS ou les paramètres réseau Windows."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ não acordou. Verifique Wake-on-LAN na BIOS ou nas configurações de rede do Windows."
+          }
+        }
+      }
+    },
     "%@ ended the session": {
       "comment": "Row status line and banner title; the argument is the host's name.",
       "localizations": {
@@ -33379,6 +33413,40 @@
         }
       }
     },
+    "Still waiting for the PC": {
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Još se čeka računar"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Warte noch auf den PC"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Todavía esperando al PC"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Toujours en attente du PC"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ainda aguardando o PC"
+          }
+        }
+      }
+    },
     "Stop": {
       "localizations": {
         "bs": {
@@ -39944,36 +40012,36 @@
         }
       }
     },
-    "Waking PC…": {
+    "Waking…": {
       "localizations": {
         "bs": {
           "stringUnit": {
             "state": "translated",
-            "value": "Buđenje računara…"
+            "value": "Buđenje…"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "PC wird aufgeweckt…"
+            "value": "Wird aufgeweckt…"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Despertando PC…"
+            "value": "Despertando…"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Réveil du PC…"
+            "value": "Réveil…"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Acordando PC…"
+            "value": "Acordando…"
           }
         }
       }

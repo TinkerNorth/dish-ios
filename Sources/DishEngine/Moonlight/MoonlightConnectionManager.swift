@@ -146,10 +146,13 @@ package final class MoonlightConnectionManager: MoonlightSessionOrchestratorHost
             ?? discoveryCoordinator.discoveredHosts.first { $0.id == hostId }
     }
 
-    func publishSessionHosts() {
+    func publishSessionHosts(notifyEvenIfUnchanged: Bool = false) {
         let next = Set(connections.values.filter { $0.padCount > 0 && $0.phase != .idle }.map(\.id))
-        if next != sessionHostIds {
+        let changed = next != sessionHostIds
+        if changed {
             sessionHostIds = next
+        }
+        if changed || notifyEvenIfUnchanged {
             notifyPoolChanged()
         }
     }
@@ -203,6 +206,15 @@ package extension MoonlightConnectionManager {
 
     var verifiedHostIds: Set<String> {
         prober.verifiedHostIds
+    }
+
+    var probeAnsweredHostIds: Set<String> {
+        prober.probeAnsweredHostIds
+    }
+
+    func probeWakeReachability(_ hostId: String) async -> Bool {
+        guard let host = rememberedHost(id: hostId)?.host ?? connections[hostId]?.host else { return false }
+        return await prober.probeWakeReachability(host)
     }
 
     var pairingInFlight: Set<String> {

@@ -13,7 +13,13 @@ protocol MoonlightSessionOrchestratorHost: AnyObject {
     func hostFor(_ hostId: String) -> MoonlightHost?
     func probeHost(_ host: MoonlightHost) async -> MoonlightProbe
     func emit(_ event: MoonlightConnectionEvent)
-    func publishSessionHosts()
+    func publishSessionHosts(notifyEvenIfUnchanged: Bool)
+}
+
+extension MoonlightSessionOrchestratorHost {
+    func publishSessionHosts() {
+        publishSessionHosts(notifyEvenIfUnchanged: false)
+    }
 }
 
 /// Owns serialized Moonlight session convergence (`applyDesired`, `retrySessions`,
@@ -100,6 +106,7 @@ final class MoonlightSessionOrchestrator {
     }
 
     func stopSessionsForBackground() {
+        prober.clearProbeAnswered()
         for hostId in (host?.allConnectionIds ?? []).sorted() {
             disconnect(hostId: hostId, suppressAutoReconnect: false)
         }
@@ -339,7 +346,7 @@ private extension MoonlightSessionOrchestrator {
         let status = MoonlightXml.status(reply.body)
         attempt.hostMessage = status?.message ?? ""
         let launched = MoonlightXml.launchReply(reply.body)
-        if reply.ok, status?.ok != false, let launched, launched.sessionUrl != nil || launched.launched {
+        if reply.ok, let status, status.ok, let launched, launched.sessionUrl != nil || launched.launched {
             attempt.rtsp = edges.rtspClient(address: targetHost.address, port: launched.rtspPort)
             attempt.launched = true
             return .launchOk
@@ -398,7 +405,7 @@ private extension MoonlightSessionOrchestrator {
         if attempt.wantsVideoMedia, let ports = attempt.rtsp?.negotiated {
             videoHost.attachMediaReceiver(for: conn, attempt: attempt, ports: ports)
         }
-        host?.publishSessionHosts()
+        host?.publishSessionHosts(notifyEvenIfUnchanged: true)
     }
 
     func teardown(_ conn: MoonlightConnection) async {
@@ -408,7 +415,12 @@ private extension MoonlightSessionOrchestrator {
         }
         conn.setHdrModeHandler(nil)
         conn.teardown()
-        defer { host?.publishSessionHosts() }
+        if case let .failed(reason) = conn.phase,
+           reason == .dropped || reason == .unreachable || reason == .controlLost
+        {
+            prober.clearProbeAnswered(hostId: targetHost.id)
+        }
+        host?.publishSessionHosts(notifyEvenIfUnchanged: true)
         guard let attempt = attempts[targetHost.id] else { return }
         attempt.session = nil
         attempt.pinger = nil

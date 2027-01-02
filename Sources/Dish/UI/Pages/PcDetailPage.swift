@@ -189,13 +189,33 @@ private struct PcSections<LiveStatus: View, LiveTelemetry: View>: View {
         }
         if let power = state.power {
             Section {
+                if let wakeStatus = power.wakeStatusText {
+                    HStack(spacing: DishSpace.s4) {
+                        if power.waking {
+                            ProgressView()
+                                .controlSize(.small)
+                                .tint(DishTheme.primary)
+                        }
+                        Text(wakeStatus)
+                            .font(DishFont.body)
+                            .foregroundStyle(power.wakeStatusColor)
+                    }
+                }
+                if let cancelTitle = power.wakeCancelTitle {
+                    RowButton { actions.act(.cancelWake) } label: {
+                        Label(cancelTitle, systemImage: DishSymbol.close)
+                            .font(DishFont.body)
+                            .foregroundStyle(DishTheme.onSurface)
+                    }
+                    .accessibilityIdentifier("pcDetail.cancelWake")
+                }
                 if let wakeTitle = power.wakeTitle {
                     RowButton { actions.act(.wakePc) } label: {
                         Label(wakeTitle, systemImage: DishSymbol.wake)
                             .font(DishFont.body)
                             .foregroundStyle(DishTheme.primary)
                     }
-                    .disabled(power.waking)
+                    .accessibilityIdentifier("pcDetail.wakePc")
                 }
                 if let sleepTitle = power.sleepTitle {
                     RowButton { actions.act(.sleepPc) } label: {

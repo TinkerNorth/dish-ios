@@ -19,6 +19,8 @@ package enum PlayOverlayControlID: String, Hashable, Sendable, CaseIterable {
     case moveScreen
     case viewers
     case sound
+    case soundBadge
+    case dismiss
     case telemetry
     case quickSettings
 }
@@ -69,6 +71,51 @@ package enum OverlayAutoHideHold: Hashable, Sendable {
     case modeSwitch
     case hover
     case keyboardFocus
+}
+
+/// Pure view-side aggregator converting pointer hover across the top bar and
+/// dock plus keyboard focus on command-bar controls into overlay auto-hide
+/// holds (`IOS-6`).
+package struct PlayOverlayHoldState: Equatable, Sendable {
+    package var topBarHovered = false
+    package var dockHovered = false
+    package var focusedControl: PlayOverlayControlID?
+
+    package init(
+        topBarHovered: Bool = false,
+        dockHovered: Bool = false,
+        focusedControl: PlayOverlayControlID? = nil
+    ) {
+        self.topBarHovered = topBarHovered
+        self.dockHovered = dockHovered
+        self.focusedControl = focusedControl
+    }
+
+    package var hoverHeld: Bool {
+        topBarHovered || dockHovered
+    }
+
+    package var keyboardFocusHeld: Bool {
+        focusedControl != nil
+    }
+
+    package mutating func setTopBarHovered(_ hovered: Bool) {
+        topBarHovered = hovered
+    }
+
+    package mutating func setDockHovered(_ hovered: Bool) {
+        dockHovered = hovered
+    }
+
+    package mutating func setFocusedControl(_ control: PlayOverlayControlID?) {
+        focusedControl = control
+    }
+
+    package mutating func clearAll() {
+        topBarHovered = false
+        dockHovered = false
+        focusedControl = nil
+    }
 }
 
 /// Timer side effect emitted by `reducePlayOverlay`.
@@ -196,10 +243,12 @@ package func reducePlayOverlay(
     case .autoHideFired:
         guard state.shouldAutoHideTimerRun else { return .none }
         state.isCommandBarVisible = false
+        state.holds.subtract(transientCommandBarHolds)
         return .cancelAutoHide
     case .dismissAll:
         state.isCommandBarVisible = false
         state.layers.removeAll()
+        state.holds.subtract(transientCommandBarHolds)
         return .cancelAutoHide
     case .sessionEnded:
         let keepVoiceOver = state.holds.contains(.voiceOver)
@@ -270,6 +319,7 @@ private func applyPopBack(
     }
     if state.isCommandBarVisible {
         state.isCommandBarVisible = false
+        state.holds.subtract(transientCommandBarHolds)
         return .cancelAutoHide
     }
     if summonWhenEmpty {
@@ -279,6 +329,8 @@ private func applyPopBack(
     }
     return .none
 }
+
+private let transientCommandBarHolds: Set<OverlayAutoHideHold> = [.hover, .keyboardFocus]
 
 private func timerEffect(for state: PlayOverlayStack) -> PlayOverlayTimerEffect {
     state.shouldAutoHideTimerRun ? .armAutoHide : .cancelAutoHide

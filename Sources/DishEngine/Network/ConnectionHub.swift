@@ -26,7 +26,7 @@ package final class ConnectionHub {
     @ObservationIgnored private let moonlight: MoonlightConnectionManager?
     /// The satellite bindings kept across restarts; a Moonlight host's live
     /// in its manager's store.
-    @ObservationIgnored private let memory: BindingMemoryStore
+    @ObservationIgnored let memory: BindingMemoryStore
     /// The pads whose standing binding was already tried while they stay
     /// attached, so a refused one is not retried by every change.
     @ObservationIgnored private var restoreTried: Set<String> = []
@@ -116,7 +116,7 @@ package final class ConnectionHub {
             paired: record?.paired ?? false,
             refused: record?.refused ?? false,
             verified: moonlight.verifiedHostIds.contains(id),
-            discovered: moonlight.isDiscovered(id),
+            discovered: moonlight.isDiscovered(id) || moonlight.probeAnsweredHostIds.contains(id),
             boundSlotIds: boundSlotSet(for: id).sorted()
         )
     }
@@ -185,7 +185,7 @@ package final class ConnectionHub {
                 paired: records[id]?.paired ?? false,
                 refused: records[id]?.refused ?? false,
                 verified: moonlight.verifiedHostIds.contains(id),
-                discovered: discoveredIds.contains(id),
+                discovered: discoveredIds.contains(id) || moonlight.probeAnsweredHostIds.contains(id),
                 boundSlotIds: boundSlotSet(for: id).sorted()
             )
         }
