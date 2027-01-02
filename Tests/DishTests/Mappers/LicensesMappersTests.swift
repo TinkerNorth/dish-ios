@@ -96,4 +96,22 @@ final class LicensesMappersTests: XCTestCase {
         XCTAssertEqual(licenseCellColor(header: true), DishTheme.onSurface)
         XCTAssertEqual(licenseCellColor(header: false), DishTheme.muted)
     }
+
+    func testCrlfEscapedPipesTildeFencesAndHeadingFollowedByRuleParseCleanly() {
+        let crlf = "# Title\r\n---\r\nBody line\r\n"
+        XCTAssertEqual(licenseBlocks(crlf).map(plain), ["h1 Title", "rule", "p Body line"])
+
+        let setext = "Heading text\n---\nNext paragraph"
+        XCTAssertEqual(licenseBlocks(setext).map(plain), ["h2 Heading text", "p Next paragraph"])
+
+        let tilde = "Intro\n~~~\n--- not a rule\n~~~\nAfter"
+        XCTAssertEqual(licenseBlocks(tilde).map(plain), ["p Intro", "code --- not a rule", "p After"])
+
+        let escapedPipe = """
+        | Item | Note |
+        |---|---|
+        | A \\| B | ok |
+        """
+        XCTAssertEqual(licenseBlocks(escapedPipe).map(plain), ["th Item|Note", "td A | B|ok"])
+    }
 }
