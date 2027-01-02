@@ -132,9 +132,8 @@ package enum MoonlightVendorClassifier {
     }
 
     package static func webUiUrl(for address: String, kind: HostSoftwareKind, port: UInt16? = nil) -> URL? {
-        guard kind.hasSunshineWebUi, !address.isEmpty else { return nil }
-        let host = address.contains(":") && !address.hasPrefix("[") ? "[\(address)]" : address
-        let resolvedPort = port ?? defaultSunshineWebUiPort
-        return URL(string: "https://\(host):\(resolvedPort)")
+        guard kind.hasSunshineWebUi else { return nil }
+        let resolvedPort = Int(port ?? defaultSunshineWebUiPort)
+        return endpointURL(scheme: "https", host: address, port: resolvedPort)
     }
 }

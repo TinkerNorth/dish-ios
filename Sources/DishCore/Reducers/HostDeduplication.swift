@@ -78,11 +78,14 @@ package struct DeduplicatedHost: Equatable, Sendable, Identifiable {
 
 /// Normalizes a MAC address (`AA:BB:CC:DD:EE:FF`, `aa-bb-cc-dd-ee-ff`, or
 /// `aabbccddeeff`) into uppercase colon-separated `AA:BB:CC:DD:EE:FF`.
-/// Returns nil for invalid, all-zero, or broadcast (`FF:FF:FF:FF:FF:FF`) MACs.
+/// Rejects mixed separators, trailing garbage, all-zero, and broadcast MACs.
 package func normalizeMacAddress(_ raw: String?) -> String? {
     guard let raw else { return nil }
-    let hex = raw.uppercased().filter(\.isHexDigit)
-    guard hex.count == 12, hex != "000000000000", hex != "FFFFFFFFFFFF" else { return nil }
+    let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+    let macPattern = #/^(?:[0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$|^(?:[0-9A-Fa-f]{2}-){5}[0-9A-Fa-f]{2}$|^[0-9A-Fa-f]{12}$/#
+    guard trimmed.wholeMatch(of: macPattern) != nil else { return nil }
+    let hex = trimmed.uppercased().filter(\.isHexDigit)
+    guard hex != "000000000000", hex != "FFFFFFFFFFFF" else { return nil }
     var parts: [String] = []
     parts.reserveCapacity(6)
     var idx = hex.startIndex

@@ -55,28 +55,33 @@ package struct TVTopShelfSnapshot: Codable, Equatable, Sendable {
 
     /// Builds a `dish://play/<pcId>/<appId>` deep-link URL for Top Shelf Play.
     package static func playURL(pcId: String, appId: String) -> URL? {
-        var allowed = CharacterSet.urlPathAllowed
-        allowed.remove(charactersIn: "/")
-        guard let encodedPc = pcId.addingPercentEncoding(withAllowedCharacters: allowed),
-              let encodedApp = appId.addingPercentEncoding(withAllowedCharacters: allowed) else { return nil }
-        return URL(string: "dish://play/\(encodedPc)/\(encodedApp)")
+        deepLinkURL(host: "play", segments: [pcId, appId])
     }
 
     /// Builds a `dish://app/<pcId>/<appId>` deep-link URL for Top Shelf details.
     package static func appURL(pcId: String, appId: String) -> URL? {
-        var allowed = CharacterSet.urlPathAllowed
-        allowed.remove(charactersIn: "/")
-        guard let encodedPc = pcId.addingPercentEncoding(withAllowedCharacters: allowed),
-              let encodedApp = appId.addingPercentEncoding(withAllowedCharacters: allowed) else { return nil }
-        return URL(string: "dish://app/\(encodedPc)/\(encodedApp)")
+        deepLinkURL(host: "app", segments: [pcId, appId])
     }
 
     /// Builds a `dish://pc/<pcId>` deep-link URL for Top Shelf item display.
     package static func displayURL(pcId: String) -> URL? {
+        deepLinkURL(host: "pc", segments: [pcId])
+    }
+
+    private static func deepLinkURL(host: String, segments: [String]) -> URL? {
         var allowed = CharacterSet.urlPathAllowed
         allowed.remove(charactersIn: "/")
-        guard let encodedPc = pcId.addingPercentEncoding(withAllowedCharacters: allowed) else { return nil }
-        return URL(string: "dish://pc/\(encodedPc)")
+        var encoded: [String] = []
+        encoded.reserveCapacity(segments.count)
+        for segment in segments {
+            guard let part = segment.addingPercentEncoding(withAllowedCharacters: allowed) else { return nil }
+            encoded.append(part)
+        }
+        var components = URLComponents()
+        components.scheme = "dish"
+        components.host = host
+        components.percentEncodedPath = "/" + encoded.joined(separator: "/")
+        return components.url
     }
 
     /// Shared App Group directory holding downsampled JPEG/PNG thumbnails for Top Shelf.

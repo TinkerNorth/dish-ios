@@ -21,8 +21,15 @@ public struct DeadzoneSetting: Equatable, Sendable {
     /// deliberate small inputs.
     public static let defaults = DeadzoneSetting(stickFlat: 3277, triggerFlat: 13)
 
-    private static let stickKey = "s"
-    private static let triggerKey = "t"
+    private struct StoredPayload: Codable {
+        let stick: Int
+        let trigger: Int
+
+        private enum CodingKeys: String, CodingKey {
+            case stick = "s"
+            case trigger = "t"
+        }
+    }
 
     public init(stickFlat: Int16, triggerFlat: UInt8) {
         self.stickFlat = stickFlat
@@ -39,10 +46,8 @@ public struct DeadzoneSetting: Equatable, Sendable {
     /// The stored shape; nil when nothing reads.
     public init?(storedJson: String?) {
         guard let storedJson,
-              let object = try? JSONSerialization.jsonObject(with: Data(storedJson.utf8)) as? [String: Any],
-              let stick = object[Self.stickKey] as? Int,
-              let trigger = object[Self.triggerKey] as? Int else { return nil }
-        self.init(stickFlat: Int16(clamping: stick), triggerFlat: UInt8(clamping: trigger))
+              let payload = try? JSONDecoder().decode(StoredPayload.self, from: Data(storedJson.utf8)) else { return nil }
+        self.init(stickFlat: Int16(clamping: payload.stick), triggerFlat: UInt8(clamping: payload.trigger))
     }
 
     public var stickPercent: Int {
@@ -64,7 +69,10 @@ public struct DeadzoneSetting: Equatable, Sendable {
     }
 
     public var storedJson: String {
-        "{\"\(Self.stickKey)\":\(stickFlat),\"\(Self.triggerKey)\":\(triggerFlat)}"
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        let payload = StoredPayload(stick: Int(stickFlat), trigger: Int(triggerFlat))
+        return (try? encoder.encode(payload)).flatMap { String(data: $0, encoding: .utf8) } ?? "{\"s\":\(stickFlat),\"t\":\(triggerFlat)}"
     }
 
     private func keepingTrigger(_ flat: UInt8) -> DeadzoneSetting {

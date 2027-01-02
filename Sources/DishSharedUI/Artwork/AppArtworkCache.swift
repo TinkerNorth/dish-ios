@@ -7,7 +7,6 @@ import DishCore
 import DishEngine
 import Foundation
 import ImageIO
-import UIKit
 
 /// Actor-isolated authenticated offline game artwork cache (`D-104`):
 /// - L1 in-memory `NSCache<NSString, CGImage>` bounded by item count and cost
@@ -35,15 +34,18 @@ package actor AppArtworkCache {
     private let nilEtagTtlSeconds: TimeInterval
     private let maxDiskEntryCount: Int
     private let maxDiskByteBudget: Int
+    private let now: @Sendable () -> Date
     private var inFlightFetches: [String: Task<Data?, Never>] = [:]
+    private var nilEtagMemoryExpiry: [String: Date] = [:]
     private var writesSinceLastPrune = 0
-    private var estimatedDiskBytes = 0
+    private var estimatedDiskBytes: Int?
 
     package init(
         directory: URL? = nil,
         nilEtagTtlSeconds: TimeInterval = AppArtworkCache.defaultNilEtagTtlSeconds,
         maxDiskEntries: Int = AppArtworkCache.maxDiskEntries,
-        maxDiskBytes: Int = AppArtworkCache.maxDiskBytes
+        maxDiskBytes: Int = AppArtworkCache.maxDiskBytes,
+        now: @escaping @Sendable () -> Date = Date.init
     ) {
         let cache = NSCache<NSString, CGImage>()
         cache.countLimit = Self.memoryCountLimit
@@ -52,6 +54,7 @@ package actor AppArtworkCache {
         self.nilEtagTtlSeconds = nilEtagTtlSeconds
         maxDiskEntryCount = max(1, maxDiskEntries)
         maxDiskByteBudget = max(1024, maxDiskBytes)
+        self.now = now
         if let directory {
             diskDirectory = directory
         } else {
@@ -73,15 +76,24 @@ package actor AppArtworkCache {
     ) async -> CGImage? {
         let clampedPx = max(64, min(maxPixelSize, 1920))
         let diskKey = Self.diskFileKey(pcId: pcId, appId: appId, kind: kind)
-        let memKey = "\(diskKey):\(etag ?? ""):\(clampedPx)" as NSString
+        let memKeyString = "\(diskKey):\(etag ?? ""):\(clampedPx)"
+        let memKey = memKeyString as NSString
+        let hasEtag = etag.map { !$0.isEmpty } ?? false
 
         if let cached = memory.object(forKey: memKey) {
-            return cached
+            if hasEtag {
+                return cached
+            }
+            if let expiry = nilEtagMemoryExpiry[memKeyString], now() < expiry {
+                return cached
+            }
+            memory.removeObject(forKey: memKey)
+            nilEtagMemoryExpiry.removeValue(forKey: memKeyString)
         }
         if let diskData = freshDiskBytes(diskKey: diskKey, expectedEtag: etag),
            let decoded = Self.downsample(data: diskData, maxPixelSize: clampedPx)
         {
-            storeInMemory(decoded, forKey: memKey)
+            storeInMemory(decoded, forKey: memKey, keyString: memKeyString, hasEtag: hasEtag)
             return decoded
         }
 
@@ -103,7 +115,7 @@ package actor AppArtworkCache {
         guard let rawData, let decoded = Self.downsample(data: rawData, maxPixelSize: clampedPx) else {
             return nil
         }
-        storeInMemory(decoded, forKey: memKey)
+        storeInMemory(decoded, forKey: memKey, keyString: memKeyString, hasEtag: hasEtag)
         return decoded
     }
 
@@ -117,6 +129,8 @@ package actor AppArtworkCache {
     package func evictHost(pcId: String) {
         let prefix = Self.hostHashPrefix(pcId: pcId)
         memory.removeAllObjects()
+        nilEtagMemoryExpiry.removeAll()
+        estimatedDiskBytes = nil
         let fm = FileManager.default
         guard let urls = try? fm.contentsOfDirectory(at: diskDirectory, includingPropertiesForKeys: nil, options: []) else {
             return
@@ -129,10 +143,11 @@ package actor AppArtworkCache {
     /// Evicts all in-memory and disk entries (useful for tests or memory pressure).
     package func clearAll() {
         memory.removeAllObjects()
+        nilEtagMemoryExpiry.removeAll()
         inFlightFetches.values.forEach { $0.cancel() }
         inFlightFetches.removeAll()
         writesSinceLastPrune = 0
-        estimatedDiskBytes = 0
+        estimatedDiskBytes = nil
         try? FileManager.default.removeItem(at: diskDirectory)
     }
 
@@ -165,7 +180,7 @@ package actor AppArtworkCache {
     ) -> Bool {
         guard AppArtworkValidation.isValidTopShelfFilename(filename),
               let cgImage = downsample(data: rawData, maxPixelSize: maxPixelSize),
-              let jpeg = UIImage(cgImage: cgImage).jpegData(compressionQuality: 0.82) else { return false }
+              let jpeg = encodeJpeg(cgImage, quality: 0.82) else { return false }
         let fm = FileManager.default
         try? fm.createDirectory(at: directory, withIntermediateDirectories: true)
         let target = directory.appendingPathComponent(filename)
@@ -191,8 +206,7 @@ package actor AppArtworkCache {
 
     package nonisolated static func hostHashPrefix(pcId: String) -> String {
         let digest = SHA256.hash(data: Data(pcId.utf8))
-        let hex = digest.prefix(4).map { String(format: "%02x", locale: ProtocolConstants.posixLocale, $0) }.joined()
-        return "\(hex)_"
+        return "\(hexEncodeLower(digest.prefix(4)))_"
     }
 
     package nonisolated static func diskFileKey(pcId: String, appId: String, kind: AppArtKind) -> String {
@@ -202,7 +216,17 @@ package actor AppArtworkCache {
     package nonisolated static func stableHashKey(pcId: String, appId: String, kind: AppArtKind) -> String {
         let input = "\(pcId)\u{1F}\(appId)\u{1F}\(kind.rawValue)"
         let digest = SHA256.hash(data: Data(input.utf8))
-        return digest.prefix(16).map { String(format: "%02x", locale: ProtocolConstants.posixLocale, $0) }.joined()
+        return hexEncodeLower(digest.prefix(16))
+    }
+
+    private nonisolated static func encodeJpeg(_ cgImage: CGImage, quality: Double) -> Data? {
+        let output = NSMutableData()
+        guard let dest = CGImageDestinationCreateWithData(output, "public.jpeg" as CFString, 1, nil) else {
+            return nil
+        }
+        CGImageDestinationAddImage(dest, cgImage, [kCGImageDestinationLossyCompressionQuality: quality] as CFDictionary)
+        guard CGImageDestinationFinalize(dest) else { return nil }
+        return output as Data
     }
 
     // MARK: - Private Resolution
@@ -217,7 +241,7 @@ package actor AppArtworkCache {
         }
         guard diskEtag == nil,
               let mtime = (try? dataURL.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate),
-              Date().timeIntervalSince(mtime) < nilEtagTtlSeconds else
+              now().timeIntervalSince(mtime) < nilEtagTtlSeconds else
         {
             return nil
         }
@@ -235,6 +259,7 @@ package actor AppArtworkCache {
 
         let reply = await fetch(diskEtag)
         if reply.notModified, let diskData = readValidatedDiskBytes(diskKey: diskKey) {
+            touchDiskEntry(at: dataURL)
             return diskData
         }
         if let rawData = reply.data, AppArtworkValidation.isValidImagePayload(rawData) {
@@ -242,6 +267,10 @@ package actor AppArtworkCache {
             return rawData
         }
         return readValidatedDiskBytes(diskKey: diskKey)
+    }
+
+    private func touchDiskEntry(at dataURL: URL) {
+        try? FileManager.default.setAttributes([.modificationDate: now()], ofItemAtPath: dataURL.path)
     }
 
     private func readDiskEtag(from etagURL: URL) -> String? {
@@ -262,9 +291,14 @@ package actor AppArtworkCache {
         return diskData
     }
 
-    private func storeInMemory(_ image: CGImage, forKey key: NSString) {
+    private func storeInMemory(_ image: CGImage, forKey key: NSString, keyString: String, hasEtag: Bool) {
         let cost = image.bytesPerRow * image.height
         memory.setObject(image, forKey: key, cost: max(cost, 1))
+        if hasEtag {
+            nilEtagMemoryExpiry.removeValue(forKey: keyString)
+        } else {
+            nilEtagMemoryExpiry[keyString] = now().addingTimeInterval(nilEtagTtlSeconds)
+        }
     }
 
     private func writeToDisk(data: Data, etag: String?, dataURL: URL, etagURL: URL) {
@@ -278,8 +312,10 @@ package actor AppArtworkCache {
             try? fm.removeItem(at: etagURL)
         }
         writesSinceLastPrune += 1
-        estimatedDiskBytes += data.count
-        if writesSinceLastPrune >= Self.pruneWriteInterval || estimatedDiskBytes > maxDiskByteBudget {
+        let needsRecount = estimatedDiskBytes == nil
+        let updatedBytes = (estimatedDiskBytes ?? 0) + data.count
+        estimatedDiskBytes = updatedBytes
+        if needsRecount || writesSinceLastPrune >= Self.pruneWriteInterval || updatedBytes > maxDiskByteBudget {
             pruneDiskIfNeeded()
         }
     }

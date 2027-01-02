@@ -227,8 +227,7 @@ package final class SatelliteHTTPTransport: Sendable {
     }
 
     private func makeURL(ip: String, port: Int, path: String) -> URL? {
-        let authority = ip.contains(":") && !ip.hasPrefix("[") ? "[\(ip)]" : ip
-        return URL(string: "https://\(authority):\(port)\(path)")
+        endpointURL(scheme: "https", host: ip, port: port, percentEncodedPathAndQuery: path)
     }
 
     private func makeRequest(_ spec: SatelliteRouteSpec, includeJsonContentType: Bool) -> URLRequest? {

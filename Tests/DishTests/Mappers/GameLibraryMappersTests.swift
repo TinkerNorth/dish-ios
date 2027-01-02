@@ -5,6 +5,7 @@ import DishCore
 import DishEngine
 import DishSharedUI
 import Foundation
+import Synchronization
 import XCTest
 @testable import Dish
 
@@ -255,5 +256,85 @@ final class GameLibraryMappersTests: XCTestCase {
     private func makeTinyPngData() throws -> Data {
         let b64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
         return try XCTUnwrap(Data(base64Encoded: b64))
+    }
+}
+
+final class AppArtworkCacheHardeningTests: XCTestCase {
+
+    private final class ClockBox: Sendable {
+        private let current: Mutex<Date>
+
+        init(_ start: Date) {
+            current = Mutex(start)
+        }
+
+        func now() -> Date {
+            current.withLock { $0 }
+        }
+
+        func advance(by seconds: TimeInterval) {
+            current.withLock { $0 = $0.addingTimeInterval(seconds) }
+        }
+    }
+
+    func testNilEtagExpiresFromL1MemoryAnd304RefreshesDiskMtime() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("dish-art-np10-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let b64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+        let pngBytes = try XCTUnwrap(Data(base64Encoded: b64))
+        let clock = ClockBox(Date(timeIntervalSince1970: 1_800_000_000))
+        let cache = AppArtworkCache(directory: dir, nilEtagTtlSeconds: 60, now: { clock.now() })
+        let spy = ArtworkFetchSpy()
+
+        _ = await cache.image(pcId: "pc-1", appId: "app-1", kind: .cover, etag: nil, maxPixelSize: 128) { etag in
+            await spy.record(etag: etag)
+            return AppArtworkFetchResult(data: pngBytes, etag: nil, notModified: false)
+        }
+        let afterFirst = await spy.count
+        XCTAssertEqual(afterFirst, 1)
+
+        // Advance past TTL: L1 memory hit must expire and trigger a re-fetch.
+        clock.advance(by: 120)
+        let refreshed = await cache.image(pcId: "pc-1", appId: "app-1", kind: .cover, etag: nil, maxPixelSize: 128) { etag in
+            await spy.record(etag: etag)
+            return AppArtworkFetchResult(data: nil, etag: nil, notModified: true)
+        }
+        XCTAssertNotNil(refreshed)
+        let after304 = await spy.count
+        XCTAssertEqual(after304, 2, "expired nil-ETag L1 entry must revalidate")
+
+        // 304 must have touched disk mtime so a cold cache inside TTL serves without re-fetching.
+        let cold = AppArtworkCache(directory: dir, nilEtagTtlSeconds: 60, now: { clock.now() })
+        _ = await cold.image(pcId: "pc-1", appId: "app-1", kind: .cover, etag: nil, maxPixelSize: 128) { etag in
+            await spy.record(etag: etag)
+            return AppArtworkFetchResult(data: pngBytes, etag: nil, notModified: false)
+        }
+        let afterCold = await spy.count
+        XCTAssertEqual(afterCold, 2, "304 refresh must extend disk TTL")
+    }
+
+    func testEvictHostResetsBudgetAndTopShelfExportWritesValidJpegViaImageIO() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("dish-art-evict-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let b64 = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="
+        let pngBytes = try XCTUnwrap(Data(base64Encoded: b64))
+        let cache = AppArtworkCache(directory: dir, maxDiskEntries: 4, maxDiskBytes: 2048)
+
+        _ = await cache.image(pcId: "pc-a", appId: "g1", kind: .cover, etag: "1", maxPixelSize: 128) { _ in
+            AppArtworkFetchResult(data: pngBytes, etag: "1", notModified: false)
+        }
+        _ = await cache.image(pcId: "pc-b", appId: "g2", kind: .cover, etag: "2", maxPixelSize: 128) { _ in
+            AppArtworkFetchResult(data: pngBytes, etag: "2", notModified: false)
+        }
+        await cache.evictHost(pcId: "pc-a")
+        let evictedA = await cache.cachedRawBytes(pcId: "pc-a", appId: "g1", kind: .cover)
+        let keptB = await cache.cachedRawBytes(pcId: "pc-b", appId: "g2", kind: .cover)
+        XCTAssertNil(evictedA)
+        XCTAssertNotNil(keptB)
+
+        let filename = "\(AppArtworkCache.stableHashKey(pcId: "pc-b", appId: "g2", kind: .cover)).jpg"
+        XCTAssertTrue(AppArtworkCache.exportTopShelfThumbnail(from: pngBytes, to: dir, filename: filename))
+        let jpeg = try Data(contentsOf: dir.appendingPathComponent(filename))
+        XCTAssertEqual(Array(jpeg.prefix(3)), [0xFF, 0xD8, 0xFF], "ImageIO export must produce valid JPEG bytes")
     }
 }

@@ -3,25 +3,26 @@
 
 import CoreGraphics
 import CoreImage
+import CoreImage.CIFilterBuiltins
 import Foundation
 
 /// Pure local `CIQRCodeGenerator` renderer for `TVLinkQRModal` and Companion
 /// pairing QR codes (`D-97`). Performs zero network calls and scales with
 /// nearest-neighbor clarity for 10-foot living-room scanning.
 package enum TVQRCodeGenerator {
+    private static let context = CIContext(options: [.useSoftwareRenderer: false])
 
     /// Renders `payload` as a crisp square monochrome `CGImage`, or nil if empty.
     package static func generate(from payload: String, scale: CGFloat = 10) -> CGImage? {
         let trimmed = payload.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty,
-              let data = trimmed.data(using: .utf8),
-              let filter = CIFilter(name: "CIQRCodeGenerator") else { return nil }
-        filter.setValue(data, forKey: "inputMessage")
-        filter.setValue("M", forKey: "inputCorrectionLevel")
+              let data = trimmed.data(using: .utf8) else { return nil }
+        let filter = CIFilter.qrCodeGenerator()
+        filter.message = data
+        filter.correctionLevel = "M"
         guard let output = filter.outputImage else { return nil }
         let clampedScale = max(scale, 1)
         let scaled = output.transformed(by: CGAffineTransform(scaleX: clampedScale, y: clampedScale))
-        let context = CIContext(options: [.useSoftwareRenderer: false])
         return context.createCGImage(scaled, from: scaled.extent)
     }
 

@@ -167,12 +167,27 @@ package final class SlotPreferenceStore {
         }
     }
 
+    private struct StoredRow: Codable {
+        let slotId: String
+        let enabled: Bool
+    }
+
+    private struct LossyRow: Decodable {
+        let value: StoredRow?
+
+        init(from decoder: Decoder) throws {
+            value = try? StoredRow(from: decoder)
+        }
+    }
+
     /// One row per controller, in a stable order, as the fleet's JSON shape.
     private static func rows(_ all: [String: SlotPreferences], _ toggle: SlotSwitch) -> String {
         let rows = all.keys.sorted().map { slotId in
-            ["slotId": slotId, "enabled": (all[slotId] ?? SlotPreferences()).isOn(toggle)] as [String: Any]
+            StoredRow(slotId: slotId, enabled: (all[slotId] ?? SlotPreferences()).isOn(toggle))
         }
-        let data = try? JSONSerialization.data(withJSONObject: rows, options: [.sortedKeys])
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        let data = try? encoder.encode(rows)
         return data.flatMap { String(data: $0, encoding: .utf8) } ?? "[]"
     }
 
@@ -187,14 +202,13 @@ package final class SlotPreferenceStore {
     }
 
     /// The rows of one feature's list; anything but a list of
-    /// `{slotId, enabled}` rows reads as nothing written.
+    /// `{slotId, enabled}` rows reads as nothing written, and one bad row
+    /// never discards valid siblings.
     static func parse(_ json: String?) -> [(String, Bool)] {
-        guard let json, let rows = try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [[String: Any]] else { return [] }
-        return rows.compactMap(row)
-    }
-
-    private static func row(_ fields: [String: Any]) -> (String, Bool)? {
-        guard let slotId = fields["slotId"] as? String, !slotId.isEmpty, let enabled = fields["enabled"] as? Bool else { return nil }
-        return (slotId, enabled)
+        guard let json, let decoded = try? JSONDecoder().decode([LossyRow].self, from: Data(json.utf8)) else { return [] }
+        return decoded.compactMap { entry -> (String, Bool)? in
+            guard let row = entry.value, !row.slotId.isEmpty else { return nil }
+            return (row.slotId, row.enabled)
+        }
     }
 }

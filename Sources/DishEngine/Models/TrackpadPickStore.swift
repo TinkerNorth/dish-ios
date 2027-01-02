@@ -46,20 +46,33 @@ package final class TrackpadPickStore {
         source.setState(next)
     }
 
+    private struct StoredRow: Codable {
+        let slotId: String
+        let mode: String
+    }
+
+    private struct LossyRow: Decodable {
+        let value: StoredRow?
+
+        init(from decoder: Decoder) throws {
+            value = try? StoredRow(from: decoder)
+        }
+    }
+
     private static func rows(_ picks: [String: TouchpadPick]) -> String {
-        let rows = picks.keys.sorted().map { ["slotId": $0, "mode": (picks[$0] ?? .off).wireName] }
-        let data = try? JSONSerialization.data(withJSONObject: rows, options: [.sortedKeys])
+        let rows = picks.keys.sorted().map { StoredRow(slotId: $0, mode: (picks[$0] ?? .off).wireName) }
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        let data = try? encoder.encode(rows)
         return data.flatMap { String(data: $0, encoding: .utf8) } ?? "[]"
     }
 
     static func parse(_ json: String?) -> [String: TouchpadPick] {
-        guard let json, let rows = try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [[String: Any]] else { return [:] }
-        return Dictionary(rows.compactMap(row)) { _, last in last }
-    }
-
-    private static func row(_ fields: [String: Any]) -> (String, TouchpadPick)? {
-        guard let slotId = fields["slotId"] as? String, !slotId.isEmpty, let mode = fields["mode"] as? String,
-              isValidTouchpadPickName(mode) else { return nil }
-        return (slotId, TouchpadPick(wireName: mode))
+        guard let json, let decoded = try? JSONDecoder().decode([LossyRow].self, from: Data(json.utf8)) else { return [:] }
+        let pairs = decoded.compactMap { entry -> (String, TouchpadPick)? in
+            guard let row = entry.value, !row.slotId.isEmpty, isValidTouchpadPickName(row.mode) else { return nil }
+            return (row.slotId, TouchpadPick(wireName: row.mode))
+        }
+        return Dictionary(pairs) { _, last in last }
     }
 }

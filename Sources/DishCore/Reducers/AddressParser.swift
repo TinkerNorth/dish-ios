@@ -135,8 +135,113 @@ private func isValidDnsLabel(_ label: Substring) -> Bool {
 private func isValidIPv6Literal(_ host: String) -> Bool {
     guard !host.isEmpty, host.contains(":") else { return false }
     let allowed = Set("0123456789abcdefABCDEF:.")
-    guard host.allSatisfy({ allowed.contains($0) }) else { return false }
-    return !host.contains(":::")
+    guard host.allSatisfy({ allowed.contains($0) }), !host.contains(":::") else { return false }
+    let doubleColon = host.components(separatedBy: "::")
+    guard doubleColon.count <= 2 else { return false }
+    let compressed = doubleColon.count == 2
+    if !compressed, host.hasPrefix(":") || host.hasSuffix(":") {
+        return false
+    }
+    let left = doubleColon[0].isEmpty ? [] : doubleColon[0].split(separator: ":", omittingEmptySubsequences: false)
+    let right = compressed && !doubleColon[1].isEmpty ? doubleColon[1].split(separator: ":", omittingEmptySubsequences: false) : []
+    guard left.allSatisfy({ isValidIPv6Hextet($0) }) else { return false }
+    let totalGroups: Int
+    if let last = (compressed ? right : left).last, last.contains(".") {
+        let prefix = (compressed ? right : left).dropLast()
+        guard prefix.allSatisfy({ isValidIPv6Hextet($0) }), isValidIPv4(String(last)) else { return false }
+        totalGroups = (compressed ? left.count + prefix.count : prefix.count) + 2
+    } else {
+        guard right.allSatisfy({ isValidIPv6Hextet($0) }) else { return false }
+        totalGroups = left.count + right.count
+    }
+    guard compressed ? totalGroups < 8 : totalGroups == 8 else { return false }
+    return URLComponents(string: "https://[\(host)]")?.host != nil
+}
+
+private func isValidIPv6Hextet(_ part: Substring) -> Bool {
+    (1 ... 4).contains(part.count) && part.allSatisfy { $0.isASCII && $0.isHexDigit }
+}
+
+private func validatedAuthorityHost(_ host: String) -> String? {
+    let trimmed = host.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !trimmed.isEmpty else { return nil }
+    let bare: String
+    if trimmed.hasPrefix("[") || trimmed.hasSuffix("]") {
+        guard trimmed.hasPrefix("["), trimmed.hasSuffix("]") else { return nil }
+        bare = String(trimmed.dropFirst().dropLast())
+        guard isValidIPv6Literal(bare) else { return nil }
+        return bare
+    }
+    bare = trimmed
+    let forbidden = CharacterSet.whitespacesAndNewlines.union(CharacterSet(charactersIn: "/?#@\\[]"))
+    guard bare.rangeOfCharacter(from: forbidden) == nil else { return nil }
+    if bare.contains(":") {
+        guard isValidIPv6Literal(bare) else { return nil }
+        return bare
+    }
+    guard isValidHostNameOrIPv4(bare) else { return nil }
+    return bare
+}
+
+private func applyValidatedHost(_ bareHost: String, to components: inout URLComponents) {
+    if bareHost.contains(":") {
+        components.percentEncodedHost = "[\(bareHost)]"
+    } else {
+        components.host = bareHost
+    }
+}
+
+/// Builds a validated endpoint URL via `URLComponents`, bracketing IPv6
+/// literals and rejecting host/authority smuggling characters (`@`, `/`, `?`, `#`).
+package func endpointURL(
+    scheme: String = "https",
+    host: String,
+    port: Int? = nil,
+    path: String = "",
+    queryItems: [URLQueryItem]? = nil
+) -> URL? {
+    guard !scheme.isEmpty, let bareHost = validatedAuthorityHost(host) else { return nil }
+    if let port, !(1 ... 65535).contains(port) {
+        return nil
+    }
+    var components = URLComponents()
+    components.scheme = scheme
+    applyValidatedHost(bareHost, to: &components)
+    components.port = port
+    if !path.isEmpty {
+        guard path.hasPrefix("/") else { return nil }
+        components.path = path
+    }
+    components.queryItems = queryItems
+    return components.url
+}
+
+/// Builds a validated endpoint URL when `percentEncodedPathAndQuery` already
+/// carries percent-encoded path segments and an optional `?query`.
+package func endpointURL(
+    scheme: String = "https",
+    host: String,
+    port: Int? = nil,
+    percentEncodedPathAndQuery: String
+) -> URL? {
+    guard !scheme.isEmpty, let bareHost = validatedAuthorityHost(host) else { return nil }
+    if let port, !(1 ... 65535).contains(port) {
+        return nil
+    }
+    var components = URLComponents()
+    components.scheme = scheme
+    applyValidatedHost(bareHost, to: &components)
+    components.port = port
+    if !percentEncodedPathAndQuery.isEmpty {
+        let split = percentEncodedPathAndQuery.split(separator: "?", maxSplits: 1, omittingEmptySubsequences: false)
+        let encodedPath = String(split[0])
+        guard encodedPath.isEmpty || encodedPath.hasPrefix("/") else { return nil }
+        components.percentEncodedPath = encodedPath
+        if split.count == 2 {
+            components.percentEncodedQuery = String(split[1])
+        }
+    }
+    return components.url
 }
 
 /// Formats a host literal for URI authorities (`Host:`, RTSP, `URLComponents`),

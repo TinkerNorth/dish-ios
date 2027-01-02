@@ -75,6 +75,21 @@ final class CodeShapeRulesTests: XCTestCase {
         XCTAssertEqual(offenders, [], "production sources must avoid fatalError, try!, and as!")
     }
 
+    func testNoJsonSerializationInProductionSources() throws {
+        let regex = try NSRegularExpression(pattern: #"\bJSONSerialization\b"#)
+        var offenders: [String] = []
+        for file in RepoFiles.swiftFiles(under: "Sources") {
+            let code = try SwiftLexStripper.strip(RepoFiles.read(file))
+            for match in regex.matches(in: code, range: NSRange(code.startIndex..., in: code)) {
+                if let range = Range(match.range, in: code) {
+                    let line = code[..<range.lowerBound].count { $0 == "\n" } + 1
+                    offenders.append("\(file):\(line)")
+                }
+            }
+        }
+        XCTAssertEqual(offenders, [], "use typed Codable models instead of JSONSerialization in production sources")
+    }
+
     /// `IOS-B1`: Binding setters may fire asynchronously with stale render-pass
     /// snapshots; popping the PlayOverlayStack inside `Binding(get:set:)` causes
     /// double-pop collapse. Call idempotent `dismissPlayOverlayConfirmation()` or

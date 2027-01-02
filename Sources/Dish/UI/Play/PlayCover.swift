@@ -10,7 +10,7 @@ import SwiftUI
 /// The play cover: D-96..D-108 full-screen live PC picture ground with 5-mode
 /// translucent superimposed controls (`Clean`, `Trackpad`, `Direct touch`,
 /// `Gamepad`, `Hybrid`), `UIKeyInput` soft keyboard proxy (`PlayImeProxyView`)
-/// in BOTH Game & Desktop modes, system-edge gesture deferral (`PlayEdgeDeferralHost`),
+/// in BOTH Game & Desktop modes, system-edge gesture deferral,
 /// 2-row Command Overlay, 14-field opt-in Live Telemetry HUD, and link-loss guard.
 struct PlayCover: View {
     let screen: PlayScreen
@@ -51,11 +51,6 @@ struct PlayCover: View {
             liveTelemetryHud: { PlayTelemetryHudObserver(picture: $0) },
             arrangeEditor: { PlayPadArrangeEditor(state: $0, done: $1) }
         )
-        .background {
-            PlayEdgeDeferralHost()
-                .frame(width: 0, height: 0)
-                .allowsHitTesting(false)
-        }
         .dimLayer()
         .onAppear(perform: handleAppear)
         .onDisappear(perform: handleDisappear)
