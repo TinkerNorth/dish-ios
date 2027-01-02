@@ -1,0 +1,302 @@
+name: Measurements
+
+# Input-latency benchmark and merge-base comparison for dish-ios (IOS-18).
+# Compiles DishEngineTests in Release mode via scripts/engine-workspace.sh
+# (zero changes to App/, AppTV/, project.yml, or Dish.xcodeproj/) and drives
+# real loopback Satellite and Moonlight ENet control sessions on an iPhone 17
+# Pro Simulator.
+
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: "Version label for measurements-<version>.json and the job summary"
+        type: string
+        required: true
+      tag:
+        description: "Ref or tag to measure (default: caller ref)"
+        type: string
+        required: false
+        default: ""
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version label (default: dev-<short commit>)"
+        type: string
+        required: false
+        default: ""
+      compare_with:
+        description: "Also compare latencies against this commit in interleaved turns on one runner"
+        type: string
+        required: false
+        default: ""
+  pull_request:
+    branches: [main]
+    paths:
+      - "Sources/**"
+      - "Tests/DishEngineTests/Bench/**"
+      - "Tests/DishEngineTests/HotPathAllocationTests.swift"
+      - "Tests/DishEngineTests/*LockLaw*.swift"
+      - "Tests/DishEngineTests/Support/**"
+      - "Tests/Support/**"
+      - "scripts/measurements-compare.py"
+      - "scripts/test_measurements_compare.py"
+      - "scripts/run-bench.sh"
+      - "scripts/engine-workspace.sh"
+      - "scripts/ci-simulator.sh"
+      - "scripts/select-xcode.sh"
+      - "scripts/tools.sh"
+      - "Package.swift"
+      - ".github/workflows/measurements.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  measure:
+    name: Measure (iOS Simulator, Release)
+    runs-on: macos-26
+    timeout-minutes: 45
+    concurrency:
+      group: measurements-measure-${{ github.event_name }}-${{ github.ref }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.tag || github.ref }}
+
+      - name: Select Xcode
+        run: scripts/select-xcode.sh
+
+      - name: Test the comparison script
+        run: python3 -B -I -m unittest discover -s scripts -p 'test_measurements_compare.py'
+
+      - name: Resolve the version label
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          version="${INPUT_VERSION#v}"
+          if [ -z "${version}" ]; then version="dev-${GITHUB_SHA:0:7}"; fi
+          if ! printf '%s' "${version}" | grep -Eq '^[0-9A-Za-z][0-9A-Za-z._+-]*$'; then
+            echo "::error::version label '${version}' may only hold letters, digits, '.', '_', '+' and '-'"
+            exit 1
+          fi
+          echo "MEASURE_VERSION=${version}" >> "${GITHUB_ENV}"
+
+      # Boot one iPhone 17 Pro Simulator in parallel with compiling both the
+      # plain Release and -DLOCK_STATS Release DishEngineTests bundles.
+      - name: Build plain and LOCK_STATS Release benches and boot simulator
+        run: |
+          set -euo pipefail
+          sim_out="${RUNNER_TEMP}/sim.udid"
+          sim_err="${RUNNER_TEMP}/sim.log"
+          (scripts/ci-simulator.sh create "Bench iPhone" "iPhone 17 Pro" >"${sim_out}" 2>"${sim_err}") &
+          sim_pid=$!
+
+          scripts/run-bench.sh build --out-dir "${RUNNER_TEMP}/bench-plain"
+          scripts/run-bench.sh build --out-dir "${RUNNER_TEMP}/bench-lockstats" --lock-stats
+
+          sim_status=0
+          wait "${sim_pid}" || sim_status=$?
+          if [ -s "${sim_err}" ]; then cat "${sim_err}" >&2; fi
+          [ "${sim_status}" -eq 0 ] || exit "${sim_status}"
+
+          udid="$(cat "${sim_out}")"
+          echo "SIM_UDID=${udid}" >> "${GITHUB_ENV}"
+          echo "PLAIN_XCTESTRUN=$(cat "${RUNNER_TEMP}/bench-plain/xctestrun.path")" >> "${GITHUB_ENV}"
+          echo "LOCKSTATS_XCTESTRUN=$(cat "${RUNNER_TEMP}/bench-lockstats/xctestrun.path")" >> "${GITHUB_ENV}"
+
+      - name: Lock laws (Release, LOCK_STATS)
+        run: scripts/run-bench.sh lock-laws --xctestrun "${LOCKSTATS_XCTESTRUN}" --udid "${SIM_UDID}"
+
+      - name: Fetch previous release measurements
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          mkdir -p previous-measurements
+          if ! gh release download --pattern 'measurements-*.json' --dir previous-measurements; then
+            echo "::notice::No earlier release carries measurements; the trend comparison is skipped."
+          fi
+
+      # Plain Release produces latency figures; LOCK_STATS Release counts every
+      # tracked lock by thread role without distorting plain latency numbers.
+      - name: Run the Release benches
+        id: bench
+        run: |
+          set -uo pipefail
+          mkdir -p measurements-raw
+          failed=""
+          echo "::group::Bench (plain Release)"
+          scripts/run-bench.sh run \
+            --xctestrun "${PLAIN_XCTESTRUN}" \
+            --udid "${SIM_UDID}" \
+            --json measurements-raw/plain.json \
+            --csv measurements-raw/plain.csv \
+            || failed="${failed} plain"
+          echo "::endgroup::"
+          echo "::group::Bench (LOCK_STATS Release)"
+          scripts/run-bench.sh run \
+            --xctestrun "${LOCKSTATS_XCTESTRUN}" \
+            --udid "${SIM_UDID}" \
+            --json measurements-raw/lockstats.json \
+            --csv measurements-raw/lockstats.csv \
+            || failed="${failed} lockstats"
+          echo "::endgroup::"
+          if [ -n "${failed}" ]; then
+            echo "::error title=Bench accounting::these runs failed harness accounting:${failed}"
+            exit 1
+          fi
+
+      - name: Build the report and enforce the lock gate
+        id: report
+        if: ${{ !cancelled() && steps.bench.outcome != 'skipped' }}
+        run: |
+          set -euo pipefail
+          scripts/run-bench.sh report \
+            --xctestrun "${PLAIN_XCTESTRUN}" \
+            --udid "${SIM_UDID}" \
+            --input-dir measurements-raw \
+            --output-dir measurements \
+            --version "${MEASURE_VERSION}" \
+            --previous-dir previous-measurements \
+            --commit "$(git rev-parse HEAD)" \
+            --enforce-lock-gate
+          cat "measurements/measurements-${MEASURE_VERSION}.md" >> "${GITHUB_STEP_SUMMARY}"
+
+      - name: Upload the measurements
+        if: ${{ !cancelled() && steps.report.outcome != 'skipped' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: measurements
+          path: |
+            measurements/measurements-*.json
+            measurements/measurements-*.md
+          retention-days: 90
+          if-no-files-found: warn
+          overwrite: true
+
+      - name: Upload raw runs
+        if: ${{ !cancelled() && steps.bench.outcome != 'skipped' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: measurements-raw
+          path: measurements-raw/
+          retention-days: 90
+          if-no-files-found: warn
+          overwrite: true
+
+      - name: Delete benchmark simulator
+        if: ${{ always() && env.SIM_UDID != '' }}
+        run: xcrun simctl delete "${SIM_UDID}" >/dev/null 2>&1 || true
+
+  compare:
+    name: Compare with the merge base (iOS Simulator, Release)
+    if: ${{ github.event_name == 'pull_request' || inputs.compare_with != '' }}
+    runs-on: macos-26
+    timeout-minutes: 45
+    concurrency:
+      group: measurements-compare-${{ github.event_name }}-${{ github.ref }}
+      cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+          ref: ${{ github.ref }}
+
+      - name: Select Xcode
+        run: scripts/select-xcode.sh
+
+      - name: Test the comparison script
+        run: python3 -B -I -m unittest discover -s scripts -p 'test_measurements_compare.py'
+
+      - name: Check out the merge base
+        env:
+          BASE_REF: ${{ github.base_ref }}
+          COMPARE_WITH: ${{ inputs.compare_with }}
+        run: |
+          set -euo pipefail
+          target="${COMPARE_WITH:-origin/${BASE_REF}}"
+          base="$(git merge-base "${target}" HEAD)"
+          git worktree add --detach ../base "${base}"
+          git log -1 --format='base %h %s' "${base}"
+          git log -1 --format='head %h %s'
+          if [ -f ../base/Tests/DishEngineTests/Bench/InputPathBenchTests.swift ] && [ -f ../base/scripts/run-bench.sh ]; then
+            echo "BASE_HAS_BENCH=true" >> "${GITHUB_ENV}"
+          else
+            echo "BASE_HAS_BENCH=false" >> "${GITHUB_ENV}"
+            echo "::notice::Merge base ${base:0:7} predates IOS-18 input-latency benchmark; skipping merge-base comparison on this bootstrap PR."
+            {
+              echo "## Input latency against the merge base"
+              echo ""
+              echo "Skipped (bootstrap): merge base \`${base:0:7}\` does not yet contain \`Tests/DishEngineTests/Bench/InputPathBenchTests.swift\`."
+              echo "Once this PR merges to \`main\`, every subsequent PR will compare interleaved Release turns against \`main\`."
+            } >> "${GITHUB_STEP_SUMMARY}"
+          fi
+
+      - name: Build base and head Release benches and boot simulator
+        if: ${{ env.BASE_HAS_BENCH == 'true' }}
+        run: |
+          set -euo pipefail
+          sim_out="${RUNNER_TEMP}/sim.udid"
+          sim_err="${RUNNER_TEMP}/sim.log"
+          (scripts/ci-simulator.sh create "Compare iPhone" "iPhone 17 Pro" >"${sim_out}" 2>"${sim_err}") &
+          sim_pid=$!
+
+          base_dir="$(cd ../base && pwd)"
+          scripts/run-bench.sh build --repo-dir "${base_dir}" --out-dir "${RUNNER_TEMP}/compare-base"
+          scripts/run-bench.sh build --repo-dir "${PWD}" --out-dir "${RUNNER_TEMP}/compare-head"
+
+          sim_status=0
+          wait "${sim_pid}" || sim_status=$?
+          if [ -s "${sim_err}" ]; then cat "${sim_err}" >&2; fi
+          [ "${sim_status}" -eq 0 ] || exit "${sim_status}"
+
+          udid="$(cat "${sim_out}")"
+          echo "SIM_UDID=${udid}" >> "${GITHUB_ENV}"
+          echo "BASE_XCTESTRUN=$(cat "${RUNNER_TEMP}/compare-base/xctestrun.path")" >> "${GITHUB_ENV}"
+          echo "HEAD_XCTESTRUN=$(cat "${RUNNER_TEMP}/compare-head/xctestrun.path")" >> "${GITHUB_ENV}"
+
+      - name: Run interleaved turns on one simulator
+        if: ${{ env.BASE_HAS_BENCH == 'true' }}
+        run: |
+          set -euo pipefail
+          root="${PWD}"
+          cat > "${RUNNER_TEMP}/bench-base.sh" <<EOF
+          #!/usr/bin/env bash
+          set -euo pipefail
+          exec "${root}/scripts/run-bench.sh" run --xctestrun "${BASE_XCTESTRUN}" --udid "${SIM_UDID}" "\$@"
+          EOF
+          cat > "${RUNNER_TEMP}/bench-head.sh" <<EOF
+          #!/usr/bin/env bash
+          set -euo pipefail
+          exec "${root}/scripts/run-bench.sh" run --xctestrun "${HEAD_XCTESTRUN}" --udid "${SIM_UDID}" "\$@"
+          EOF
+          chmod +x "${RUNNER_TEMP}/bench-base.sh" "${RUNNER_TEMP}/bench-head.sh"
+          python3 -B -I scripts/measurements-compare.py run \
+            --turns turns \
+            --base "${RUNNER_TEMP}/bench-base.sh" \
+            --head "${RUNNER_TEMP}/bench-head.sh"
+
+      - name: Judge the medians
+        if: ${{ env.BASE_HAS_BENCH == 'true' }}
+        run: python3 -B -I scripts/measurements-compare.py judge --turns turns
+
+      - name: Upload the turns
+        if: ${{ !cancelled() && env.BASE_HAS_BENCH == 'true' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: measurements-turns
+          path: turns/*.json
+          retention-days: 90
+          if-no-files-found: warn
+          overwrite: true
+
+      - name: Delete comparison simulator
+        if: ${{ always() && env.SIM_UDID != '' }}
+        run: xcrun simctl delete "${SIM_UDID}" >/dev/null 2>&1 || true
