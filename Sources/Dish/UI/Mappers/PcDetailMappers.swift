@@ -106,8 +106,7 @@ enum PcAction: Equatable {
     case cancel
     case disconnect
     case openMouse
-    case wakePc
-    case sleepPc
+    case wakePc, cancelWake, sleepPc
 }
 
 struct PcActionState: Equatable, Identifiable {

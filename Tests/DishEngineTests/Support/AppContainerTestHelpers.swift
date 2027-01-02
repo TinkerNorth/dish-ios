@@ -161,7 +161,7 @@ extension AppContainer {
     }
 
     func isWakingPc(_ pcId: String) -> Bool {
-        coordinators.wol.isWakingPc(pcId)
+        coordinators.wol.wakePhase(for: pcId).isWaking
     }
 
     func hasDualProtocolPeer(for pcId: String) -> Bool {

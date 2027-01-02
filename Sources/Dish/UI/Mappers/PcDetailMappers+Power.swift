@@ -5,6 +5,7 @@ import DishCore
 import DishEngine
 import DishSharedUI
 import Foundation
+import SwiftUI
 
 /// Optional power & per-PC stream preferences passed into `pcDetailState`.
 struct PcDetailOptions: Equatable {
@@ -48,9 +49,12 @@ struct PcAdvancedState: Equatable {
     let quickSettings: StreamQuickSettingsState
 }
 
-/// Optional Wake-on-LAN / Sleep controls on `PcDetailPage` (`D-101`).
+/// Optional Wake-on-LAN / Sleep controls on `PcDetailPage` (`D-101`, `D-116`).
 struct PcPowerState: Equatable {
     let wakeTitle: String?
+    let wakeStatusText: String?
+    let wakeStatusColor: Color
+    let wakeCancelTitle: String?
     let waking: Bool
     let sleepTitle: String?
 }
@@ -71,14 +75,47 @@ func pcPowerState(
     } else {
         false
     }
-    let showWake = hasLearnedMac && isOffline
+    let phase: PcWakePhase = pc.wakePhase != .idle ? pc.wakePhase : (waking ? .waking(stillWaiting: false) : .idle)
+    let showWake = (hasLearnedMac || pc.hasLearnedMac || phase != .idle) && isOffline
     let showSleep = pc.kind == .satellite && isOnline
     guard showWake || showSleep else { return nil }
+    let wake = showWake ? resolvePcWakePresentation(phase: phase, pcTitle: connectionTitle(pc), words: words) : nil
     return PcPowerState(
-        wakeTitle: showWake ? (waking ? words.wakingPcStatus : words.wakePcAction) : nil,
-        waking: waking,
+        wakeTitle: wake?.title,
+        wakeStatusText: wake?.statusText,
+        wakeStatusColor: wake?.statusColor ?? DishTheme.muted,
+        wakeCancelTitle: wake?.cancelTitle,
+        waking: showWake && phase.isWaking,
         sleepTitle: showSleep ? words.sleepPcAction : nil
     )
+}
+
+private struct PcWakePresentation {
+    let title: String?
+    let statusText: String?
+    let statusColor: Color
+    let cancelTitle: String?
+}
+
+private func resolvePcWakePresentation(phase: PcWakePhase, pcTitle: String, words: L10n) -> PcWakePresentation {
+    switch phase {
+    case .idle:
+        PcWakePresentation(title: words.wakePcAction, statusText: nil, statusColor: DishTheme.muted, cancelTitle: nil)
+    case let .waking(stillWaiting):
+        PcWakePresentation(
+            title: nil,
+            statusText: stillWaiting ? words.stillWaitingForPc : words.wakingStatus,
+            statusColor: DishTheme.muted,
+            cancelTitle: words.cancel
+        )
+    case .timedOut:
+        PcWakePresentation(
+            title: words.tryAgain,
+            statusText: words.pcDidNotWake(pcTitle),
+            statusColor: DishTheme.error,
+            cancelTitle: nil
+        )
+    }
 }
 
 /// Edit address, Copy address, and Re-pair for paired PCs (Satellite and Moonlight); Disconnect/Reconnect/Cancel/Connect according to

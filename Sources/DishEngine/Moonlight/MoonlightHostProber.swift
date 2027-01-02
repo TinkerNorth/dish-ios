@@ -6,11 +6,13 @@ import Foundation
 import Observation
 
 /// Owns Moonlight plaintext & mutual-TLS `/serverinfo`, `/applist`, `/appasset`,
-/// `/cancel` probes, live `verifiedHostIds`, `hostFacts`, and `hostApps`.
+/// `/cancel` probes, live `verifiedHostIds`, `probeAnsweredHostIds`, `hostFacts`,
+/// and `hostApps`.
 @MainActor
 @Observable
 final class MoonlightHostProber {
     var verifiedHostIds: Set<String> = []
+    var probeAnsweredHostIds: Set<String> = []
     var hostFacts: [String: MoonlightServerInfo] = [:]
     var hostApps: [String: [MoonlightApp]] = [:]
 
@@ -46,6 +48,9 @@ final class MoonlightHostProber {
     func migrateHost(from oldId: String, to newId: String) {
         verifiedHostIds.remove(oldId)
         verifiedHostIds.remove(newId)
+        if probeAnsweredHostIds.remove(oldId) != nil {
+            probeAnsweredHostIds.insert(newId)
+        }
         if let apps = hostApps.removeValue(forKey: oldId) {
             hostApps[newId] = apps
         }
@@ -58,6 +63,19 @@ final class MoonlightHostProber {
         hostFacts.removeValue(forKey: id)
         hostApps.removeValue(forKey: id)
         verifiedHostIds.remove(id)
+        probeAnsweredHostIds.remove(id)
+    }
+
+    /// Silent `/serverinfo` reachability probe used during D-116 Wake-on-LAN
+    /// polling so non-mDNS / manual-IP Moonlight hosts settle online cleanly.
+    func probeWakeReachability(_ host: MoonlightHost) async -> Bool {
+        guard let info = await plainServerInfo(host.endpoint) else {
+            probeAnsweredHostIds.remove(host.id)
+            return false
+        }
+        noteFacts(host.id, info)
+        probeAnsweredHostIds.insert(host.id)
+        return true
     }
 
     func probe(

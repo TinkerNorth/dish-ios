@@ -18,6 +18,8 @@ enum ConnectionRowAction: Hashable, Sendable {
     case reconnect(id: String)
     case cancel(id: String)
     case disconnect(id: String)
+    case wake(id: String)
+    case cancelWake(id: String)
     case forget(id: String)
     case openMouse(id: String)
     case updateDish

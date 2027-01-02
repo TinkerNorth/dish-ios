@@ -205,6 +205,15 @@ package extension MoonlightConnectionManager {
         prober.verifiedHostIds
     }
 
+    var probeAnsweredHostIds: Set<String> {
+        prober.probeAnsweredHostIds
+    }
+
+    func probeWakeReachability(_ hostId: String) async -> Bool {
+        guard let host = rememberedHost(id: hostId)?.host ?? connections[hostId]?.host else { return false }
+        return await prober.probeWakeReachability(host)
+    }
+
     var pairingInFlight: Set<String> {
         pairingCoordinator.pairingInFlight
     }

@@ -148,6 +148,7 @@ final class ConnectionsStoreTests: XCTestCase {
         store.pageAppeared(.connections)
         store.pageDisappeared(.connections)
         store.wakePc(pc.id)
+        store.cancelWake(pc.id)
         store.wakeAndPlay(pcId: pc.id, appId: "elden")
         store.sleepPc(pc.id)
     }

@@ -19,6 +19,8 @@ enum PlayCardAction: Hashable, Sendable {
     case soundWithScreen(pcId: String)
     case stop(pcId: String)
     case reconnect(pcId: String)
+    case wakePc(pcId: String)
+    case cancelWake(pcId: String)
     case pairAgain(pcId: String)
     case openDestination(pcId: String)
     case openCastRemote(pcId: String)

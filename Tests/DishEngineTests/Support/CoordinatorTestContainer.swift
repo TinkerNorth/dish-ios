@@ -6,7 +6,7 @@ import Foundation
 import Synchronization
 @testable import DishEngine
 
-/// A wake sender that records what it was asked and answers at once.
+/// A wake sender that records every magic packet broadcast without opening sockets.
 final class FakeWakePacketSender: WakePacketSending {
     struct Request: Equatable, Sendable {
         let mac: String
@@ -15,7 +15,6 @@ final class FakeWakePacketSender: WakePacketSending {
 
     private let state: Mutex<(requests: [Request], answer: Bool)>
 
-    /// `woke` is what every wake reports: whether the PC came up.
     init(woke: Bool = true) {
         state = Mutex(([], woke))
     }
@@ -24,13 +23,9 @@ final class FakeWakePacketSender: WakePacketSending {
         state.withLock(\.requests)
     }
 
-    func wakeAndWait(
-        macAddress: String,
-        lastKnownIp: String?,
-        isAwake: @escaping @Sendable () async -> Bool
-    ) async -> Bool {
-        _ = await isAwake()
-        return state.withLock { storage in
+    @discardableResult
+    func sendMagicPacket(macAddress: String, lastKnownIp: String?) async -> Bool {
+        state.withLock { storage in
             storage.requests.append(Request(mac: macAddress, ip: lastKnownIp))
             return storage.answer
         }

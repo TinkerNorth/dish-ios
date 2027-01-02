@@ -263,6 +263,9 @@ package struct TVConnectionDetailPageState {
     package let hostPipeline: String
     package let appShortcuts: [TVPlayTileItem]
     package let hasLearnedMac: Bool
+    package let wakePhase: PcWakePhase
+    package let wakeActionTitle: String?
+    package let wakeCancelTitle: String?
     package let waking: Bool
     /// Only a Satellite can be put to sleep from here.
     package let canSleep: Bool
@@ -281,34 +284,56 @@ package func tvConnectionDetailPageState(
     let pc = paired.first { $0.id == pcId } ?? found.first { $0.id == pcId }
     let screen = homeCards.pcs.first { $0.id == pcId }
     let title = pc.map { $0.name.isEmpty ? $0.address : $0.name } ?? words.pc
-    let status: (text: String, color: Color, online: Bool) =
-        pc.map { tvConnectionStatus($0, words: words) } ?? (words.offline, DishTheme.muted, false)
+    let baseStatus = pc.map { tvConnectionStatus($0, words: words) } ?? (words.offline, DishTheme.muted, false)
+    let wakePhase: PcWakePhase = power.wakePhase != .idle ? power.wakePhase : (pc?.wakePhase ?? .idle)
+    let resolvedStatus = tvResolvedLaneStatus(wakePhase: wakePhase, pcName: title, screen: nil, base: baseStatus, words: words)
     let primaryLabel = tvResolvePlayCta(screen: screen, appId: nil, words: words)
     let mlApps = homeCards.moonlightAppsByPc[pcId] ?? []
     let apps = pc.map { Array(tvAllApps(pc: $0, screen: screen, moonlightApps: mlApps, words: words).prefix(4)) } ?? []
-    let placement = screen?.state?.video.placement ?? .none
-    let stopTitle: String? = switch placement {
-    case .selfDevice: tvIsMultiStreamPc(screen) ? words.leaveStreamAction : words.stopAction
-    case .cast: tvIsMultiStreamPc(screen) ? words.stopCastingAction : words.stopAction
-    case .otherDevice, .none: nil
-    }
+    let hasMac = power.hasLearnedMac || pc?.hasLearnedMac == true
+    let wakeButtons = tvDetailWakeButtons(online: baseStatus.online, hasMac: hasMac, phase: wakePhase, words: words)
     return TVConnectionDetailPageState(
         pc: pc,
         title: title,
-        statusText: status.text,
-        statusColor: status.color,
+        statusText: resolvedStatus.text,
+        statusColor: resolvedStatus.color,
         statusDetail: pc.map { tvConnectionDetail($0, words: words) } ?? "",
-        online: status.online,
+        online: baseStatus.online,
         showHereTitle: primaryLabel == words.playSection ? words.showHere : primaryLabel,
-        stopButtonTitle: stopTitle,
+        stopButtonTitle: tvDetailStopButtonTitle(screen: screen, words: words),
         hostPipeline: tvHostPipelineSummary(screen: screen, words: words),
         appShortcuts: apps,
-        hasLearnedMac: power.hasLearnedMac,
-        waking: power.isWaking,
+        hasLearnedMac: hasMac,
+        wakePhase: wakePhase,
+        wakeActionTitle: wakeButtons.actionTitle,
+        wakeCancelTitle: wakeButtons.cancelTitle,
+        waking: !baseStatus.online && wakePhase.isWaking,
         canSleep: pc?.kind == .satellite,
         needsPairing: pc?.state == .needsPairing,
         isMoonlight: pc?.kind == .moonlight
     )
+}
+
+private func tvDetailStopButtonTitle(screen: PcScreenFact?, words: L10n) -> String? {
+    switch screen?.state?.video.placement ?? .none {
+    case .selfDevice: tvIsMultiStreamPc(screen) ? words.leaveStreamAction : words.stopAction
+    case .cast: tvIsMultiStreamPc(screen) ? words.stopCastingAction : words.stopAction
+    case .otherDevice, .none: nil
+    }
+}
+
+private func tvDetailWakeButtons(
+    online: Bool,
+    hasMac: Bool,
+    phase: PcWakePhase,
+    words: L10n
+) -> (actionTitle: String?, cancelTitle: String?) {
+    guard !online else { return (nil, nil) }
+    switch phase {
+    case .waking: return (nil, words.cancel)
+    case .timedOut: return (words.tryAgain, nil)
+    case .idle: return (hasMac ? words.wakePcAction : nil, nil)
+    }
 }
 
 private func tvResolvedPcName(pc: ConnectionFact?, screen: PcScreenFact?, fallback: String) -> String {

@@ -22,6 +22,8 @@ struct ConnectionActionRouter {
         case let .reconnect(id): connectionsStore.reconnect(id)
         case let .cancel(id): connectionsStore.disconnect(id)
         case let .disconnect(id): connectionsStore.disconnect(id)
+        case let .wake(id): connectionsStore.wakePc(id)
+        case let .cancelWake(id): connectionsStore.cancelWake(id)
         case let .forget(id): connectionsStore.forget(id)
         case let .openMouse(id):
             playStore.openMouse(for: id)
@@ -47,6 +49,7 @@ struct ConnectionActionRouter {
             playStore.openMouse(for: id)
             navigation.send(.openPlay(.mouse))
         case .wakePc: connectionsStore.wakePc(id)
+        case .cancelWake: connectionsStore.cancelWake(id)
         case .sleepPc: connectionsStore.sleepPc(id)
         }
     }

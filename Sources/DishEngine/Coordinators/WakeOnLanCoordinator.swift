@@ -4,45 +4,46 @@
 import DishCore
 import DishKernel
 import Foundation
+import Observation
 
-/// Narrow per-PC power & dual-protocol capabilities bundle for detail pages.
-package struct PcPowerFacts: Equatable {
-    package let hasLearnedMac: Bool
-    package let isWaking: Bool
-    package let hasDualProtocolPeer: Bool
-
-    package init(hasLearnedMac: Bool = false, isWaking: Bool = false, hasDualProtocolPeer: Bool = false) {
-        self.hasLearnedMac = hasLearnedMac
-        self.isWaking = isWaking
-        self.hasDualProtocolPeer = hasDualProtocolPeer
-    }
-}
-
-/// Layer-3 non-`@Observable` coordinator owning D-101 Wake-on-LAN / Wake-and-Play,
-/// PC Sleep, dual-protocol peer resolution, and D-98 LAN host deduplication.
+/// Layer-3 non-`@Observable` coordinator owning D-101 / D-116 90 s cancellable
+/// Wake-on-LAN / Wake-and-Play, PC Sleep, dual-protocol peer resolution, and
+/// D-98 LAN host deduplication.
 @MainActor
 package final class WakeOnLanCoordinator {
-    let wakingPcIdsSource = StateSource<Set<String>>(initial: [])
-
+    private let wakeStatesSource = StateSource<[String: PcWakePhase]>(initial: [:])
     private let network: NetworkStack
     private let quickSettings: StreamQuickSettingsStore
     private let wakeSender: any WakePacketSending
+    private let ticker: any Ticker
+    private let now: @MainActor () -> Date
+    private var machine = WakeSessionMachine()
+    private var inFlightMoonlightPolls: Set<String> = []
+    private var observingDiscovery = false
 
     var onConnect: (@MainActor (_ pcId: String) -> Void)?
     var onPressPlayAppTile: (@MainActor (_ appId: String, _ pcId: String, _ cardStaysInView: Bool) -> Void)?
 
-    package init(network: NetworkStack, quickSettings: StreamQuickSettingsStore, wakeSender: any WakePacketSending) {
+    package init(
+        network: NetworkStack,
+        quickSettings: StreamQuickSettingsStore,
+        wakeSender: any WakePacketSending,
+        ticker: any Ticker,
+        now: @escaping @MainActor () -> Date = Date.init
+    ) {
         self.network = network
         self.quickSettings = quickSettings
         self.wakeSender = wakeSender
+        self.ticker = ticker
+        self.now = now
     }
 
     var wakingPcIds: Set<String> {
-        wakingPcIdsSource.state
+        Set(wakeStatesSource.state.compactMap { $0.value.isWaking ? $0.key : nil })
     }
 
-    func isWakingPc(_ pcId: String) -> Bool {
-        wakingPcIdsSource.state.contains(pcId)
+    func wakePhase(for pcId: String) -> PcWakePhase {
+        wakeStatesSource.state[pcId] ?? .idle
     }
 
     func pcHasLearnedMac(for pcId: String) -> Bool {
@@ -52,7 +53,7 @@ package final class WakeOnLanCoordinator {
     func pcPowerFacts(for pcId: String) -> PcPowerFacts {
         PcPowerFacts(
             hasLearnedMac: pcHasLearnedMac(for: pcId),
-            isWaking: isWakingPc(pcId),
+            wakePhase: wakePhase(for: pcId),
             hasDualProtocolPeer: hasDualProtocolPeer(for: pcId)
         )
     }
@@ -66,49 +67,44 @@ package final class WakeOnLanCoordinator {
     }
 
     func wakePc(_ pcId: String) {
-        guard let mac = pcMacAddress(for: pcId) else { return }
-        let lastIp = ConnectionHub.isMoonlight(pcId)
-            ? network.moonlight.store.host(id: pcId)?.address
-            : network.wifi.knownServer(pcId)?.ip
-        wakingPcIdsSource.updateState { $0.union([pcId]) }
-        let sender = wakeSender
-        Task { [weak self] in
-            let awake = await sender.wakeAndWait(macAddress: mac, lastKnownIp: lastIp) { [weak self] in
-                await MainActor.run {
-                    guard let self, let summary = self.network.hub.summary(pcId) else { return false }
-                    return summary.live == .ready || summary.live == .connected
-                }
-            }
-            self?.wakingPcIdsSource.updateState { $0.subtracting([pcId]) }
-            if awake {
-                self?.onConnect?(pcId)
-            }
-        }
+        startWake(pcId: pcId, queuedAppId: nil)
     }
 
     func wakeAndPlay(pcId: String, appId: String) {
         let effectiveId = resolveEffectivePcId(for: pcId)
-        guard let mac = pcMacAddress(for: effectiveId) else {
+        guard pcMacAddress(for: effectiveId) != nil else {
             onPressPlayAppTile?(appId, effectiveId, false)
             return
         }
-        let lastIp = ConnectionHub.isMoonlight(effectiveId)
-            ? network.moonlight.store.host(id: effectiveId)?.address
-            : network.wifi.knownServer(effectiveId)?.ip
-        wakingPcIdsSource.updateState { $0.union([effectiveId]) }
-        let sender = wakeSender
-        Task { [weak self] in
-            let awake = await sender.wakeAndWait(macAddress: mac, lastKnownIp: lastIp) { [weak self] in
-                await MainActor.run {
-                    guard let self else { return false }
-                    let live = self.network.hub.summary(effectiveId)?.live
-                    return live == .ready || live == .connected
-                }
-            }
-            self?.wakingPcIdsSource.updateState { $0.subtracting([effectiveId]) }
-            if awake {
-                self?.onPressPlayAppTile?(appId, effectiveId, false)
-            }
+        startWake(pcId: effectiveId, queuedAppId: appId)
+    }
+
+    func cancelWake(_ pcId: String) {
+        inFlightMoonlightPolls.remove(pcId)
+        let effects = machine.cancel(pcId: pcId)
+        publishStates()
+        run(effects)
+    }
+
+    func forgetPc(_ pcId: String) {
+        inFlightMoonlightPolls.remove(pcId)
+        let effects = machine.forget(pcId: pcId)
+        publishStates()
+        run(effects)
+    }
+
+    func migratePcId(from oldId: String, to newId: String) {
+        guard oldId != newId else { return }
+        if inFlightMoonlightPolls.remove(oldId) != nil {
+            inFlightMoonlightPolls.insert(newId)
+        }
+        machine.migrate(from: oldId, to: newId)
+        publishStates()
+    }
+
+    func reconcileOnlineHosts() {
+        for pcId in machine.trackedPcIds.sorted() where isHostOnline(pcId) {
+            notifyPcOnline(pcId, attemptToken: nil)
         }
     }
 
@@ -140,10 +136,9 @@ package final class WakeOnLanCoordinator {
     func hasDualProtocolPeer(for pcId: String) -> Bool {
         let isMl = ConnectionHub.isMoonlight(pcId)
         let peer = peerAddress(for: pcId, isMoonlight: isMl)
-        if isMl {
-            return matchingSatelliteServerId(mac: peer.mac, ip: peer.ip) != nil
-        }
-        return matchingMoonlightHostId(mac: peer.mac, ip: peer.ip) != nil
+        return isMl
+            ? matchingSatelliteServerId(mac: peer.mac, ip: peer.ip) != nil
+            : matchingMoonlightHostId(mac: peer.mac, ip: peer.ip) != nil
     }
 
     func deduplicatedDiscoveredHosts() -> [DeduplicatedHost] {
@@ -177,6 +172,134 @@ package final class WakeOnLanCoordinator {
         return deduplicateDiscoveredHosts(candidates)
     }
 
+    // MARK: - Private Wake Loop
+
+    private func startWake(pcId: String, queuedAppId: String?) {
+        guard let mac = pcMacAddress(for: pcId) else { return }
+        let lastIp = ConnectionHub.isMoonlight(pcId)
+            ? network.moonlight.store.host(id: pcId)?.address
+            : network.wifi.knownServer(pcId)?.ip
+        let effects = machine.start(
+            pcId: pcId,
+            macAddress: mac,
+            lastKnownIp: lastIp,
+            queuedAppId: queuedAppId,
+            now: now().timeIntervalSinceReferenceDate
+        )
+        publishStates()
+        run(effects)
+    }
+
+    private func handleTick() {
+        let effects = machine.tick(now: now().timeIntervalSinceReferenceDate)
+        publishStates()
+        run(effects)
+    }
+
+    private func notifyPcOnline(_ pcId: String, attemptToken: UInt64?) {
+        let effects = machine.notifyOnline(pcId: pcId, attemptToken: attemptToken)
+        publishStates()
+        run(effects)
+    }
+
+    private func publishStates() {
+        let next = machine.wakeStates
+        if wakeStatesSource.state != next {
+            wakeStatesSource.setState(next)
+        }
+        ensureDiscoveryObservation()
+    }
+
+    private func ensureDiscoveryObservation() {
+        guard !observingDiscovery, !machine.trackedPcIds.isEmpty else { return }
+        observingDiscovery = true
+        observeTrackedHosts()
+    }
+
+    private func observeTrackedHosts() {
+        let tracked = machine.trackedPcIds
+        guard !tracked.isEmpty else {
+            observingDiscovery = false
+            return
+        }
+        withObservationTracking {
+            _ = network.wifi.discoveredServers
+            _ = network.moonlight.discoveredHosts
+            _ = network.moonlight.probeAnsweredHostIds
+            for pcId in tracked {
+                _ = network.hub.summary(pcId)?.live
+            }
+        } onChange: { [weak self] in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                reconcileOnlineHosts()
+                observeTrackedHosts()
+            }
+        }
+    }
+
+    private func run(_ effects: [WakeSessionEffect]) {
+        for effect in effects {
+            switch effect {
+            case let .sendMagicPacket(_, macAddress, lastKnownIp, _):
+                let sender = wakeSender
+                Task { _ = await sender.sendMagicPacket(macAddress: macAddress, lastKnownIp: lastKnownIp) }
+            case let .pollHost(pcId, attemptToken):
+                pollHost(pcId: pcId, attemptToken: attemptToken)
+            case let .hostAwoke(pcId, queuedAppId, _):
+                if let queuedAppId {
+                    onPressPlayAppTile?(queuedAppId, pcId, false)
+                } else {
+                    onConnect?(pcId)
+                }
+            case .startTicker:
+                ticker.start(every: WakeSessionMachine.pollIntervalSeconds) { [weak self] in
+                    self?.handleTick()
+                }
+            case .stopTicker:
+                ticker.stop()
+            }
+        }
+    }
+
+    private func isHostOnline(_ pcId: String) -> Bool {
+        guard let live = network.hub.summary(pcId)?.live else { return false }
+        return live == .ready || live == .connected
+    }
+
+    private func pollHost(pcId: String, attemptToken: UInt64) {
+        if isHostOnline(pcId) {
+            notifyPcOnline(pcId, attemptToken: attemptToken)
+            return
+        }
+        if ConnectionHub.isMoonlight(pcId) {
+            pollMoonlightHost(pcId: pcId, attemptToken: attemptToken)
+            return
+        }
+        pollSatelliteHost(pcId: pcId)
+    }
+
+    private func pollSatelliteHost(pcId: String) {
+        guard let server = network.wifi.knownServer(pcId) else { return }
+        if let existing = network.wifi.connections[pcId], existing.hasSession {
+            return
+        }
+        network.wifi.connect(to: server, intent: .autoReconnect)
+    }
+
+    private func pollMoonlightHost(pcId: String, attemptToken: UInt64) {
+        guard !inFlightMoonlightPolls.contains(pcId) else { return }
+        inFlightMoonlightPolls.insert(pcId)
+        Task { [weak self] in
+            guard let self else { return }
+            let answered = await network.moonlight.probeWakeReachability(pcId)
+            inFlightMoonlightPolls.remove(pcId)
+            if answered {
+                notifyPcOnline(pcId, attemptToken: attemptToken)
+            }
+        }
+    }
+
     private func peerAddress(for pcId: String, isMoonlight: Bool) -> (mac: String?, ip: String?) {
         let mac = pcMacAddress(for: pcId)
         let ip = isMoonlight ? network.moonlight.store.host(id: pcId)?.address : network.wifi.knownServer(pcId)?.ip
@@ -199,7 +322,7 @@ package final class WakeOnLanCoordinator {
         if let mac, mac == otherMac {
             return true
         }
-        if let ip, ip == otherIp {
+        if let ip, !ip.isEmpty, ip == otherIp {
             return true
         }
         return false

@@ -95,8 +95,16 @@ package extension L10n {
         catalog.text("Wake PC")
     }
 
-    var wakingPcStatus: String {
-        catalog.text("Waking PC…")
+    var wakingStatus: String {
+        catalog.text("Waking…")
+    }
+
+    var stillWaitingForPc: String {
+        catalog.text("Still waiting for the PC")
+    }
+
+    func pcDidNotWake(_ name: String) -> String {
+        catalog.format("%@ didn't wake up. Check Wake-on-LAN in BIOS or Windows network settings.", name)
     }
 
     var sleepPcAction: String {

@@ -15,6 +15,8 @@ package final class ConnectionAddressEditor {
     private let routes: PadRoutingCoordinator
     private let pasteboard: any Pasteboard
 
+    var onConnectionIdMigrated: (@MainActor (_ oldId: String, _ newId: String) -> Void)?
+
     package init(
         network: NetworkStack,
         pads: ControllerStack,
@@ -70,6 +72,7 @@ package final class ConnectionAddressEditor {
         if nextId != id {
             network.hub.migrateMoonlightHostId(from: id, to: nextId)
             pads.perPcEmulation.migrateConnection(from: id, to: nextId)
+            onConnectionIdMigrated?(id, nextId)
         }
         connections.clearNotice(id)
         connections.clearNotice(nextId)
@@ -94,6 +97,7 @@ package final class ConnectionAddressEditor {
         if nextId != id {
             network.hub.migrateSatelliteId(from: id, to: nextId)
             pads.perPcEmulation.migrateConnection(from: id, to: nextId)
+            onConnectionIdMigrated?(id, nextId)
         }
         connections.clearNotice(id)
         connections.clearNotice(nextId)
