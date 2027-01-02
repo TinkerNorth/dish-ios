@@ -29,6 +29,7 @@ struct MoonlightHttpReply: Equatable {
 
     static let unreachable = MoonlightHttpReply(status: 0, body: "", bodyData: Data())
     static let payloadTooLarge = MoonlightHttpReply(status: 413, body: "", bodyData: Data(), error: .payloadTooLarge)
+    static let malformed = MoonlightHttpReply(status: 0, body: "", bodyData: Data(), error: .malformed)
 
     var unreachable: Bool {
         status == 0
@@ -36,6 +37,10 @@ struct MoonlightHttpReply: Equatable {
 
     var isPayloadTooLarge: Bool {
         error == .payloadTooLarge
+    }
+
+    var isMalformed: Bool {
+        error == .malformed
     }
 
     var ok: Bool {
@@ -223,19 +228,21 @@ private final class MoonlightHttpExchange: Sendable {
         return progress.withLock { progress in
             if progress.head == nil {
                 guard let parsed = MoonlightHttpFraming.parseHead(progress.buffer) else {
-                    return MoonlightHttpFraming.headOverflowed(progress.buffer) ? .unreachable : nil
+                    return MoonlightHttpFraming.headOverflowed(progress.buffer) ? .payloadTooLarge : nil
                 }
                 progress.head = parsed
             }
             guard let head = progress.head else { return nil }
             let framing = MoonlightHttpFraming.framing(head)
-            if framing == .payloadTooLarge {
-                return .payloadTooLarge
+            if case let .invalid(error) = framing {
+                return error == .payloadTooLarge ? .payloadTooLarge : .malformed
             }
             let body = progress.buffer.dropFirst(head.bodyStart)
             switch MoonlightHttpFraming.body(framing, from: body, closed: closed) {
             case .failure(.payloadTooLarge):
                 return .payloadTooLarge
+            case .failure(.malformed):
+                return .malformed
             case let .success(framed):
                 guard framed.complete else { return nil }
                 if isAppAsset, (200 ... 299).contains(head.status), !AppArtworkValidation.isValidImagePayload(framed.body) {

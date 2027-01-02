@@ -89,4 +89,30 @@ final class MoonlightRtspClientTests: XCTestCase {
         }
         XCTAssertNil(client.negotiated, "no control port, no stream")
     }
+
+    func testIPv6TargetIsBracketedAndOversizedContentLengthRejectsOnHeadAlone() {
+        let ipv6Client = MoonlightRtspClient(address: "fd00::1", port: 48010)
+        XCTAssertEqual(ipv6Client.target, "rtsp://[fd00::1]:48010")
+        let alreadyBracketed = MoonlightRtspClient(address: "[fd00::1]", port: 48010)
+        XCTAssertEqual(alreadyBracketed.target, "rtsp://[fd00::1]:48010")
+
+        let oversizedHead = Data("RTSP/1.0 200 OK\r\nCSeq: 1\r\nContent-length: 65537\r\n\r\n".utf8)
+        XCTAssertEqual(
+            MoonlightRtspClient.reading(oversizedHead, closed: false),
+            .done(nil),
+            "declared Content-Length > 64 KiB must reject on head alone before buffering"
+        )
+        let overflowHead = Data("RTSP/1.0 200 OK\r\nCSeq: 1\r\nContent-length: 99999999999999999999999\r\n\r\n".utf8)
+        XCTAssertEqual(MoonlightRtspClient.reading(overflowHead, closed: false), .done(nil))
+        let overCapRaw = Data(repeating: 0x41, count: MoonlightRtspClient.maxResponseBytes + 1)
+        XCTAssertEqual(MoonlightRtspClient.reading(overCapRaw, closed: false), .done(nil))
+    }
+
+    func testOversizedRtspReplyIsRejectedOverLoopback() async throws {
+        let hugeBody = String(repeating: "a=x\r\n", count: 14000)
+        host.reply("DESCRIBE", "RTSP/1.0 200 OK\r\nCSeq: 2\r\n\r\n\(hugeBody)")
+        let port = try host.start()
+        let ports = await MoonlightRtspClient(address: "127.0.0.1", port: port).handshake()
+        XCTAssertNil(ports, "RTSP replies over 64 KiB must be dropped")
+    }
 }

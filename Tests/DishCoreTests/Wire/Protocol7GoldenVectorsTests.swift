@@ -196,4 +196,13 @@ final class Protocol7GoldenVectorsTests: XCTestCase {
             ProtocolConstants.satModShift | ProtocolConstants.satModAlt
         )
     }
+
+    func testQrUriDuplicateQueryKeysKeepLastValueWithoutCrashing() throws {
+        let raw = "dish://pair?host=10.0.0.1&host=10.0.0.2&port=9443&pin=111111&pin=222222&fp=aa&fp=bb"
+        let parsed = try XCTUnwrap(Protocol7QrUri.parse(raw))
+        XCTAssertEqual(parsed.host, "10.0.0.2")
+        XCTAssertEqual(parsed.port, 9443)
+        XCTAssertEqual(parsed.pin, "222222")
+        XCTAssertEqual(parsed.certFingerprint, "bb")
+    }
 }

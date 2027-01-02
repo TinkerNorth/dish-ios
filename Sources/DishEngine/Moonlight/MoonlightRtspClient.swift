@@ -26,6 +26,13 @@ struct MoonlightStreamPorts: Equatable {
 
 final class MoonlightRtspClient: Sendable {
     static let timeout: TimeInterval = 5
+    /// Hard 64 KiB cap on any single RTSP response (headers + SDP) so a rogue host cannot OOM the client.
+    static let maxResponseBytes = 64 * 1024
+
+    enum FramingReading: Equatable {
+        case incomplete
+        case done(MoonlightRtspResponse?)
+    }
 
     /// The facts the steps leave behind, under one lock: the next CSeq, the
     /// session the first SETUP named, the ports.
@@ -47,7 +54,35 @@ final class MoonlightRtspClient: Sendable {
     }
 
     var target: String {
-        "rtsp://\(address):\(port)"
+        "rtsp://\(uriHost(address)):\(port)"
+    }
+
+    /// The reply once its head is in and its body is complete: by the length
+    /// the host named, or by the hang-up. A declared length over the cap is
+    /// rejected immediately on the head alone, before buffering 64 KiB.
+    static func reading(_ received: Data, closed: Bool) -> FramingReading {
+        guard received.count <= maxResponseBytes else { return .done(nil) }
+        let hasHeadEnd = received.range(of: Data("\r\n\r\n".utf8)) != nil
+            || received.range(of: Data("\n\n".utf8)) != nil
+        guard hasHeadEnd else {
+            return received.count >= maxResponseBytes ? .done(nil) : .incomplete
+        }
+        guard let text = String(bytes: received, encoding: .utf8),
+              let response = MoonlightRtspResponse.parse(text) else
+        {
+            return .done(nil)
+        }
+        if let rawLength = response.option("Content-length")?.trimmingCharacters(in: .whitespaces), !rawLength.isEmpty {
+            if let length = Int(rawLength) {
+                if length > maxResponseBytes {
+                    return .done(nil)
+                }
+            } else if rawLength.allSatisfy({ $0.isASCII && $0.isNumber }) {
+                return .done(nil)
+            }
+        }
+        let bodyIsIn = response.contentLength().map { response.payload.utf8.count >= $0 } ?? false
+        return bodyIsIn || closed ? .done(response) : .incomplete
     }
 
     /// The whole handshake in the steps' order; nil at the first step the host
@@ -198,34 +233,35 @@ private final class MoonlightRtspExchange: Sendable {
         connection.receive(minimumIncompleteLength: 1, maximumLength: 64 * 1024) { [weak self] data, _, isComplete, error in
             guard let self else { return }
             if let data {
-                progress.withLock { $0.buffer.append(data) }
+                let overflowed = progress.withLock { state -> Bool in
+                    if state.buffer.count + data.count > MoonlightRtspClient.maxResponseBytes {
+                        return true
+                    }
+                    state.buffer.append(data)
+                    return false
+                }
+                if overflowed {
+                    complete(nil)
+                    return
+                }
             }
             if error != nil {
                 complete(nil)
                 return
             }
-            if let response = framed(closed: isComplete) {
+            let buffer = progress.withLock { $0.buffer }
+            switch MoonlightRtspClient.reading(buffer, closed: isComplete) {
+            case let .done(response):
                 complete(response)
                 return
-            }
-            if isComplete {
-                complete(nil)
-                return
+            case .incomplete:
+                if isComplete {
+                    complete(nil)
+                    return
+                }
             }
             receive()
         }
-    }
-
-    /// The reply once its head is in and its body is complete: by the length
-    /// the host named, or by the hang-up.
-    private func framed(closed: Bool) -> MoonlightRtspResponse? {
-        let buffer = progress.withLock { $0.buffer }
-        guard let text = String(bytes: buffer, encoding: .utf8), let response = MoonlightRtspResponse.parse(text),
-              buffer.range(of: Data("\r\n\r\n".utf8)) != nil || buffer.range(of: Data("\n\n".utf8)) != nil else { return nil }
-        if let length = response.contentLength() {
-            return response.payload.utf8.count >= length || closed ? response : nil
-        }
-        return closed ? response : nil
     }
 
     private func complete(_ response: MoonlightRtspResponse?) {

@@ -413,31 +413,3 @@ struct PairResponse: Codable {
         self.supportedProtocolMin = supportedProtocolMin
     }
 }
-
-/// Decode a lower- or upper-case hex string into bytes; nil on odd length
-/// or a non-hex character, so a malformed token or key never reaches CryptoKit.
-func hexToBytes(_ hex: String) -> Data? {
-    guard hex.count % 2 == 0 else { return nil }
-    var out = Data()
-    out.reserveCapacity(hex.count / 2)
-    var high: UInt8?
-    for char in hex.utf8 {
-        guard let nibble = hexNibble(char) else { return nil }
-        if let pending = high {
-            out.append(pending << 4 | nibble)
-            high = nil
-        } else {
-            high = nibble
-        }
-    }
-    return out
-}
-
-private func hexNibble(_ char: UInt8) -> UInt8? {
-    switch char {
-    case 0x30 ... 0x39: char - 0x30
-    case 0x61 ... 0x66: char - 0x61 + 10
-    case 0x41 ... 0x46: char - 0x41 + 10
-    default: nil
-    }
-}

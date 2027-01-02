@@ -37,12 +37,50 @@ final class FallbackArtHashGoldenTests: XCTestCase {
         }
     }
 
-    func testMonogramStripsLeadingEnglishArticlesAndHandlesSingleAndMultiWordTitles() {
-        XCTAssertEqual(DishFallbackArtHash.monogram(for: "The Witcher 3"), "W3")
-        XCTAssertEqual(DishFallbackArtHash.monogram(for: "A Plague Tale"), "PT")
-        XCTAssertEqual(DishFallbackArtHash.monogram(for: "An Elder Scrolls Legend"), "ES")
-        XCTAssertEqual(DishFallbackArtHash.monogram(for: "Hades II"), "HI")
-        XCTAssertEqual(DishFallbackArtHash.monogram(for: "Balatro"), "BA")
-        XCTAssertEqual(DishFallbackArtHash.monogram(for: "   "), "?")
+    func testThirtyFourCanonicalMonogramVectorsMatchFleet() {
+        let vectors: [(title: String, expected: String)] = [
+            ("The Witcher 3", "W3"),
+            ("Half-Life 2", "H2"),
+            ("A Plague Tale", "PT"),
+            ("Cyberpunk", "CY"),
+            ("Hades", "HA"),
+            ("Portal", "PO"),
+            ("The Matrix", "MA"),
+            ("X", "X"),
+            ("Cyberpunk 2077", "C2"),
+            ("The", "TH"),
+            ("An Untitled Game", "UG"),
+            ("An Elder Scrolls Legend", "ES"),
+            ("Hades II", "HI"),
+            ("Balatro", "BA"),
+            ("NieR:Automata", "NI"),
+            ("Fate/stay night", "FN"),
+            ("Half_Life", "HA"),
+            ("Red Dead Redemption 2", "RD"),
+            ("portal 2", "P2"),
+            ("the witcher", "WI"),
+            ("  Hades  ", "HA"),
+            ("a b", "B"),
+            ("", "?"),
+            ("   ", "?"),
+            ("Über", "ÜB"),
+            ("日本語", "日本"),
+            ("Final\u{00A0}Fantasy", "FF"),
+            ("日本\u{3000}語", "日語"),
+            ("Half\tLife", "HL"),
+            ("e\u{0301}clair", "E\u{0301}C"),
+            ("\u{1F600} Game", "\u{1F600}G"),
+            ("ßeta", "SS"),
+            ("inside", "IN"),
+            ("über", "ÜB")
+        ]
+        XCTAssertEqual(vectors.count, 34)
+        for vector in vectors {
+            XCTAssertEqual(
+                DishFallbackArtHash.monogram(for: vector.title),
+                vector.expected,
+                "Monogram mismatch for \(vector.title.debugDescription)"
+            )
+        }
     }
 }

@@ -139,10 +139,16 @@ private func isValidIPv6Literal(_ host: String) -> Bool {
     return !host.contains(":::")
 }
 
+/// Formats a host literal for URI authorities (`Host:`, RTSP, `URLComponents`),
+/// bracketing bare IPv6 literals per RFC 3986.
+package func uriHost(_ host: String) -> String {
+    host.contains(":") && !host.hasPrefix("[") ? "[\(host)]" : host
+}
+
 /// A host and port as the single address field shows them for editing: an
 /// IPv6 literal in brackets, and no port when it is the default one.
 package func formatEditableAddress(host: String, port: Int, defaultPort: Int) -> String {
-    let displayHost = (host.contains(":") && !host.hasPrefix("[")) ? "[\(host)]" : host
+    let displayHost = uriHost(host)
     guard port != defaultPort else { return displayHost }
     return "\(displayHost):\(port)"
 }

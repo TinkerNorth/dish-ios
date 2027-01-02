@@ -234,9 +234,12 @@ package struct Protocol7QrUri: Equatable, Sendable {
         guard let components = URLComponents(string: raw.trimmingCharacters(in: .whitespacesAndNewlines)),
               components.scheme?.lowercased() == "dish",
               components.host?.lowercased() == "pair" else { return nil }
-        let items = Dictionary(uniqueKeysWithValues: (components.queryItems ?? []).compactMap { item in
-            item.value.map { (item.name.lowercased(), $0) }
-        })
+        let items = Dictionary(
+            (components.queryItems ?? []).compactMap { item in
+                item.value.map { (item.name.lowercased(), $0) }
+            },
+            uniquingKeysWith: { _, last in last }
+        )
         guard let host = items["host"], !host.isEmpty,
               let pin = items["pin"], !pin.isEmpty else { return nil }
         let port = items["port"].flatMap(UInt16.init) ?? 9443

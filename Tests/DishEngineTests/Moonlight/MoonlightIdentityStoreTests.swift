@@ -85,4 +85,22 @@ final class MoonlightIdentityStoreTests: XCTestCase {
         XCTAssertEqual(first.fingerprintHex, second.fingerprintHex)
         XCTAssertNotNil(first.secIdentity(), "the key was born in the keychain")
     }
+
+    func testAsn1TimeEmitsUtcTimeBefore2050AndGeneralizedTimeFrom2050Onward() throws {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0) ?? .gmt
+        let endOf2049 = try XCTUnwrap(calendar.date(from: DateComponents(
+            year: 2049, month: 12, day: 31, hour: 23, minute: 59, second: 59
+        )))
+        let startOf2050 = try XCTUnwrap(calendar.date(from: DateComponents(
+            year: 2050, month: 1, day: 1, hour: 0, minute: 0, second: 0
+        )))
+        let utcEncoded = MoonlightCertificateMint.asn1Time(endOf2049)
+        XCTAssertEqual(utcEncoded.first, 0x17, "RFC 5280 UTCTime through 2049")
+        XCTAssertEqual(String(bytes: utcEncoded.dropFirst(2), encoding: .utf8), "491231235959Z")
+
+        let genEncoded = MoonlightCertificateMint.asn1Time(startOf2050)
+        XCTAssertEqual(genEncoded.first, 0x18, "RFC 5280 GeneralizedTime from 2050 onward")
+        XCTAssertEqual(String(bytes: genEncoded.dropFirst(2), encoding: .utf8), "20500101000000Z")
+    }
 }

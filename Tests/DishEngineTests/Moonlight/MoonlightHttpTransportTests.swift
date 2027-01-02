@@ -127,4 +127,32 @@ final class MoonlightHttpTransportTests: XCTestCase {
         XCTAssertFalse(badArt.ok, "SVG returned from /appasset must be rejected by magic-byte guard")
         XCTAssertTrue(badArt.bodyData.isEmpty)
     }
+
+    func testTruncatedAndMalformedBodiesAreRejectedAsMalformed() async throws {
+        server.answer(
+            "/truncated-cl",
+            .bytes(Data("HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nhi".utf8))
+        )
+        server.answer(
+            "/truncated-chunked",
+            .bytes(Data("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhel".utf8))
+        )
+        server.answer(
+            "/bad-cl",
+            .bytes(Data("HTTP/1.1 200 OK\r\nContent-Length: nope\r\n\r\nhi".utf8))
+        )
+        _ = try server.start()
+
+        let truncatedCl = await transport.get(request("/truncated-cl"), tls: nil, timeout: 5)
+        XCTAssertTrue(truncatedCl.isMalformed)
+        XCTAssertFalse(truncatedCl.ok)
+
+        let truncatedChunk = await transport.get(request("/truncated-chunked"), tls: nil, timeout: 5)
+        XCTAssertTrue(truncatedChunk.isMalformed)
+        XCTAssertFalse(truncatedChunk.ok)
+
+        let badCl = await transport.get(request("/bad-cl"), tls: nil, timeout: 5)
+        XCTAssertTrue(badCl.isMalformed)
+        XCTAssertFalse(badCl.ok)
+    }
 }

@@ -227,7 +227,8 @@ package struct MoonlightRtspResponse: Equatable {
 
     /// `server_port=<n>` of the Transport option: the port the stream answers on.
     package func serverPort() -> UInt16? {
-        guard let transport = option("Transport"), let range = transport.range(of: "server_port=") else { return nil }
+        guard let transport = option("Transport"),
+              let range = transport.range(of: "server_port=", options: .caseInsensitive) else { return nil }
         let digits = transport[range.upperBound...].prefix { $0.isNumber }
         guard let port = Int(digits), (1 ... 65535).contains(port) else { return nil }
         return UInt16(port)

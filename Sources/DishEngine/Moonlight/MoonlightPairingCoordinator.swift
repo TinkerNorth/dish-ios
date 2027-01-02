@@ -11,6 +11,10 @@ import Observation
 @Observable
 final class MoonlightPairingCoordinator {
     static let pinRange = 10000
+    /// Largest multiple of `pinRange` below `2^16`; rejecting values at or above
+    /// this eliminates `+16.7%` modulo bias while staying deterministic for injected RNGs.
+    private static let pinRejectionLimit = 60000
+    private static let pinMaxAttempts = 64
 
     var pairingInFlight: Set<String> = []
     @ObservationIgnored private(set) var identity: (any MoonlightPairingIdentity)?
@@ -73,15 +77,7 @@ final class MoonlightPairingCoordinator {
     }
 
     static func asciiFromHex(_ hex: String) -> String? {
-        var bytes = Data(capacity: hex.utf8.count / 2)
-        var index = hex.startIndex
-        while index < hex.endIndex {
-            guard let next = hex.index(index, offsetBy: 2, limitedBy: hex.endIndex),
-                  let byte = UInt8(hex[index ..< next], radix: 16) else { return nil }
-            bytes.append(byte)
-            index = next
-        }
-        return String(bytes: bytes, encoding: .ascii)
+        hexDecode(hex).flatMap { String(bytes: $0, encoding: .ascii) }
     }
 
     private enum PhaseOutcome: Equatable {
@@ -227,9 +223,20 @@ final class MoonlightPairingCoordinator {
         return .proven(der)
     }
 
+    static func generatePin(using random: (Int) -> Data) -> String {
+        var lastValue = 0
+        for _ in 0 ..< pinMaxAttempts {
+            let bytes = [UInt8](random(2))
+            let value = Int(bytes.first ?? 0) << 8 | Int(bytes.dropFirst().first ?? 0)
+            lastValue = value
+            if value < pinRejectionLimit {
+                return String(format: "%04d", locale: ProtocolConstants.posixLocale, value % pinRange)
+            }
+        }
+        return String(format: "%04d", locale: ProtocolConstants.posixLocale, lastValue % pinRange)
+    }
+
     private func randomPin() -> String {
-        let bytes = [UInt8](random(2))
-        let value = Int(bytes.first ?? 0) << 8 | Int(bytes.dropFirst().first ?? 0)
-        return String(format: "%04d", locale: ProtocolConstants.posixLocale, value % Self.pinRange)
+        Self.generatePin(using: random)
     }
 }

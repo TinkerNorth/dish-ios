@@ -183,4 +183,34 @@ final class MoonlightManagerPairingTests: MoonlightManagerTestCase {
         XCTAssertFalse(paired)
         XCTAssertEqual(failures().map(\.kind), [.noIdentity])
     }
+
+    func testGeneratePinRejectsBiasedUpperRangeAndTerminatesForConstantStub() {
+        let draws = [
+            Data([0xEA, 0x60]), // 60_000 -> rejected
+            Data([0xFF, 0xFF]), // 65_535 -> rejected
+            Data([0x30, 0x39]) // 12_345 -> accepted -> "2345"
+        ]
+        var index = 0
+        let pin = MoonlightPairingCoordinator.generatePin { _ in
+            defer { index += 1 }
+            return draws[min(index, draws.count - 1)]
+        }
+        XCTAssertEqual(pin, "2345")
+        XCTAssertEqual(index, 3, "draws >= 60_000 must be skipped to eliminate modulo bias")
+
+        var stubCalls = 0
+        let fallbackPin = MoonlightPairingCoordinator.generatePin { _ in
+            stubCalls += 1
+            return Data([0xFF, 0xFF]) // 65_535 -> fallback 5535
+        }
+        XCTAssertEqual(fallbackPin, "5535")
+        XCTAssertEqual(stubCalls, 64, "bounded rejection sampling must terminate on constant stub RNG")
+    }
+
+    func testAsciiFromHexRejectsSignAndWhitespacePairs() {
+        XCTAssertEqual(MoonlightPairingCoordinator.asciiFromHex("4869"), "Hi")
+        XCTAssertNil(MoonlightPairingCoordinator.asciiFromHex("+1"))
+        XCTAssertNil(MoonlightPairingCoordinator.asciiFromHex("-0"))
+        XCTAssertNil(MoonlightPairingCoordinator.asciiFromHex(" a"))
+    }
 }
