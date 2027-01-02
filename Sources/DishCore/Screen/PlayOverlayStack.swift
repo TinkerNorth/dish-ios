@@ -71,6 +71,51 @@ package enum OverlayAutoHideHold: Hashable, Sendable {
     case keyboardFocus
 }
 
+/// Pure view-side aggregator converting pointer hover across the top bar and
+/// dock plus keyboard focus on command-bar controls into overlay auto-hide
+/// holds (`IOS-6`).
+package struct PlayOverlayHoldState: Equatable, Sendable {
+    package var topBarHovered = false
+    package var dockHovered = false
+    package var focusedControl: PlayOverlayControlID?
+
+    package init(
+        topBarHovered: Bool = false,
+        dockHovered: Bool = false,
+        focusedControl: PlayOverlayControlID? = nil
+    ) {
+        self.topBarHovered = topBarHovered
+        self.dockHovered = dockHovered
+        self.focusedControl = focusedControl
+    }
+
+    package var hoverHeld: Bool {
+        topBarHovered || dockHovered
+    }
+
+    package var keyboardFocusHeld: Bool {
+        focusedControl != nil
+    }
+
+    package mutating func setTopBarHovered(_ hovered: Bool) {
+        topBarHovered = hovered
+    }
+
+    package mutating func setDockHovered(_ hovered: Bool) {
+        dockHovered = hovered
+    }
+
+    package mutating func setFocusedControl(_ control: PlayOverlayControlID?) {
+        focusedControl = control
+    }
+
+    package mutating func clearAll() {
+        topBarHovered = false
+        dockHovered = false
+        focusedControl = nil
+    }
+}
+
 /// Timer side effect emitted by `reducePlayOverlay`.
 package enum PlayOverlayTimerEffect: Equatable, Sendable {
     case armAutoHide

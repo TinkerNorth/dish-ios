@@ -34,6 +34,7 @@ struct PlayActionRouter {
         result.updateQuickSettings = { playStore.performQuickSettings(.update($0)) }
         result.applyDiagnosticFix = playStore.applyActivePictureDiagnosticFix
         result.noteOverlayInteraction = { playStore.performOverlay(.noteInteraction) }
+        result.setOverlayHold = { playStore.performOverlay(.setHold($0, active: $1)) }
     }
 
     private func makeCorePlayActions(picture: ActivePictureFacts) -> PlayActions {

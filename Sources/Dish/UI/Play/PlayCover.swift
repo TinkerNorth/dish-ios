@@ -133,6 +133,12 @@ struct PlayCoverBody<LivePill: View, LiveTelemetryHud: View, ArrangeEditor: View
                 standaloneArranging = false
             }
         }
+        .onChange(of: state.linkLostGuard != nil, initial: true) { _, showing in
+            actions.setOverlayHold(.modalSheet, showing)
+        }
+        .onDisappear {
+            actions.setOverlayHold(.modalSheet, false)
+        }
         .modifier(CloseAppDialog(state: forceCloseConfirmBinding, confirm: actions.forceClosePictureApp))
     }
 

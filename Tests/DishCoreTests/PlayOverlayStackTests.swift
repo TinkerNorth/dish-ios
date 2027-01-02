@@ -115,4 +115,29 @@ final class PlayOverlayStackTests: XCTestCase {
         XCTAssertNil(stack.activeSubmenu)
         XCTAssertTrue(stack.isCommandBarVisible, "Duplicate closeSubmenu must never dismiss the command overlay")
     }
+
+    func testPlayOverlayHoldStateAggregatesTopBarDockHoverAndKeyboardFocus() {
+        var holds = PlayOverlayHoldState()
+        XCTAssertFalse(holds.hoverHeld)
+        XCTAssertFalse(holds.keyboardFocusHeld)
+
+        holds.setTopBarHovered(true)
+        XCTAssertTrue(holds.hoverHeld)
+        holds.setDockHovered(true)
+        holds.setTopBarHovered(false)
+        XCTAssertTrue(holds.hoverHeld, "leaving top bar while still hovering dock keeps hover hold active")
+        holds.setDockHovered(false)
+        XCTAssertFalse(holds.hoverHeld)
+
+        holds.setFocusedControl(.quickSettings)
+        XCTAssertTrue(holds.keyboardFocusHeld)
+        holds.setFocusedControl(nil)
+        XCTAssertFalse(holds.keyboardFocusHeld)
+
+        holds.setTopBarHovered(true)
+        holds.setFocusedControl(.resume)
+        holds.clearAll()
+        XCTAssertFalse(holds.hoverHeld)
+        XCTAssertFalse(holds.keyboardFocusHeld)
+    }
 }
