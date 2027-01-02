@@ -84,6 +84,19 @@ package final class PadFeedback {
         pads[slotId] = pad
         return pad
     }
+
+    /// Stops any active body rumble on `slotId` without lazily allocating
+    /// feedback state for slots that never received feedback (`X-21`).
+    package func stopRumble(for slotId: String) {
+        pads[slotId]?.post(rumbleStrong: 0, weak: 0, durationMs: 0)
+    }
+
+    /// Stops active body rumble on every pad currently known to feedback (`X-21`).
+    package func stopAllRumble() {
+        for pad in pads.values {
+            pad.post(rumbleStrong: 0, weak: 0, durationMs: 0)
+        }
+    }
 }
 
 /// One pad's commands on their way to the feedback queue, the newest of each

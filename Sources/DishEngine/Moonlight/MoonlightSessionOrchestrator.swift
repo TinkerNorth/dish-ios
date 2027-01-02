@@ -13,7 +13,13 @@ protocol MoonlightSessionOrchestratorHost: AnyObject {
     func hostFor(_ hostId: String) -> MoonlightHost?
     func probeHost(_ host: MoonlightHost) async -> MoonlightProbe
     func emit(_ event: MoonlightConnectionEvent)
-    func publishSessionHosts()
+    func publishSessionHosts(notifyEvenIfUnchanged: Bool)
+}
+
+extension MoonlightSessionOrchestratorHost {
+    func publishSessionHosts() {
+        publishSessionHosts(notifyEvenIfUnchanged: false)
+    }
 }
 
 /// Owns serialized Moonlight session convergence (`applyDesired`, `retrySessions`,
@@ -398,7 +404,7 @@ private extension MoonlightSessionOrchestrator {
         if attempt.wantsVideoMedia, let ports = attempt.rtsp?.negotiated {
             videoHost.attachMediaReceiver(for: conn, attempt: attempt, ports: ports)
         }
-        host?.publishSessionHosts()
+        host?.publishSessionHosts(notifyEvenIfUnchanged: true)
     }
 
     func teardown(_ conn: MoonlightConnection) async {
@@ -408,7 +414,7 @@ private extension MoonlightSessionOrchestrator {
         }
         conn.setHdrModeHandler(nil)
         conn.teardown()
-        defer { host?.publishSessionHosts() }
+        host?.publishSessionHosts(notifyEvenIfUnchanged: true)
         guard let attempt = attempts[targetHost.id] else { return }
         attempt.session = nil
         attempt.pinger = nil

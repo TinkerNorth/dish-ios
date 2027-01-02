@@ -116,6 +116,10 @@ final class PhoneRumble {
             duration: RumbleActuator.holdSeconds(durationMs: durationMs)
         )
     }
+
+    func shutdown() {
+        motor.shutdown()
+    }
 }
 
 /// One actuator for two motors: the stronger one is what the hand feels.

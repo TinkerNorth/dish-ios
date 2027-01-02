@@ -25,6 +25,9 @@ package final class PadRoutingCoordinator {
     private let returnPaths: ReturnPathRouter
     private let moonlightFeedback: MoonlightFeedbackRouter
     private var lastDesired: [String: [MoonlightPadRequest]] = [:]
+    /// Slots currently wired to a live, rumble-enabled session (`slotId -> connectionId`)
+    /// so unbind, rebind, session end/drop, detach, or rumble toggle-off stops motors (`X-21`).
+    private var activeRumbleConnectionBySlot: [String: String] = [:]
     private var hooks = Hooks()
 
     package init(pads: ControllerStack, network: NetworkStack) {
@@ -61,6 +64,7 @@ package final class PadRoutingCoordinator {
         returnPaths.wire(network.wifi.connections.mapValues { $0 as any FeedbackRouteTarget })
         returnPaths.route(snapshot, global: pads.features.flags)
         moonlightFeedback.route(snapshot, global: pads.features.flags)
+        stopRumbleForEndedRoutes()
         pushSlotFlags()
         hooks.onPushTrackpadPicks?()
         refreshMoonlightDesire()
@@ -103,6 +107,29 @@ package final class PadRoutingCoordinator {
         }
         let pad = SatellitePadKey(connectionId: conn.id, controllerIndex: index)
         snapshot.bySatellitePad[pad] = BoundSlotRoute(slotId: slotId, flags: flags)
+    }
+
+    private func stopRumbleForEndedRoutes() {
+        let next = activeRumbleConnections()
+        for (slotId, oldConnectionId) in activeRumbleConnectionBySlot where next[slotId] != oldConnectionId {
+            pads.source.feedback.stopRumble(for: slotId)
+        }
+        activeRumbleConnectionBySlot = next
+    }
+
+    private func activeRumbleConnections() -> [String: String] {
+        var active: [String: String] = [:]
+        for (slotId, connectionId) in network.hub.bindings {
+            guard ReturnPathRouting.shouldVibrate(flags: forwardingFlags(for: slotId)) else { continue }
+            if let conn = network.wifi.get(connectionId), conn.hasLiveSession || conn.client != nil,
+               conn.controllerIndex(of: slotId) != nil
+            {
+                active[slotId] = connectionId
+            } else if let host = network.moonlight.connections[connectionId], host.isStreaming {
+                active[slotId] = connectionId
+            }
+        }
+        return active
     }
 
     private func refreshMoonlightDesire() {

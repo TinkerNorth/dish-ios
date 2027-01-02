@@ -189,6 +189,7 @@ package final class AppLifecycleCoordinator {
     func enteredInactive() {
         deps.discovery.isSceneActive = false
         deps.pads.source.processor.zeroAndSendAll()
+        deps.pads.source.feedback.stopAllRumble()
         deps.localNetwork.pauseWatch()
         deps.discovery.syncContinuousDiscovery()
     }
@@ -196,6 +197,7 @@ package final class AppLifecycleCoordinator {
     func enteredBackground(onNetworkDone: (@MainActor () -> Void)? = nil) {
         deps.discovery.isSceneActive = false
         deps.pads.source.processor.zeroAndSendAll()
+        deps.pads.source.feedback.stopAllRumble()
         deps.localNetwork.pauseWatch()
         deps.discovery.syncContinuousDiscovery()
         let keptSoundIds = deps.screen.enteredBackground()

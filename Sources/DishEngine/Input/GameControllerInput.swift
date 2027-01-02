@@ -62,6 +62,7 @@ package final class GameControllerInput: ControllerSource {
             center.removeObserver(observer)
         }
         batteryMonitor.stopAll()
+        padActuators.shutdownAll()
     }
 
     // MARK: - Attach / Detach
@@ -112,6 +113,7 @@ package final class GameControllerInput: ControllerSource {
         }
         slots.removeAll { $0.id == id }
         processor.remove(deviceId: id)
+        feedback.stopRumble(for: id)
         fileController(nil, for: id)
         batteryMonitor.stop(deviceId: id)
     }
