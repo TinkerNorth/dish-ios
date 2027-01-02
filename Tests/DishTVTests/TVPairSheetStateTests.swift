@@ -86,6 +86,7 @@ final class TVPairSheetStateTests: XCTestCase {
         XCTAssertTrue(view.waiting)
     }
 
+    @MainActor
     func testLocalQrCodeGeneratorProducesCrispImage() {
         let img = TVQRCodeGenerator.generate(from: "https://dish.tinkernorth.com", scale: 8)
         XCTAssertNotNil(img)

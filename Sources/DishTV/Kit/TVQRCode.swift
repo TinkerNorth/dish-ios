@@ -10,9 +10,11 @@ import Foundation
 /// pairing QR codes (`D-97`). Performs zero network calls and scales with
 /// nearest-neighbor clarity for 10-foot living-room scanning.
 package enum TVQRCodeGenerator {
+    @MainActor
     private static let context = CIContext(options: [.useSoftwareRenderer: false])
 
     /// Renders `payload` as a crisp square monochrome `CGImage`, or nil if empty.
+    @MainActor
     package static func generate(from payload: String, scale: CGFloat = 10) -> CGImage? {
         let trimmed = payload.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty,

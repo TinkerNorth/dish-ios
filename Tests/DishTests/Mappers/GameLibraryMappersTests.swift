@@ -9,6 +9,16 @@ import Synchronization
 import XCTest
 @testable import Dish
 
+private actor ArtworkFetchSpy {
+    private(set) var count = 0
+    private(set) var lastIfNoneMatch: String?
+
+    func record(etag: String?) {
+        count += 1
+        lastIfNoneMatch = etag
+    }
+}
+
 /// D-103 / D-104 mapper tests covering `GameLibraryPage`, `GameDetailSheet`,
 /// `StreamQuickSettingsSheet` 10-knob + live session promotion, and `AppArtworkCache`.
 final class GameLibraryMappersTests: XCTestCase {
@@ -193,16 +203,6 @@ final class GameLibraryMappersTests: XCTestCase {
 
         overlay.status = .switching
         XCTAssertEqual(pictureBannerState(picture: picture, overlay: overlay)?.text, "Switching…")
-    }
-
-    private actor ArtworkFetchSpy {
-        private(set) var count = 0
-        private(set) var lastIfNoneMatch: String?
-
-        func record(etag: String?) {
-            count += 1
-            lastIfNoneMatch = etag
-        }
     }
 
     func testAppArtworkCacheHitsL1MemoryAndRevalidatesDiskWith304() async throws {

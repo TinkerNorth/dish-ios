@@ -103,6 +103,7 @@ final class LicensesMappersTests: XCTestCase {
 
         let setext = "Heading text\n---\nNext paragraph"
         XCTAssertEqual(licenseBlocks(setext).map(plain), ["h2 Heading text", "p Next paragraph"])
+        XCTAssertEqual(licenseBlocks("```\nMIT\n```\n---").map(plain), ["code MIT", "rule"])
 
         let tilde = "Intro\n~~~\n--- not a rule\n~~~\nAfter"
         XCTAssertEqual(licenseBlocks(tilde).map(plain), ["p Intro", "code --- not a rule", "p After"])

@@ -151,84 +151,6 @@ package actor AppArtworkCache {
         try? FileManager.default.removeItem(at: diskDirectory)
     }
 
-    /// Downsamples validated PNG/JPEG/WebP bytes (`<= 4 MiB`) off-main via
-    /// `CGImageSourceCreateThumbnailAtIndex` without decoding full bitmaps on main.
-    package nonisolated static func downsample(data: Data, maxPixelSize: Int) -> CGImage? {
-        guard AppArtworkValidation.isValidImagePayload(data) else { return nil }
-        let sourceOptions: [CFString: Any] = [kCGImageSourceShouldCache: false]
-        guard let source = CGImageSourceCreateWithData(data as CFData, sourceOptions as CFDictionary) else {
-            return nil
-        }
-        let thumbOptions: [CFString: Any] = [
-            kCGImageSourceCreateThumbnailFromImageAlways: true,
-            kCGImageSourceCreateThumbnailWithTransform: true,
-            kCGImageSourceShouldCacheImmediately: true,
-            kCGImageSourceThumbnailMaxPixelSize: max(64, maxPixelSize)
-        ]
-        return CGImageSourceCreateThumbnailAtIndex(source, 0, thumbOptions as CFDictionary)
-    }
-
-    /// Writes a compact JPEG thumbnail (`<= maxPixelSize`) into `directory/filename`
-    /// for Apple TV App Group Top Shelf consumption (`D-104`). Strictly enforces
-    /// `^[0-9a-fA-F]{16,64}\.jpg$` and `<= 4 MiB` PNG/JPEG/WebP input validation.
-    @discardableResult
-    package nonisolated static func exportTopShelfThumbnail(
-        from rawData: Data,
-        to directory: URL,
-        filename: String,
-        maxPixelSize: Int = 640
-    ) -> Bool {
-        guard AppArtworkValidation.isValidTopShelfFilename(filename),
-              let cgImage = downsample(data: rawData, maxPixelSize: maxPixelSize),
-              let jpeg = encodeJpeg(cgImage, quality: 0.82) else { return false }
-        let fm = FileManager.default
-        try? fm.createDirectory(at: directory, withIntermediateDirectories: true)
-        let target = directory.appendingPathComponent(filename)
-        do {
-            try jpeg.write(to: target, options: .atomic)
-            return true
-        } catch {
-            return false
-        }
-    }
-
-    /// Removes orphaned files from the App Group `TopShelfArt/` directory that
-    /// are no longer referenced by the current Top Shelf snapshot.
-    package nonisolated static func pruneTopShelfDirectory(_ directory: URL, keeping validFilenames: Set<String>) {
-        let fm = FileManager.default
-        guard let urls = try? fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil, options: []) else {
-            return
-        }
-        for url in urls where !validFilenames.contains(url.lastPathComponent) {
-            try? fm.removeItem(at: url)
-        }
-    }
-
-    package nonisolated static func hostHashPrefix(pcId: String) -> String {
-        let digest = SHA256.hash(data: Data(pcId.utf8))
-        return "\(hexEncodeLower(digest.prefix(4)))_"
-    }
-
-    package nonisolated static func diskFileKey(pcId: String, appId: String, kind: AppArtKind) -> String {
-        hostHashPrefix(pcId: pcId) + stableHashKey(pcId: pcId, appId: appId, kind: kind)
-    }
-
-    package nonisolated static func stableHashKey(pcId: String, appId: String, kind: AppArtKind) -> String {
-        let input = "\(pcId)\u{1F}\(appId)\u{1F}\(kind.rawValue)"
-        let digest = SHA256.hash(data: Data(input.utf8))
-        return hexEncodeLower(digest.prefix(16))
-    }
-
-    private nonisolated static func encodeJpeg(_ cgImage: CGImage, quality: Double) -> Data? {
-        let output = NSMutableData()
-        guard let dest = CGImageDestinationCreateWithData(output, "public.jpeg" as CFString, 1, nil) else {
-            return nil
-        }
-        CGImageDestinationAddImage(dest, cgImage, [kCGImageDestinationLossyCompressionQuality: quality] as CFDictionary)
-        guard CGImageDestinationFinalize(dest) else { return nil }
-        return output as Data
-    }
-
     // MARK: - Private Resolution
 
     private func freshDiskBytes(diskKey: String, expectedEtag: String?) -> Data? {
@@ -306,6 +228,7 @@ package actor AppArtworkCache {
         let fm = FileManager.default
         try? fm.createDirectory(at: diskDirectory, withIntermediateDirectories: true)
         try? data.write(to: dataURL, options: .atomic)
+        touchDiskEntry(at: dataURL)
         if let etag, !etag.isEmpty {
             try? Data(etag.utf8).write(to: etagURL, options: .atomic)
         } else {
@@ -359,5 +282,85 @@ package actor AppArtworkCache {
             totalBytes = max(0, totalBytes - victim.bytes)
         }
         estimatedDiskBytes = totalBytes
+    }
+}
+
+package extension AppArtworkCache {
+    /// Downsamples validated PNG/JPEG/WebP bytes (`<= 4 MiB`) off-main via
+    /// `CGImageSourceCreateThumbnailAtIndex` without decoding full bitmaps on main.
+    nonisolated static func downsample(data: Data, maxPixelSize: Int) -> CGImage? {
+        guard AppArtworkValidation.isValidImagePayload(data) else { return nil }
+        let sourceOptions: [CFString: Any] = [kCGImageSourceShouldCache: false]
+        guard let source = CGImageSourceCreateWithData(data as CFData, sourceOptions as CFDictionary) else {
+            return nil
+        }
+        let thumbOptions: [CFString: Any] = [
+            kCGImageSourceCreateThumbnailFromImageAlways: true,
+            kCGImageSourceCreateThumbnailWithTransform: true,
+            kCGImageSourceShouldCacheImmediately: true,
+            kCGImageSourceThumbnailMaxPixelSize: max(64, maxPixelSize)
+        ]
+        return CGImageSourceCreateThumbnailAtIndex(source, 0, thumbOptions as CFDictionary)
+    }
+
+    /// Writes a compact JPEG thumbnail (`<= maxPixelSize`) into `directory/filename`
+    /// for Apple TV App Group Top Shelf consumption (`D-104`). Strictly enforces
+    /// `^[0-9a-fA-F]{16,64}\.jpg$` and `<= 4 MiB` PNG/JPEG/WebP input validation.
+    @discardableResult
+    nonisolated static func exportTopShelfThumbnail(
+        from rawData: Data,
+        to directory: URL,
+        filename: String,
+        maxPixelSize: Int = 640
+    ) -> Bool {
+        guard AppArtworkValidation.isValidTopShelfFilename(filename),
+              let cgImage = downsample(data: rawData, maxPixelSize: maxPixelSize),
+              let jpeg = encodeJpeg(cgImage, quality: 0.82) else { return false }
+        let fm = FileManager.default
+        try? fm.createDirectory(at: directory, withIntermediateDirectories: true)
+        let target = directory.appendingPathComponent(filename)
+        do {
+            try jpeg.write(to: target, options: .atomic)
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    /// Removes orphaned files from the App Group `TopShelfArt/` directory that
+    /// are no longer referenced by the current Top Shelf snapshot.
+    nonisolated static func pruneTopShelfDirectory(_ directory: URL, keeping validFilenames: Set<String>) {
+        let fm = FileManager.default
+        guard let urls = try? fm.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil, options: []) else {
+            return
+        }
+        for url in urls where !validFilenames.contains(url.lastPathComponent) {
+            try? fm.removeItem(at: url)
+        }
+    }
+
+    nonisolated static func hostHashPrefix(pcId: String) -> String {
+        let digest = SHA256.hash(data: Data(pcId.utf8))
+        return "\(hexEncodeLower(digest.prefix(4)))_"
+    }
+
+    nonisolated static func diskFileKey(pcId: String, appId: String, kind: AppArtKind) -> String {
+        hostHashPrefix(pcId: pcId) + stableHashKey(pcId: pcId, appId: appId, kind: kind)
+    }
+
+    nonisolated static func stableHashKey(pcId: String, appId: String, kind: AppArtKind) -> String {
+        let input = "\(pcId)\u{1F}\(appId)\u{1F}\(kind.rawValue)"
+        let digest = SHA256.hash(data: Data(input.utf8))
+        return hexEncodeLower(digest.prefix(16))
+    }
+
+    private nonisolated static func encodeJpeg(_ cgImage: CGImage, quality: Double) -> Data? {
+        let output = NSMutableData()
+        guard let dest = CGImageDestinationCreateWithData(output, "public.jpeg" as CFString, 1, nil) else {
+            return nil
+        }
+        CGImageDestinationAddImage(dest, cgImage, [kCGImageDestinationLossyCompressionQuality: quality] as CFDictionary)
+        guard CGImageDestinationFinalize(dest) else { return nil }
+        return output as Data
     }
 }

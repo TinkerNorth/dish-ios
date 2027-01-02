@@ -346,13 +346,14 @@ private struct SceneRoot {
             defaults: harness?.defaults ?? .standard,
             keyStore: harness?.keyStore ?? KeychainKeyStore(),
             pins: harness?.pins ?? CertPins(file: CertPins.defaultFile()),
-            identityStore: harness != nil ? InMemoryInstallIdentityStore() : KeychainInstallIdentityStore(),
+            identityStore: harness != nil
+                ? (InMemoryInstallIdentityStore() as any InstallIdentityStore)
+                : KeychainInstallIdentityStore(),
             networkOptions: harness?.networkOptions ?? .live,
             tips: StoreKitTipStore(),
-            controllerSource: GameControllerInput(batteryTicker: TimerTicker(), deviceBattery: seams.deviceBattery),
             motionSensor: defaultMotionSensor(),
             deviceKind: deviceKind(idiom),
-            steamRadio: { CoreBluetoothRadio(events: $0, queue: $1) },
+            steamRadio: liveSteamRadio(),
             controllerDbGateway: liveControllerDbGateway(),
             controllerDbCache: ControllerDbCache(directory: ControllerDbCache.defaultDirectory()),
             seams: seams

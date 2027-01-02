@@ -325,13 +325,14 @@ private struct TVSceneRoot {
             defaults: defaults,
             keyStore: harness?.keyStore ?? KeychainKeyStore(),
             pins: harness?.pins ?? CertPins.defaultPins(),
-            identityStore: harness != nil ? InMemoryInstallIdentityStore() : KeychainInstallIdentityStore(),
+            identityStore: harness != nil
+                ? (InMemoryInstallIdentityStore() as any InstallIdentityStore)
+                : KeychainInstallIdentityStore(),
             networkOptions: harness?.networkOptions ?? .live,
             tips: StoreKitTipStore(),
-            controllerSource: GameControllerInput(batteryTicker: TimerTicker(), deviceBattery: seams.deviceBattery),
             motionSensor: InertMotionSensor(),
             deviceKind: .tv,
-            steamRadio: { CoreBluetoothRadio(events: $0, queue: $1) },
+            steamRadio: liveSteamRadio(),
             controllerDbGateway: gateway,
             controllerDbCache: ControllerDbCache(directory: ControllerDbCache.defaultDirectory()),
             seams: seams

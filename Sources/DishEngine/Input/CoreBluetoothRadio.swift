@@ -149,6 +149,11 @@ extension CoreBluetoothRadio: CBPeripheralDelegate {
     }
 }
 
+/// Production Bluetooth radio factory passed in at the app composition root.
+package func liveSteamRadio() -> SteamRadioFactory {
+    { CoreBluetoothRadio(events: $0, queue: $1) }
+}
+
 /// CoreBluetooth's state as the links read it; an unauthorized central is
 /// told apart by whether the person can lift the refusal.
 func steamRadioState(_ state: CBManagerState, authorization: CBManagerAuthorization) -> SteamRadioState {

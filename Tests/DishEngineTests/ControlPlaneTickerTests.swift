@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Dish contributors.
 
 import DishCore
+import DishTestSupport
 import Foundation
 import Synchronization
 import XCTest
@@ -292,9 +293,8 @@ final class ControlPlaneTickerTests: XCTestCase {
         let conn = WifiConnection(id: server.id, server: server)
         pairing.pairingAttempts.awaitApproval(conn.id, clientPin: "1234")
         let pollingTask = Task { await pairing.pollApprovalForTesting(conn: conn, server: server) }
-        while tickers.made.isEmpty {
-            await Task.yield()
-        }
+        let created = await waitUntil { !self.tickers.made.isEmpty }
+        XCTAssertTrue(created)
         let ticker = try XCTUnwrap(tickers.made.last)
         await ticker.started()
         // Advance monotonic clock past the 120 s budget in a single round (simulating slow network calls).

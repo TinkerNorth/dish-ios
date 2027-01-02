@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Dish contributors.
 
 import DishCore
+import DishTestSupport
 import XCTest
 @testable import DishEngine
 
@@ -220,16 +221,5 @@ final class HostLinkStateTests: XCTestCase {
         manager2.startDiscovery()
         let pruned = await waitUntil { !manager2.isDiscovered(manualHost.id) }
         XCTAssertTrue(pruned, "D4: offline manual unpaired host must be pruned on fresh scan")
-    }
-
-    private func waitUntil(timeout: TimeInterval = 2, _ condition: @MainActor () -> Bool) async -> Bool {
-        let deadline = Date().addingTimeInterval(timeout)
-        while Date() < deadline {
-            if condition() {
-                return true
-            }
-            try? await Task.sleep(nanoseconds: 10_000_000)
-        }
-        return condition()
     }
 }
