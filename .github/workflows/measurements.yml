@@ -56,7 +56,7 @@ jobs:
   measure:
     name: Measure (iOS Simulator, Release)
     runs-on: macos-26
-    timeout-minutes: 45
+    timeout-minutes: 60
     concurrency:
       group: measurements-measure-${{ github.event_name }}-${{ github.ref }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -156,6 +156,7 @@ jobs:
         if: ${{ !cancelled() && steps.bench.outcome != 'skipped' }}
         run: |
           set -euo pipefail
+          status=0
           scripts/run-bench.sh report \
             --xctestrun "${PLAIN_XCTESTRUN}" \
             --udid "${SIM_UDID}" \
@@ -164,8 +165,11 @@ jobs:
             --version "${MEASURE_VERSION}" \
             --previous-dir previous-measurements \
             --commit "$(git rev-parse HEAD)" \
-            --enforce-lock-gate
-          cat "measurements/measurements-${MEASURE_VERSION}.md" >> "${GITHUB_STEP_SUMMARY}"
+            --enforce-lock-gate || status=$?
+          if [ -f "measurements/measurements-${MEASURE_VERSION}.md" ]; then
+            cat "measurements/measurements-${MEASURE_VERSION}.md" >> "${GITHUB_STEP_SUMMARY}"
+          fi
+          exit "${status}"
 
       - name: Upload the measurements
         if: ${{ !cancelled() && steps.report.outcome != 'skipped' }}
@@ -197,7 +201,7 @@ jobs:
     name: Compare with the merge base (iOS Simulator, Release)
     if: ${{ github.event_name == 'pull_request' || inputs.compare_with != '' }}
     runs-on: macos-26
-    timeout-minutes: 45
+    timeout-minutes: 60
     concurrency:
       group: measurements-compare-${{ github.event_name }}-${{ github.ref }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}

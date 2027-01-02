@@ -70,11 +70,15 @@ final class BenchSatelliteScenarioRun {
                 key: satellite.key,
                 pads: scenario.inputPads
             )
-            rig.flushSends()
+            let learned = await waitUntil(timeout: 2) { satellite.hasLearnedClient }
+            guard learned else {
+                rig.close()
+                throw BenchPathRigError.handshake
+            }
             if !scenario.coldTraffic {
                 rig.stopHeartbeat()
             }
-            _ = await waitUntil(timeout: 2) { satellite.hasLearnedClient }
+            rig.flushSends()
             return BenchSatelliteScenarioRun(scenario: scenario, options: options, timer: timer, satellite: satellite, rig: rig)
         } catch {
             satellite.stop()
@@ -118,6 +122,7 @@ final class BenchSatelliteScenarioRun {
         let streams = startStreams(startNs: startNs, durationNs: durationNs, repTag: repTag, group: group)
         let mainWork = await runMainRole(until: startNs + durationNs)
         await benchAllFinished(group)
+        rig.flushSends()
         try? await Task.sleep(nanoseconds: Self.settleNs)
         rig.drainFeedback()
         let locks = benchCountedLocks()
@@ -130,7 +135,7 @@ final class BenchSatelliteScenarioRun {
             lightbarApplied: feedbackAfter.lightbar - feedbackBefore.lightbar
         )
         return BenchRepResult(
-            streams: streams.measured.map { streamResult($0, arrivals) },
+            streams: streams.measured.map { Self.streamResult($0, arrivals: arrivals, repTag: repTag) },
             pacing: streams.paced.map(benchPacingResult),
             feedback: scenario.feedback ? feedback : nil,
             refreshes: mainWork.refreshes,
@@ -246,8 +251,15 @@ final class BenchSatelliteScenarioRun {
         return work
     }
 
-    private func streamResult(_ stream: BenchMeasuredStream, _ arrivals: [BenchLoopbackSatellite.Arrival]) -> BenchStreamResult {
-        let named = arrivals.filter { Int($0.controllerIndex) == stream.controllerIndex }
+    nonisolated static func streamResult(
+        _ stream: BenchMeasuredStream,
+        arrivals: [BenchLoopbackSatellite.Arrival],
+        repTag: Int16
+    ) -> BenchStreamResult {
+        let named = arrivals.filter {
+            Int($0.controllerIndex) == stream.controllerIndex
+                && ($0.msgType != ProtocolConstants.msgInput || $0.ry == repTag)
+        }
         let inputs = named
             .filter { $0.msgType == ProtocolConstants.msgInput }
             .map { BenchStreamArrival(sequence: UInt16(bitPattern: $0.rx), ns: $0.ns) }
@@ -324,6 +336,7 @@ final class BenchMoonlightScenarioRun {
             startHostEvents(startNs: startNs, durationNs: durationNs, group: group, into: &streams)
         }
         await benchAllFinished(group)
+        rig.flushSends()
         try? await Task.sleep(nanoseconds: Self.settleNs)
         rig.drainFeedback()
         let locks = benchCountedLocks()
@@ -336,7 +349,7 @@ final class BenchMoonlightScenarioRun {
             lightbarApplied: feedbackAfter.lightbar - feedbackBefore.lightbar
         )
         return BenchRepResult(
-            streams: streams.measured.map { streamResult($0, received) },
+            streams: streams.measured.map { Self.streamResult($0, received: received, repTag: repTag) },
             pacing: streams.paced.map(benchPacingResult),
             feedback: scenario.feedback ? feedback : nil,
             refreshes: 0,
@@ -402,8 +415,16 @@ final class BenchMoonlightScenarioRun {
         streams.add(BenchPacedStream(name: "rumble", schedule: pacer.schedule, issued: pacer.issued))
     }
 
-    private func streamResult(_ stream: BenchMeasuredStream, _ received: [BenchLoopbackMoonlightHost.Received]) -> BenchStreamResult {
-        let named = received.filter { $0.inputType != nil && $0.controller.map(Int.init) == stream.controllerIndex }
+    nonisolated static func streamResult(
+        _ stream: BenchMeasuredStream,
+        received: [BenchLoopbackMoonlightHost.Received],
+        repTag: Int16
+    ) -> BenchStreamResult {
+        let named = received.filter {
+            $0.inputType != nil
+                && $0.controller.map(Int.init) == stream.controllerIndex
+                && ($0.inputType != MoonlightInputType.controllerMulti || $0.rightY == repTag)
+        }
         let frames = named
             .filter { $0.inputType == MoonlightInputType.controllerMulti }
             .map { BenchStreamArrival(sequence: UInt16(bitPattern: $0.rightX), ns: $0.ns) }

@@ -22,6 +22,7 @@ final class BenchLoopbackMoonlightHost: Sendable {
         var inputType: UInt32?
         var controller: UInt16?
         var rightX: Int16 = 0
+        var rightY: Int16 = 0
         var ns: UInt64 = 0
 
         var number: UInt8 {
@@ -263,9 +264,14 @@ final class BenchLoopbackMoonlightHost: Sendable {
         received.inputType = inputType
         switch inputType {
         case MoonlightInputType.controllerMulti:
-            guard reader.skip(2), let controller = reader.u16LE(), reader.skip(12), let rightX = reader.u16LE() else { return }
+            guard reader.skip(2),
+                  let controller = reader.u16LE(),
+                  reader.skip(12),
+                  let rightX = reader.u16LE(),
+                  let rightY = reader.u16LE() else { return }
             received.controller = controller
             received.rightX = Int16(bitPattern: rightX)
+            received.rightY = Int16(bitPattern: rightY)
         case MoonlightInputType.controllerArrival, MoonlightInputType.controllerTouch,
              MoonlightInputType.controllerMotion, MoonlightInputType.controllerBattery:
             received.controller = reader.u8().map(UInt16.init)

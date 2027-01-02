@@ -3,6 +3,7 @@
 
 import Foundation
 import XCTest
+@testable import DishCore
 
 /// Fast, socket-free unit tests for the iOS input-latency benchmark math,
 /// pacing schedule, sequence unwrapping, environment parser, lock gate, and
@@ -152,6 +153,53 @@ final class BenchUnitTests: XCTestCase {
         )
         XCTAssertFalse(emptyLocks.lockGate.sawLocks)
         XCTAssertTrue(emptyLocks.lockGate.failsTheJob)
+    }
+
+    func testSatelliteStreamResultFiltersStaleRepTags() {
+        let published = BenchStampLog(capacity: 3)
+        published.record(0, 10_000_000)
+        published.record(1, 11_000_000)
+        published.record(2, 12_000_000)
+        let stream = BenchMeasuredStream(pad: "A", source: "Input", rateHz: 1000, controllerIndex: 0, published: published)
+        let arrivals: [BenchLoopbackSatellite.Arrival] = [
+            .init(msgType: ProtocolConstants.msgInput, controllerIndex: 0, rx: 0, ry: 2, ns: 9_900_000),
+            .init(msgType: ProtocolConstants.msgInput, controllerIndex: 0, rx: 1, ry: 2, ns: 10_050_000),
+            .init(msgType: ProtocolConstants.msgInput, controllerIndex: 0, rx: 2, ry: 2, ns: 10_100_000),
+            .init(msgType: ProtocolConstants.msgInput, controllerIndex: 0, rx: 0, ry: 3, ns: 10_120_000),
+            .init(msgType: ProtocolConstants.msgInput, controllerIndex: 0, rx: 1, ry: 3, ns: 11_140_000),
+            .init(msgType: ProtocolConstants.msgBattery, controllerIndex: 0, rx: 0, ry: 0, ns: 11_500_000)
+        ]
+
+        let result = BenchSatelliteScenarioRun.streamResult(stream, arrivals: arrivals, repTag: 3)
+        XCTAssertEqual(result.frames, 3)
+        XCTAssertEqual(result.received, 2)
+        XCTAssertEqual(result.drops, 1)
+        XCTAssertEqual(result.p50Us, 120.0, accuracy: 0.01)
+        XCTAssertEqual(result.maxUs, 140.0, accuracy: 0.01)
+        XCTAssertEqual(result.datagramsPerReport, 1.0, accuracy: 0.001)
+    }
+
+    func testMoonlightStreamResultFiltersStaleRepTags() {
+        let published = BenchStampLog(capacity: 3)
+        published.record(0, 10_000_000)
+        published.record(1, 11_000_000)
+        published.record(2, 12_000_000)
+        let stream = BenchMeasuredStream(pad: "A", source: "Input", rateHz: 1000, controllerIndex: 0, published: published)
+        let multi = MoonlightInputType.controllerMulti
+        let received: [BenchLoopbackMoonlightHost.Received] = [
+            .init(command: 6, channel: 0, reliableSequence: 1, inputType: multi, controller: 0, rightX: 0, rightY: 2, ns: 9_900_000),
+            .init(command: 6, channel: 0, reliableSequence: 2, inputType: multi, controller: 0, rightX: 2, rightY: 2, ns: 10_100_000),
+            .init(command: 6, channel: 0, reliableSequence: 3, inputType: multi, controller: 0, rightX: 0, rightY: 3, ns: 10_120_000),
+            .init(command: 6, channel: 0, reliableSequence: 4, inputType: multi, controller: 0, rightX: 1, rightY: 3, ns: 11_160_000)
+        ]
+
+        let result = BenchMoonlightScenarioRun.streamResult(stream, received: received, repTag: 3)
+        XCTAssertEqual(result.frames, 3)
+        XCTAssertEqual(result.received, 2)
+        XCTAssertEqual(result.drops, 1)
+        XCTAssertEqual(result.p50Us, 120.0, accuracy: 0.01)
+        XCTAssertEqual(result.maxUs, 160.0, accuracy: 0.01)
+        XCTAssertEqual(result.datagramsPerReport, 2.0 / 3.0, accuracy: 0.001)
     }
 
     private func makeRecord(

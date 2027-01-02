@@ -209,10 +209,20 @@ final class BenchMoonlightPathRig {
             session.stop()
             throw BenchPathRigError.handshake
         }
-        let rig = try BenchMoonlightPathRig(connection: connection, session: session, pads: pads)
-        session.flushEnetForTesting()
+        let rig: BenchMoonlightPathRig
+        do {
+            rig = try BenchMoonlightPathRig(connection: connection, session: session, pads: pads)
+        } catch {
+            session.stop()
+            throw error
+        }
+        rig.flushSends()
         let expected = pads * 2
-        _ = await waitUntil(timeout: 2) { host.receivedCount >= expected }
+        let announced = await waitUntil(timeout: 2) { host.receivedCount >= expected }
+        guard announced else {
+            rig.close()
+            throw BenchPathRigError.handshake
+        }
         return rig
     }
 
@@ -253,6 +263,10 @@ final class BenchMoonlightPathRig {
         let snapshot = RoutingSnapshot(bySlot: bySlot)
         router.route(snapshot, global: global)
         routing.publish(snapshot, to: processor)
+    }
+
+    func flushSends() {
+        session.flushEnetForTesting()
     }
 
     func drainFeedback() {
