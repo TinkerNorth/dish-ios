@@ -38,7 +38,7 @@ final class WakeCardMappersTests: XCTestCase {
 
     func testPcCardMapsWakingStillWaitingAndTimedOutWithTonalCancelAndTryAgain() {
         let waking = pcCardState(offlinePc(phase: .waking(stillWaiting: false)), now: now, paired: true, words: words)
-        XCTAssertEqual(waking.statusMark, .busy)
+        XCTAssertEqual(waking.mark, .busy)
         XCTAssertEqual(waking.statusText, words.wakingStatus)
         XCTAssertEqual(waking.actionsBar.map(\.title), [words.cancel])
         XCTAssertEqual(waking.actionsBar.first?.emphasis, .tonal)
