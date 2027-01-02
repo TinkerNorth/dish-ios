@@ -110,20 +110,26 @@ package enum WakeOnLan {
         lastKnownIp: String? = nil,
         timeoutSeconds: TimeInterval = wakeAndPlayTimeoutSeconds,
         pollIntervalNs: UInt64 = wakePollIntervalNs,
+        nowNs: @Sendable () -> UInt64 = { DispatchTime.now().uptimeNanoseconds },
         sendMagic: @Sendable (String, String?) -> Bool = { WakeOnLan.send(macAddress: $0, lastKnownIp: $1) },
         isAwake: @Sendable () async -> Bool
     ) async -> Bool {
         guard sendMagic(macAddress, lastKnownIp) else { return false }
-        let deadlineNs = DispatchTime.now().uptimeNanoseconds &+ UInt64(max(timeoutSeconds, 0.1) * 1_000_000_000)
+        let deadlineNs = nowNs() &+ UInt64(max(timeoutSeconds, 0.1) * 1_000_000_000)
         var resendCounter = 0
         while !Task.isCancelled {
             if await isAwake() {
                 return true
             }
-            if DispatchTime.now().uptimeNanoseconds >= deadlineNs {
+            let now = nowNs()
+            if now >= deadlineNs {
                 return false
             }
-            try? await Task.sleep(nanoseconds: pollIntervalNs)
+            let remaining = deadlineNs - now
+            try? await Task.sleep(nanoseconds: min(pollIntervalNs, remaining))
+            if nowNs() >= deadlineNs {
+                return false
+            }
             resendCounter += 1
             if resendCounter % 5 == 0 {
                 _ = sendMagic(macAddress, lastKnownIp)

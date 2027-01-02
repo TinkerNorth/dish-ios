@@ -8,24 +8,27 @@ import Foundation
 /// unit testing of all Satellite REST clients without sockets or TLS handshakes.
 package protocol HTTPTransport: Sendable {
     func data(for request: URLRequest) async throws -> (Data, URLResponse)
+    func data(for request: URLRequest, budget: TimeInterval) async throws -> (Data, URLResponse)
     func boundedData(for request: URLRequest, maxBytes: Int) async throws -> (Data, URLResponse, Bool)
+}
+
+package extension HTTPTransport {
+    func data(for request: URLRequest, budget _: TimeInterval) async throws -> (Data, URLResponse) {
+        try await data(for: request)
+    }
 }
 
 /// Production `URLSession`-backed HTTPS transport enforcing TOFU certificate pinning.
 /// Compiler-verified `Sendable` (`URLSession` is `Sendable` in Swift 6).
 package final class URLSessionHTTPTransport: HTTPTransport, Sendable {
     private let session: URLSession
+    private let pinVerifier: PinVerifier
+    private let defaultBudget: TimeInterval
 
-    package init(pinVerifier: @escaping PinVerifier) {
-        let cfg = URLSessionConfiguration.ephemeral
-        cfg.timeoutIntervalForRequest = 5
-        cfg.timeoutIntervalForResource = 5
-        cfg.waitsForConnectivity = false
-        session = URLSession(
-            configuration: cfg,
-            delegate: TofuPinningDelegate(verifier: pinVerifier),
-            delegateQueue: nil
-        )
+    package init(pinVerifier: @escaping PinVerifier, budget: TimeInterval = Outbound.hostBudget) {
+        self.pinVerifier = pinVerifier
+        defaultBudget = budget
+        session = Outbound.satelliteSession(budget: budget, pins: pinVerifier)
     }
 
     deinit {
@@ -34,6 +37,15 @@ package final class URLSessionHTTPTransport: HTTPTransport, Sendable {
 
     package func data(for request: URLRequest) async throws -> (Data, URLResponse) {
         try await session.data(for: request)
+    }
+
+    package func data(for request: URLRequest, budget: TimeInterval) async throws -> (Data, URLResponse) {
+        if budget == defaultBudget {
+            return try await session.data(for: request)
+        }
+        let scoped = Outbound.satelliteSession(budget: budget, pins: pinVerifier)
+        defer { scoped.finishTasksAndInvalidate() }
+        return try await scoped.data(for: request)
     }
 
     package func boundedData(for request: URLRequest, maxBytes: Int) async throws -> (Data, URLResponse, Bool) {
@@ -179,12 +191,12 @@ package final class SatelliteHTTPTransport: Sendable {
         timeout: TimeInterval
     ) async -> SnapshotReply {
         guard let url = makeURL(ip: ip, port: port, path: path) else { return .unreachable }
-        var req = URLRequest(url: url, timeoutInterval: timeout)
+        var req = URLRequest(url: url)
         req.httpMethod = "GET"
         req.setValue(deviceId, forHTTPHeaderField: "X-Device-Id")
         req.setValue(hmacProof, forHTTPHeaderField: "X-Hmac-Proof")
         do {
-            let (data, response) = try await transport.data(for: req)
+            let (data, response) = try await transport.data(for: req, budget: timeout)
             guard let status = (response as? HTTPURLResponse)?.statusCode else { return .unreachable }
             return .answered(status: status, body: data)
         } catch let failure as URLError where failure.code == .timedOut {

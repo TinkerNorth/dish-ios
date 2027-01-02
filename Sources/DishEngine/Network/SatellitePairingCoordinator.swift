@@ -56,6 +56,10 @@ final class SatellitePairingCoordinator {
         await ticker.wait(seconds: TimeInterval(approvalPolling.intervalMs) / 1000)
     }
 
+    func pollApprovalForTesting(conn: WifiConnection, server: DiscoveredServer) async {
+        await pollApproval(conn: conn, server: server)
+    }
+
     func beginPairing(_ id: String) {
         pairingDepth[id, default: 0] += 1
         pairingInFlight.insert(id)
@@ -302,16 +306,18 @@ private extension SatellitePairingCoordinator {
 
     func pollApproval(conn: WifiConnection, server: DiscoveredServer) async {
         let startingRevision = conn.sessionRevision
+        let started = approvalPolling.uptimeSeconds()
         let ticker = makeTicker()
-        var elapsedMs = 0
         while await waitOneInterval(on: ticker) {
-            elapsedMs += approvalPolling.intervalMs
-            pairingAttempts.advance(conn.id, elapsedMs: elapsedMs)
+            let beforeStatusMs = max(0, Int((approvalPolling.uptimeSeconds() - started) * 1000))
+            pairingAttempts.advance(conn.id, elapsedMs: beforeStatusMs)
             let status = await auth.pairing.pairStatus(ip: server.ip, port: server.httpPort, deviceId: auth.deviceId)
             let superseded = Task.isCancelled || (conn.state == .live && conn.sessionRevision != startingRevision)
             if superseded {
                 return
             }
+            let elapsedMs = max(0, Int((approvalPolling.uptimeSeconds() - started) * 1000))
+            pairingAttempts.advance(conn.id, elapsedMs: elapsedMs)
             if await applyApprovalReply(status, elapsedMs: elapsedMs, conn: conn, server: server) == .finished {
                 return
             }

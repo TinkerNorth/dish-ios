@@ -77,6 +77,35 @@ enum MoonlightHttpFraming {
         headEnd(buffer) == nil && buffer.count >= maxHeadBytes
     }
 
+    /// The reply once the head is in and the body is framed complete, enforcing
+    /// magic-byte image validation on `/appasset` responses.
+    static func reading(
+        _ received: Data,
+        closed: Bool,
+        isAppAsset: Bool = false
+    ) -> HostExchange<MoonlightHttpReply>.Reading {
+        guard let head = parseHead(received) else {
+            return headOverflowed(received) ? .done(.payloadTooLarge) : .incomplete
+        }
+        let bodyBytes = received.dropFirst(head.bodyStart)
+        switch body(framing(head), from: bodyBytes, closed: closed) {
+        case .failure(.payloadTooLarge):
+            return .done(.payloadTooLarge)
+        case .failure(.malformed):
+            return .done(.malformed)
+        case let .success(framed):
+            guard framed.complete else { return .incomplete }
+            if isAppAsset, (200 ... 299).contains(head.status), !AppArtworkValidation.isValidImagePayload(framed.body) {
+                return .done(MoonlightHttpReply(status: 415, body: "", bodyData: Data()))
+            }
+            return .done(MoonlightHttpReply(
+                status: head.status,
+                body: String(bytes: framed.body, encoding: .utf8) ?? "",
+                bodyData: framed.body
+            ))
+        }
+    }
+
     static func framing(_ head: Head) -> Framing {
         if head.headers["transfer-encoding"]?.lowercased().contains("chunked") == true {
             return .chunked

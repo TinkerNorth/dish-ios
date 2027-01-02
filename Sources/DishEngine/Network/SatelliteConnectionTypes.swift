@@ -72,13 +72,19 @@ package struct SatelliteScanResult {
     }
 }
 
-package struct SatelliteApprovalPolling {
+package struct SatelliteApprovalPolling: Sendable {
     let intervalMs: Int
     package let timeoutMs: Int
+    let uptimeSeconds: @Sendable () -> TimeInterval
 
-    package init(intervalMs: Int, timeoutMs: Int) {
+    package init(
+        intervalMs: Int,
+        timeoutMs: Int,
+        uptimeSeconds: @escaping @Sendable () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
+    ) {
         self.intervalMs = intervalMs
         self.timeoutMs = timeoutMs
+        self.uptimeSeconds = uptimeSeconds
     }
 
     package static let standard = SatelliteApprovalPolling(intervalMs: 2000, timeoutMs: 120_000)

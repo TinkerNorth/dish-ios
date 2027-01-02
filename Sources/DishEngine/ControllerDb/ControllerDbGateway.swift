@@ -21,23 +21,14 @@ package protocol ControllerDbGateway: Sendable {
 /// request, and so does a whole minute, so a host that trickles bytes cannot
 /// hold the check open.
 package final class ControllerDbHTTPClient: ControllerDbGateway {
-    private static let timeoutSeconds: TimeInterval = 15
-    private static let transferSeconds: TimeInterval = 60
     /// One value for every device: the system's would name the person's languages.
     static let acceptLanguage = "*"
 
     private let session: URLSession
     private let base: URL
 
-    package init(base: URL, configuration: URLSessionConfiguration = .ephemeral) {
-        configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
-        configuration.httpCookieAcceptPolicy = .never
-        configuration.httpShouldSetCookies = false
-        configuration.urlCache = nil
-        configuration.timeoutIntervalForRequest = Self.timeoutSeconds
-        configuration.timeoutIntervalForResource = Self.transferSeconds
-        configuration.waitsForConnectivity = false
-        session = URLSession(configuration: configuration)
+    package init(base: URL, protocolClasses: [AnyClass]? = nil) {
+        session = Outbound.internetSession(protocolClasses: protocolClasses)
         self.base = base
     }
 

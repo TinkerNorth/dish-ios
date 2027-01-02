@@ -59,9 +59,10 @@ final class RecordingURLProtocol: URLProtocol {
 final class ControllerDbHTTPClientTests: XCTestCase {
 
     private func client() throws -> ControllerDbHTTPClient {
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [RecordingURLProtocol.self]
-        return try ControllerDbHTTPClient(base: XCTUnwrap(URL(string: ControllerDbSchedule.baseURLString)), configuration: configuration)
+        try ControllerDbHTTPClient(
+            base: XCTUnwrap(URL(string: ControllerDbSchedule.baseURLString)),
+            protocolClasses: [RecordingURLProtocol.self]
+        )
     }
 
     func testTheManifestIsAskedForByItsPathWithTheETag() async throws {
@@ -94,10 +95,10 @@ final class ControllerDbHTTPClientTests: XCTestCase {
         )
     }
 
-    func testTheWholeTransferIsBoundedSoACheckCannotHangForDays() throws {
-        let configuration = URLSessionConfiguration.ephemeral
-        // Built for what it sets on the configuration it is handed.
-        _ = try ControllerDbHTTPClient(base: XCTUnwrap(URL(string: ControllerDbSchedule.baseURLString)), configuration: configuration)
+    func testTheWholeTransferIsBoundedSoACheckCannotHangForDays() {
+        let session = Outbound.internetSession()
+        defer { session.invalidateAndCancel() }
+        let configuration = session.configuration
         XCTAssertEqual(configuration.timeoutIntervalForRequest, 15, "an idle gap")
         XCTAssertEqual(configuration.timeoutIntervalForResource, 60, "and the whole transfer, a trickle included")
     }

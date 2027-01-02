@@ -186,7 +186,7 @@ package enum MoonlightRtsp {
 
 /// A host's answer: the status line, the options in the order written, the
 /// payload after the blank line. Hosts emit CRLF or bare LF; both parse.
-package struct MoonlightRtspResponse: Equatable {
+package struct MoonlightRtspResponse: Equatable, Sendable {
     package var statusCode: Int
     package var statusMessage: String
     package var cseq: Int
