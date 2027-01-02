@@ -299,4 +299,18 @@ final class MoonlightManagerSessionTests: MoonlightManagerTestCase {
         XCTAssertEqual(connection()?.phase, .streaming)
         XCTAssertEqual(manager.activeVideoAppId, "2")
     }
+
+    func testEmptyAndTruncatedXmlOnCancelAndLaunchFailClosed() async {
+        gateway.answerSecure("/cancel", .init(status: 200, body: ""))
+        let emptyCancelOk = await manager.prober.cancelHostApp(host)
+        XCTAssertFalse(emptyCancelOk, "empty HTTP 200 /cancel response must not report success")
+
+        gateway.answerSecure("/cancel", .init(status: 200, body: "<root status_code=\"200\">"))
+        let truncatedCancelOk = await manager.prober.cancelHostApp(host)
+        XCTAssertFalse(truncatedCancelOk, "truncated HTTP 200 /cancel XML must not report success")
+
+        gateway.answerSecure("/launch", .init(status: 200, body: ""))
+        await bind("a")
+        XCTAssertEqual(connection()?.phase, .failed(.launchRejected), "empty HTTP 200 /launch body must fail closed")
+    }
 }

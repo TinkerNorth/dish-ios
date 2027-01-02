@@ -259,6 +259,7 @@ final class ConnectionsCoordinatorTests: XCTestCase {
     /// The foreground's silent sweep that fails leaves no notice: only an
     /// attempt the person made is worded.
     func testASilentReconnectLeavesNoNotice() async {
+        fixture.container.onboarding.markLocalNetworkPrimed()
         fixture.prePair()
         fixture.satellite.stop()
         fixture.container.enteredForeground()

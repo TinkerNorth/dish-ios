@@ -339,7 +339,7 @@ private extension MoonlightSessionOrchestrator {
         let status = MoonlightXml.status(reply.body)
         attempt.hostMessage = status?.message ?? ""
         let launched = MoonlightXml.launchReply(reply.body)
-        if reply.ok, status?.ok != false, let launched, launched.sessionUrl != nil || launched.launched {
+        if reply.ok, let status, status.ok, let launched, launched.sessionUrl != nil || launched.launched {
             attempt.rtsp = edges.rtspClient(address: targetHost.address, port: launched.rtspPort)
             attempt.launched = true
             return .launchOk

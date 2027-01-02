@@ -90,8 +90,12 @@ package struct MoonlightCodecSupport: OptionSet, Equatable, Sendable {
         contains(.av1Main8) || contains(.av1Main10)
     }
 
+    package var supportsHevcChroma444: Bool {
+        contains(.hevcRext8Chroma444) || contains(.hevcRext10Chroma444)
+    }
+
     package var supportsChroma444: Bool {
-        contains(.h264High8Chroma444) || contains(.hevcRext8Chroma444) || contains(.hevcRext10Chroma444)
+        contains(.h264High8Chroma444) || supportsHevcChroma444
             || contains(.av1High8Chroma444) || contains(.av1High10Chroma444)
     }
 }

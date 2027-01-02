@@ -76,6 +76,14 @@ package extension ServerHostScreenCapabilities {
         chroma444 || encoders.contains(where: \.chroma444)
     }
 
+    /// True when the host can encode HEVC 4:4:4 (the 4:4:4 codec VideoToolbox decodes).
+    var effectiveHevcChroma444Supported: Bool {
+        if chroma444 {
+            return supportsCodec("hevc")
+        }
+        return encoders.contains { $0.codec.lowercased() == "hevc" && $0.chroma444 }
+    }
+
     var effectiveMaxRefreshHz: Int {
         let displayMax = displays.map(\.refreshHz).max() ?? 0
         let driverMax = virtualDisplayDriver?.maxRefreshHz ?? 0
@@ -122,7 +130,7 @@ package struct StreamCapabilityGate: Equatable, Sendable {
             moonlightCodecSupport: moonlightCodecSupport,
             deviceAv1: av1,
             deviceHevc: hevc,
-            deviceChroma444: av1 && hevc && device.supportsHardwareChroma444()
+            deviceChroma444: hevc && device.supportsHardwareChroma444()
         )
     }
 
@@ -138,10 +146,7 @@ package struct StreamCapabilityGate: Equatable, Sendable {
         let localHevc = deviceHevc
             ?? ScreenHardwareCaps.supportedVideoCodecs(av1HardwareDecode: localAv1).contains(ScreenVideoCodec.hevc.rawValue)
         let localHdr10 = display.supportsHdr10Display && (localHevc || localAv1)
-        let local444 = deviceChroma444 ?? ScreenHardwareCaps.supportsHardwareChroma444(
-            for: .hevc,
-            hevc444HardwareDecode: (localHevc && localAv1) ? nil : false
-        )
+        let local444 = localHevc && (deviceChroma444 ?? ScreenHardwareCaps.supportsHardwareChroma444(for: .hevc))
         var av1 = localAv1
         var hevc = localHevc
         var hdr10 = localHdr10
@@ -154,7 +159,7 @@ package struct StreamCapabilityGate: Equatable, Sendable {
                 hevc = hevc && hostScreen.supportsCodec("hevc")
             }
             hdr10 = hdr10 && hostScreen.effectiveHdr10Supported
-            chroma444 = chroma444 && hostScreen.effectiveChroma444Supported
+            chroma444 = chroma444 && hevc && hostScreen.effectiveHevcChroma444Supported
             if hostScreen.effectiveMaxRefreshHz > 0 {
                 maxHz = min(maxHz, hostScreen.effectiveMaxRefreshHz)
             }
@@ -162,6 +167,7 @@ package struct StreamCapabilityGate: Equatable, Sendable {
             av1 = av1 && ml.supportsAv1
             hevc = hevc && ml.supportsHevc
             hdr10 = hdr10 && ml.supportsHdr10
+            chroma444 = chroma444 && hevc && ml.supportsHevcChroma444
         }
         return StreamCapabilityGate(
             supportsAv1: av1,

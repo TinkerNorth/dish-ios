@@ -143,7 +143,8 @@ final class MoonlightHostProber {
             MoonlightUrls.cancel(host.endpoint, uniqueId: uniqueIdProvider(), nonce: nonce()),
             hostId: host.id
         )
-        return reply.ok && MoonlightXml.status(reply.body)?.ok != false
+        guard reply.ok, let status = MoonlightXml.status(reply.body) else { return false }
+        return status.ok
     }
 
     private func probeOverMutualTls(

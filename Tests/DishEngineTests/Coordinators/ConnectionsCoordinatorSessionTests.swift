@@ -76,6 +76,7 @@ final class ConnectionsCoordinatorSessionTests: XCTestCase {
     /// The foreground's silent sweep reaches for the same PC and shows no
     /// accessory: only the person's own reach does.
     func testASilentReconnectIsNotTheAccessorys() async {
+        fixture.container.onboarding.markLocalNetworkPrimed()
         let live = await fixture.connectPaired()
         XCTAssertTrue(live)
         fixture.container.controllersStore.bind(slotId: "pad", to: fixture.serverId)
@@ -115,6 +116,7 @@ final class ConnectionsCoordinatorSessionTests: XCTestCase {
     }
 
     func testTheBackgroundClosesEverySessionAndTheForegroundReachesForThem() async {
+        fixture.container.onboarding.markLocalNetworkPrimed()
         let live = await fixture.connectPaired()
         XCTAssertTrue(live)
         fixture.container.enteredBackground()

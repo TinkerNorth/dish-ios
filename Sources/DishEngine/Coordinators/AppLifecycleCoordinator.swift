@@ -206,16 +206,16 @@ package final class AppLifecycleCoordinator {
 
     func enteredForeground() {
         deps.discovery.isSceneActive = true
-        deps.network.wifi.resumeInForeground()
-        deps.network.moonlight.resumeInForeground()
-        deps.screen.enteredForeground()
-        deps.controllerDb.resume()
-        if deps.localNetwork.status == .denied {
+        if deps.onboarding.state.localNetworkPrimed {
+            deps.network.wifi.resumeInForeground()
+            deps.network.moonlight.resumeInForeground()
             deps.localNetwork.resumeWatchIfDenied()
-            if deps.onboarding.state.localNetworkPrimed {
+            if deps.localNetwork.status == .denied {
                 deps.localNetwork.scan()
             }
         }
+        deps.screen.enteredForeground()
+        deps.controllerDb.resume()
         deps.discovery.syncContinuousDiscovery()
     }
 
