@@ -227,6 +227,7 @@ func connectionKindWord(_ kind: ConnectionKind) -> String {
 
 func linkStateWord(_ state: LinkState) -> String {
     switch state {
+    case .found: "found"
     case .stale: "stale"
     case .saved: "saved"
     case .ready: "ready"

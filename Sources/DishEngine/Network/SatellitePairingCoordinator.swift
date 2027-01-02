@@ -13,8 +13,8 @@ protocol SatellitePairingHost: AnyObject {
     func connection(for id: String) -> WifiConnection?
     func cacheServer(_ server: DiscoveredServer)
     func emit(_ event: ConnectionEvent)
-    func markStale(_ id: String)
-    func clearStale(_ id: String)
+    func notePairingGap(_ gap: PairingGap, for id: String)
+    func clearPairingGap(_ id: String)
     func openSession(conn: WifiConnection, server: DiscoveredServer, intent: ConnectIntent) async
     func settleOffer(_ conn: WifiConnection, offered: Int, supported: Int, supportedMin: Int) -> WifiConnectionManager.OfferStep
     func lowerOfferOrFail(_ conn: WifiConnection, intent: ConnectIntent, offered: Int, supported: Int, supportedMin: Int) -> Bool
@@ -121,7 +121,7 @@ final class SatellitePairingCoordinator {
         }
         if intent != .userInitiated {
             conn.markDisconnected()
-            host?.markStale(id)
+            host?.notePairingGap(.noKey(answered: false), for: id)
             return
         }
         await probeAndOpen(conn: conn, server: server)
@@ -156,7 +156,7 @@ final class SatellitePairingCoordinator {
 
     private func adoptPairedKey(_ sharedKey: String, conn: WifiConnection, server: DiscoveredServer) async {
         auth.store.setSharedKey(sharedKey, for: conn.id)
-        host?.clearStale(conn.id)
+        host?.clearPairingGap(conn.id)
         await host?.openSession(conn: conn, server: server, intent: .userInitiated)
     }
 
@@ -187,6 +187,7 @@ private extension SatellitePairingCoordinator {
         case let .success(sharedKey):
             await adoptPairedKey(sharedKey, conn: conn, server: server)
         case .authRequired, .pendingApproval, .pairingWindowClosed, .rateLimited, .pinBurned:
+            host?.notePairingGap(.noKey(answered: true), for: conn.id)
             conn.markDisconnected()
             host?.emit(.pairingRequired(server))
         case let .versionMismatch(supported, supportedMin):
@@ -196,6 +197,7 @@ private extension SatellitePairingCoordinator {
                 await probeAndOpen(conn: conn, server: server)
             }
         case let .unreachable(detail):
+            host?.notePairingGap(.noKey(answered: false), for: conn.id)
             conn.markDisconnected()
             host?.emit(.failure(serverId: conn.id, auth.unreachableFailure(server, detail: detail), attempt: .own))
         }

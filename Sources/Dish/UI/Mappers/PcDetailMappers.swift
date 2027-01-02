@@ -353,7 +353,12 @@ private func statusLine(_ pc: ConnectionFact, now: Date, words: L10n) -> String 
     case .unsteady: return words.stoppedResponding
     case .connecting: return words.connecting
     case .offline: return connectionLine(pc, now: now, words: words)
-    case .needsPairing: return words.setupNeedsPairing
+    case .needsPairing:
+        switch pc.record {
+        case .refused: return dotted(words.setupNeedsPairing, words.thePcForgotThisDevice)
+        case .unpaired: return words.notPairedYet
+        case .paired: return words.setupNeedsPairing
+        }
     }
 }
 

@@ -158,6 +158,9 @@ package func tvResolveLaneHeaderAction(
     if case .needsPairing = pc.state {
         return .pair(pcId: pc.id)
     }
+    if pc.record != .paired {
+        return .pair(pcId: pc.id)
+    }
     if case .offline = pc.state {
         return hasMac ? .wake(pcId: pc.id, waking: waking) : .reconnect(pcId: pc.id)
     }

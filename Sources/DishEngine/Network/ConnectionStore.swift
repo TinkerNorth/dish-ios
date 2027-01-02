@@ -185,6 +185,7 @@ package final class ConnectionStore {
                 markSeen(newId, at: seen)
             }
             defaults.removeObject(forKey: Self.lastSeenPrefix + id)
+            migrateRefusal(from: id, to: newId, keepEvenIfKeyed: true)
         }
         list[index] = updated
         persist(list)
@@ -201,6 +202,7 @@ package final class ConnectionStore {
         persist(list)
         keyStore.removePairingKey(for: id)
         defaults.removeObject(forKey: Self.lastSeenPrefix + id)
+        clearRefusal(of: id)
     }
 
     private func persist(_ list: [RememberedWifi]) {
@@ -239,6 +241,7 @@ package final class ConnectionStore {
                 setSharedKey(ghostKey, for: stableId)
             }
             keyStore.removePairingKey(for: ghost.id)
+            migrateRefusal(from: ghost.id, to: stableId, keepEvenIfKeyed: false)
         }
         let ghostIds = Set(ghosts.map(\.id))
         persist(list.filter { !ghostIds.contains($0.id) })
@@ -313,5 +316,43 @@ package final class ConnectionStore {
 
     func forgetCertPin(host: String) {
         pins.forget(host: host)
+    }
+
+    // MARK: - Persisted refusals (survive restarts without losing trust history)
+
+    var refusals: Set<String> {
+        Set(defaults.stringArray(forKey: Self.refusalsKey) ?? [])
+    }
+
+    /// Merges persisted refusals over any in-memory gaps recorded this run.
+    func withRefusals(_ gaps: [String: PairingGap]) -> [String: PairingGap] {
+        refusals.reduce(into: gaps) { $0[$1] = .refused }
+    }
+
+    /// Records a refusal only for a satellite still on the remembered list.
+    func noteRefusal(of id: String) {
+        guard remembered().contains(where: { $0.id == id }) else { return }
+        persistRefusals(refusals.union([id]))
+    }
+
+    func clearRefusal(of id: String) {
+        persistRefusals(refusals.subtracting([id]))
+    }
+
+    func migrateRefusal(from oldId: String, to newId: String, keepEvenIfKeyed: Bool) {
+        let current = refusals
+        guard current.contains(oldId) || current.contains(newId) else { return }
+        let others = current.subtracting([oldId, newId])
+        let stands = current.contains(oldId) && (keepEvenIfKeyed || sharedKey(for: newId) == nil)
+        persistRefusals(stands ? others.union([newId]) : others)
+    }
+
+    private func persistRefusals(_ ids: Set<String>) {
+        guard ids != refusals else { return }
+        if ids.isEmpty {
+            defaults.removeObject(forKey: Self.refusalsKey)
+        } else {
+            defaults.set(ids.sorted(), forKey: Self.refusalsKey)
+        }
     }
 }

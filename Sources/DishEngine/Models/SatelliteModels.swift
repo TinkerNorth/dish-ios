@@ -161,11 +161,25 @@ package struct RememberedWifi: Codable, Hashable, Identifiable {
     }
 }
 
+/// Persisted trust standing of a PC on this device, separate from transient
+/// liveness so section placement and Play-card wake eligibility never depend on
+/// the current connection chip (`X-11`).
+package enum PairingRecord: Equatable, Hashable, Sendable {
+    /// Holds pairing trust with this device.
+    case paired
+    /// Previously paired, then explicitly refused by the PC (`Needs pairing`).
+    case refused
+    /// Never paired on this device (or cleared by backup restore), never refused.
+    case unpaired
+}
+
 /// Where one connection stands, as the rows read it.
 package enum LinkState: Equatable {
-    /// Paired, and the key was revoked or never stored: the next tap pairs.
+    /// Seen on the network without a pairing on this device (never refused).
+    case found
+    /// Previously paired, and the PC refused this device: the next tap pairs again.
     case stale
-    /// Paired, not heard on the network now.
+    /// Remembered, not heard on the network now.
     case saved
     /// Paired and heard on the network, no session.
     case ready
@@ -184,6 +198,7 @@ package struct ConnectionSummary: Identifiable, Hashable {
     package let address: String
     package let udpPort: Int?
     package let live: LinkState
+    package let record: PairingRecord
     /// Median heartbeat round trip halved, nil until measured.
     package let latencyMs: Double?
     package let compat: ProtocolCompat
@@ -201,6 +216,7 @@ package struct ConnectionSummary: Identifiable, Hashable {
         address: String = "",
         udpPort: Int? = nil,
         live: LinkState,
+        record: PairingRecord = .paired,
         latencyMs: Double? = nil,
         compat: ProtocolCompat = .unknown,
         kind: ConnectionKind = .satellite,
@@ -213,6 +229,7 @@ package struct ConnectionSummary: Identifiable, Hashable {
         self.address = address
         self.udpPort = udpPort
         self.live = live
+        self.record = record
         self.latencyMs = latencyMs
         self.compat = compat
         self.kind = kind

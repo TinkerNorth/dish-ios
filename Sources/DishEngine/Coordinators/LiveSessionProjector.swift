@@ -36,12 +36,12 @@ struct LiveSessionProjector {
 
     var connectionsBadgeCount: Int {
         let rememberedWifi = Set(network.wifi.remembered().map(\.id))
-        let rememberedMoonlight = Set(network.moonlight.rememberedHosts.filter(\.paired).map(\.id))
+        let rememberedMoonlight = Set(network.moonlight.rememberedHosts.filter { $0.paired || $0.refused }.map(\.id))
         let allowed = rememberedWifi.union(rememberedMoonlight)
         var attentionIds: Set<String> = []
         for row in network.hub.connectionsWithoutLatency {
             let notice = noticeOf(row)
-            if allowed.contains(row.id), row.live == .stale || row.live == .unstable || notice != nil {
+            if allowed.contains(row.id), row.record != .unpaired, row.live == .stale || row.live == .unstable || notice != nil {
                 attentionIds.insert(row.id)
             }
             if sessionIsUp(row.live) || (notice != nil && !row.boundSlotIds.isEmpty) {
@@ -213,7 +213,7 @@ func linkHealth(_ live: LinkState) -> LinkHealth {
     switch live {
     case .connected: .online
     case .connecting: .connecting
-    case .unstable, .stale, .saved, .ready: .lost
+    case .unstable, .found, .stale, .saved, .ready: .lost
     }
 }
 
@@ -241,6 +241,6 @@ private func sessionSortOrder(_ lhs: SessionFact, _ rhs: SessionFact) -> Bool {
 func sessionPhase(_ live: LinkState, notice: ConnectionFailure? = nil) -> SessionPhase {
     switch live {
     case .unstable: notice.map(SessionPhase.failed) ?? .stoppedResponding
-    case .connected, .stale, .saved, .ready, .connecting: .streaming
+    case .connected, .found, .stale, .saved, .ready, .connecting: .streaming
     }
 }

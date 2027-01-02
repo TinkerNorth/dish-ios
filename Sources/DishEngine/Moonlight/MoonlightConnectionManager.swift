@@ -78,6 +78,32 @@ package final class MoonlightConnectionManager: MoonlightSessionOrchestratorHost
         orchestrator = orch
         orch.host = self
         bindingMemory.onPoolChanged = { [weak self] in self?.notifyPoolChanged() }
+        disc.onSweepStarted = { [weak self] in self?.reprobeUnpairedManualHosts() }
+    }
+
+    /// Re-probes remembered unpaired Moonlight hosts so a manually added host
+    /// that went offline leaves `discoveredHosts` on a fresh scan (`D4`), and
+    /// reappears when it answers again.
+    private func reprobeUnpairedManualHosts() {
+        for record in store.hosts() where !record.paired && !record.refused {
+            let epoch = epochOf(record.id)
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                let answered = await prober.plainServerInfo(record.host.endpoint) != nil
+                guard !forgottenSince(record.id, epoch),
+                      let latest = store.host(id: record.id),
+                      !latest.paired,
+                      !latest.refused else { return }
+                let listed = discoveryCoordinator.discoveredHosts.first { $0.id == record.id }
+                if answered, listed == nil {
+                    var host = latest.host
+                    host.manual = true
+                    discoveryCoordinator.mergeDiscovered(host)
+                } else if !answered, listed?.manual == true {
+                    discoveryCoordinator.removeDiscovered(matching: [record.id])
+                }
+            }
+        }
     }
 
     var allConnectionIds: [String] {

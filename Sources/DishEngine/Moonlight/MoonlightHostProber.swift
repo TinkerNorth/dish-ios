@@ -64,7 +64,8 @@ final class MoonlightHostProber {
         _ host: MoonlightHost,
         epoch: Int,
         isForgotten: (String, Int) -> Bool,
-        keepFirstUniqueId: (String, MoonlightServerInfo) -> Void
+        keepFirstUniqueId: (String, MoonlightServerInfo) -> Void,
+        onTrustRevoked: (String) -> Void = { _ in }
     ) async -> MoonlightProbe {
         let plain = await plainServerInfo(host.endpoint)
         if isForgotten(host.id, epoch) {
@@ -74,13 +75,20 @@ final class MoonlightHostProber {
             noteFacts(host.id, plain)
             keepFirstUniqueId(host.id, plain)
         }
-        let record = store.host(id: host.id).flatMap { $0.paired ? $0 : nil }
+        let record = store.host(id: host.id).flatMap { ($0.paired || $0.refused) ? $0 : nil }
         guard let plain else { return MoonlightProbe(trust: record == nil ? .unreachable : .remembered) }
         let storedId = record?.uniqueId ?? ""
         if !storedId.isEmpty, !plain.uniqueId.isEmpty, plain.uniqueId != storedId {
+            onTrustRevoked(host.id)
             return MoonlightProbe(trust: .replaced)
         }
-        return await probeOverMutualTls(host, holdsAPairing: record != nil, epoch: epoch, isForgotten: isForgotten)
+        return await probeOverMutualTls(
+            host,
+            holdsAPairing: record != nil,
+            epoch: epoch,
+            isForgotten: isForgotten,
+            onTrustRevoked: onTrustRevoked
+        )
     }
 
     func plainServerInfo(_ endpoint: MoonlightEndpoint) async -> MoonlightServerInfo? {
@@ -142,7 +150,8 @@ final class MoonlightHostProber {
         _ host: MoonlightHost,
         holdsAPairing: Bool,
         epoch: Int,
-        isForgotten: (String, Int) -> Bool
+        isForgotten: (String, Int) -> Bool,
+        onTrustRevoked: (String) -> Void
     ) async -> MoonlightProbe {
         let secure = await gateway.getSecure(
             MoonlightUrls.serverInfo(host.endpoint, tls: true, uniqueId: uniqueIdProvider(), nonce: nonce()),
@@ -152,9 +161,19 @@ final class MoonlightHostProber {
             return .forgotten
         }
         let untrusted: MoonlightTrustState = holdsAPairing ? .trustLost : .notPaired
-        guard secure.ok, let info = MoonlightXml.serverInfo(secure.body) else { return MoonlightProbe(trust: untrusted) }
+        guard secure.ok, let info = MoonlightXml.serverInfo(secure.body) else {
+            if holdsAPairing {
+                onTrustRevoked(host.id)
+            }
+            return MoonlightProbe(trust: untrusted)
+        }
         noteFacts(host.id, info)
-        guard info.paired else { return MoonlightProbe(trust: untrusted) }
+        guard info.paired else {
+            if holdsAPairing {
+                onTrustRevoked(host.id)
+            }
+            return MoonlightProbe(trust: untrusted)
+        }
         let apps = await fetchAppList(host)
         if isForgotten(host.id, epoch) {
             return .forgotten

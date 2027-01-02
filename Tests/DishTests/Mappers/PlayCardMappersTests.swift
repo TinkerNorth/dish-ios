@@ -240,4 +240,18 @@ final class PlayCardMappersTests: XCTestCase {
         XCTAssertEqual(autoBoundToastMessage(names: ["DualSense"], pcName: "Den PC"), "DualSense bound to Den PC")
         XCTAssertEqual(autoBoundToastMessage(names: ["Pad 1", "Pad 2"], pcName: "Den PC"), "2 controllers bound to Den PC")
     }
+
+    func testUnpairedFoundPlayCardDisablesTilesAndOffersPairSeparatelyFromRefusedStale() {
+        let foundCard = playCardState(makeFact(linkState: .found), connection: nil)
+        XCTAssertEqual(foundCard.status.text, "Not paired yet")
+        XCTAssertEqual(foundCard.status.mark, .ring(DishTheme.muted))
+        XCTAssertEqual(foundCard.secondaryButton?.title, "Pair")
+        XCTAssertTrue(foundCard.tiles.allSatisfy { !$0.enabled })
+
+        let staleCard = playCardState(makeFact(linkState: .stale), connection: nil)
+        XCTAssertEqual(staleCard.status.text, "Needs pairing")
+        XCTAssertEqual(staleCard.status.mark, .triangle(DishTheme.warning))
+        XCTAssertEqual(staleCard.secondaryButton?.title, "Pair again")
+        XCTAssertTrue(staleCard.tiles.allSatisfy { !$0.enabled })
+    }
 }

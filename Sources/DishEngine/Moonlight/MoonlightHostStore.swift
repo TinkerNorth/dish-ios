@@ -85,6 +85,8 @@ package struct RememberedMoonlightHost: Equatable, Codable {
     /// The emulated-type pick, a CONTROLLER_ARRIVAL type or the Auto sentinel.
     package var emulatedType = Int(MoonlightControllerType.auto)
     package var paired = true
+    /// Persisted refusal: the host stopped trusting this device or was replaced.
+    package var refused = false
     package var macAddress: String?
     package var vendorKind: HostSoftwareKind = .gamestream
     package var cachedApps: [RememberedMoonlightApp] = []
@@ -113,12 +115,13 @@ package struct RememberedMoonlightHost: Equatable, Codable {
         lastAppName = try values.decodeIfPresent(String.self, forKey: .lastAppName) ?? ""
         emulatedType = try values.decodeIfPresent(Int.self, forKey: .emulatedType) ?? Int(MoonlightControllerType.auto)
         paired = try values.decodeIfPresent(Bool.self, forKey: .paired) ?? true
+        refused = try values.decodeIfPresent(Bool.self, forKey: .refused) ?? false
         macAddress = try normalizeMacAddress(values.decodeIfPresent(String.self, forKey: .macAddress))
         vendorKind = try values.decodeIfPresent(HostSoftwareKind.self, forKey: .vendorKind) ?? .gamestream
         cachedApps = try values.decodeIfPresent([RememberedMoonlightApp].self, forKey: .cachedApps) ?? []
     }
 
-    package init(host: MoonlightHost, paired: Bool) {
+    package init(host: MoonlightHost, paired: Bool, refused: Bool = false) {
         id = host.id
         name = host.name
         address = host.address
@@ -126,6 +129,7 @@ package struct RememberedMoonlightHost: Equatable, Codable {
         httpsPort = host.httpsPort
         uniqueId = host.uniqueId
         self.paired = paired
+        self.refused = refused
         macAddress = host.macAddress
         vendorKind = host.vendorKind
     }
@@ -181,6 +185,7 @@ final class MoonlightHostStore {
               var hosts = try? JSONDecoder().decode([RememberedMoonlightHost].self, from: raw) else { return }
         for index in hosts.indices {
             hosts[index].paired = false
+            hosts[index].refused = false
         }
         defaults.set(try? JSONEncoder().encode(hosts), forKey: hostsKey)
     }

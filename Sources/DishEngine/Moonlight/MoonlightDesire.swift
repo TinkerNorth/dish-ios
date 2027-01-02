@@ -65,39 +65,49 @@ enum MoonlightDesire {
         return out
     }
 
-    /// The chip a host's row wears: the live phase first, then the trust the
-    /// records hold. A host with no pairing reads Needs pairing; a paired one
-    /// reads Ready when seen or proved this process, Offline otherwise; a
-    /// drop reads Unsteady, as a satellite's faltering link does.
-    static func linkState(phase: MoonlightSessionPhase, paired: Bool, verified: Bool, discovered: Bool) -> LinkState {
-        switch phase {
-        case .streaming: return .connected
-        case .checkingInfo, .launching, .rtsp, .controlConnecting: return .connecting
-        case .failed(.dropped): return .unstable
-        case .failed(.trustLost), .failed(.hostReplaced), .failed(.notPaired): return .stale
-        case .idle, .failed: break
-        }
-        guard paired else { return .stale }
-        return discovered || verified ? .ready : .saved
+    /// The chip a host's row wears, delegated to `HostLinkState.moonlight`.
+    static func linkState(
+        phase: MoonlightSessionPhase,
+        paired: Bool,
+        refused: Bool = false,
+        verified: Bool,
+        discovered: Bool
+    ) -> LinkState {
+        HostLinkState.moonlight(
+            phase: phase,
+            paired: paired,
+            refused: refused,
+            verified: verified,
+            discovered: discovered
+        ).live
     }
 
-    /// A host's row: its name and address as data, the chip, and every slot
-    /// bound to it.
+    /// A host's row: its name and address as data, the chip, its persisted
+    /// trust record, and every slot bound to it.
     static func summary(
         host: MoonlightHost,
         phase: MoonlightSessionPhase,
         roundTripMs: Int64?,
         paired: Bool,
+        refused: Bool = false,
         verified: Bool,
         discovered: Bool,
         boundSlotIds: [String]
     ) -> ConnectionSummary {
-        ConnectionSummary(
+        let verdict = HostLinkState.moonlight(
+            phase: phase,
+            paired: paired,
+            refused: refused,
+            verified: verified,
+            discovered: discovered
+        )
+        return ConnectionSummary(
             id: host.id,
             name: host.name,
             address: host.address,
             udpPort: nil,
-            live: linkState(phase: phase, paired: paired, verified: verified, discovered: discovered),
+            live: verdict.live,
+            record: verdict.record,
             latencyMs: roundTripMs.map { Double($0) / 2 },
             compat: .unknown,
             kind: .moonlight,

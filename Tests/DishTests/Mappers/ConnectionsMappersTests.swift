@@ -393,3 +393,34 @@ final class ConnectionsMappersTests: XCTestCase {
         XCTAssertEqual(card.mark, .busy)
     }
 }
+
+final class ConnectionsLinkRecordMappersTests: XCTestCase {
+
+    func testRefusedPcShowsForgotMessageAndPairAgainWhileUnpairedShowsFoundNotPairedYet() {
+        let refused = ConnectionFact(
+            id: "mid:refused",
+            name: "Office PC",
+            address: "192.168.1.20",
+            kind: .satellite,
+            state: .needsPairing,
+            record: .refused
+        )
+        let refusedCard = pcCardState(refused, now: FactsFixture.now, paired: true)
+        XCTAssertEqual(refusedCard.statusText, "Needs pairing · The PC forgot this device")
+        XCTAssertEqual(refusedCard.mark, .dot(DishTheme.warning))
+        XCTAssertEqual(refusedCard.fix?.title, "Pair again")
+
+        let unpaired = ConnectionFact(
+            id: "mid:unpaired",
+            name: "Den PC",
+            address: "192.168.1.21",
+            kind: .satellite,
+            state: .needsPairing,
+            record: .unpaired
+        )
+        let unpairedCard = pcCardState(unpaired, now: FactsFixture.now, paired: false)
+        XCTAssertEqual(unpairedCard.statusText, "Found · Not paired yet")
+        XCTAssertEqual(unpairedCard.mark, .dot(DishTheme.muted))
+        XCTAssertEqual(unpairedCard.fix?.title, "Pair")
+    }
+}

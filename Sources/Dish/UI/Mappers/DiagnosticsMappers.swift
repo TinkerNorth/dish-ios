@@ -190,6 +190,7 @@ func linkTierText(_ kind: ConnectionKind, words: L10n = .app) -> String {
 /// A PC's chip: where its link stands.
 func linkStateText(_ state: LinkState, words: L10n = .app) -> String {
     switch state {
+    case .found: words.foundStatus
     case .stale: words.setupNeedsPairing
     case .saved: words.offline
     case .ready: words.ready
@@ -204,7 +205,7 @@ func linkDot(_ state: LinkState) -> Color {
     case .connected: DishTheme.success
     case .unstable, .stale: DishTheme.warning
     case .connecting: DishTheme.primary
-    case .saved, .ready: DishTheme.muted
+    case .found, .saved, .ready: DishTheme.muted
     }
 }
 

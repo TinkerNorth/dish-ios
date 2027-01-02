@@ -213,7 +213,7 @@ extension WifiConnectionManager {
 
     func handleTerminalAuth(_ id: String, loud: Bool) {
         auth.store.forgetKey(for: id)
-        markStale(id)
+        notePairingGap(.refused, for: id)
         reconnectScheduler.clearRetry(id)
         connections[id]?.markDisconnected()
         notifyConnectionDropped(id)
@@ -274,6 +274,7 @@ extension WifiConnectionManager {
         reconnectScheduler.autoReconnectAll(
             remembered: rememberedServers,
             connectionFor: { connections[$0] },
+            skip: { pairingGaps[$0] != nil },
             connect: { connect(to: $0, intent: .autoReconnect) }
         )
     }
@@ -282,6 +283,7 @@ extension WifiConnectionManager {
         reconnectScheduler.resumeInForeground(
             remembered: rememberedServers,
             connectionFor: { connections[$0] },
+            skip: { pairingGaps[$0] != nil },
             connect: { connect(to: $0, intent: .autoReconnect) }
         )
     }
@@ -365,7 +367,7 @@ extension WifiConnectionManager {
         discoveryCoordinator.removeCachedServer(id: id, server: cached)
         slotSync.motionStatus.clearConnection(id)
         sessionCoordinator.forgetMetadata(for: id)
-        clearStale(id)
+        clearPairingGap(id)
         reconnectScheduler.clearRetry(id)
         notifyPoolChanged()
         auth.sendForgetTeardown(teardown)
@@ -395,7 +397,7 @@ extension WifiConnectionManager {
         existing: WifiConnection?,
         wasUp: Bool
     ) {
-        migrateStaleId(from: oldId, to: newId)
+        migratePairingGap(from: oldId, to: newId)
         sessionCoordinator.migrateMetadata(from: oldId, to: newId)
         slotSync.motionStatus.migrateConnection(from: oldId, to: newId)
         screenGrants.migrate(from: oldId, to: newId)

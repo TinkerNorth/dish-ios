@@ -35114,6 +35114,40 @@
         }
       }
     },
+    "The PC forgot this device": {
+      "localizations": {
+        "bs": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Računar je zaboravio ovaj uređaj"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Der PC hat dieses Gerät vergessen"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El PC olvidó este dispositivo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le PC a oublié cet appareil"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O PC esqueceu este dispositivo"
+          }
+        }
+      }
+    },
     "The PC refused the controller.": {
       "localizations": {
         "bs": {

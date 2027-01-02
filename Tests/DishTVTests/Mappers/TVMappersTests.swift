@@ -313,3 +313,52 @@ final class TVMappersTests: XCTestCase {
         )
     }
 }
+
+final class TVMappersLinkRecordTests: XCTestCase {
+
+    func testOfflineWakeAndPlayRequiresPairedRecordAndRefusesUnpairedOrRefusedPcs() {
+        let words = L10n.app
+        let pairedOffline = ConnectionFact(
+            id: "pc-paired",
+            name: "Paired PC",
+            address: "192.168.1.50",
+            kind: .satellite,
+            state: .offline(lastSeen: nil),
+            record: .paired
+        )
+        let unpairedOffline = ConnectionFact(
+            id: "pc-unpaired",
+            name: "Unpaired PC",
+            address: "192.168.1.51",
+            kind: .satellite,
+            state: .offline(lastSeen: nil),
+            record: .unpaired
+        )
+        let refusedOffline = ConnectionFact(
+            id: "pc-refused",
+            name: "Refused PC",
+            address: "192.168.1.52",
+            kind: .satellite,
+            state: .offline(lastSeen: nil),
+            record: .refused
+        )
+        let lanes = tvPlayLanes(
+            paired: [pairedOffline, unpairedOffline, refusedOffline],
+            screenPcs: [],
+            wakingPcIds: [],
+            macResolver: { _ in true },
+            words: words
+        )
+        XCTAssertTrue(lanes[0].canWakeOnPlay)
+        XCTAssertTrue(lanes[0].tiles.allSatisfy(\.isEnabled))
+        XCTAssertEqual(lanes[0].headerAction, .wake(pcId: "pc-paired", waking: false))
+
+        XCTAssertFalse(lanes[1].canWakeOnPlay, "D5: unpaired offline PC must not enable wake-on-play tiles")
+        XCTAssertTrue(lanes[1].tiles.allSatisfy { !$0.isEnabled })
+        XCTAssertEqual(lanes[1].headerAction, .pair(pcId: "pc-unpaired"))
+
+        XCTAssertFalse(lanes[2].canWakeOnPlay, "D5: refused offline PC must not enable wake-on-play tiles")
+        XCTAssertTrue(lanes[2].tiles.allSatisfy { !$0.isEnabled })
+        XCTAssertEqual(lanes[2].headerAction, .pair(pcId: "pc-refused"))
+    }
+}
