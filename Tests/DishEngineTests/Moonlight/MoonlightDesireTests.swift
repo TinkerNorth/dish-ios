@@ -124,9 +124,19 @@ final class MoonlightDesireTests: XCTestCase {
         XCTAssertEqual(MoonlightDesire.linkState(phase: .failed(.trustLost), paired: true, verified: true, discovered: true), .stale)
         XCTAssertEqual(MoonlightDesire.linkState(phase: .failed(.hostReplaced), paired: true, verified: false, discovered: true), .stale)
         XCTAssertEqual(
-            MoonlightDesire.linkState(phase: .idle, paired: false, verified: false, discovered: true),
+            MoonlightDesire.linkState(phase: .idle, paired: false, refused: true, verified: false, discovered: false),
             .stale,
-            "no pairing: Needs pairing"
+            "persisted refusal: Needs pairing"
+        )
+        XCTAssertEqual(
+            MoonlightDesire.linkState(phase: .idle, paired: false, verified: false, discovered: true),
+            .found,
+            "unpaired and seen: Found"
+        )
+        XCTAssertEqual(
+            MoonlightDesire.linkState(phase: .idle, paired: false, verified: false, discovered: false),
+            .saved,
+            "unpaired and offline: Offline"
         )
         XCTAssertEqual(MoonlightDesire.linkState(phase: .idle, paired: true, verified: false, discovered: true), .ready)
         XCTAssertEqual(

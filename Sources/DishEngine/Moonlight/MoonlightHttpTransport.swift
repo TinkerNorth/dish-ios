@@ -14,7 +14,7 @@ import Foundation
 import Network
 import Security
 
-struct MoonlightHttpReply: Equatable {
+struct MoonlightHttpReply: Equatable, Sendable {
     var status: Int
     var body: String
     var bodyData: Data
@@ -29,6 +29,7 @@ struct MoonlightHttpReply: Equatable {
 
     static let unreachable = MoonlightHttpReply(status: 0, body: "", bodyData: Data())
     static let payloadTooLarge = MoonlightHttpReply(status: 413, body: "", bodyData: Data(), error: .payloadTooLarge)
+    static let malformed = MoonlightHttpReply(status: 0, body: "", bodyData: Data(), error: .malformed)
 
     var unreachable: Bool {
         status == 0
@@ -36,6 +37,10 @@ struct MoonlightHttpReply: Equatable {
 
     var isPayloadTooLarge: Bool {
         error == .payloadTooLarge
+    }
+
+    var isMalformed: Bool {
+        error == .malformed
     }
 
     var ok: Bool {
@@ -63,83 +68,27 @@ final class MoonlightHttpTransport: Sendable {
     private let queue = DispatchQueue(label: "dish.moonlight.http", qos: .userInitiated)
 
     func get(_ request: MoonlightHttpRequest, tls: MoonlightTls?, timeout: TimeInterval) async -> MoonlightHttpReply {
-        if Task.isCancelled {
-            return .unreachable
-        }
-        let exchange = MoonlightHttpExchange(request: request, tls: tls, timeout: timeout, queue: queue)
-        return await withTaskCancellationHandler {
-            await withCheckedContinuation { continuation in
-                exchange.start { reply in
-                    continuation.resume(returning: reply)
-                }
-            }
-        } onCancel: {
-            exchange.cancel()
-        }
-    }
-}
-
-/// One request over one connection, finished exactly once: by the reply, the
-/// close, the deadline, cancellation or a failure.
-private final class MoonlightHttpExchange: Sendable {
-    private struct Progress: Sendable {
-        var finished = false
-        var buffer = Data()
-        var head: MoonlightHttpFraming.Head?
-        var finish: (@Sendable (MoonlightHttpReply) -> Void)?
-        var deadlineTimer: (any DispatchSourceTimer)?
-    }
-
-    private let request: MoonlightHttpRequest
-    private let timeout: TimeInterval
-    private let queue: DispatchQueue
-    private let connection: NWConnection
-    private let progress = TrackedLock(Progress(), "moonlight.httpExchange")
-
-    init(
-        request: MoonlightHttpRequest,
-        tls: MoonlightTls?,
-        timeout: TimeInterval,
-        queue: DispatchQueue
-    ) {
-        self.request = request
-        self.timeout = timeout
-        self.queue = queue
+        let endpoint = NWEndpoint.hostPort(
+            host: NWEndpoint.Host(request.host),
+            port: NWEndpoint.Port(rawValue: request.port) ?? .http
+        )
         let tcp = NWProtocolTCP.Options()
         tcp.connectionTimeout = Int(timeout.rounded(.up))
         let parameters = tls.map { NWParameters(tls: Self.tlsOptions($0, queue: queue), tcp: tcp) } ?? NWParameters(tls: nil, tcp: tcp)
-        connection = NWConnection(
-            host: NWEndpoint.Host(request.host),
-            port: NWEndpoint.Port(rawValue: request.port) ?? .http,
-            using: parameters
+        let isAppAsset = request.pathAndQuery.hasPrefix("/appasset")
+        let script = HostExchange<MoonlightHttpReply>.Script(
+            request: MoonlightHttpFraming.requestHead(request),
+            maxBytes: MoonlightHttpFraming.maxBufferBytes,
+            read: { MoonlightHttpFraming.reading($0, closed: $1, isAppAsset: isAppAsset) },
+            noAnswer: .unreachable,
+            tooLong: .payloadTooLarge
         )
-    }
-
-    /// Starts the exchange once the caller's continuation is registered; if task
-    /// cancellation raced ahead of `start`, resolves immediately.
-    func start(_ finish: @escaping @Sendable (MoonlightHttpReply) -> Void) {
-        let alreadyFinished = progress.withLock { progress -> Bool in
-            if progress.finished {
-                return true
-            }
-            progress.finish = finish
-            let timer = DispatchSource.makeTimerSource(queue: queue)
-            timer.schedule(deadline: .now() + timeout)
-            timer.setEventHandler { [weak self] in self?.complete(.unreachable) }
-            progress.deadlineTimer = timer
-            timer.resume()
-            return false
-        }
-        guard !alreadyFinished else {
-            finish(.unreachable)
-            return
-        }
-        connection.stateUpdateHandler = { [weak self] state in self?.stateChanged(state) }
-        connection.start(queue: queue)
-    }
-
-    func cancel() {
-        complete(.unreachable)
+        return await HostExchange.run(
+            script,
+            over: Outbound.hostConnection(to: endpoint, using: parameters),
+            budget: timeout,
+            on: queue
+        )
     }
 
     /// No resumption, the client identity when there is one, and the leaf
@@ -163,109 +112,5 @@ private final class MoonlightHttpExchange: Sendable {
         }
         sec_protocol_options_set_verify_block(security, verifyBlock, queue)
         return options
-    }
-
-    private func stateChanged(_ state: NWConnection.State) {
-        switch state {
-        case .ready:
-            connection.send(content: MoonlightHttpFraming.requestHead(request), completion: .contentProcessed { [weak self] error in
-                if error != nil {
-                    self?.complete(.unreachable)
-                }
-            })
-            receive()
-        case .failed, .cancelled, .waiting:
-            // Waiting is where a refused or unroutable connect parks until the
-            // network changes; for a host the user named, that is the failure.
-            complete(.unreachable)
-        case .setup, .preparing:
-            break
-        @unknown default:
-            break
-        }
-    }
-
-    private func receive() {
-        connection.receive(minimumIncompleteLength: 1, maximumLength: 64 * 1024) { [weak self] data, _, isComplete, error in
-            guard let self else { return }
-            if let data {
-                let overflowed = progress.withLock { state -> Bool in
-                    if state.buffer.count + data.count > MoonlightHttpFraming.maxBufferBytes {
-                        return true
-                    }
-                    state.buffer.append(data)
-                    return false
-                }
-                if overflowed {
-                    complete(.payloadTooLarge)
-                    return
-                }
-            }
-            if error != nil {
-                complete(.unreachable)
-                return
-            }
-            if let reply = reply(closed: isComplete) {
-                complete(reply)
-                return
-            }
-            if isComplete {
-                complete(.unreachable)
-                return
-            }
-            receive()
-        }
-    }
-
-    /// The reply once the head is in and the body is framed complete; nil while more may come.
-    private func reply(closed: Bool) -> MoonlightHttpReply? {
-        let isAppAsset = request.pathAndQuery.hasPrefix("/appasset")
-        return progress.withLock { progress in
-            if progress.head == nil {
-                guard let parsed = MoonlightHttpFraming.parseHead(progress.buffer) else {
-                    return MoonlightHttpFraming.headOverflowed(progress.buffer) ? .unreachable : nil
-                }
-                progress.head = parsed
-            }
-            guard let head = progress.head else { return nil }
-            let framing = MoonlightHttpFraming.framing(head)
-            if framing == .payloadTooLarge {
-                return .payloadTooLarge
-            }
-            let body = progress.buffer.dropFirst(head.bodyStart)
-            switch MoonlightHttpFraming.body(framing, from: body, closed: closed) {
-            case .failure(.payloadTooLarge):
-                return .payloadTooLarge
-            case let .success(framed):
-                guard framed.complete else { return nil }
-                if isAppAsset, (200 ... 299).contains(head.status), !AppArtworkValidation.isValidImagePayload(framed.body) {
-                    return MoonlightHttpReply(status: 415, body: "", bodyData: Data())
-                }
-                return MoonlightHttpReply(
-                    status: head.status,
-                    body: String(bytes: framed.body, encoding: .utf8) ?? "",
-                    bodyData: framed.body
-                )
-            }
-        }
-    }
-
-    private func complete(_ reply: MoonlightHttpReply) {
-        let pending = progress.withLock { progress -> (@Sendable (MoonlightHttpReply) -> Void, (any DispatchSourceTimer)?)? in
-            guard !progress.finished else { return nil }
-            progress.finished = true
-            let callback = progress.finish
-            progress.finish = nil
-            let timer = progress.deadlineTimer
-            progress.deadlineTimer = nil
-            return callback.map { ($0, timer) }
-        }
-        connection.cancel()
-        queue.async { [connection] in
-            connection.stateUpdateHandler = nil
-        }
-        guard let (finish, timer) = pending else { return }
-        timer?.cancel()
-        finish(reply)
     }
 }

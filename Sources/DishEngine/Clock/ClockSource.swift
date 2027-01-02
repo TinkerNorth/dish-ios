@@ -20,6 +20,7 @@ package extension Ticker {
     /// Suspends for one tick of `seconds` on this ticker and stops it; false
     /// when the task was cancelled meanwhile.
     func wait(seconds: TimeInterval) async -> Bool {
+        guard !Task.isCancelled else { return false }
         let waiter = TickWaiter()
         await withTaskCancellationHandler {
             await withCheckedContinuation { continuation in
@@ -38,12 +39,19 @@ package extension Ticker {
 @MainActor
 private final class TickWaiter {
     private var continuation: CheckedContinuation<Void, Never>?
+    private var woken = false
 
     func park(_ continuation: CheckedContinuation<Void, Never>) {
+        if woken {
+            continuation.resume()
+            return
+        }
         self.continuation = continuation
     }
 
     func wake() {
+        guard !woken else { return }
+        woken = true
         continuation?.resume()
         continuation = nil
     }

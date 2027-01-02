@@ -72,13 +72,19 @@ package struct SatelliteScanResult {
     }
 }
 
-package struct SatelliteApprovalPolling {
+package struct SatelliteApprovalPolling: Sendable {
     let intervalMs: Int
     package let timeoutMs: Int
+    let uptimeSeconds: @Sendable () -> TimeInterval
 
-    package init(intervalMs: Int, timeoutMs: Int) {
+    package init(
+        intervalMs: Int,
+        timeoutMs: Int,
+        uptimeSeconds: @escaping @Sendable () -> TimeInterval = { ProcessInfo.processInfo.systemUptime }
+    ) {
         self.intervalMs = intervalMs
         self.timeoutMs = timeoutMs
+        self.uptimeSeconds = uptimeSeconds
     }
 
     package static let standard = SatelliteApprovalPolling(intervalMs: 2000, timeoutMs: 120_000)
@@ -127,8 +133,8 @@ enum SatelliteSessionCodec {
         saltHex: String,
         pairingKey: Data
     ) -> (token: UInt32, key: SymmetricKey)? {
-        guard let tokenData = hexToBytes(tokenHex), tokenData.count == 4,
-              let saltData = hexToBytes(saltHex),
+        guard let tokenData = hexDecode(tokenHex), tokenData.count == 4,
+              let saltData = hexDecode(saltHex),
               saltData.count == ProtocolConstants.sessionSaltSize || saltData.count == ProtocolConstants.sessionSaltSizeV7 else
         {
             return nil

@@ -98,7 +98,7 @@ final class SatelliteAuthContext {
 
     func pairingKeyData(for id: String) -> Data? {
         guard let hex = store.sharedKey(for: id), hex.count == 64,
-              let data = hexToBytes(hex), data.count == 32 else { return nil }
+              let data = hexDecode(hex), data.count == 32 else { return nil }
         return data
     }
 

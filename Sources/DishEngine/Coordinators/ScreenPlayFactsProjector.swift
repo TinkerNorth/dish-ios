@@ -207,7 +207,7 @@ private extension ScreenPlayFactsProjector {
     }
 
     func buildMoonlightPcScreenFact(for row: ConnectionSummary) -> PcScreenFact? {
-        guard network.moonlight.store.host(id: row.id)?.paired == true else { return nil }
+        guard row.record != .unpaired else { return nil }
         let apps = library.moonlightLibraryApps(for: row.id)
         let isActive = network.moonlight.activeVideoHostId == row.id
         var syntheticState = ScreenStateResponse()

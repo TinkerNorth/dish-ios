@@ -46,8 +46,8 @@ package struct AppContainerSeams {
         streamDebounceTicker: any Ticker = TimerTicker(mode: .common),
         overlayTicker: any Ticker = TimerTicker(),
         makeTicker: @escaping TickerFactory = { TimerTicker(mode: .common) },
-        hardwareCaps: any HardwareCapabilitiesProviding = SystemHardwareCapabilitiesProvider(),
-        audioOutput: any AudioOutputInfoProviding = SystemAudioOutputInfoProvider(),
+        hardwareCaps: any HardwareCapabilitiesProviding = InertHardwareCapabilitiesProvider(),
+        audioOutput: any AudioOutputInfoProviding = InertAudioOutputInfoProvider(),
         reachability: any NetworkReachability = InertNetworkReachability(),
         deviceBattery: any DeviceBattery = InertDeviceBattery(),
         batteryTicker: any Ticker = TimerTicker(),
@@ -57,9 +57,9 @@ package struct AppContainerSeams {
         deviceConditions: any DeviceConditions = InertDeviceConditions(),
         benchTicker: any Ticker = TimerTicker(mode: .common),
         benchClock: any BenchClock = SystemBenchClock(),
-        phoneHaptics: Bool = phoneHasHaptics(),
+        phoneHaptics: Bool = false,
         nowPlaying: any NowPlayingControlling = InertNowPlayingController(),
-        wakeSender: any WakePacketSending = LiveWakePacketSender(),
+        wakeSender: any WakePacketSending = InertWakePacketSender(),
         now: @escaping @MainActor () -> Date = Date.init
     ) {
         self.diagnostics = diagnostics
@@ -87,5 +87,32 @@ package struct AppContainerSeams {
         self.nowPlaying = nowPlaying
         self.wakeSender = wakeSender
         self.now = now
+    }
+
+    /// Production seams wiring real hardware, audio, haptics, and Wake-on-LAN probes.
+    package static func live(
+        pasteboard: any Pasteboard,
+        devicePort: DevicePort,
+        reachability: any NetworkReachability,
+        deviceBattery: any DeviceBattery,
+        identity: DeviceIdentity,
+        mailer: any DiagnosticsMailer,
+        deviceConditions: any DeviceConditions,
+        nowPlaying: any NowPlayingControlling
+    ) -> AppContainerSeams {
+        AppContainerSeams(
+            pasteboard: pasteboard,
+            devicePort: devicePort,
+            hardwareCaps: SystemHardwareCapabilitiesProvider(),
+            audioOutput: SystemAudioOutputInfoProvider(),
+            reachability: reachability,
+            deviceBattery: deviceBattery,
+            identity: identity,
+            mailer: mailer,
+            deviceConditions: deviceConditions,
+            phoneHaptics: phoneHasHaptics(),
+            nowPlaying: nowPlaying,
+            wakeSender: LiveWakePacketSender()
+        )
     }
 }

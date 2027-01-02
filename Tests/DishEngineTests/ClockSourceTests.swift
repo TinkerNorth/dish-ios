@@ -56,4 +56,15 @@ final class ClockSourceTests: XCTestCase {
         ClockSource(ticker: ticker, now: ManualNow().read).stop()
         XCTAssertEqual(ticker.stops, 0)
     }
+
+    func testTickerWaitOnAlreadyCancelledTaskReturnsFalseWithoutStarting() async {
+        let ticker = ManualTicker()
+        let task = Task { @MainActor in
+            await ticker.wait(seconds: 5)
+        }
+        task.cancel()
+        let continued = await task.value
+        XCTAssertFalse(continued)
+        XCTAssertFalse(ticker.running)
+    }
 }

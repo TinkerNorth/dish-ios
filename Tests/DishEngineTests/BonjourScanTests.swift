@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Dish contributors.
 
 import Network
+import Synchronization
 import XCTest
 @testable import DishEngine
 
@@ -15,6 +16,30 @@ final class BonjourScanTests: XCTestCase {
         let params = BonjourScan.resolveParameters()
         let ip = params.defaultProtocolStack.internetProtocol as? NWProtocolIP.Options
         XCTAssertEqual(ip?.version, .v4)
+    }
+
+    func testIpv4ExtractsRawOctetsAndDropsIpv6AndUnresolvedNames() throws {
+        let ipv4 = try XCTUnwrap(IPv4Address("192.168.1.42"))
+        XCTAssertEqual(BonjourScan.ipv4(from: .hostPort(host: .ipv4(ipv4), port: 9876)), "192.168.1.42")
+        let ipv6 = try XCTUnwrap(IPv6Address("fe80::1"))
+        XCTAssertNil(BonjourScan.ipv4(from: .hostPort(host: .ipv6(ipv6), port: 9876)))
+        XCTAssertNil(BonjourScan.ipv4(from: .hostPort(host: .name("desk.local", nil), port: 9876)))
+        XCTAssertNil(BonjourScan.ipv4(from: nil))
+    }
+
+    func testResolveServiceEndpointRegistersBeforeAnyCompletionAndCancelsWhenRefused() {
+        let registered = Atomic<Bool>(false)
+        let endpoint = NWEndpoint.service(name: "Desk", type: "_satellite._udp", domain: "local.", interface: nil)
+        BonjourScan.resolveServiceEndpoint(
+            endpoint,
+            timeoutMs: 100,
+            register: { _ in
+                registered.store(true, ordering: .relaxed)
+                return false
+            },
+            completion: { _, _ in }
+        )
+        XCTAssertTrue(registered.load(ordering: .relaxed), "register runs synchronously inside queue.sync before resolve settles")
     }
 
     func testADualStackHostIsHandedBackByItsIPv4Address() async throws {

@@ -43,6 +43,11 @@ enum BonjourScan {
         let cancel: @Sendable () -> Void
     }
 
+    fileprivate struct CancelState: Sendable {
+        var cancelled = false
+        var finish: (@Sendable () -> Void)?
+    }
+
     /// Starts a live event-driven `NWBrowser` for continuous foreground
     /// discovery (zero polling). Cancelling the returned handle tears down
     /// the browser and pending resolutions immediately.
@@ -71,26 +76,28 @@ enum BonjourScan {
         return ContinuousBrowse { collector.cancel() }
     }
 
-    /// Never throws; a missing mDNS stack or an empty LAN yields no services.
+    /// Never throws; a missing mDNS stack, an empty LAN, or task cancellation yields cleanly.
     static func discover<Found: Sendable>(
         serviceType: String,
         txtKeys: [String],
         timeoutMs: Int = defaultTimeoutMs,
         make: @escaping Factory<Found>
     ) async -> Outcome<Found> {
-        await withCheckedContinuation { continuation in
-            let params = NWParameters()
-            params.includePeerToPeer = false
-            let browser = NWBrowser(for: .bonjourWithTXTRecord(type: serviceType, domain: nil), using: params)
-            let collector = BonjourCollector(continuation: continuation, browser: browser, txtKeys: txtKeys, make: make)
-            browser.browseResultsChangedHandler = { results, _ in
-                results.forEach(collector.handle)
+        let cancelBox = TrackedLock(CancelState(), "discovery.bonjourCancel")
+        return await withTaskCancellationHandler {
+            await withCheckedContinuation { continuation in
+                let params = NWParameters()
+                params.includePeerToPeer = false
+                let browser = NWBrowser(for: .bonjourWithTXTRecord(type: serviceType, domain: nil), using: params)
+                let collector = BonjourCollector(continuation: continuation, browser: browser, txtKeys: txtKeys, make: make)
+                collector.start(timeoutMs: timeoutMs, cancelBox: cancelBox)
             }
-            browser.stateUpdateHandler = collector.browserState
-            browser.start(queue: .global(qos: .userInitiated))
-            DispatchQueue.global().asyncAfter(deadline: .now() + .milliseconds(timeoutMs)) {
-                collector.finish()
+        } onCancel: {
+            let finish = cancelBox.withLock { state -> (@Sendable () -> Void)? in
+                state.cancelled = true
+                return state.finish
             }
+            finish?()
         }
     }
 
@@ -106,16 +113,31 @@ enum BonjourScan {
         return txt
     }
 
-    /// Creates and starts a throwaway IPv4 UDP resolution connection, calling `completion` once.
-    static func resolveEndpoint(_ endpoint: NWEndpoint, completion: @escaping @Sendable (String?) -> Void) -> NWConnection {
-        let connection = NWConnection(to: endpoint, using: resolveParameters())
-        let report = ReportOnce(connection: connection, completion: completion)
+    /// Creates and starts a throwaway IPv4 UDP resolution connection, calling `completion`
+    /// at most once. Handlers are attached before `queue.sync`; inside `queue.sync`, the
+    /// connection starts, registers via `register`, and arms its cancellable deadline timer
+    /// so nothing settles before registration and cancelled resolves clean up immediately.
+    static func resolveServiceEndpoint(
+        _ endpoint: NWEndpoint,
+        timeoutMs: Int = resolveTimeoutMs,
+        register: (NWConnection) -> Bool,
+        completion: @escaping @Sendable (_ connection: NWConnection, _ ip: String?) -> Void
+    ) {
+        let connection = Outbound.hostConnection(to: endpoint, using: resolveParameters())
+        let queue = DispatchQueue(label: "dish.discovery.resolve", qos: .userInitiated)
+        let timer = DispatchSource.makeTimerSource(queue: queue)
+        let report = ReportOnce(connection: connection, timer: timer, completion: completion)
+        timer.setEventHandler { report.report(nil) }
         connection.stateUpdateHandler = report.connectionState
-        connection.start(queue: .global(qos: .userInitiated))
-        DispatchQueue.global().asyncAfter(deadline: .now() + .milliseconds(resolveTimeoutMs)) {
-            report.report(nil)
+        // Serial with the handlers: nothing is reported before it is registered, and the deadline starts then.
+        queue.sync {
+            connection.start(queue: queue)
+            if !register(connection) {
+                connection.cancel()
+            }
+            timer.schedule(deadline: .now() + .milliseconds(timeoutMs))
+            timer.resume()
         }
-        return connection
     }
 
     /// The resolving connection's parameters: UDP over IPv4 only. The data
@@ -129,13 +151,14 @@ enum BonjourScan {
         return params
     }
 
-    /// A dotted-quad IPv4 string from a resolved endpoint; an IPv6-only
-    /// result and an unresolved name are dropped with a log line.
+    /// A dotted-quad IPv4 string from a resolved endpoint's raw octets; an
+    /// IPv6-only result and an unresolved name are dropped with a log line.
     static func ipv4(from endpoint: NWEndpoint?) -> String? {
         guard case let .hostPort(host, _) = endpoint else { return nil }
         switch host {
         case let .ipv4(addr):
-            return addr.debugDescription.components(separatedBy: "%").first
+            guard addr.rawValue.count == 4 else { return nil }
+            return addr.rawValue.map(String.init).joined(separator: ".")
         case let .ipv6(addr):
             log.warning("mDNS result dropped: IPv6-only endpoint \(addr.debugDescription, privacy: .public)")
             return nil
@@ -151,13 +174,14 @@ enum BonjourScan {
 /// Accumulates one browse's resolved services and resumes its continuation
 /// exactly once.
 private final class BonjourCollector<Found: Sendable>: Sendable {
-    private struct State {
+    private struct State: Sendable {
         var found: [String: Found] = [:]
         var pending = 0
         var windowClosed = false
         var resumed = false
         var policyWaiting = false
         var connections: [NWConnection] = []
+        var timeoutTimer: (any DispatchSourceTimer)?
     }
 
     private let state = Mutex(State())
@@ -176,6 +200,39 @@ private final class BonjourCollector<Found: Sendable>: Sendable {
         self.browser = browser
         self.txtKeys = txtKeys
         self.make = make
+    }
+
+    deinit {
+        state.withLock { $0.timeoutTimer?.cancel() }
+    }
+
+    func start(timeoutMs: Int, cancelBox: TrackedLock<BonjourScan.CancelState>) {
+        browser.browseResultsChangedHandler = { results, _ in
+            results.forEach(self.handle)
+        }
+        browser.stateUpdateHandler = browserState
+        let alreadyCancelled = cancelBox.withLock { cancel -> Bool in
+            cancel.finish = { self.cancelNow() }
+            return cancel.cancelled
+        }
+        guard !alreadyCancelled else {
+            cancelNow()
+            return
+        }
+        let queue = DispatchQueue.global(qos: .userInitiated)
+        let timer = makeOneShotTimer(deadline: .now() + .milliseconds(timeoutMs), on: queue) { [weak self] in
+            self?.finish()
+        }
+        let alreadyResumed = state.withLock { current -> Bool in
+            guard !current.resumed else { return true }
+            current.timeoutTimer = timer
+            return false
+        }
+        guard !alreadyResumed else {
+            timer.cancel()
+            return
+        }
+        browser.start(queue: queue)
     }
 
     /// A browser held on the policy is noted, not ended: iOS reports the
@@ -214,10 +271,19 @@ private final class BonjourCollector<Found: Sendable>: Sendable {
             return true
         }
         guard accepted else { return }
-        let connection = BonjourScan.resolveEndpoint(result.endpoint) { [self] host in
-            settle(name: name, host: host, txt: txt)
-        }
-        state.withLock { $0.connections.append(connection) }
+        BonjourScan.resolveServiceEndpoint(
+            result.endpoint,
+            register: { conn in
+                state.withLock { current -> Bool in
+                    guard !current.windowClosed else { return false }
+                    current.connections.append(conn)
+                    return true
+                }
+            },
+            completion: { [weak self] _, host in
+                self?.settle(name: name, host: host, txt: txt)
+            }
+        )
     }
 
     private func settle(name: String, host: String?, txt: [String: String]) {
@@ -231,6 +297,27 @@ private final class BonjourCollector<Found: Sendable>: Sendable {
         }
         if done {
             finish()
+        }
+    }
+
+    func cancelNow() {
+        let step = state.withLock { current -> FinishStep in
+            current.windowClosed = true
+            let timer = current.timeoutTimer
+            current.timeoutTimer = nil
+            guard !current.resumed else { return .already }
+            current.resumed = true
+            let connections = current.connections
+            current.connections = []
+            let outcome = BonjourScan.Outcome(found: Array(current.found.values), localNetworkDenied: current.policyWaiting)
+            return .resume(outcome, connections, timer)
+        }
+        if case let .resume(outcome, connections, timer) = step {
+            timer?.cancel()
+            browser.cancel()
+            connections.forEach { $0.cancel() }
+            BonjourScan.log.info("mDNS browse cancelled")
+            continuation.resume(returning: outcome)
         }
     }
 
@@ -248,8 +335,10 @@ private final class BonjourCollector<Found: Sendable>: Sendable {
                 return .waitForResolutions(firstClose: firstClose, current.connections)
             }
             current.resumed = true
+            let timer = current.timeoutTimer
+            current.timeoutTimer = nil
             let outcome = BonjourScan.Outcome(found: Array(current.found.values), localNetworkDenied: current.policyWaiting)
-            return .resume(outcome, current.connections)
+            return .resume(outcome, current.connections, timer)
         }
         switch step {
         case .already:
@@ -258,7 +347,8 @@ private final class BonjourCollector<Found: Sendable>: Sendable {
             guard firstClose else { return }
             browser.cancel()
             connections.forEach { $0.cancel() }
-        case let .resume(outcome, connections):
+        case let .resume(outcome, connections, timer):
+            timer?.cancel()
             browser.cancel()
             connections.forEach { $0.cancel() }
             BonjourScan.log.info("mDNS browse: \(outcome.found.count) found, denied \(outcome.localNetworkDenied)")
@@ -269,7 +359,7 @@ private final class BonjourCollector<Found: Sendable>: Sendable {
     private enum FinishStep {
         case already
         case waitForResolutions(firstClose: Bool, [NWConnection])
-        case resume(BonjourScan.Outcome<Found>, [NWConnection])
+        case resume(BonjourScan.Outcome<Found>, [NWConnection], (any DispatchSourceTimer)?)
     }
 }
 
@@ -277,10 +367,16 @@ private final class BonjourCollector<Found: Sendable>: Sendable {
 private final class ReportOnce: Sendable {
     private let reported = Atomic<Bool>(false)
     private let connection: NWConnection
-    private let completion: @Sendable (String?) -> Void
+    private let timer: any DispatchSourceTimer
+    private let completion: @Sendable (NWConnection, String?) -> Void
 
-    init(connection: NWConnection, completion: @escaping @Sendable (String?) -> Void) {
+    init(
+        connection: NWConnection,
+        timer: any DispatchSourceTimer,
+        completion: @escaping @Sendable (NWConnection, String?) -> Void
+    ) {
         self.connection = connection
+        self.timer = timer
         self.completion = completion
     }
 
@@ -304,7 +400,12 @@ private final class ReportOnce: Sendable {
 
     func report(_ ip: String?) {
         guard !reported.exchange(true, ordering: .acquiringAndReleasing) else { return }
+        timer.setEventHandler(handler: nil)
+        timer.cancel()
+        connection.stateUpdateHandler = nil
         connection.cancel()
-        completion(ip)
+        completion(connection, ip)
     }
 }
+
+extension BonjourScan.Outcome: Sendable where Found: Sendable {}

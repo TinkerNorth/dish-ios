@@ -92,12 +92,14 @@ package final class ConnectionHub {
         let conn = wifi.connections[id]
         let remembered = wifi.rememberedServer(id: id)
         guard let server = conn?.server ?? remembered?.toDiscovered() else { return nil }
+        let heard = wifi.isDiscovered(id)
+        let gap = wifi.pairingGaps[id] ?? (remembered == nil ? .noKey(answered: heard) : nil)
         return buildSatelliteSummary(
             id: id,
             server: server,
             conn: conn,
-            stale: wifi.staleSatelliteIds.contains(id),
-            heard: wifi.isDiscovered(id),
+            gap: gap,
+            heard: heard,
             includeLatency: includeLatency
         )
     }
@@ -112,6 +114,7 @@ package final class ConnectionHub {
             phase: conn?.phase ?? .idle,
             roundTripMs: includeLatency ? conn?.controlRoundTripMs : nil,
             paired: record?.paired ?? false,
+            refused: record?.refused ?? false,
             verified: moonlight.verifiedHostIds.contains(id),
             discovered: moonlight.isDiscovered(id),
             boundSlotIds: boundSlotSet(for: id).sorted()
@@ -122,17 +125,19 @@ package final class ConnectionHub {
         id: String,
         server: DiscoveredServer,
         conn: WifiConnection?,
-        stale: Bool,
+        gap: PairingGap?,
         heard: Bool,
         includeLatency: Bool
     ) -> ConnectionSummary {
         let capacity = conn?.maxControllers ?? wifi.capabilities[id]?.maxControllers ?? SatelliteSlots.maxPerSatellite
+        let verdict = HostLinkState.satellite(session: conn?.state, gap: gap, discovered: heard)
         return ConnectionSummary(
             id: id,
             name: server.name,
             address: server.ip,
             udpPort: server.udpPort,
-            live: linkState(conn?.state, stale: stale, heard: heard),
+            live: verdict.live,
+            record: verdict.record,
             latencyMs: includeLatency ? conn?.telemetry.latencyOneWayMs : nil,
             compat: conn?.protocolCompat ?? .unknown,
             boundSlotIds: satelliteSlotIds(id, conn: conn),
@@ -145,17 +150,19 @@ package final class ConnectionHub {
         let pool = wifi.connections
         let remembered = Dictionary(wifi.remembered().map { ($0.id, $0) }) { first, _ in first }
         let discoveredIds = Set(wifi.discoveredServers.map(\.id))
-        let staleIds = wifi.staleSatelliteIds
+        let gaps = wifi.pairingGaps
         let ids = Set(pool.keys).union(remembered.keys)
         return ids.compactMap { id -> ConnectionSummary? in
             let conn = pool[id]
             guard let server = conn?.server ?? remembered[id]?.toDiscovered() else { return nil }
+            let heard = discoveredIds.contains(id)
+            let gap = gaps[id] ?? (remembered[id] == nil ? .noKey(answered: heard) : nil)
             return buildSatelliteSummary(
                 id: id,
                 server: server,
                 conn: conn,
-                stale: staleIds.contains(id),
-                heard: discoveredIds.contains(id),
+                gap: gap,
+                heard: heard,
                 includeLatency: includeLatency
             )
         }
@@ -176,6 +183,7 @@ package final class ConnectionHub {
                 phase: conn?.phase ?? .idle,
                 roundTripMs: includeLatency ? conn?.controlRoundTripMs : nil,
                 paired: records[id]?.paired ?? false,
+                refused: records[id]?.refused ?? false,
                 verified: moonlight.verifiedHostIds.contains(id),
                 discovered: discoveredIds.contains(id),
                 boundSlotIds: boundSlotSet(for: id).sorted()
@@ -218,23 +226,6 @@ package final class ConnectionHub {
             slotsByConnection.removeValue(forKey: connectionId)
         }
     }
-}
-
-/// A row's state from its session's, the stale marker and the last scan.
-func linkState(_ session: SessionState?, stale: Bool, heard: Bool) -> LinkState {
-    switch session {
-    case .live: .connected
-    case .linking: .connecting
-    case .faltering, .stale: .unstable
-    case .idle, nil: restingLinkState(stale: stale, heard: heard)
-    }
-}
-
-private func restingLinkState(stale: Bool, heard: Bool) -> LinkState {
-    if stale {
-        return .stale
-    }
-    return heard ? .ready : .saved
 }
 
 // MARK: - Binding

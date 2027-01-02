@@ -20,7 +20,17 @@ final class MoonlightHttpFramingTests: XCTestCase {
         let scheme = MoonlightHttpRequest(host: "pc", port: 80, tls: false, pathAndQuery: "/")
         XCTAssertTrue(
             String(bytes: MoonlightHttpFraming.requestHead(scheme), encoding: .utf8)?.contains("Host: pc\r\n") ?? false,
-            "the scheme default rides bare"
+            "the plain scheme default rides bare"
+        )
+        let tlsDefault = MoonlightHttpRequest(host: "pc", port: 443, tls: true, pathAndQuery: "/")
+        XCTAssertTrue(
+            String(bytes: MoonlightHttpFraming.requestHead(tlsDefault), encoding: .utf8)?.contains("Host: pc\r\n") ?? false,
+            "the TLS default port 443 rides bare"
+        )
+        let ipv6 = MoonlightHttpRequest(host: "fd00::1", port: 47989, tls: false, pathAndQuery: "/")
+        XCTAssertTrue(
+            String(bytes: MoonlightHttpFraming.requestHead(ipv6), encoding: .utf8)?.contains("Host: [fd00::1]:47989\r\n") ?? false,
+            "bare IPv6 hosts are bracketed in Host"
         )
     }
 
@@ -54,7 +64,7 @@ final class MoonlightHttpFramingTests: XCTestCase {
         )
         XCTAssertEqual(
             MoonlightHttpFraming.framing(.init(status: 200, headers: ["content-length": "4194305"], bodyStart: 0)),
-            .payloadTooLarge,
+            .invalid(.payloadTooLarge),
             "Content-Length > 4 MiB must reject instead of silently clamping"
         )
         XCTAssertEqual(MoonlightHttpFraming.framing(.init(status: 200, headers: [:], bodyStart: 0)), .untilClose)
@@ -65,12 +75,6 @@ final class MoonlightHttpFramingTests: XCTestCase {
             Data("hello".utf8),
             complete: true
         )
-        try assertFramed(
-            MoonlightHttpFraming.body(.contentLength(5), from: Data("hel".utf8), closed: true).get(),
-            Data("hel".utf8),
-            complete: true,
-            "cut short: what arrived"
-        )
         try XCTAssertEqual(MoonlightHttpFraming.body(.untilClose, from: Data("abc".utf8), closed: false).get().complete, false)
         try assertFramed(
             MoonlightHttpFraming.body(.untilClose, from: Data("abc".utf8), closed: true).get(),
@@ -78,12 +82,35 @@ final class MoonlightHttpFramingTests: XCTestCase {
             complete: true
         )
         XCTAssertEqual(
-            MoonlightHttpFraming.body(.payloadTooLarge, from: Data(), closed: false),
+            MoonlightHttpFraming.body(.invalid(.payloadTooLarge), from: Data(), closed: false),
             .failure(.payloadTooLarge)
         )
         XCTAssertEqual(
             MoonlightHttpFraming.body(.untilClose, from: Data(count: MoonlightHttpFraming.maxBodyBytes + 1), closed: false),
             .failure(.payloadTooLarge)
+        )
+    }
+
+    func testMalformedAndTruncatedContentLengthFailWithMalformed() {
+        XCTAssertEqual(
+            MoonlightHttpFraming.framing(.init(status: 200, headers: ["content-length": "999999999999999999999999"], bodyStart: 0)),
+            .invalid(.payloadTooLarge)
+        )
+        for bad in ["", "-1", "abc"] {
+            XCTAssertEqual(
+                MoonlightHttpFraming.framing(.init(status: 200, headers: ["content-length": bad], bodyStart: 0)),
+                .invalid(.malformed),
+                "Content-Length '\(bad)' must fail as malformed"
+            )
+        }
+        XCTAssertEqual(
+            MoonlightHttpFraming.body(.invalid(.malformed), from: Data(), closed: false),
+            .failure(.malformed)
+        )
+        XCTAssertEqual(
+            MoonlightHttpFraming.body(.contentLength(5), from: Data("hel".utf8), closed: true),
+            .failure(.malformed),
+            "a truncated Content-Length body on EOF is malformed, never complete"
         )
     }
 
@@ -108,18 +135,32 @@ final class MoonlightHttpFramingTests: XCTestCase {
             complete: false,
             "waiting on the rest"
         )
-        try XCTAssertEqual(
-            MoonlightHttpFraming.decodeChunked(partial, closed: true).get().complete,
-            true,
-            "the close ends it with what arrived"
+        XCTAssertEqual(
+            MoonlightHttpFraming.decodeChunked(partial, closed: true),
+            .failure(.malformed),
+            "truncated chunk on EOF is malformed"
         )
-        try assertFramed(
-            MoonlightHttpFraming.decodeChunked(Data("zz\r\n".utf8), closed: false).get(),
-            Data(),
-            complete: true,
-            "a size that is not hex ends the body"
+        XCTAssertEqual(
+            MoonlightHttpFraming.decodeChunked(Data("5\r\nhello\r\n".utf8), closed: true),
+            .failure(.malformed),
+            "unterminated chunked body missing zero chunk on EOF is malformed"
+        )
+        XCTAssertEqual(
+            MoonlightHttpFraming.decodeChunked(Data("zz\r\n".utf8), closed: false),
+            .failure(.malformed),
+            "a size that is not hex is malformed"
+        )
+        XCTAssertEqual(
+            MoonlightHttpFraming.decodeChunked(Data(repeating: 0x31, count: MoonlightHttpFraming.maxChunkLineBytes + 1), closed: false),
+            .failure(.malformed),
+            "oversized chunk size line is malformed"
         )
         try XCTAssertEqual(MoonlightHttpFraming.decodeChunked(Data("5".utf8), closed: false).get().complete, false, "no line yet")
+        XCTAssertEqual(
+            MoonlightHttpFraming.decodeChunked(Data("5".utf8), closed: true),
+            .failure(.malformed),
+            "truncated chunk line on EOF is malformed"
+        )
         XCTAssertEqual(
             MoonlightHttpFraming.decodeChunked(Data("1F400000\r\n".utf8), closed: false),
             .failure(.payloadTooLarge),
@@ -129,5 +170,19 @@ final class MoonlightHttpFramingTests: XCTestCase {
             MoonlightHttpFraming.decodeChunked(Data("FFFFFFFFFFFFFFFFFF\r\n".utf8), closed: false),
             .failure(.payloadTooLarge)
         )
+    }
+
+    func testTransferEncodingMustBeStrictlyChunked() {
+        func framing(for header: String) -> MoonlightHttpFraming.Framing {
+            MoonlightHttpFraming.framing(
+                MoonlightHttpFraming.Head(status: 200, headers: ["transfer-encoding": header], bodyStart: 0)
+            )
+        }
+
+        XCTAssertEqual(framing(for: "chunked"), .chunked)
+        XCTAssertEqual(framing(for: "  CHUNKED  "), .chunked)
+        for bad in ["gzip, chunked", "deflate, chunked", "chunked, gzip", "chunked, chunked", "x-chunked", "gzip", "", "chunked,"] {
+            XCTAssertEqual(framing(for: bad), .invalid(.malformed), "Transfer-Encoding '\(bad)' must be rejected as malformed")
+        }
     }
 }

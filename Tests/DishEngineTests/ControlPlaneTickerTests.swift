@@ -2,7 +2,9 @@
 // Copyright (C) 2026 Dish contributors.
 
 import DishCore
+import DishTestSupport
 import Foundation
+import Synchronization
 import XCTest
 @testable import DishEngine
 
@@ -260,5 +262,46 @@ final class ControlPlaneTickerTests: XCTestCase {
         cancelled.cancel()
         let stops = await cancelled.value
         XCTAssertFalse(stops, "a cancelled poll asks no more")
+    }
+
+    func testApprovalPollTimesOutByMonotonicClockRatherThanCountingIntervals() async throws {
+        struct UnreachableTransport: HTTPTransport {
+            func data(for _: URLRequest) async throws -> (Data, URLResponse) {
+                throw URLError(.timedOut)
+            }
+
+            func boundedData(for _: URLRequest, maxBytes _: Int) async throws -> (Data, URLResponse, Bool) {
+                throw URLError(.timedOut)
+            }
+        }
+        let defaults = try TestDefaults.fresh(self)
+        let store = ConnectionStore(defaults: defaults, keyStore: InMemoryKeyStore(), pins: CertPins(file: nil))
+        let auth = SatelliteAuthContext(store: store, deviceName: testDeviceName)
+        auth.pairing = PairingClient(transport: UnreachableTransport())
+        let clock = Mutex<TimeInterval>(100)
+        let polling = WifiConnectionManager.ApprovalPolling(
+            intervalMs: 2000,
+            timeoutMs: 120_000,
+            uptimeSeconds: { clock.withLock { $0 } }
+        )
+        let pairing = SatellitePairingCoordinator(
+            auth: auth,
+            approvalPolling: polling,
+            makeTicker: tickers.make
+        )
+        let server = DiscoveredServer(name: "Desk", ip: "127.0.0.1", udpPort: 9876, pairPort: 9443, httpPort: 9443, machineId: "desk")
+        let conn = WifiConnection(id: server.id, server: server)
+        pairing.pairingAttempts.awaitApproval(conn.id, clientPin: "1234")
+        let pollingTask = Task { await pairing.pollApprovalForTesting(conn: conn, server: server) }
+        let created = await waitUntil { !self.tickers.made.isEmpty }
+        XCTAssertTrue(created)
+        let ticker = try XCTUnwrap(tickers.made.last)
+        await ticker.started()
+        // Advance monotonic clock past the 120 s budget in a single round (simulating slow network calls).
+        clock.withLock { $0 += 125 }
+        ticker.fire()
+        await pollingTask.value
+        XCTAssertEqual(pairing.pairingAttempts.state[conn.id]?.phase, .timedOut)
+        XCTAssertGreaterThanOrEqual(pairing.pairingAttempts.state[conn.id]?.elapsedMs ?? 0, 120_000)
     }
 }

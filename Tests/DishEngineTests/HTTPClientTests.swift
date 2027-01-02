@@ -15,6 +15,7 @@ final class HTTPClientTests: XCTestCase {
     private final class StubHTTPTransport: HTTPTransport, Sendable {
         private struct State {
             var requests: [URLRequest] = []
+            var budgets: [TimeInterval] = []
             var nextStatus = 200
             var nextHeaders: [String: String] = [:]
             var nextBody = Data()
@@ -39,6 +40,15 @@ final class HTTPClientTests: XCTestCase {
 
         var recordedRequests: [URLRequest] {
             state.withLock { $0.requests }
+        }
+
+        var recordedBudgets: [TimeInterval] {
+            state.withLock { $0.budgets }
+        }
+
+        func data(for request: URLRequest, budget: TimeInterval) async throws -> (Data, URLResponse) {
+            state.withLock { $0.budgets.append(budget) }
+            return try await data(for: request)
         }
 
         func data(for request: URLRequest) async throws -> (Data, URLResponse) {
@@ -109,6 +119,7 @@ final class HTTPClientTests: XCTestCase {
             timeout: 2
         )
         XCTAssertEqual(timedOut, .timedOut)
+        XCTAssertEqual(stub.recordedBudgets, [2], "the snapshot budget rides as a whole-request budget, not an idle timer")
 
         stub.enqueue(error: URLError(.cannotConnectToHost))
         let unreachable = await client.getConnectionDiagnostics(

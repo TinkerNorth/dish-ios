@@ -37,11 +37,9 @@ final class TimekeepingTests: XCTestCase {
     private static let recordedQueueClocks: Set = [
         "Sources/DishEngine/Input/SteamRadio.swift",
         "Sources/DishEngine/Moonlight/MoonlightConnection.swift",
-        "Sources/DishEngine/Moonlight/MoonlightHttpTransport.swift",
-        "Sources/DishEngine/Moonlight/MoonlightRtspClient.swift",
         "Sources/DishEngine/Moonlight/MoonlightUdp.swift",
         "Sources/DishEngine/Network/BonjourScan.swift",
-        "Sources/DishEngine/Network/ContinuousBonjourCollector.swift",
+        "Sources/DishEngine/Network/HostExchange.swift",
         "Sources/DishEngine/Network/SatelliteClient+IO.swift",
         "Sources/DishEngine/Screen/ScreenAudioPlayer+Output.swift",
         "Sources/DishEngine/Screen/ScreenAudioPlayer.swift"

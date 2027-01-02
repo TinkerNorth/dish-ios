@@ -42,11 +42,11 @@ same commit as the code that makes it untrue.
   price of its three tips, where a tip you choose is an App Store purchase
   (section 2.3); and a support report, your words with a diagnostics file,
   which only you send, from your own mail app (section 2.5).
-- It stores its preferences, the PCs you paired and a device id on your
-  iPhone (section 2.1), each PC's pairing key and the app's Moonlight
-  identity in the Keychain, and each PC's certificate fingerprint in a file
-  in the app's own container. Nothing is
-  synced to a cloud account by the app.
+- It stores its preferences and the PCs you paired on your iPhone (section
+  2.1), this device's ids, each PC's pairing key and the app's Moonlight
+  identity in the Keychain (never moved to another device by a backup), and
+  each PC's certificate fingerprint in a file in the app's own container.
+  Nothing is synced to a cloud account by the app.
 - iOS asks for the Local Network permission the first time Dish looks for
   your PC, after the setup flow has explained why (section 4).
 - Bluetooth is off for Dish until you turn on Settings › Steam Controllers ›
@@ -86,16 +86,18 @@ Beside them, for the PCs you pair:
 
 | Stored | Where | Holds | Used for |
 |---|---|---|---|
-| `deviceId` | `UserDefaults` | A random id made on first use, not derived from the device | The id the PC knows this iPhone by; it rides every request to the PC you paired, and it is not a secret |
+| `deviceId` | The Keychain, readable after the first unlock and never moved to another device (`com.tinkernorth.dish.ios.device-identity`) | A random id made on first use, not derived from the device | The id the PC knows this iPhone by; it rides every request to the PC you paired, stays stable across updates and reinstalls on this device, and never copies in a backup to another device |
+| `install_identity_mark` | `UserDefaults` | A one-way SHA-256 hash of `deviceId` behind a Dish label (never the raw id) | Detecting when a backup was restored onto a different device so the restored device starts with fresh device ids while keeping your PC list and certificate pins |
 | `wifi_list` | `UserDefaults` | Each paired PC's name, its address and ports, and its machine id | Reconnecting to the PCs you paired, and finding one that moved address |
 | `wifi_binding_list` | `UserDefaults` | Which controller is bound to which paired PC | Binding a controller to its PC again when it returns after the app was closed; Unbind and Forget This PC erase it |
 | `wifi_last_seen:<PC>` | `UserDefaults` | When a session with that PC last ended | The "seen yesterday" line of an offline PC |
+| `satellite_refusals_v1` | `UserDefaults` | Ids of remembered PCs that explicitly refused this device (`NOT_PAIRED` or `BAD_PROOF`) | Keeping a refused PC in `Needs pairing` across restarts until you pair again or Forget This PC; cleared on backup restore |
 | `screen_grants_v1` | `UserDefaults` | Whether a paired PC has granted screen and sound, and the last list of app ids, kinds and names that PC offered | Showing Play cards and app tiles on Home while a PC is not connected yet; Forget This PC erases it |
 | The pairing key | The Keychain, readable after the first unlock and never moved to another device (`com.tinkernorth.dish.ios.pairing-key`) | One 32-byte key per paired PC, which the PC handed over when you paired | Proving to that PC that this iPhone is the one you paired; the traffic itself is encrypted under a fresh key per session derived from it |
 | The certificate pins | `Application Support/Dish/cert-pins.json` in the app's container | Each PC's address and the SHA-256 fingerprint of the certificate it showed the first time; a Moonlight host's under `moonlight:<address>`, replaced by the one a pairing proves | Refusing a later certificate that differs, so nothing else on your network can pretend to be your PC (trust on first use) |
 | `moonlight_host_list` | `UserDefaults` | Each Moonlight host you added or paired with: its name, address, HTTP and HTTPS ports, the id it answers with, the app and the controller type picked for it, and whether it accepted this iPhone | Pairing with and starting sessions on those hosts |
 | `moonlight_binding_list` | `UserDefaults` | Which controller is bound to which Moonlight host, and the type it is plugged in as | Forgetting a host's bindings with it |
-| `moonlight_uniqueid` | `UserDefaults` | A random sixteen-character id made on first use, not derived from the device | The name a Moonlight host files this iPhone under |
+| `moonlight_uniqueid` | The Keychain, readable after the first unlock and never moved to another device (`com.tinkernorth.dish.ios.device-identity`) | A random sixteen-character id made on first use, not derived from the device | The name a Moonlight host files this iPhone under; never copies in a backup to another device |
 | The controller database | `Application Support/Dish/controllers-v1/` in the app's container | The newest controller list the app downloaded, its strings in each language and the manifest that vouches for them; never written while the switch is off | Naming the Steam Controllers Dish reads over Bluetooth and the issues known for them; the copy built into the app is used until a newer one has been downloaded and checked |
 | The Moonlight identity | The Keychain, labelled "Dish Moonlight client key" and "Dish Moonlight client certificate", readable after the first unlock and never moved to another device | An RSA key and the self-signed certificate around it, made once | Presented to every Moonlight host on every connection: it is how a host recognises the iPhone it paired with |
 

@@ -15,6 +15,13 @@ package enum ConnectionState: Equatable {
     /// `lastSeen` is nil when the PC was never reached from this install.
     case offline(lastSeen: Date?)
     case needsPairing
+
+    package var isOffline: Bool {
+        if case .offline = self {
+            return true
+        }
+        return false
+    }
 }
 
 /// What a satellite can carry right now, from its capabilities probe:
@@ -45,6 +52,7 @@ package struct ConnectionFact: Equatable, Identifiable {
     package let address: String
     package let kind: ConnectionKind
     package let state: ConnectionState
+    package let record: PairingRecord
     package let notice: ConnectionFailure?
     package let boundControllerIds: [String]
     /// Nil until the satellite was probed, and for one that reports none.
@@ -80,6 +88,7 @@ package struct ConnectionFact: Equatable, Identifiable {
         address: String,
         kind: ConnectionKind,
         state: ConnectionState,
+        record: PairingRecord = .paired,
         notice: ConnectionFailure? = nil,
         boundControllerIds: [String] = [],
         satelliteVersion: String? = nil,
@@ -102,6 +111,7 @@ package struct ConnectionFact: Equatable, Identifiable {
         self.address = address
         self.kind = kind
         self.state = state
+        self.record = record
         self.notice = notice
         self.boundControllerIds = boundControllerIds
         self.satelliteVersion = satelliteVersion
@@ -236,7 +246,7 @@ package struct AddedMoonlightByAddressFact: Equatable {
 package func attemptNotice(_ failure: ConnectionFailure?, live: LinkState) -> ConnectionFailure? {
     switch live {
     case .connected, .connecting: nil
-    case .unstable, .stale, .saved, .ready: failure
+    case .unstable, .found, .stale, .saved, .ready: failure
     }
 }
 

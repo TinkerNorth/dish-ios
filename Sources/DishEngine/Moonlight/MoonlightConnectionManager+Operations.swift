@@ -92,7 +92,8 @@ extension MoonlightConnectionManager {
             host,
             epoch: epochOf(host.id),
             isForgotten: { forgottenSince($0, $1) },
-            keepFirstUniqueId: { memory.keepFirstUniqueId($0, $1) }
+            keepFirstUniqueId: { memory.keepFirstUniqueId($0, $1) },
+            onTrustRevoked: { memory.noteTrustRevoked(hostId: $0) }
         )
     }
 

@@ -230,8 +230,10 @@ final class TvOsAndD98ToD102EngineTests: XCTestCase {
 
         let manager = MoonlightConnectionManager(
             store: store,
-            gateway: MoonlightGateway(identity: nil, pins: CertPins(storage: MemoryCertPinStorage())),
-            identity: nil
+            gateway: ScriptedMoonlightGateway(),
+            identity: nil,
+            edges: FakeMoonlightEdges(),
+            discover: { [] }
         )
         let req1 = MoonlightPadRequest(
             slotId: "pad-1",

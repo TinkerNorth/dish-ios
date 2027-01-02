@@ -4,6 +4,7 @@
 import Darwin
 import DishCore
 import Foundation
+import Network
 
 /// Injectable Wake-on-LAN sender seam keeping sockets out of pure coordinators.
 package protocol WakePacketSending: Sendable {
@@ -26,6 +27,19 @@ package struct LiveWakePacketSender: WakePacketSending, Sendable {
     }
 }
 
+/// Inert Wake-on-LAN sender for headless tests and previews; never opens sockets.
+package struct InertWakePacketSender: WakePacketSending, Sendable {
+    package init() {}
+
+    package func wakeAndWait(
+        macAddress _: String,
+        lastKnownIp _: String?,
+        isAwake _: @escaping @Sendable () async -> Bool
+    ) async -> Bool {
+        false
+    }
+}
+
 /// Zero-config Wake-on-LAN (`D-101`): builds canonical 102-byte magic packets
 /// (6 × `0xFF` + 16 × 6-byte MAC) and broadcasts over UDP ports 9 and 7 to
 /// both `255.255.255.255` and the PC's `/24` subnet broadcast address.
@@ -38,13 +52,13 @@ package enum WakeOnLan {
     /// Builds a 102-byte Wake-on-LAN magic packet from any valid MAC format
     /// (`AA:BB:CC:DD:EE:FF`, `aa-bb-cc-dd-ee-ff`, or `aabbccddeeff`).
     package static func magicPacket(macAddress: String) -> Data? {
-        guard let normalized = normalizeMacAddress(macAddress) else { return nil }
-        let octets = normalized.split(separator: ":").compactMap { UInt8($0, radix: 16) }
-        guard octets.count == 6 else { return nil }
+        guard let normalized = normalizeMacAddress(macAddress),
+              let octets = hexDecode(normalized.replacingOccurrences(of: ":", with: "")),
+              octets.count == 6 else { return nil }
         var packet = Data(capacity: magicPacketBytes)
         packet.append(contentsOf: repeatElement(UInt8(0xFF), count: 6))
         for _ in 0 ..< 16 {
-            packet.append(contentsOf: octets)
+            packet.append(octets)
         }
         return packet
     }
@@ -53,13 +67,11 @@ package enum WakeOnLan {
     /// broadcast if `lastKnownIp` is an IPv4 literal).
     package static func broadcastTargets(lastKnownIp: String?) -> [String] {
         var targets = ["255.255.255.255"]
-        if let ip = lastKnownIp {
-            let parts = ip.split(separator: ".")
-            if parts.count == 4, parts.allSatisfy({ UInt8($0) != nil }) {
-                let subnet = "\(parts[0]).\(parts[1]).\(parts[2]).255"
-                if !targets.contains(subnet) {
-                    targets.append(subnet)
-                }
+        if let ip = lastKnownIp, let addr = IPv4Address(ip) {
+            let bytes = addr.rawValue
+            let subnet = "\(bytes[0]).\(bytes[1]).\(bytes[2]).255"
+            if !targets.contains(subnet) {
+                targets.append(subnet)
             }
         }
         return targets
@@ -110,20 +122,26 @@ package enum WakeOnLan {
         lastKnownIp: String? = nil,
         timeoutSeconds: TimeInterval = wakeAndPlayTimeoutSeconds,
         pollIntervalNs: UInt64 = wakePollIntervalNs,
+        nowNs: @Sendable () -> UInt64 = { DispatchTime.now().uptimeNanoseconds },
         sendMagic: @Sendable (String, String?) -> Bool = { WakeOnLan.send(macAddress: $0, lastKnownIp: $1) },
         isAwake: @Sendable () async -> Bool
     ) async -> Bool {
         guard sendMagic(macAddress, lastKnownIp) else { return false }
-        let deadlineNs = DispatchTime.now().uptimeNanoseconds &+ UInt64(max(timeoutSeconds, 0.1) * 1_000_000_000)
+        let deadlineNs = nowNs() &+ UInt64(max(timeoutSeconds, 0.1) * 1_000_000_000)
         var resendCounter = 0
         while !Task.isCancelled {
             if await isAwake() {
                 return true
             }
-            if DispatchTime.now().uptimeNanoseconds >= deadlineNs {
+            let now = nowNs()
+            if now >= deadlineNs {
                 return false
             }
-            try? await Task.sleep(nanoseconds: pollIntervalNs)
+            let remaining = deadlineNs - now
+            try? await Task.sleep(nanoseconds: min(pollIntervalNs, remaining))
+            if nowNs() >= deadlineNs {
+                return false
+            }
             resendCounter += 1
             if resendCounter % 5 == 0 {
                 _ = sendMagic(macAddress, lastKnownIp)

@@ -26,6 +26,7 @@ final class ContinuousBonjourCollector<Found: Sendable>: Sendable {
         /// In-flight endpoint resolution connections, pruned as soon as they
         /// resolve, depart, or are replaced so cancelled connections never accumulate.
         var connections: [NWEndpoint: NWConnection] = [:]
+        var policyTimer: (any DispatchSourceTimer)?
     }
 
     private let state = Mutex(State())
@@ -47,6 +48,10 @@ final class ContinuousBonjourCollector<Found: Sendable>: Sendable {
         self.policyGraceMs = policyGraceMs
         self.make = make
         self.onUpdate = onUpdate
+    }
+
+    deinit {
+        state.withLock { $0.policyTimer?.cancel() }
     }
 
     func browserState(_ browserState: NWBrowser.State) {
@@ -106,47 +111,60 @@ final class ContinuousBonjourCollector<Found: Sendable>: Sendable {
 
     private func startResolving(_ pending: [(NWEndpoint, String, [String: String])]) {
         for (endpoint, name, txt) in pending {
-            let connection = BonjourScan.resolveEndpoint(endpoint) { [weak self] host in
-                self?.resolvedEndpoint(endpoint, name: name, host: host, txt: txt)
-            }
-            let toCancel = state.withLock { current -> NWConnection? in
-                guard !current.cancelled, current.resolving[endpoint] == txt else { return connection }
-                return current.connections.updateValue(connection, forKey: endpoint)
-            }
-            toCancel?.cancel()
+            BonjourScan.resolveServiceEndpoint(
+                endpoint,
+                register: { connection in
+                    let replaced = state.withLock { current -> (accept: Bool, previous: NWConnection?) in
+                        guard !current.cancelled, current.resolving[endpoint] == txt else { return (false, nil) }
+                        return (true, current.connections.updateValue(connection, forKey: endpoint))
+                    }
+                    replaced.previous?.cancel()
+                    return replaced.accept
+                },
+                completion: { [weak self] _, host in
+                    self?.resolvedEndpoint(endpoint, name: name, host: host, txt: txt)
+                }
+            )
         }
     }
 
     func cancel() {
-        let connections = state.withLock { current -> [NWConnection]? in
+        let tornDown = state.withLock { current -> ([NWConnection], (any DispatchSourceTimer)?)? in
             guard !current.cancelled else { return nil }
             current.cancelled = true
             current.policyGeneration += 1
             let conns = Array(current.connections.values)
+            let timer = current.policyTimer
+            current.policyTimer = nil
             current.connections = [:]
             current.resolved = [:]
             current.resolving = [:]
-            return conns
+            return (conns, timer)
         }
-        guard let connections else { return }
+        guard let (connections, timer) = tornDown else { return }
+        timer?.cancel()
         browser.cancel()
         connections.forEach { $0.cancel() }
     }
 
     private func handleBrowserReady() {
-        let snapshot = state.withLock { current -> BonjourScan.ContinuousUpdate<Found>? in
-            guard !current.cancelled else { return nil }
+        let settled = state.withLock { current -> (BonjourScan.ContinuousUpdate<Found>?, (any DispatchSourceTimer)?) in
+            guard !current.cancelled else { return (nil, nil) }
             current.browserReady = true
             current.policyWaiting = false
             let changed = current.denialConfirmed
             current.denialConfirmed = false
             current.policyGeneration += 1
-            return changed ? snapshotFrom(current) : BonjourScan.ContinuousUpdate(
+            let timer = current.policyTimer
+            current.policyTimer = nil
+            let snapshot = changed ? snapshotFrom(current) : BonjourScan.ContinuousUpdate(
                 found: snapshotFound(current),
                 localNetworkDenied: false
             )
+            return (snapshot, timer)
         }
-        if let snapshot {
+        settled.1?.cancel()
+        if let snapshot = settled.0 {
             onUpdate(snapshot)
         }
     }
@@ -161,9 +179,19 @@ final class ContinuousBonjourCollector<Found: Sendable>: Sendable {
             return current.policyGeneration
         }
         guard let generation else { return }
-        DispatchQueue.global().asyncAfter(deadline: .now() + .milliseconds(policyGraceMs)) { [weak self] in
+        let timer = makeOneShotTimer(
+            deadline: .now() + .milliseconds(policyGraceMs),
+            on: .global(qos: .userInitiated)
+        ) { [weak self] in
             self?.confirmPolicyDenial(generation: generation)
         }
+        let obsolete = state.withLock { current -> (any DispatchSourceTimer)? in
+            guard !current.cancelled, current.policyGeneration == generation else { return timer }
+            let previous = current.policyTimer
+            current.policyTimer = timer
+            return previous
+        }
+        obsolete?.cancel()
     }
 
     private func handleBrowserFailed(_ error: NWError) {

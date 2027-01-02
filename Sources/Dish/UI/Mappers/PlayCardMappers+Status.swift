@@ -44,7 +44,15 @@ private func resolveUnreachableStatus(_ pc: PcScreenFact, connection: Connection
     if let notice = pc.notice {
         return resolveFailureStatus(notice, pcId: pc.id, pcName: pc.pcName, words: words)
     }
-    if pc.linkState == .stale || connection?.state == .needsPairing {
+    if pc.linkState == .found || connection?.record == .unpaired {
+        return fixStatus(
+            mark: .ring(DishTheme.muted),
+            text: words.notPairedYet,
+            color: DishTheme.muted,
+            fix: makeFix("pair", words.pair, RowActionSymbol.pair, .prominent, pc.pcName, .pairAgain(pcId: pc.id))
+        )
+    }
+    if pc.linkState == .stale || connection?.record == .refused || connection?.state == .needsPairing {
         return fixStatus(
             mark: .triangle(DishTheme.warning),
             text: words.setupNeedsPairing,

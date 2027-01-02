@@ -34,6 +34,19 @@ package struct SystemAudioOutputInfoProvider: AudioOutputInfoProviding, Sendable
     }
 }
 
+/// Inert default audio output probe for headless tests and previews.
+package struct InertAudioOutputInfoProvider: AudioOutputInfoProviding, Sendable {
+    package init() {}
+
+    package func maxOutputChannels() -> Int {
+        2
+    }
+
+    package func outputDeviceName() -> String {
+        ""
+    }
+}
+
 /// Injectable probe for local VideoToolbox / hardware decode capabilities.
 package protocol HardwareCapabilitiesProviding: Sendable {
     func supportsHardwareAv1() -> Bool
@@ -54,6 +67,23 @@ package struct SystemHardwareCapabilitiesProvider: HardwareCapabilitiesProviding
 
     package func supportedVideoCodecs() -> [String] {
         ScreenHardwareCaps.supportedVideoCodecs()
+    }
+}
+
+/// Inert default hardware capability probe for headless tests and previews.
+package struct InertHardwareCapabilitiesProvider: HardwareCapabilitiesProviding, Sendable {
+    package init() {}
+
+    package func supportsHardwareAv1() -> Bool {
+        false
+    }
+
+    package func supportsHardwareChroma444() -> Bool {
+        false
+    }
+
+    package func supportedVideoCodecs() -> [String] {
+        ["h264", "hevc"]
     }
 }
 

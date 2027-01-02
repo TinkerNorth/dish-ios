@@ -27,6 +27,7 @@ final class MoonlightDiscoveryCoordinator {
     @ObservationIgnored private var continuousGeneration = 0
     @ObservationIgnored private var scanTask: Task<Void, Never>?
     @ObservationIgnored private var scanGeneration = 0
+    @ObservationIgnored var onSweepStarted: (@MainActor () -> Void)?
 
     init(
         discover: @escaping @Sendable () async -> [MoonlightHost],
@@ -45,6 +46,7 @@ final class MoonlightDiscoveryCoordinator {
     func startContinuousDiscovery() {
         guard !isContinuousDiscoveryActive, let continuousDiscover else { return }
         isContinuousDiscoveryActive = true
+        onSweepStarted?()
         beginContinuousBrowse(using: continuousDiscover)
     }
 
@@ -70,6 +72,7 @@ final class MoonlightDiscoveryCoordinator {
         }
         guard !isScanning else { return }
         isScanning = true
+        onSweepStarted?()
         scanGeneration += 1
         let generation = scanGeneration
         let discover = discover

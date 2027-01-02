@@ -311,7 +311,7 @@ private struct TVSceneRoot {
     ) -> AppContainer {
         let gateway: any ControllerDbGateway = URL(string: ControllerDbSchedule.baseURLString)
             .map { ControllerDbHTTPClient(base: $0) } ?? OfflineControllerDbGateway()
-        let seams = AppContainerSeams(
+        let seams = AppContainerSeams.live(
             pasteboard: InertPasteboard(),
             devicePort: .usbC,
             reachability: LiveNetworkReachability(),
@@ -325,10 +325,14 @@ private struct TVSceneRoot {
             defaults: defaults,
             keyStore: harness?.keyStore ?? KeychainKeyStore(),
             pins: harness?.pins ?? CertPins.defaultPins(),
+            identityStore: harness != nil
+                ? (InMemoryInstallIdentityStore() as any InstallIdentityStore)
+                : KeychainInstallIdentityStore(),
             networkOptions: harness?.networkOptions ?? .live,
             tips: StoreKitTipStore(),
             motionSensor: InertMotionSensor(),
             deviceKind: .tv,
+            steamRadio: liveSteamRadio(),
             controllerDbGateway: gateway,
             controllerDbCache: ControllerDbCache(directory: ControllerDbCache.defaultDirectory()),
             seams: seams

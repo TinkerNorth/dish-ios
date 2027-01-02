@@ -271,7 +271,7 @@ private extension ScreenSessionRegressionTests {
             let video = body["video"] as? String ?? "self"
             let viewer = body["viewer"] as? [String: Any]
             let viewerSaltHex = viewer?["salt"] as? String ?? ""
-            let tag = hexToBytes(viewerSaltHex).map { MediaCrypto.viewerTagHex(viewerSalt: $0) } ?? ""
+            let tag = hexDecode(viewerSaltHex).map { MediaCrypto.viewerTagHex(viewerSalt: $0) } ?? ""
             if video == "self" {
                 let json = """
                 {"epoch":5,"apps":[{"id":"desktop","kind":"desktop","name":"Desktop","running":true},
@@ -329,7 +329,7 @@ private extension ScreenSessionRegressionTests {
             let video = body["video"] as? String ?? "self"
             let viewer = body["viewer"] as? [String: Any]
             let viewerSaltHex = viewer?["salt"] as? String ?? ""
-            let tag = hexToBytes(viewerSaltHex).map { MediaCrypto.viewerTagHex(viewerSalt: $0) } ?? ""
+            let tag = hexDecode(viewerSaltHex).map { MediaCrypto.viewerTagHex(viewerSalt: $0) } ?? ""
             if video == "self" {
                 let audioJSON = muted ? #"{"on":"none","route":"none"}"# : #"{"on":"self","route":"picture"}"#
                 let json = """
@@ -355,7 +355,7 @@ private extension ScreenSessionRegressionTests {
             let audio = body["audio"] as? String ?? "none"
             let viewer = body["viewer"] as? [String: Any]
             let viewerSaltHex = viewer?["salt"] as? String ?? ""
-            let tag = hexToBytes(viewerSaltHex).map { MediaCrypto.viewerTagHex(viewerSalt: $0) } ?? ""
+            let tag = hexDecode(viewerSaltHex).map { MediaCrypto.viewerTagHex(viewerSalt: $0) } ?? ""
             if audio == "self" {
                 let json = """
                 {"epoch":3,"apps":[{"id":"desktop","kind":"desktop","name":"Desktop","running":true}],

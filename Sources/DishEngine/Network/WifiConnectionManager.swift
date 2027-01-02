@@ -24,7 +24,6 @@ package final class WifiConnectionManager: SatellitePairingHost, SatelliteSessio
     typealias OfferStep = SatelliteOfferStep
 
     package private(set) var connections: [String: WifiConnection] = [:]
-    package private(set) var staleSatelliteIds: Set<String> = []
     package private(set) var rememberedServers: [RememberedWifi] = [] {
         didSet {
             rememberedById = Dictionary(rememberedServers.map { ($0.id, $0) }) { first, _ in first }
@@ -32,6 +31,7 @@ package final class WifiConnectionManager: SatellitePairingHost, SatelliteSessio
     }
 
     @ObservationIgnored private var rememberedById: [String: RememberedWifi] = [:]
+    @ObservationIgnored private let gapStore: SatellitePairingGaps
     @ObservationIgnored let auth: SatelliteAuthContext
     @ObservationIgnored let discoveryCoordinator: SatelliteDiscoveryCoordinator
     @ObservationIgnored let pairingCoordinator: SatellitePairingCoordinator
@@ -66,12 +66,15 @@ package final class WifiConnectionManager: SatellitePairingHost, SatelliteSessio
         discovery: DiscoveryPaths,
         now: @escaping @MainActor () -> Date = Date.init,
         tickIntervalNs: UInt64 = 1_000_000_000,
+        confirmedPairingKeyIds: Set<String>? = nil,
         makeTicker: @escaping TickerFactory
     ) {
         let authCtx = SatelliteAuthContext(store: store, deviceName: deviceName)
         let grants = store.makeScreenGrantStore()
         let sync = SatelliteSlotSyncCoordinator(auth: authCtx)
+        let initialRemembered = store.remembered()
         auth = authCtx
+        gapStore = SatellitePairingGaps(store: store, remembered: initialRemembered, confirmedKeyIds: confirmedPairingKeyIds)
         screenGrants = grants
         slotSync = sync
         discoveryCoordinator = SatelliteDiscoveryCoordinator(discovery: discovery, store: store)
@@ -80,9 +83,9 @@ package final class WifiConnectionManager: SatellitePairingHost, SatelliteSessio
         reconnectScheduler = SatelliteReconnectScheduler(store: store, now: now, makeTicker: makeTicker)
         self.now = now
         self.tickIntervalNs = tickIntervalNs
-        rememberedServers = store.remembered()
-        rememberedById = Dictionary(rememberedServers.map { ($0.id, $0) }) { first, _ in first }
-        store.warmKeyCache(ids: rememberedServers.map(\.id))
+        rememberedServers = initialRemembered
+        rememberedById = Dictionary(initialRemembered.map { ($0.id, $0) }) { first, _ in first }
+        store.warmKeyCache(ids: initialRemembered.map(\.id))
         wireCollaborators()
     }
 
@@ -91,6 +94,7 @@ package final class WifiConnectionManager: SatellitePairingHost, SatelliteSessio
         sessionCoordinator.host = self
         discoveryCoordinator.onAdopted = { [weak self] merged in
             guard let self else { return }
+            gapStore.reconcileDiscovered(Set(merged.map(\.id)))
             refreshRemembered()
             for server in merged {
                 guard let conn = connections[server.id], conn.state == .idle else { continue }
@@ -132,23 +136,36 @@ package final class WifiConnectionManager: SatellitePairingHost, SatelliteSessio
         return rememberedById[id]
     }
 
+    package var pairingGaps: [String: PairingGap] {
+        gapStore.all
+    }
+
+    package var staleSatelliteIds: Set<String> {
+        gapStore.persistedRefusals
+    }
+
     func refreshRemembered() {
         let rows = auth.store.remembered()
         if rows != rememberedServers {
             rememberedServers = rows
         }
+        gapStore.refreshPersisted(for: rememberedServers)
+    }
+
+    func notePairingGap(_ gap: PairingGap, for id: String) {
+        gapStore.note(gap, for: id)
+    }
+
+    func clearPairingGap(_ id: String) {
+        gapStore.clear(id)
     }
 
     func markStale(_ id: String) {
-        if !staleSatelliteIds.contains(id) {
-            staleSatelliteIds.insert(id)
-        }
+        gapStore.note(.refused, for: id)
     }
 
-    func clearStale(_ id: String) {
-        if staleSatelliteIds.contains(id) {
-            staleSatelliteIds.remove(id)
-        }
+    func migratePairingGap(from oldId: String, to newId: String) {
+        gapStore.migrate(from: oldId, to: newId)
     }
 
     func register(_ conn: WifiConnection) {
@@ -171,12 +188,6 @@ package final class WifiConnectionManager: SatellitePairingHost, SatelliteSessio
 
     func removeConnection(for id: String) {
         connections.removeValue(forKey: id)
-    }
-
-    func migrateStaleId(from oldId: String, to newId: String) {
-        if staleSatelliteIds.remove(oldId) != nil {
-            staleSatelliteIds.insert(newId)
-        }
     }
 
     func emit(_ event: ConnectionEvent) {

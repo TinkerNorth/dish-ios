@@ -62,16 +62,23 @@ enum ShellUI {
         return app
     }
 
-    /// A remembered satellite with no key, as the store keeps its rows
-    /// (JSON under `wifi_list`): the Connections tab lists it as paired, and
-    /// with no key nothing reaches for it.
+    /// A remembered paired satellite as the store keeps its rows (JSON under
+    /// `wifi_list`), paired with `withARememberedPCEnvironment` so its key lives
+    /// in the UI test harness without touching the simulator Keychain or network.
     static let rememberedName = "Test PC"
     static let remembered =
         #"[{"id":"mid:wave-g3","name":"Test PC","ip":"192.0.2.10","udpPort":9876,"pairPort":9443,"httpPort":9443,"machineId":"wave-g3"}]"#
+    static let testPairingKey = String(repeating: "a1", count: 32)
 
     /// The launch arguments that list the remembered PC, so setup's pick
     /// step and the Connections tab offer it.
     static let withARememberedPC = ["-wifi_list", plistData(remembered)]
+
+    /// Environment pairing `mid:wave-g3` in memory and suppressing offline auto-reconnect.
+    static let withARememberedPCEnvironment: [String: String] = [
+        "DISH_UI_TEST_PAIRING_KEYS": #"{"mid:wave-g3":"\#(testPairingKey)"}"#,
+        "DISH_UI_TEST_SUPPRESS_AUTORECONNECT": "1"
+    ]
 
     /// An old-style property list's data, which the argument domain reads:
     /// the bytes in hex between angle brackets.

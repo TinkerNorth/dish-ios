@@ -186,7 +186,7 @@ package enum MoonlightRtsp {
 
 /// A host's answer: the status line, the options in the order written, the
 /// payload after the blank line. Hosts emit CRLF or bare LF; both parse.
-package struct MoonlightRtspResponse: Equatable {
+package struct MoonlightRtspResponse: Equatable, Sendable {
     package var statusCode: Int
     package var statusMessage: String
     package var cseq: Int
@@ -227,7 +227,8 @@ package struct MoonlightRtspResponse: Equatable {
 
     /// `server_port=<n>` of the Transport option: the port the stream answers on.
     package func serverPort() -> UInt16? {
-        guard let transport = option("Transport"), let range = transport.range(of: "server_port=") else { return nil }
+        guard let transport = option("Transport"),
+              let range = transport.range(of: "server_port=", options: .caseInsensitive) else { return nil }
         let digits = transport[range.upperBound...].prefix { $0.isNumber }
         guard let port = Int(digits), (1 ... 65535).contains(port) else { return nil }
         return UInt16(port)

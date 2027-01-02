@@ -245,7 +245,7 @@ for _ in $(seq 1 60); do
     sleep 0.5
 done
 [ -n "${ready}" ] || { sed 's/^/[satellite] /' "${SAT_LOG}" >&2 || true; fail "satellite never became ready"; }
-SAT_VERSION="$(curl -skf "https://127.0.0.1:${REST_PORT}/api/server/capabilities" | sed -n 's/.*"serverVersion":"\([^"]*\)".*/\1/p')"
+SAT_VERSION="$(curl -skf "https://127.0.0.1:${REST_PORT}/api/server/capabilities" | python3 -I -c 'import json,sys; print(json.load(sys.stdin).get("serverVersion", ""))' 2>/dev/null || true)"
 log "satellite ${SAT_VERSION:-?} is up: admin :${ADMIN_PORT}, client API :${REST_PORT}, UDP :${UDP_PORT}"
 
 # ------------------------------------------------------------------ driver

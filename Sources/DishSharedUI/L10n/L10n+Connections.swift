@@ -52,6 +52,10 @@ package extension L10n {
         catalog.text("Found")
     }
 
+    var thePcForgotThisDevice: String {
+        catalog.text("The PC forgot this device")
+    }
+
     var getSatellite: String {
         catalog.text("Get Satellite")
     }

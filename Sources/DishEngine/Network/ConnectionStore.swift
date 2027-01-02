@@ -15,17 +15,43 @@ import Foundation
 package final class ConnectionStore {
     private let defaults: UserDefaults
     private let keyStore: any KeyStore
+    private let identityStore: any InstallIdentityStore
+    private let settledDeviceId: String?
     /// The TOFU pins, shared with the TLS delegate.
     package let pins: CertPins
 
-    private static let deviceIdKey = "deviceId"
+    static let legacyDeviceIdKey = "deviceId"
+    static let screenGrantsKey = "screen_grants_v1"
+    static let refusalsKey = "satellite_refusals_v1"
     private static let wifiListKey = "wifi_list"
     private static let lastSeenPrefix = "wifi_last_seen:"
 
-    package init(defaults: UserDefaults, keyStore: any KeyStore, pins: CertPins) {
+    package init(
+        defaults: UserDefaults,
+        keyStore: any KeyStore,
+        pins: CertPins,
+        identityStore: any InstallIdentityStore = InMemoryInstallIdentityStore(),
+        deviceId: String? = nil
+    ) {
         self.defaults = defaults
         self.keyStore = keyStore
         self.pins = pins
+        self.identityStore = identityStore
+        settledDeviceId = deviceId
+    }
+
+    static func rememberedRows(from defaults: UserDefaults) -> [RememberedWifi] {
+        guard let data = defaults.data(forKey: wifiListKey),
+              let list = try? JSONDecoder().decode([RememberedWifi].self, from: data) else { return [] }
+        return list
+    }
+
+    /// Removes device-bound state from `UserDefaults` on backup restore (keeps
+    /// the remembered PC list and TOFU pins so the person can re-pair once each).
+    static func clearDeviceBoundState(from defaults: UserDefaults) {
+        for key in [legacyDeviceIdKey, screenGrantsKey, refusalsKey] {
+            defaults.removeObject(forKey: key)
+        }
     }
 
     /// Pre-warms pairing keys into the `KeyStore` cache off `@MainActor`.
@@ -51,23 +77,24 @@ package final class ConnectionStore {
 
     // MARK: - Device id
 
-    /// Stable per-install id, made once. Not a secret: it rides every REST
-    /// call in `X-Device-Id`.
+    /// Stable per-device id stored in `ThisDeviceOnly` Keychain (settled at
+    /// startup by `InstallIdentity`). Never written to backup-eligible `UserDefaults`.
     func getOrCreateDeviceId() -> String {
-        if let existing = defaults.string(forKey: Self.deviceIdKey) {
+        if let settledDeviceId, !settledDeviceId.isEmpty {
+            return settledDeviceId
+        }
+        if let existing = identityStore.readDeviceId(), !existing.isEmpty {
             return existing
         }
-        let fresh = UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
-        defaults.set(fresh, forKey: Self.deviceIdKey)
+        let fresh = InstallIdentity.mintSatelliteDeviceId()
+        _ = identityStore.writeDeviceId(fresh)
         return fresh
     }
 
     // MARK: - Remembered servers
 
     func remembered() -> [RememberedWifi] {
-        guard let data = defaults.data(forKey: Self.wifiListKey),
-              let list = try? JSONDecoder().decode([RememberedWifi].self, from: data) else { return [] }
-        return list
+        Self.rememberedRows(from: defaults)
     }
 
     /// Insert or refresh a satellite under its stable id. A result without a
@@ -158,6 +185,7 @@ package final class ConnectionStore {
                 markSeen(newId, at: seen)
             }
             defaults.removeObject(forKey: Self.lastSeenPrefix + id)
+            migrateRefusal(from: id, to: newId, keepEvenIfKeyed: true)
         }
         list[index] = updated
         persist(list)
@@ -174,6 +202,7 @@ package final class ConnectionStore {
         persist(list)
         keyStore.removePairingKey(for: id)
         defaults.removeObject(forKey: Self.lastSeenPrefix + id)
+        clearRefusal(of: id)
     }
 
     private func persist(_ list: [RememberedWifi]) {
@@ -212,6 +241,7 @@ package final class ConnectionStore {
                 setSharedKey(ghostKey, for: stableId)
             }
             keyStore.removePairingKey(for: ghost.id)
+            migrateRefusal(from: ghost.id, to: stableId, keepEvenIfKeyed: false)
         }
         let ghostIds = Set(ghosts.map(\.id))
         persist(list.filter { !ghostIds.contains($0.id) })
@@ -268,6 +298,13 @@ package final class ConnectionStore {
         keyStore.setPairingKeyHex(keyHex, for: id)
     }
 
+    /// Returns all live Satellite pairing key ids when the backing `KeyStore`
+    /// can list them, or `nil` on a transient Keychain error so callers never
+    /// demote paired PCs on transient read failures.
+    func confirmedPairingKeyIds() -> Set<String>? {
+        keyStore.pairingKeyIds().map(Set.init)
+    }
+
     /// Only the key goes (a terminal 401, a close-notify `unpaired`): the row
     /// stays so it can read "Needs pairing".
     func forgetKey(for id: String) {
@@ -286,5 +323,43 @@ package final class ConnectionStore {
 
     func forgetCertPin(host: String) {
         pins.forget(host: host)
+    }
+
+    // MARK: - Persisted refusals (survive restarts without losing trust history)
+
+    var refusals: Set<String> {
+        Set(defaults.stringArray(forKey: Self.refusalsKey) ?? [])
+    }
+
+    /// Merges persisted refusals over any in-memory gaps recorded this run.
+    func withRefusals(_ gaps: [String: PairingGap]) -> [String: PairingGap] {
+        refusals.reduce(into: gaps) { $0[$1] = .refused }
+    }
+
+    /// Records a refusal only for a satellite still on the remembered list.
+    func noteRefusal(of id: String) {
+        guard remembered().contains(where: { $0.id == id }) else { return }
+        persistRefusals(refusals.union([id]))
+    }
+
+    func clearRefusal(of id: String) {
+        persistRefusals(refusals.subtracting([id]))
+    }
+
+    func migrateRefusal(from oldId: String, to newId: String, keepEvenIfKeyed: Bool) {
+        let current = refusals
+        guard current.contains(oldId) || current.contains(newId) else { return }
+        let others = current.subtracting([oldId, newId])
+        let stands = current.contains(oldId) && (keepEvenIfKeyed || sharedKey(for: newId) == nil)
+        persistRefusals(stands ? others.union([newId]) : others)
+    }
+
+    private func persistRefusals(_ ids: Set<String>) {
+        guard ids != refusals else { return }
+        if ids.isEmpty {
+            defaults.removeObject(forKey: Self.refusalsKey)
+        } else {
+            defaults.set(ids.sorted(), forKey: Self.refusalsKey)
+        }
     }
 }

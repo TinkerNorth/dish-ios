@@ -44,8 +44,22 @@ final class ConnectionsUITests: XCTestCase {
         ]
     }
 
+    private static var longInventoryEnvironment: [String: String] {
+        let entries = (1 ... 32).map { index in
+            #""mid:pc-\#(index)":"\#(ShellUI.testPairingKey)""#
+        }
+        return [
+            "DISH_UI_TEST_PAIRING_KEYS": "{\(entries.joined(separator: ","))}",
+            "DISH_UI_TEST_SUPPRESS_AUTORECONNECT": "1"
+        ]
+    }
+
     func testHomeTitleAndAddShareTheToolbarBeforeAndAfterScrolling() {
-        let app = ShellUI.launch(welcomeCompleted: true, extraArguments: Self.noSavedSessions + Self.longInventory)
+        let app = ShellUI.launch(
+            welcomeCompleted: true,
+            extraArguments: Self.noSavedSessions + Self.longInventory,
+            environment: Self.longInventoryEnvironment
+        )
         let bar = app.navigationBars["Home"].firstMatch
         let add = bar.buttons["home.addBinding"].firstMatch
         XCTAssertTrue(add.waitForExistence(timeout: ShellUI.patience))
@@ -75,7 +89,7 @@ final class ConnectionsUITests: XCTestCase {
     }
 
     func testSearchingStaysAbovePairedPCsAsTheListScrolls() {
-        let app = launchOnConnections(primed: true, Self.longInventory)
+        let app = launchOnConnections(primed: true, Self.longInventory, environment: Self.longInventoryEnvironment)
         let first = app.buttons["connections.pc.mid:pc-1"].firstMatch
         XCTAssertTrue(first.waitForExistence(timeout: ShellUI.patience))
         let search = app.staticTexts["Searching…"].firstMatch
@@ -107,9 +121,18 @@ final class ConnectionsUITests: XCTestCase {
 
     /// The Connections tab, wherever the device draws its tabs, with the
     /// primer unseen unless a test says so.
-    private func launchOnConnections(primed: Bool = false, _ extraArguments: [String] = []) -> XCUIApplication {
+    private func launchOnConnections(
+        primed: Bool = false,
+        _ extraArguments: [String] = [],
+        environment: [String: String] = [:]
+    ) -> XCUIApplication {
         let fixture = Self.noSavedSessions + extraArguments
-        let app = ShellUI.launch(welcomeCompleted: true, localNetworkPrimed: primed, extraArguments: fixture)
+        let app = ShellUI.launch(
+            welcomeCompleted: true,
+            localNetworkPrimed: primed,
+            extraArguments: fixture,
+            environment: environment
+        )
         let connections = ShellUI.tab("Connections", in: app)
         XCTAssertTrue(connections.waitForExistence(timeout: ShellUI.patience))
         connections.tap()
@@ -191,7 +214,7 @@ final class ConnectionsUITests: XCTestCase {
     }
 
     func testAContextMenuOnAPairedCardRevealsForgetThisPC() {
-        let app = launchOnConnections(ShellUI.withARememberedPC)
+        let app = launchOnConnections(ShellUI.withARememberedPC, environment: ShellUI.withARememberedPCEnvironment)
         let identifier = "connections.pc.mid:wave-g3"
         if UIDevice.current.userInterfaceIdiom == .pad {
             selectPCInSplitView(identifier, in: app)
@@ -210,7 +233,11 @@ final class ConnectionsUITests: XCTestCase {
 
     func testHomeUsesTheSamePairedPCMenu() {
         let fixture = Self.noSavedSessions + ShellUI.withARememberedPC
-        let app = ShellUI.launch(welcomeCompleted: true, extraArguments: fixture)
+        let app = ShellUI.launch(
+            welcomeCompleted: true,
+            extraArguments: fixture,
+            environment: ShellUI.withARememberedPCEnvironment
+        )
         checkForgetMenu(on: "home.pc.mid:wave-g3", in: "Home", app: app)
     }
 
@@ -326,7 +353,7 @@ final class ConnectionsUITests: XCTestCase {
 
     /// Remembered PC detail offers D-88 Edit address prefilled with the PC's host.
     func testRememberedPCDetailOffersEditAddress() {
-        let app = launchOnConnections(ShellUI.withARememberedPC)
+        let app = launchOnConnections(ShellUI.withARememberedPC, environment: ShellUI.withARememberedPCEnvironment)
         XCTAssertTrue(app.navigationBars["Connections"].firstMatch.waitForExistence(timeout: ShellUI.patience))
         let card = app.buttons["connections.pc.mid:wave-g3"].firstMatch
         XCTAssertTrue(card.waitForExistence(timeout: ShellUI.patience))

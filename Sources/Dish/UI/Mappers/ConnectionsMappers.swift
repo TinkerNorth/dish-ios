@@ -159,11 +159,12 @@ func connectionsPageState(
     words: L10n = .app
 ) -> ConnectionsPageState {
     DishSignpost.interval("Mapper.connectionsPageState") {
-        let allowed = Set(deduplicated.map(\.id))
-        let filteredFacts: ConnectionsFacts = if !allowed.isEmpty {
+        let allowedIds = Set(deduplicated.map(\.id))
+        let coveredIps = Set(deduplicated.map(\.ip))
+        let filteredFacts: ConnectionsFacts = if !allowedIds.isEmpty {
             ConnectionsFacts(
                 paired: facts.paired,
-                found: facts.found.filter { allowed.contains($0.id) },
+                found: facts.found.filter { allowedIds.contains($0.id) || !coveredIps.contains($0.address) },
                 scanning: facts.scanning,
                 localNetwork: facts.localNetwork,
                 localNetworkPrimed: facts.localNetworkPrimed,

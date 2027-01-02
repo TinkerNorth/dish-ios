@@ -74,13 +74,14 @@ package func tvPlayLanes(
         let hasMac = macResolver(pc.id)
         let isWaking = wakingPcIds.contains(pc.id)
         let isOffline = isConnectionOffline(pc.state)
+        let canWake = isOffline && hasMac && pc.record == .paired
         let tiles = tvLaneTiles(
             pc: pc,
             screen: screen,
             moonlightApps: mlApps,
             pcName: pcName,
             online: status.online,
-            canWake: isOffline && hasMac,
+            canWake: canWake,
             words: words
         )
         let headerAction = tvResolveLaneHeaderAction(
@@ -100,7 +101,7 @@ package func tvPlayLanes(
             isOnline: status.online,
             tiles: tiles,
             headerAction: headerAction,
-            canWakeOnPlay: isOffline && hasMac
+            canWakeOnPlay: canWake
         )
     }
 }
@@ -178,7 +179,14 @@ package func tvConnectionStatus(
     case .connecting:
         return (words.connecting, DishTheme.primary, false)
     case .needsPairing:
-        return (words.pair, DishTheme.warning, false)
+        switch pc.record {
+        case .refused:
+            return ([words.setupNeedsPairing, words.thePcForgotThisDevice].joined(separator: lineSeparator), DishTheme.warning, false)
+        case .unpaired:
+            return (words.foundStatus, DishTheme.muted, false)
+        case .paired:
+            return (words.pair, DishTheme.warning, false)
+        }
     case .offline:
         return (words.offline, DishTheme.muted, false)
     }

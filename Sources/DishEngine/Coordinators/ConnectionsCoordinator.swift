@@ -63,9 +63,11 @@ package final class ConnectionsCoordinator {
 
     var pairedFacts: [ConnectionFact] {
         let rememberedWifi = Set(network.wifi.remembered().map(\.id))
-        let rememberedMoonlight = Set(network.moonlight.rememberedHosts.filter(\.paired).map(\.id))
+        let rememberedMoonlight = Set(network.moonlight.rememberedHosts.filter { $0.paired || $0.refused }.map(\.id))
         let allowed = rememberedWifi.union(rememberedMoonlight)
-        return network.hub.connectionsWithoutLatency.filter { allowed.contains($0.id) }.map(pairedFact)
+        return network.hub.connectionsWithoutLatency
+            .filter { allowed.contains($0.id) && $0.record != .unpaired }
+            .map(pairedFact)
     }
 
     func liveLatencyMs(for connectionId: String) -> Int? {
@@ -73,33 +75,33 @@ package final class ConnectionsCoordinator {
     }
 
     var foundFacts: [ConnectionFact] {
-        let remembered = Set(network.wifi.remembered().map(\.id))
+        let pairedSat = Set(network.hub.connectionsWithoutLatency.filter { $0.kind == .satellite && $0.record != .unpaired }.map(\.id))
         let heard = network.wifi.discoveredServers
         let heardIds = Set(heard.map(\.id))
         let typed = network.wifi.connections.values.map(\.server)
             .filter { $0.source == .manual && !heardIds.contains($0.id) }
             .sorted { $0.id < $1.id }
-        let satelliteRows = (heard + typed).filter { !remembered.contains($0.id) }.map(foundFact)
+        let seenSat = heardIds.union(typed.map(\.id))
+        let unpairedSat = network.wifi.remembered()
+            .filter { !pairedSat.contains($0.id) && !seenSat.contains($0.id) }
+            .map { $0.toDiscovered() }
+        let satelliteRows = (heard + typed + unpairedSat)
+            .filter { !pairedSat.contains($0.id) }
+            .map { foundFact($0, heard: heardIds.contains($0.id)) }
 
-        let pairedMoonlight = Set(network.moonlight.rememberedHosts.filter(\.paired).map(\.id))
-        let heardMoonlight = network.moonlight.discoveredHosts
-        let heardMoonlightIds = Set(heardMoonlight.map(\.id))
-        let manualMoonlight = network.moonlight.rememberedHosts
-            .filter { !$0.paired && !heardMoonlightIds.contains($0.id) }
-            .map(\.host)
-        let moonlightRows = (heardMoonlight + manualMoonlight)
-            .filter { !pairedMoonlight.contains($0.id) }
-            .map(foundMoonlightFact)
+        let pairedMl = Set(network.moonlight.rememberedHosts.filter { $0.paired || $0.refused }.map(\.id))
+        let heardMl = network.moonlight.discoveredHosts
+        let heardMlIds = Set(heardMl.map(\.id))
+        let manualMl = network.moonlight.rememberedHosts.filter { !$0.paired && !$0.refused && !heardMlIds.contains($0.id) }.map(\.host)
+        let moonlightRows = (heardMl + manualMl).filter { !pairedMl.contains($0.id) }
+            .map { foundMoonlightFact($0, heard: heardMlIds.contains($0.id)) }
 
-        return (satelliteRows + moonlightRows).sorted {
-            let order = $0.name.localizedCaseInsensitiveCompare($1.name)
-            if order != .orderedSame {
-                return order == .orderedAscending
+        return (satelliteRows + moonlightRows).sorted { lhs, rhs in
+            if lhs.state.isOffline != rhs.state.isOffline {
+                return !lhs.state.isOffline
             }
-            if $0.kind != $1.kind {
-                return $0.kind == .satellite
-            }
-            return $0.id < $1.id
+            let order = lhs.name.localizedCaseInsensitiveCompare(rhs.name)
+            return order != .orderedSame ? order == .orderedAscending : (lhs.kind != rhs.kind ? lhs.kind == .satellite : lhs.id < rhs.id)
         }
     }
 
@@ -213,14 +215,16 @@ package final class ConnectionsCoordinator {
 }
 
 private extension ConnectionsCoordinator {
-    func foundFact(_ server: DiscoveredServer) -> ConnectionFact {
+    func foundFact(_ server: DiscoveredServer, heard: Bool) -> ConnectionFact {
         let live = poolLive(server.id)
+        let isRemembered = network.wifi.rememberedServer(id: server.id) != nil
         return ConnectionFact(
             id: server.id,
             name: server.name,
             address: server.ip,
             kind: .satellite,
-            state: foundState(live),
+            state: foundState(live, heard: heard, remembered: isRemembered, lastSeen: network.wifi.store.lastSeen(server.id)),
+            record: .unpaired,
             notice: attemptNotice(attemptNotices.state[server.id], live: live),
             activePairingPin: activeAwaitingPin(for: server.id)
         )
@@ -228,27 +232,29 @@ private extension ConnectionsCoordinator {
 
     func activeAwaitingPin(for serverId: String) -> String? {
         guard let attempt = network.wifi.pairingAttempts.state[serverId],
-              attempt.phase == .awaiting,
-              !attempt.clientPin.isEmpty else { return nil }
+              attempt.phase == .awaiting, !attempt.clientPin.isEmpty else { return nil }
         return attempt.clientPin
     }
 
-    func foundMoonlightFact(_ host: MoonlightHost) -> ConnectionFact {
-        ConnectionFact(
+    func foundMoonlightFact(_ host: MoonlightHost, heard: Bool) -> ConnectionFact {
+        let live = poolLive(host.id)
+        let isRemembered = network.moonlight.rememberedHost(id: host.id) != nil
+        return ConnectionFact(
             id: host.id,
             name: host.name.isEmpty ? host.address : host.name,
             address: host.address,
             kind: .moonlight,
-            state: .needsPairing,
+            state: foundState(live, heard: heard, remembered: isRemembered, lastSeen: nil),
+            record: .unpaired,
             notice: nil
         )
     }
 
-    func foundState(_ live: LinkState) -> ConnectionState {
-        switch live {
-        case .connecting: .connecting
-        case .connected, .unstable, .stale, .saved, .ready: .needsPairing
+    func foundState(_ live: LinkState, heard: Bool, remembered: Bool, lastSeen: Date?) -> ConnectionState {
+        if live == .connecting {
+            return .connecting
         }
+        return !heard && live == .saved && remembered ? .offline(lastSeen: lastSeen) : .needsPairing
     }
 
     func pairedFact(_ row: ConnectionSummary) -> ConnectionFact {
@@ -266,6 +272,7 @@ private extension ConnectionsCoordinator {
             address: row.address,
             kind: row.kind,
             state: connectionState(row),
+            record: row.record,
             notice: attemptNotice(attemptNotices.state[row.id], live: row.live),
             boundControllerIds: row.boundSlotIds,
             satelliteVersion: probe.flatMap(satelliteVersion),
@@ -302,7 +309,7 @@ private extension ConnectionsCoordinator {
         case .connected: .online(latencyMs: wholeMilliseconds(row.latencyMs), controllers: row.boundSlotIds.count)
         case .unstable: .unsteady(latencyMs: wholeMilliseconds(row.latencyMs), controllers: row.boundSlotIds.count)
         case .connecting: .connecting
-        case .stale: .needsPairing
+        case .found, .stale: .needsPairing
         case .saved, .ready: .offline(lastSeen: network.wifi.store.lastSeen(row.id))
         }
     }

@@ -168,7 +168,7 @@ extension ScreenMediaClient {
               stream.port >= 1,
               stream.port <= Int(UInt16.max),
               let aead = MediaAead(rawValue: stream.aead),
-              let streamSalt = hexToBytes(stream.salt),
+              let streamSalt = hexDecode(stream.salt),
               streamSalt.count == MediaCrypto.saltBytes,
               let destination = Self.makeSockaddr(ip: hostIP, port: UInt16(stream.port)),
               let codec = Self.validatedCodec(for: stream, videoEnabled: videoEnabled) else

@@ -11,8 +11,8 @@ protocol SatelliteSessionHost: AnyObject {
     func connection(for id: String) -> WifiConnection?
     func makeHooks(id: String) -> SessionHooks
     func refreshRemembered()
-    func markStale(_ id: String)
-    func clearStale(_ id: String)
+    func notePairingGap(_ gap: PairingGap, for id: String)
+    func clearPairingGap(_ id: String)
     func clearRetry(_ id: String)
     func scheduleRetry(_ id: String)
     func handleTerminalAuth(_ id: String, loud: Bool)
@@ -61,7 +61,7 @@ final class SatelliteSessionCoordinator {
         guard let pairingKey = auth.pairingKeyData(for: id) else {
             conn.markDisconnected()
             if intent != .userInitiated {
-                host?.markStale(id)
+                host?.notePairingGap(.noKey(answered: false), for: id)
             }
             host?.emitFailure(id, intent, .noSharedKey)
             return
@@ -404,7 +404,7 @@ extension SatelliteSessionCoordinator {
         auth.store.remember(server)
         auth.store.markSeen(id, at: now())
         host?.refreshRemembered()
-        host?.clearStale(id)
+        host?.clearPairingGap(id)
         host?.clearRetry(id)
         conn.mouseControlGranted = response.mouseControl.granted
         conn.mouseControlDenyReason = response.mouseControl.granted ? nil : response.mouseControl.reason

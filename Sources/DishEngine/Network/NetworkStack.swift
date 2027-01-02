@@ -15,15 +15,23 @@ package struct NetworkStack {
     /// The production gateway, handed the identity once the keychain has
     /// minted it; nil over a scripted one.
     let moonlightGateway: MoonlightGateway?
+    /// Whether this run's Keychain identity belongs solely to this device.
+    let identityStanding: InstallIdentity.Standing
 
     package init(wifi: WifiConnectionManager, moonlight: MoonlightConnectionManager) {
-        self.init(wifi: wifi, moonlight: moonlight, moonlightGateway: nil)
+        self.init(wifi: wifi, moonlight: moonlight, moonlightGateway: nil, identityStanding: .own)
     }
 
-    init(wifi: WifiConnectionManager, moonlight: MoonlightConnectionManager, moonlightGateway: MoonlightGateway?) {
+    init(
+        wifi: WifiConnectionManager,
+        moonlight: MoonlightConnectionManager,
+        moonlightGateway: MoonlightGateway?,
+        identityStanding: InstallIdentity.Standing = .own
+    ) {
         self.wifi = wifi
         self.moonlight = moonlight
         self.moonlightGateway = moonlightGateway
+        self.identityStanding = identityStanding
         hub = ConnectionHub(wifi: wifi, moonlight: moonlight)
     }
 
@@ -35,15 +43,18 @@ package struct NetworkStack {
         package let approvalPolling: WifiConnectionManager.ApprovalPolling
         package let discovery: WifiConnectionManager.DiscoveryPaths
         package let liveMoonlightDiscovery: Bool
+        package let autoReconnect: Bool
 
         package init(
             approvalPolling: WifiConnectionManager.ApprovalPolling = .standard,
             discovery: WifiConnectionManager.DiscoveryPaths,
-            liveMoonlightDiscovery: Bool = false
+            liveMoonlightDiscovery: Bool = false,
+            autoReconnect: Bool = true
         ) {
             self.approvalPolling = approvalPolling
             self.discovery = discovery
             self.liveMoonlightDiscovery = liveMoonlightDiscovery
+            self.autoReconnect = autoReconnect
         }
 
         package static let live = Options(discovery: .live, liveMoonlightDiscovery: true)
@@ -59,45 +70,114 @@ package struct NetworkStack {
         defaults: UserDefaults,
         keyStore: any KeyStore,
         pins: CertPins,
+        identityStore: any InstallIdentityStore = InMemoryInstallIdentityStore(),
         options: Options,
         makeTicker: @escaping TickerFactory,
         deviceName: @escaping @MainActor () -> String
     ) {
-        let store = ConnectionStore(defaults: defaults, keyStore: keyStore, pins: pins)
+        let settled = Self.settleIdentity(
+            defaults: defaults,
+            keyStore: keyStore,
+            identityStore: identityStore,
+            liveMoonlightDiscovery: options.liveMoonlightDiscovery
+        )
+        let effectiveKeyStore = InstallIdentity.effectiveKeyStore(standing: settled.standing, backing: keyStore)
+        let store = ConnectionStore(
+            defaults: defaults,
+            keyStore: effectiveKeyStore,
+            pins: pins,
+            identityStore: identityStore,
+            deviceId: settled.deviceId
+        )
+        let hostStore = MoonlightHostStore(
+            defaults: defaults,
+            identityStore: identityStore,
+            uniqueId: settled.moonlightUniqueId
+        )
         let gateway = MoonlightGateway(identity: nil, pins: pins)
-        let moonlight = if options.liveMoonlightDiscovery {
-            MoonlightConnectionManager(
-                store: MoonlightHostStore(defaults: defaults),
+        let moonlight = Self.makeMoonlightManager(
+            hostStore: hostStore,
+            gateway: gateway,
+            liveDiscovery: options.liveMoonlightDiscovery
+        )
+        self.init(
+            wifi: Self.makeWifiManager(
+                store: store,
+                deviceName: deviceName,
+                options: options,
+                confirmedPairingKeyIds: settled.confirmedPairingKeyIds,
+                makeTicker: makeTicker
+            ),
+            moonlight: moonlight,
+            moonlightGateway: options.liveMoonlightDiscovery ? gateway : nil,
+            identityStanding: settled.standing
+        )
+    }
+
+    private static func makeWifiManager(
+        store: ConnectionStore,
+        deviceName: @escaping @MainActor () -> String,
+        options: Options,
+        confirmedPairingKeyIds: Set<String>?,
+        makeTicker: @escaping TickerFactory
+    ) -> WifiConnectionManager {
+        let wifi = WifiConnectionManager(
+            store: store,
+            deviceName: deviceName,
+            approvalPolling: options.approvalPolling,
+            discovery: options.discovery,
+            confirmedPairingKeyIds: confirmedPairingKeyIds,
+            makeTicker: makeTicker
+        )
+        wifi.reconnectScheduler.autoReconnectEnabled = options.autoReconnect
+        return wifi
+    }
+
+    private static func settleIdentity(
+        defaults: UserDefaults,
+        keyStore: any KeyStore,
+        identityStore: any InstallIdentityStore,
+        liveMoonlightDiscovery: Bool
+    ) -> InstallIdentity.Settled {
+        InstallIdentity(
+            defaults: defaults,
+            identityStore: identityStore,
+            pairingKeyIds: { keyStore.pairingKeyIds() },
+            removePairingKey: { keyStore.removePairingKey(for: $0) },
+            hasMoonlightIdentity: { liveMoonlightDiscovery && MoonlightIdentityStore.hasStoredKey() },
+            removeMoonlightIdentity: { liveMoonlightDiscovery ? MoonlightIdentityStore.removeStored() : true }
+        ).settle()
+    }
+
+    private static func makeMoonlightManager(
+        hostStore: MoonlightHostStore,
+        gateway: MoonlightGateway,
+        liveDiscovery: Bool
+    ) -> MoonlightConnectionManager {
+        guard liveDiscovery else {
+            return MoonlightConnectionManager(
+                store: hostStore,
                 gateway: gateway,
                 identity: nil,
-                continuousDiscover: { onUpdate in
-                    let browse = MoonlightDiscovery.startContinuous { hosts in
-                        Task { @MainActor in
-                            onUpdate(hosts)
-                        }
-                    }
-                    return WifiConnectionManager.ContinuousDiscoveryHandle(cancel: browse.cancel)
-                }
-            )
-        } else {
-            MoonlightConnectionManager(
-                store: MoonlightHostStore(defaults: defaults),
-                gateway: gateway,
-                identity: nil,
+                edges: InertMoonlightSessionEdges(),
                 discover: { [] },
                 continuousDiscover: { _ in WifiConnectionManager.ContinuousDiscoveryHandle(cancel: {}) }
             )
         }
-        self.init(
-            wifi: WifiConnectionManager(
-                store: store,
-                deviceName: deviceName,
-                approvalPolling: options.approvalPolling,
-                discovery: options.discovery,
-                makeTicker: makeTicker
-            ),
-            moonlight: moonlight,
-            moonlightGateway: options.liveMoonlightDiscovery ? gateway : nil
+        return MoonlightConnectionManager(
+            store: hostStore,
+            gateway: gateway,
+            identity: nil,
+            edges: LiveMoonlightSessionEdges(),
+            discover: { await MoonlightDiscovery.discover() },
+            continuousDiscover: { onUpdate in
+                let browse = MoonlightDiscovery.startContinuous { hosts in
+                    Task { @MainActor in
+                        onUpdate(hosts)
+                    }
+                }
+                return WifiConnectionManager.ContinuousDiscoveryHandle(cancel: browse.cancel)
+            }
         )
     }
 
@@ -107,10 +187,10 @@ package struct NetworkStack {
     )
 
     /// Loads this device's Moonlight identity off the main actor, minting it
-    /// on first use, and hands it to the manager and the gateway; nothing
-    /// over a scripted gateway.
+    /// on first use, and hands it to the manager and the gateway; suppressed on
+    /// `.mixed` standing or over a scripted gateway.
     func mintMoonlightIdentity() {
-        guard let gateway = moonlightGateway else { return }
+        guard identityStanding == .own, let gateway = moonlightGateway else { return }
         let manager = moonlight
         Self.moonlightIdentityQueue.async { [weak manager, weak gateway] in
             guard manager != nil, gateway != nil,

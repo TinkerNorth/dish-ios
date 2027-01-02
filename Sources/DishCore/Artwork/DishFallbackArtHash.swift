@@ -27,28 +27,17 @@ package enum DishFallbackArtHash {
         Int(fnv1a64(title) & 7)
     }
 
-    /// Strips leading English articles (`"The "`, `"A "`, `"An "`) case-insensitively
-    /// for crisp 1–2 character monogram initials.
-    package static func monogram(for title: String) -> String {
-        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        let stripped = stripLeadingArticle(trimmed)
-        let words = stripped
-            .split(whereSeparator: { $0.isWhitespace || $0 == "-" || $0 == ":" })
-            .filter { !$0.isEmpty }
-        guard let first = words.first else { return "?" }
-        if words.count >= 2, let second = words.dropFirst().first,
-           let c1 = first.first, let c2 = second.first
-        {
-            return String([c1, c2]).uppercased()
-        }
-        return String(first.prefix(2)).uppercased()
-    }
+    private static let leadingArticles: Set = ["the", "an", "a"]
 
-    private static func stripLeadingArticle(_ text: String) -> String {
-        let lower = text.lowercased()
-        for prefix in ["the ", "an ", "a "] where lower.hasPrefix(prefix) && text.count > prefix.count {
-            return String(text.dropFirst(prefix.count)).trimmingCharacters(in: .whitespacesAndNewlines)
-        }
-        return text
+    /// A fallback tile's one or two letters, by the rule all five Dish clients share:
+    /// split on Unicode whitespace, drop a single leading English article when more
+    /// than one word remains, root-locale upper-case, then take two grapheme clusters.
+    package static func monogram(for title: String) -> String {
+        let titleWords = title.split(whereSeparator: \.isWhitespace)
+        let startsWithArticle = titleWords.count > 1 && leadingArticles.contains(titleWords[0].lowercased())
+        let words = titleWords.dropFirst(startsWithArticle ? 1 : 0).map { $0.uppercased() }
+        guard let first = words.first else { return "?" }
+        guard words.count > 1 else { return String(first.prefix(2)) }
+        return String(first.prefix(1) + words[1].prefix(1))
     }
 }

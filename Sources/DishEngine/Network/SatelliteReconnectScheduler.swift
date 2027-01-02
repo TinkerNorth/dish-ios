@@ -10,6 +10,7 @@ import Foundation
 final class SatelliteReconnectScheduler {
     var retry: [String: WifiConnectionManager.RetryState] = [:]
     var pendingBackgroundStops: [String: Task<Void, Never>] = [:]
+    var autoReconnectEnabled = true
 
     private let now: @MainActor () -> Date
     private let store: ConnectionStore
@@ -74,10 +75,13 @@ final class SatelliteReconnectScheduler {
     func autoReconnectAll(
         remembered: [RememberedWifi],
         connectionFor: (String) -> WifiConnection?,
+        skip: (String) -> Bool = { _ in false },
         connect: (DiscoveredServer) -> Void
     ) {
+        guard autoReconnectEnabled else { return }
         let currentMs = nowMs()
         for entry in remembered {
+            guard !skip(entry.id) else { continue }
             let existing = connectionFor(entry.id)
             let resting = existing == nil || existing?.state == .idle || existing?.state == .stale
             guard resting else { continue }
@@ -91,12 +95,13 @@ final class SatelliteReconnectScheduler {
     func resumeInForeground(
         remembered: [RememberedWifi],
         connectionFor: (String) -> WifiConnection?,
+        skip: (String) -> Bool = { _ in false },
         connect: (DiscoveredServer) -> Void
     ) {
         for (id, state) in retry where !state.suppressed {
             clearRetry(id)
         }
-        autoReconnectAll(remembered: remembered, connectionFor: connectionFor, connect: connect)
+        autoReconnectAll(remembered: remembered, connectionFor: connectionFor, skip: skip, connect: connect)
     }
 
     func handleDead(

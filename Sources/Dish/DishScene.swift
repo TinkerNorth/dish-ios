@@ -341,29 +341,19 @@ private struct SceneRoot {
         let env = ProcessInfo.processInfo.environment
         let harness = UITestHarness.from(environment: env, defaults: .standard)
         let hardware = hardwareModel(machine: unameMachine(), simulated: env[simulatedModelKey])
-        let identity = DeviceIdentity(
-            appVersion: shortVersion(of: .main),
-            appBuild: buildVersion(of: .main),
-            model: hardware,
-            systemVersion: UIDevice.current.systemVersion
-        )
-        let seams = AppContainerSeams(
-            pasteboard: SystemPasteboard(),
-            devicePort: devicePort(modelIdentifier: hardware),
-            reachability: LiveNetworkReachability(),
-            deviceBattery: SystemDeviceBattery(),
-            identity: identity,
-            mailer: DiagnosticsMailComposer(presenter: frontController),
-            deviceConditions: SystemDeviceConditions(process: ProcessInfo.processInfo),
-            nowPlaying: SystemNowPlayingController()
-        )
+        let seams = Self.makeSeams(hardware: hardware)
         let container = AppContainer(
             defaults: harness?.defaults ?? .standard,
             keyStore: harness?.keyStore ?? KeychainKeyStore(),
             pins: harness?.pins ?? CertPins(file: CertPins.defaultFile()),
+            identityStore: harness != nil
+                ? (InMemoryInstallIdentityStore() as any InstallIdentityStore)
+                : KeychainInstallIdentityStore(),
             networkOptions: harness?.networkOptions ?? .live,
             tips: StoreKitTipStore(),
+            motionSensor: defaultMotionSensor(),
             deviceKind: deviceKind(idiom),
+            steamRadio: liveSteamRadio(),
             controllerDbGateway: liveControllerDbGateway(),
             controllerDbCache: ControllerDbCache(directory: ControllerDbCache.defaultDirectory()),
             seams: seams
@@ -380,6 +370,25 @@ private struct SceneRoot {
         self.container = container
         self.navigation = navigation
         router = makeIntentRouter(container: container, navigation: navigation)
+    }
+
+    private static func makeSeams(hardware: String) -> AppContainerSeams {
+        let identity = DeviceIdentity(
+            appVersion: shortVersion(of: .main),
+            appBuild: buildVersion(of: .main),
+            model: hardware,
+            systemVersion: UIDevice.current.systemVersion
+        )
+        return AppContainerSeams.live(
+            pasteboard: SystemPasteboard(),
+            devicePort: devicePort(modelIdentifier: hardware),
+            reachability: LiveNetworkReachability(),
+            deviceBattery: SystemDeviceBattery(),
+            identity: identity,
+            mailer: DiagnosticsMailComposer(presenter: frontController),
+            deviceConditions: SystemDeviceConditions(process: ProcessInfo.processInfo),
+            nowPlaying: SystemNowPlayingController()
+        )
     }
 }
 

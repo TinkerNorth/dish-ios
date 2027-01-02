@@ -15,6 +15,8 @@ final class MoonlightLoopbackServer: @unchecked Sendable {
     enum Answer {
         case bytes(Data)
         case slow
+        case trickle
+        case reset
         case closeWithoutAnswer
     }
 
@@ -145,11 +147,24 @@ final class MoonlightLoopbackServer: @unchecked Sendable {
             switch answer {
             case let .bytes(bytes):
                 connection.send(content: bytes, completion: .contentProcessed { _ in connection.cancel() })
+            case .trickle:
+                trickle(connection)
+            case .reset:
+                connection.forceCancel()
             case .closeWithoutAnswer, nil:
                 connection.cancel()
             case .slow:
                 break
             }
         }
+    }
+
+    private func trickle(_ connection: NWConnection) {
+        connection.send(content: Data([0x61]), completion: .contentProcessed { [weak self] error in
+            guard let self, error == nil else { return }
+            queue.asyncAfter(deadline: .now() + .milliseconds(80)) { [weak self] in
+                self?.trickle(connection)
+            }
+        })
     }
 }

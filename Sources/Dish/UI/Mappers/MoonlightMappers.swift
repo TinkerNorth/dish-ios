@@ -56,7 +56,7 @@ func moonlightTrust(_ state: LinkState) -> MoonlightTrust {
     switch state {
     case .ready, .connecting, .connected, .unstable: .paired
     case .saved: .remembered
-    case .stale: .notPaired
+    case .found, .stale: .notPaired
     }
 }
 
@@ -68,7 +68,7 @@ func moonlightDot(_ state: LinkState) -> Color {
     switch state {
     case .ready, .connected: DishTheme.success
     case .connecting, .unstable: DishTheme.warning
-    case .saved, .stale: DishTheme.muted
+    case .found, .saved, .stale: DishTheme.muted
     }
 }
 
@@ -93,7 +93,14 @@ func moonlightRowActions(_ summary: ConnectionSummary, phase: MoonlightSessionPh
          .failed(.unreachable): [.retry]
     case .failed(.trustLost), .failed(.hostReplaced): [.rePair]
     case .failed(.notPaired): [.pair]
-    case .idle, nil: summary.live == .stale ? [.pair] : []
+    case .idle, nil:
+        if summary.live == .stale {
+            [.rePair]
+        } else if summary.live == .found {
+            [.pair]
+        } else {
+            []
+        }
     }
 }
 
@@ -126,7 +133,11 @@ func moonlightStatusLine(_ summary: ConnectionSummary, phase: MoonlightSessionPh
     case .failed(.rtspRejected), .failed(.controlLost): return words.couldNotFinishTheSession(host)
     case .failed(.noApps): return words.noAppsOnThisHost
     case .failed(.appRemoved), .checkingInfo, .launching, .rtsp, .controlConnecting, .streaming: return nil
-    case .idle, nil: return summary.live == .stale ? words.notPairedYet : nil
+    case .idle, nil:
+        if summary.live == .stale {
+            return words.thePcForgotThisDevice
+        }
+        return summary.live == .found ? words.notPairedYet : nil
     }
 }
 

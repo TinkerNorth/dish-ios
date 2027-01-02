@@ -13,8 +13,8 @@ protocol SatellitePairingHost: AnyObject {
     func connection(for id: String) -> WifiConnection?
     func cacheServer(_ server: DiscoveredServer)
     func emit(_ event: ConnectionEvent)
-    func markStale(_ id: String)
-    func clearStale(_ id: String)
+    func notePairingGap(_ gap: PairingGap, for id: String)
+    func clearPairingGap(_ id: String)
     func openSession(conn: WifiConnection, server: DiscoveredServer, intent: ConnectIntent) async
     func settleOffer(_ conn: WifiConnection, offered: Int, supported: Int, supportedMin: Int) -> WifiConnectionManager.OfferStep
     func lowerOfferOrFail(_ conn: WifiConnection, intent: ConnectIntent, offered: Int, supported: Int, supportedMin: Int) -> Bool
@@ -54,6 +54,10 @@ final class SatellitePairingCoordinator {
     /// One interval of the approval poll; false when the poll was cancelled.
     func waitOneInterval(on ticker: any Ticker) async -> Bool {
         await ticker.wait(seconds: TimeInterval(approvalPolling.intervalMs) / 1000)
+    }
+
+    func pollApprovalForTesting(conn: WifiConnection, server: DiscoveredServer) async {
+        await pollApproval(conn: conn, server: server)
     }
 
     func beginPairing(_ id: String) {
@@ -117,7 +121,7 @@ final class SatellitePairingCoordinator {
         }
         if intent != .userInitiated {
             conn.markDisconnected()
-            host?.markStale(id)
+            host?.notePairingGap(.noKey(answered: false), for: id)
             return
         }
         await probeAndOpen(conn: conn, server: server)
@@ -152,7 +156,7 @@ final class SatellitePairingCoordinator {
 
     private func adoptPairedKey(_ sharedKey: String, conn: WifiConnection, server: DiscoveredServer) async {
         auth.store.setSharedKey(sharedKey, for: conn.id)
-        host?.clearStale(conn.id)
+        host?.clearPairingGap(conn.id)
         await host?.openSession(conn: conn, server: server, intent: .userInitiated)
     }
 
@@ -183,6 +187,7 @@ private extension SatellitePairingCoordinator {
         case let .success(sharedKey):
             await adoptPairedKey(sharedKey, conn: conn, server: server)
         case .authRequired, .pendingApproval, .pairingWindowClosed, .rateLimited, .pinBurned:
+            host?.notePairingGap(.noKey(answered: true), for: conn.id)
             conn.markDisconnected()
             host?.emit(.pairingRequired(server))
         case let .versionMismatch(supported, supportedMin):
@@ -192,6 +197,7 @@ private extension SatellitePairingCoordinator {
                 await probeAndOpen(conn: conn, server: server)
             }
         case let .unreachable(detail):
+            host?.notePairingGap(.noKey(answered: false), for: conn.id)
             conn.markDisconnected()
             host?.emit(.failure(serverId: conn.id, auth.unreachableFailure(server, detail: detail), attempt: .own))
         }
@@ -302,16 +308,18 @@ private extension SatellitePairingCoordinator {
 
     func pollApproval(conn: WifiConnection, server: DiscoveredServer) async {
         let startingRevision = conn.sessionRevision
+        let started = approvalPolling.uptimeSeconds()
         let ticker = makeTicker()
-        var elapsedMs = 0
         while await waitOneInterval(on: ticker) {
-            elapsedMs += approvalPolling.intervalMs
-            pairingAttempts.advance(conn.id, elapsedMs: elapsedMs)
+            let beforeStatusMs = max(0, Int((approvalPolling.uptimeSeconds() - started) * 1000))
+            pairingAttempts.advance(conn.id, elapsedMs: beforeStatusMs)
             let status = await auth.pairing.pairStatus(ip: server.ip, port: server.httpPort, deviceId: auth.deviceId)
             let superseded = Task.isCancelled || (conn.state == .live && conn.sessionRevision != startingRevision)
             if superseded {
                 return
             }
+            let elapsedMs = max(0, Int((approvalPolling.uptimeSeconds() - started) * 1000))
+            pairingAttempts.advance(conn.id, elapsedMs: elapsedMs)
             if await applyApprovalReply(status, elapsedMs: elapsedMs, conn: conn, server: server) == .finished {
                 return
             }

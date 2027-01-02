@@ -223,7 +223,28 @@ func pcCardStatus(
     case .offline(nil):
         return PcStatusSummary(mark: .dot(DishTheme.muted), text: words.offline, color: DishTheme.muted, fix: nil)
     case .needsPairing:
-        return PcStatusSummary(
+        return needsPairingCardStatus(connection, paired: paired, words: words)
+    }
+}
+
+private func needsPairingCardStatus(_ connection: ConnectionFact, paired: Bool, words: L10n) -> PcStatusSummary {
+    switch connection.record {
+    case .refused:
+        PcStatusSummary(
+            mark: .dot(DishTheme.warning),
+            text: dotted(words.setupNeedsPairing, words.thePcForgotThisDevice),
+            color: DishTheme.warning,
+            fix: PcCardFix(title: words.pairAgain, tint: DishTheme.warning, action: .pair(serverId: connection.id))
+        )
+    case .unpaired:
+        PcStatusSummary(
+            mark: .dot(DishTheme.muted),
+            text: dotted(words.foundStatus, words.notPairedYet),
+            color: DishTheme.muted,
+            fix: PcCardFix(title: words.pair, tint: DishTheme.primary, action: .pair(serverId: connection.id))
+        )
+    case .paired:
+        PcStatusSummary(
             mark: .dot(DishTheme.warning),
             text: paired ? words.setupNeedsPairing : words.foundStatus,
             color: DishTheme.warning,
@@ -306,9 +327,16 @@ private func pcCardActions(_ connection: ConnectionFact, paired: Bool, words: L1
     if connection.notice == .dishUpdateRequired {
         return [makePcAction(.update, words.updateDish, DishSymbol.external, .prominent, .updateDish)]
     }
-    if !paired || connection.state == .needsPairing {
+    if !paired {
+        if case .offline = connection.state {
+            return []
+        }
         let emphasis: CardActionEmphasis = connection.notice == .identityChanged ? .tonal : .prominent
-        return [makePcAction(.pair, paired ? words.repair : words.pair, RowActionSymbol.pair, emphasis, .pair(serverId: connection.id))]
+        return [makePcAction(.pair, words.pair, RowActionSymbol.pair, emphasis, .pair(serverId: connection.id))]
+    }
+    if connection.state == .needsPairing {
+        let emphasis: CardActionEmphasis = connection.notice == .identityChanged ? .tonal : .prominent
+        return [makePcAction(.pair, words.repair, RowActionSymbol.pair, emphasis, .pair(serverId: connection.id))]
     }
     switch connection.state {
     case .online: return onlinePcActions(connection, words: words)
