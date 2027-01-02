@@ -33,7 +33,11 @@ final class IPadUITests: XCTestCase {
 
     func testThePlayCoverOpensOnTheIPadsSideAndStandsAlongTheBottomUpright() {
         XCUIDevice.shared.orientation = .landscapeLeft
-        let app = ShellUI.launch(welcomeCompleted: true, extraArguments: ShellUI.withARememberedPC)
+        let app = ShellUI.launch(
+            welcomeCompleted: true,
+            extraArguments: ShellUI.withARememberedPC,
+            environment: ShellUI.withARememberedPCEnvironment
+        )
         ShellUI.bindTheOnScreenGamepad(in: app)
         let edit = app.buttons["Edit binding"].firstMatch
         XCTAssertTrue(edit.waitForExistence(timeout: ShellUI.patience))

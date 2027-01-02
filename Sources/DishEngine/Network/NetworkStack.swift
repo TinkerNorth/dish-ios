@@ -43,15 +43,18 @@ package struct NetworkStack {
         package let approvalPolling: WifiConnectionManager.ApprovalPolling
         package let discovery: WifiConnectionManager.DiscoveryPaths
         package let liveMoonlightDiscovery: Bool
+        package let autoReconnect: Bool
 
         package init(
             approvalPolling: WifiConnectionManager.ApprovalPolling = .standard,
             discovery: WifiConnectionManager.DiscoveryPaths,
-            liveMoonlightDiscovery: Bool = false
+            liveMoonlightDiscovery: Bool = false,
+            autoReconnect: Bool = true
         ) {
             self.approvalPolling = approvalPolling
             self.discovery = discovery
             self.liveMoonlightDiscovery = liveMoonlightDiscovery
+            self.autoReconnect = autoReconnect
         }
 
         package static let live = Options(discovery: .live, liveMoonlightDiscovery: true)
@@ -98,17 +101,33 @@ package struct NetworkStack {
             liveDiscovery: options.liveMoonlightDiscovery
         )
         self.init(
-            wifi: WifiConnectionManager(
+            wifi: Self.makeWifiManager(
                 store: store,
                 deviceName: deviceName,
-                approvalPolling: options.approvalPolling,
-                discovery: options.discovery,
+                options: options,
                 makeTicker: makeTicker
             ),
             moonlight: moonlight,
             moonlightGateway: options.liveMoonlightDiscovery ? gateway : nil,
             identityStanding: settled.standing
         )
+    }
+
+    private static func makeWifiManager(
+        store: ConnectionStore,
+        deviceName: @escaping @MainActor () -> String,
+        options: Options,
+        makeTicker: @escaping TickerFactory
+    ) -> WifiConnectionManager {
+        let wifi = WifiConnectionManager(
+            store: store,
+            deviceName: deviceName,
+            approvalPolling: options.approvalPolling,
+            discovery: options.discovery,
+            makeTicker: makeTicker
+        )
+        wifi.reconnectScheduler.autoReconnectEnabled = options.autoReconnect
+        return wifi
     }
 
     private static func settleIdentity(

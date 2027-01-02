@@ -10,6 +10,7 @@ import Foundation
 final class SatelliteReconnectScheduler {
     var retry: [String: WifiConnectionManager.RetryState] = [:]
     var pendingBackgroundStops: [String: Task<Void, Never>] = [:]
+    var autoReconnectEnabled = true
 
     private let now: @MainActor () -> Date
     private let store: ConnectionStore
@@ -77,6 +78,7 @@ final class SatelliteReconnectScheduler {
         skip: (String) -> Bool = { _ in false },
         connect: (DiscoveredServer) -> Void
     ) {
+        guard autoReconnectEnabled else { return }
         let currentMs = nowMs()
         for entry in remembered {
             guard !skip(entry.id) else { continue }

@@ -42,7 +42,8 @@ final class ConnectionsCoordinatorTests: XCTestCase {
             name: "Den PC",
             address: "127.0.0.1",
             kind: .satellite,
-            state: .needsPairing
+            state: .needsPairing,
+            record: .unpaired
         )])
         XCTAssertEqual(facts.paired, [])
     }
@@ -129,7 +130,8 @@ final class ConnectionsCoordinatorTests: XCTestCase {
             name: "",
             address: "127.0.0.1",
             kind: .satellite,
-            state: .connecting
+            state: .connecting,
+            record: .unpaired
         )])
         fixture.container.connectionsStore.cancelPairing(id)
         XCTAssertEqual(fixture.container.shellFacts.found.map(\.id), [id], "cancelling the sheet leaves the row")
