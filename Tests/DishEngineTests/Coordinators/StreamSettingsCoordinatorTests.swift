@@ -247,6 +247,22 @@ final class StreamSettingsCoordinatorTests: XCTestCase {
 
         XCTAssertNil(stage.settings.activeStreamDiagnosticFix(for: PcScreenFact(id: Self.pc, pcName: "Den PC")))
     }
+
+    func testMigratePcIdMovesStoredOverridesAndClearsOldLiveLayer() throws {
+        let stage = try StreamSettingsStage.make(self)
+        stage.settings.layers.update(for: "pc-old") { $0.frameRate = .fps120 }
+        stage.settings.layers.updateGame(for: "pc-old", appId: "hades") { $0.codec = .hevc }
+        var live = SparseStreamSettings.empty
+        live.bitrate = .mbps80
+        stage.settings.layers.setLive(live, for: "pc-old")
+
+        stage.settings.migratePcId(from: "pc-old", to: "pc-new")
+
+        XCTAssertEqual(stage.settings.layers.sparse(for: "pc-new").frameRate, .fps120)
+        XCTAssertEqual(stage.settings.layers.gameSparse(for: "pc-new", appId: "hades").codec, .hevc)
+        XCTAssertEqual(stage.settings.layers.sparse(for: "pc-old"), .empty)
+        XCTAssertFalse(stage.settings.layers.hasLive(for: "pc-old"))
+    }
 }
 
 /// The coordinator alone: the layers over the test's own defaults, a screen

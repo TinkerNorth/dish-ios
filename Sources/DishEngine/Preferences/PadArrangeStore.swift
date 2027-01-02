@@ -93,7 +93,7 @@ package final class PadArrangeStore {
     }
 
     package func forgetPc(_ pcId: String) {
-        let prefix = "\(pcId):"
+        let prefix = "\(pcId)::"
         let before = controlModeByApp.count
         controlModeByApp = controlModeByApp.filter { !$0.key.hasPrefix(prefix) }
         guard controlModeByApp.count != before else { return }
@@ -102,12 +102,12 @@ package final class PadArrangeStore {
 
     package func migratePcId(from oldId: String, to newId: String) {
         guard oldId != newId else { return }
-        let oldPrefix = "\(oldId):"
+        let oldPrefix = "\(oldId)::"
         let matching = controlModeByApp.filter { $0.key.hasPrefix(oldPrefix) }
         guard !matching.isEmpty else { return }
         for (key, mode) in matching {
             let suffix = String(key.dropFirst(oldPrefix.count))
-            let newKey = "\(newId):\(suffix)"
+            let newKey = "\(newId)::\(suffix)"
             controlModeByApp.removeValue(forKey: key)
             if controlModeByApp[newKey] == nil {
                 controlModeByApp[newKey] = mode

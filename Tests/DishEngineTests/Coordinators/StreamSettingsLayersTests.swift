@@ -138,4 +138,17 @@ final class StreamSettingsLayersTests: XCTestCase {
         layers.resetGlobal()
         XCTAssertEqual(layers.globalDefaults, .defaults)
     }
+
+    func testMigratingPcIdMovesPerPcAndPerGameOverrides() throws {
+        let layers = try makeLayers()
+        layers.update(for: "old-pc") { $0.frameRate = .fps120 }
+        layers.updateGame(for: "old-pc", appId: game) { $0.codec = .hevc }
+
+        layers.migratePcId(from: "old-pc", to: "new-pc")
+
+        XCTAssertEqual(layers.sparse(for: "new-pc").frameRate, .fps120)
+        XCTAssertEqual(layers.gameSparse(for: "new-pc", appId: game).codec, .hevc)
+        XCTAssertEqual(layers.sparse(for: "old-pc"), .empty)
+        XCTAssertEqual(layers.customAppIds(for: "old-pc"), [])
+    }
 }

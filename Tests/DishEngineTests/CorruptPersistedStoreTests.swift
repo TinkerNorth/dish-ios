@@ -153,7 +153,7 @@ final class CorruptPersistedStoreTests: XCTestCase {
 
         let arrange = PadArrangeStore(defaults: defaults)
         arrange.update(skin: .dualSense, orientation: .landscape, cluster: .dpad) { $0.scale = 1.1 }
-        arrange.setRememberedControlMode(.hybrid, forAppKey: "pc-1:hades")
+        arrange.setRememberedControlMode(.hybrid, forAppKey: "pc-1::hades")
         arrange.migratePcId(from: "pc-1", to: "pc-2")
         arrange.forgetPc("pc-2")
         XCTAssertEqual(defaults.data(forKey: "pad_arrange_layouts_v1"), Self.corruptData)

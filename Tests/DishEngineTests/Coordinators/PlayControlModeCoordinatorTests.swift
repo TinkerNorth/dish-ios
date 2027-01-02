@@ -14,6 +14,7 @@ final class PlayControlModeCoordinatorTests: XCTestCase {
     @MainActor
     private struct Rig {
         let modes: PlayControlModeCoordinator
+        let pads: ControllerStack
         let network: NetworkStack
         let arrange: PadArrangeStore
     }
@@ -25,6 +26,7 @@ final class PlayControlModeCoordinatorTests: XCTestCase {
         let arrange = PadArrangeStore(defaults: defaults)
         return Rig(
             modes: PlayControlModeCoordinator(pads: pads, hub: network.hub, padArrange: arrange),
+            pads: pads,
             network: network,
             arrange: arrange
         )
@@ -128,5 +130,20 @@ final class PlayControlModeCoordinatorTests: XCTestCase {
         XCTAssertNil(rig.arrange.rememberedControlMode(forAppKey: "::elden"))
         XCTAssertEqual(bound, 0)
         XCTAssertFalse(rig.modes.hideGamepadForPhysicalController(for: picture(nil)))
+    }
+
+    func testForgettingAndMigratingPcUpdatesStoredControlModesAndPerPcEmulation() throws {
+        let rig = try makeRig()
+        rig.modes.remember(.hybrid, for: picture("pc-old", "hades"))
+        rig.pads.perPcEmulation.remember(.xboxWireless, slotId: "pad-a", connectionId: "pc-old")
+
+        rig.modes.migratePcId(from: "pc-old", to: "pc-new")
+        XCTAssertEqual(rig.arrange.rememberedControlMode(forAppKey: "pc-new::hades"), .hybrid)
+        XCTAssertNil(rig.arrange.rememberedControlMode(forAppKey: "pc-old::hades"))
+
+        rig.pads.perPcEmulation.remember(.xboxWireless, slotId: "pad-a", connectionId: "pc-new")
+        rig.modes.forgetPc("pc-new")
+        XCTAssertNil(rig.arrange.rememberedControlMode(forAppKey: "pc-new::hades"))
+        XCTAssertNil(rig.pads.perPcEmulation.remembered(slotId: "pad-a", connectionId: "pc-new"))
     }
 }

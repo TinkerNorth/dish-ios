@@ -97,6 +97,12 @@ package final class StreamSettingsCoordinator {
         clearLiveSessionOverrides(for: pcId)
     }
 
+    func migratePcId(from oldId: String, to newId: String) {
+        guard oldId != newId else { return }
+        layers.migratePcId(from: oldId, to: newId)
+        clearLiveSessionOverrides(for: oldId)
+    }
+
     func clearLiveSessionOverrides(for pcId: String) {
         let active = activePictureStreamPcId
         if active == nil || active == pcId {

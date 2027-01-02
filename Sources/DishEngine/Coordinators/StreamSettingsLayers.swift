@@ -118,6 +118,13 @@ package final class StreamSettingsLayers {
         stores.perGame.removeAll(forPcId: pcId)
     }
 
+    /// Re-keys stored per-PC and per-game overrides when a PC's id changes (`X-18`).
+    func migratePcId(from oldId: String, to newId: String) {
+        guard oldId != newId else { return }
+        stores.perPc.migratePcId(from: oldId, to: newId)
+        stores.perGame.migratePcId(from: oldId, to: newId)
+    }
+
     /// What a PC's or a game's own layer inherits from the ones below it.
     func inherited(for pcId: String, appId: String?) -> StreamQuickSettings {
         guard appId != nil else { return globalDefaults }

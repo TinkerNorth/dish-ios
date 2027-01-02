@@ -70,6 +70,34 @@ final class PlayControlModeCoordinator {
         sessionModes.setState(sessionModes.state.filter { !$0.key.hasPrefix(prefix) })
     }
 
+    /// Removes all persisted per-app control modes and per-PC controller emulation
+    /// picks for a forgotten PC (`X-18`).
+    func forgetPc(_ pcId: String) {
+        endSession(on: pcId)
+        padArrange.forgetPc(pcId)
+        pads.perPcEmulation.forgetConnection(pcId)
+    }
+
+    /// Re-keys persisted per-app control modes and in-memory session modes when a
+    /// PC's id changes on address edit (`X-18`).
+    func migratePcId(from oldId: String, to newId: String) {
+        guard oldId != newId else { return }
+        padArrange.migratePcId(from: oldId, to: newId)
+        let oldPrefix = "\(oldId)::"
+        let matching = sessionModes.state.filter { $0.key.hasPrefix(oldPrefix) }
+        guard !matching.isEmpty else { return }
+        var next = sessionModes.state
+        for (key, mode) in matching {
+            let suffix = String(key.dropFirst(oldPrefix.count))
+            let newKey = "\(newId)::\(suffix)"
+            next.removeValue(forKey: key)
+            if next[newKey] == nil {
+                next[newKey] = mode
+            }
+        }
+        sessionModes.setState(next)
+    }
+
     private func setSessionMode(_ mode: PlayControlMode, forAppKey appKey: String) {
         var next = sessionModes.state
         next[appKey] = mode
